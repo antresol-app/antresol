@@ -185,6 +185,19 @@ func TestScanIgnoresLockOutsideMovies(t *testing.T) {
 	}
 }
 
+// The mark does not make a tvshow.nfo count: one without a title, TMDB id or
+// episode says nothing about its series.
+func TestScanIgnoresTitlelessLockedShowNFO(t *testing.T) {
+	s, _, sr := newScanner(t)
+	touch(t, filepath.Join(sr, "Show", "tvshow.nfo"), `<tvshow><plot>About</plot><genre>Drama</genre><lockdata>true</lockdata></tvshow>`)
+	touch(t, filepath.Join(sr, "Show", "Season 1", "Show.S01E01.mkv"), "x")
+	scanVideoOK(t, s)
+	it := onlyItem(t, s.Repo, KindSeries)
+	if it.Overview != "" || strings.Contains(it.MetaJSON, "Drama") {
+		t.Fatalf("the nfo was applied: overview %q meta %q", it.Overview, it.MetaJSON)
+	}
+}
+
 // A mark the database does not have yet is read by the full scan (the one
 // every start makes), not by a scan of what changed.
 func TestExistingLockDataPickedUpByFullScanOnly(t *testing.T) {

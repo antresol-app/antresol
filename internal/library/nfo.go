@@ -141,8 +141,10 @@ func loadNFO(path string) (n NFO, ok bool, empty bool, err error) {
 	return n, ok, false, nil
 }
 
-// readNFO reads and parses the nfo file at path; ok=false if missing/unusable.
+// readNFO reads and parses the nfo file at path, for the series scan; ok=false
+// if missing/unusable. The lock, which only movies have, does not make a file
+// usable: it needs a title, a TMDB id or an episode number.
 func readNFO(path string) (NFO, bool) {
 	n, ok, _, _ := loadNFO(path)
-	return n, ok
+	return n, ok && (n.Title != "" || n.TmdbID != 0 || n.Episode != 0)
 }
