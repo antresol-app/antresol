@@ -35,7 +35,8 @@ const (
 )
 
 // Enricher fills library items with TMDB metadata. Local artwork
-// ("file:..." posters) and other non-empty fields are never overwritten.
+// ("file:..." posters) and other non-empty fields are never overwritten,
+// and a locked movie (library.Item.Locked) gets nothing at all.
 type Enricher struct {
 	Client *Client
 	Repo   *library.Repo
@@ -122,6 +123,11 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if it.Kind != library.KindMovie && it.Kind != library.KindSeries {
+			continue
+		}
+		// the lock and meta below are one reading of the item: a mark read
+		// here must never be written back after it was removed
+		if it.Locked() {
 			continue
 		}
 		meta := parseMeta(it.MetaJSON)
@@ -409,7 +415,7 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 	}
 	b, _ := json.Marshal(meta)
 	m.MetaJSON = string(b)
-	if err := e.Repo.SetMetadata(ctx, it.ID, m); err != nil {
+	if locked, err := e.save(ctx, it.ID, m, meta); locked || err != nil {
 		return err
 	}
 	if err := e.Repo.AddTitles(ctx, it.ID, d.AltTitles); err != nil {
@@ -422,7 +428,20 @@ func (e *Enricher) markMiss(ctx context.Context, it library.Item, meta map[strin
 	meta["tmdb_miss"] = true
 	meta["tmdb_at"] = time.Now().UTC().Format(time.RFC3339)
 	b, _ := json.Marshal(meta)
-	return e.Repo.SetMetadata(ctx, it.ID, library.Metadata{MetaJSON: string(b)})
+	_, err := e.save(ctx, it.ID, library.Metadata{MetaJSON: string(b)}, meta)
+	return err
+}
+
+// save writes what TMDB said about an item. locked: it was locked while TMDB
+// was asked, nothing is written, and the cast leaves meta so that its photos
+// are not fetched next.
+func (e *Enricher) save(ctx context.Context, id int64, m library.Metadata, meta map[string]any) (locked bool, err error) {
+	err = e.Repo.SetMetadata(ctx, id, m)
+	if errors.Is(err, library.ErrLocked) {
+		delete(meta, "cast")
+		return true, nil
+	}
+	return false, err
 }
 
 func isPlaceholder(title string, ep int) bool {

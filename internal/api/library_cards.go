@@ -84,6 +84,8 @@ type itemMeta struct {
 	Cast     []castEntry `json:"cast"`
 	// ImdbID: from TMDB or a .nfo ("tt0816692"; "" = none).
 	ImdbID string `json:"imdb_id"`
+	// LockData: a movie's local metadata is final (library.Item.Locked).
+	LockData bool `json:"lockdata"`
 }
 
 type castEntry struct {

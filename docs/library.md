@@ -14,6 +14,28 @@
 The year in brackets helps find the right film. A poster and a backdrop can sit beside it:
 `poster.jpg` and `fanart.jpg`.
 
+## Your own description for a film
+
+Put an `.nfo` file beside the film: `Film (2001).nfo`, or `movie.nfo` in a folder that holds only
+this film. To keep what it says, add `<lockdata>true</lockdata>`:
+
+```xml
+<movie>
+  <title>Summer 2019</title>
+  <plot>Our trip to the lake.</plot>
+  <genre>Home video</genre>
+  <lockdata>true</lockdata>
+</movie>
+```
+
+The server then does not look this film up on TMDB, does not translate it and does not search
+subtitles for it by itself. Its title, description, genres and pictures stay as they are, also
+after rescans. Searching for subtitles by hand still works.
+
+- Films only.
+- Adding the line to a film that already has a description keeps that description.
+- To go back, remove the line: the next scan picks the change up.
+
 ## Your own folder names
 
 **Settings → Server → Library → Server folders.**

@@ -41,3 +41,22 @@ func TestGenresByTMDBIdInTheViewersLanguage(t *testing.T) {
 		t.Fatalf("asked %v", g.asked)
 	}
 }
+
+// A locked movie keeps its stored genres although it has TMDB ids.
+func TestLockedMovieKeepsStoredGenres(t *testing.T) {
+	g := &fakeGenres{}
+	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Genres = g })
+	id, _ := e.movie("Клип", "16+", "0123456789")
+	if _, err := e.db.Exec(`UPDATE items SET meta_json='{"genres":["Домашнее"],"genreIds":[80,18],"lockdata":true}' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, lang := range []string{"ru", "en"} {
+		w := e.do("GET", "/api/items/"+itoa(id), "", e.admin, "Accept-Language", lang)
+		if !strings.Contains(w.Body.String(), `"genres":["Домашнее"]`) {
+			t.Fatalf("%s: %s", lang, w.Body)
+		}
+	}
+	if len(g.asked) != 0 {
+		t.Fatalf("asked %v", g.asked)
+	}
+}

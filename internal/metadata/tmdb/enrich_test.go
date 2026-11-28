@@ -2,8 +2,10 @@ package tmdb
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +21,8 @@ type fakeTMDB struct {
 	mu   sync.Mutex
 	hits []string
 	srv  *httptest.Server
+	// onHit, when set, runs before a request is answered
+	onHit func(path string)
 }
 
 func newFake(t *testing.T) *fakeTMDB {
@@ -26,7 +30,11 @@ func newFake(t *testing.T) *fakeTMDB {
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.hits = append(f.hits, r.URL.Path+"?"+r.URL.Query().Get("external_source"))
+		onHit := f.onHit
 		f.mu.Unlock()
+		if onHit != nil {
+			onHit(r.URL.Path)
+		}
 		p := strings.TrimPrefix(r.URL.Path, "/3")
 		switch {
 		case strings.HasSuffix(p, "/slow.jpg"):
@@ -334,5 +342,171 @@ func TestEnrichKeepsRemotePosterURL(t *testing.T) {
 	it, _ := repo.Item(ctx, id)
 	if !strings.Contains(it.MetaJSON, `"poster_url":"`+f.srv.URL+`/t/p/w185/`) {
 		t.Fatalf("meta %s", it.MetaJSON)
+	}
+}
+
+// A movie whose .nfo locks it keeps what the scan stored, whatever it lacks
+// and although the .nfo names its TMDB id; without the field it is described.
+func TestLockedMovieSurvivesScanAndEnrich(t *testing.T) {
+	f := newFake(t)
+	e, repo := setup(t, f.srv.URL)
+	ctx := context.Background()
+	movies := t.TempDir()
+	dir := filepath.Join(movies, "Clip [a1]")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nfo := filepath.Join(dir, "Clip [a1].nfo")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	text := func(lock string) string {
+		return `<movie><title>Своё название</title><plot>Своё описание</plot><genre>Домашнее</genre><tmdbid>157336</tmdbid>` +
+			lock + `</movie>`
+	}
+	write(filepath.Join(dir, "Clip [a1].mp4"), "x")
+	write(filepath.Join(dir, "poster.jpg"), "x")
+	write(nfo, text(`<lockdata>true</lockdata>`))
+	s := &library.Scanner{Repo: repo, Movies: movies}
+	scan := func() library.Item {
+		t.Helper()
+		if _, err := s.ScanVideo(ctx); err != nil {
+			t.Fatal(err)
+		}
+		items, _, err := repo.List(ctx, library.ListQuery{Kind: library.KindMovie})
+		if err != nil || len(items) != 1 {
+			t.Fatalf("movies %+v %v", items, err)
+		}
+		return items[0]
+	}
+	enrich := func() {
+		t.Helper()
+		if err := e.EnrichPending(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shown := func(it library.Item) string {
+		return fmt.Sprintf("%q %q %q %q %q %v", it.Title, it.OriginalTitle, it.Overview, it.Poster, it.Backdrop, parseMeta(it.MetaJSON)["genres"])
+	}
+	first := scan()
+	if !first.Locked() || first.Title != "Своё название" || first.Overview != "Своё описание" || !strings.HasPrefix(first.Poster, "file:") {
+		t.Fatalf("first scan: %+v", first)
+	}
+	enrich()
+	s.Rescan()
+	scan()
+	enrich()
+	it, err := repo.Item(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shown(it) != shown(first) {
+		t.Fatalf("changed:\n%s\n%s", shown(first), shown(it))
+	}
+	if len(f.hits) != 0 {
+		t.Fatalf("asked %v", f.hits)
+	}
+
+	write(nfo, text(""))
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(nfo, later, later); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	enrich()
+	if f.count("/3/movie/157336") != 1 {
+		t.Fatalf("unlocked: hits %v", f.hits)
+	}
+}
+
+// lockedUpsert stores the movie of TMDB id 157336 at /m/i.mkv with the lock
+// mark set or removed.
+func lockedUpsert(t *testing.T, repo *library.Repo, lock bool) int64 {
+	t.Helper()
+	id, err := repo.UpsertMovie(context.Background(), library.MovieInput{Title: "Interstellar", Year: 2014, TmdbID: 157336,
+		Lock: &lock, File: library.FileInput{Path: "/m/i.mkv"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestEnrichSkipsCastPhotosOfLockedMovie(t *testing.T) {
+	f := newFake(t)
+	e, repo := setup(t, f.srv.URL)
+	ctx := context.Background()
+	id := lockedUpsert(t, repo, true)
+	if err := repo.UpdateMetadata(ctx, id, func(_ library.Item, m map[string]any) library.Metadata {
+		m["cast"] = []Person{{Name: "Matthew McConaughey", Profile: "/m.jpg"}}
+		return library.Metadata{}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.hits) != 0 {
+		t.Fatalf("asked %v", f.hits)
+	}
+}
+
+// The mark appears between reading the item and saving TMDB's answer: the
+// answer, found or not, is dropped.
+func TestEnrichDropsResultOfItemLockedMeanwhile(t *testing.T) {
+	f := newFake(t)
+	e, repo := setup(t, f.srv.URL)
+	ctx := context.Background()
+	id := lockedUpsert(t, repo, false)
+	stale, err := repo.Item(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockedUpsert(t, repo, true)
+	if err := e.enrichItem(ctx, stale, parseMeta(stale.MetaJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.markMiss(ctx, stale, parseMeta(stale.MetaJSON)); err != nil {
+		t.Fatal(err)
+	}
+	it, err := repo.Item(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !it.Locked() || it.Overview != "" || it.Poster != "" || strings.Contains(it.MetaJSON, "tmdb_") {
+		t.Fatalf("%+v", it)
+	}
+	// nor are TMDB's other titles added to the search
+	if got, err := repo.SearchKinds(ctx, "Интерстеллар", []string{library.KindMovie}, 5, ""); err != nil || len(got) != 0 {
+		t.Fatalf("alias search: %v %v", got, err)
+	}
+}
+
+// A movie locked while the pass asks TMDB about it gets no cast photos
+// either: the cast it would have had was dropped with the rest.
+func TestEnrichFetchesNoPhotosOfMovieLockedDuringPass(t *testing.T) {
+	f := newFake(t)
+	e, repo := setup(t, f.srv.URL)
+	ctx := context.Background()
+	id := lockedUpsert(t, repo, false)
+	f.onHit = func(path string) {
+		if path == "/3/movie/157336" {
+			lockedUpsert(t, repo, true)
+		}
+	}
+	if err := e.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	it, err := repo.Item(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.count("/3/movie/157336") != 1 || f.count("/t/p/w185/m.jpg") != 0 {
+		t.Fatalf("hits %v", f.hits)
+	}
+	if !it.Locked() || it.Overview != "" || strings.Contains(it.MetaJSON, "cast") {
+		t.Fatalf("%+v", it)
 	}
 }

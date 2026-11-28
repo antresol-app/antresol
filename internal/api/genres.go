@@ -20,9 +20,11 @@ type GenreNamer interface {
 
 // genreNames are an item's genres in the request's language: by TMDB id
 // from TMDB's list in that language when the item has ids and the list is
-// at hand, else the stored names (i18n.Genre maps TMDB's ru/en ones).
+// at hand, else the stored names (i18n.Genre maps TMDB's ru/en ones). A
+// locked movie (library.Item.Locked) always takes the stored names.
 func (h *lib) genreNames(ctx context.Context, kind string, m itemMeta) []string {
-	if h.Genres != nil && len(m.GenreIDs) > 0 && (kind == library.KindMovie || kind == library.KindSeries) {
+	locked := kind == library.KindMovie && m.LockData
+	if h.Genres != nil && !locked && len(m.GenreIDs) > 0 && (kind == library.KindMovie || kind == library.KindSeries) {
 		list := "movie"
 		if kind == library.KindSeries {
 			list = "tv"

@@ -126,6 +126,29 @@ func TestItemDetailStoredLanguageFromMeta(t *testing.T) {
 	}
 }
 
+// A locked movie shows its stored text in every language: TMDB is not asked
+// for it, by pages, cards, the TV guide or its warmer (all go by tmdbKind).
+func TestLockedMovieKeepsStoredTextInAnyLanguage(t *testing.T) {
+	e, f, id := translatedMovie(t)
+	if _, err := e.db.Exec(`UPDATE items SET meta_json='{"lockdata":true,"cast":[{"name":"Мэттью Макконахи","character":"Купер","profile":"/m.jpg"}]}' WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	d := detailOf(t, e, id, "en")
+	if d.Title != "Интерстеллар" || d.Overview != "Космос" || len(d.Cast) != 1 || d.Cast[0].Name != "Мэттью Макконахи" {
+		t.Fatalf("page: %+v", d)
+	}
+	w := e.do("GET", "/api/items?kind=movie", "", e.admin, "Accept-Language", "en")
+	if !strings.Contains(w.Body.String(), `"title":"Интерстеллар"`) {
+		t.Fatalf("card: %s", w.Body)
+	}
+	if len(f.gets)+len(f.peeks) != 0 {
+		t.Fatalf("asked %v %v", f.gets, f.peeks)
+	}
+	if kind, ok := tmdbKind(library.Item{Kind: library.KindMovie, TmdbID: 1, MetaJSON: `{"lockdata":true}`}); ok {
+		t.Fatalf("a locked movie is a TMDB title: %q", kind)
+	}
+}
+
 // A series page shows its episodes' names and overviews in the language.
 func TestSeriesDetailEpisodesTranslated(t *testing.T) {
 	f := &fakeTranslator{}

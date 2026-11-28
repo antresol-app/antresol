@@ -47,9 +47,10 @@ func (h *lib) translationTarget(ctx context.Context, it library.Item, m itemMeta
 }
 
 // tmdbKind is TMDB's kind of a movie or series it ("movie" | "tv"); ok
-// false: not a TMDB title.
+// false: not a TMDB title, or a locked movie (library.Item.Locked), whose
+// stored text and art every language shows.
 func tmdbKind(it library.Item) (string, bool) {
-	if it.TmdbID <= 0 {
+	if it.TmdbID <= 0 || it.Locked() {
 		return "", false
 	}
 	switch it.Kind {

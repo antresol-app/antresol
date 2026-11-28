@@ -431,3 +431,29 @@ func TestAutoQuotaSharedWithClient(t *testing.T) {
 		t.Fatalf("%v", s)
 	}
 }
+
+// A locked movie is not searched for, and no attempt is remembered: removing
+// the lock makes the next run search at once.
+func TestAutoSkipsLockedMovie(t *testing.T) {
+	e := newAutoEnv(t)
+	e.langs = []string{"ru"}
+	dir, f := e.movie("Клип", 0, engAudio)
+	lock := func(on bool) {
+		t.Helper()
+		// the same size, else the file's probe is dropped
+		if _, err := e.repo.UpsertMovie(context.Background(), library.MovieInput{Title: "Клип", Lock: &on,
+			File: library.FileInput{Path: filepath.Join(dir, "Клип.mkv"), Size: 200_000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock(true)
+	e.run()
+	if s, _ := e.fake.counts(); len(s) != 0 || e.attempt(f, "ru") != "" {
+		t.Fatalf("locked: searched %v, attempt %q", s, e.attempt(f, "ru"))
+	}
+	lock(false)
+	e.run()
+	if s, _ := e.fake.counts(); len(s) != 1 {
+		t.Fatalf("unlocked: searched %v", s)
+	}
+}

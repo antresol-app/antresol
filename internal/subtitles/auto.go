@@ -39,7 +39,8 @@ const (
 // and saved next to the video (WriteSidecar). A (file, language) is tried
 // at most once in 7 days; when the daily download quota is used up nothing
 // is requested until the next midnight UTC. OpenSubtitles being
-// unreachable is not an error: the next run tries again.
+// unreachable is not an error: the next run tries again. A locked movie
+// (library.Item.Locked) is left out, with no attempt recorded.
 type Auto struct {
 	Client   *Client
 	Repo     *library.Repo
@@ -130,6 +131,16 @@ func (a *Auto) EnrichPending(ctx context.Context) error {
 				return err
 			}
 			if len(need) == 0 {
+				continue
+			}
+			it, err := a.Repo.Item(ctx, f.ItemID)
+			if errors.Is(err, library.ErrNotFound) {
+				continue // gone since the files were listed
+			}
+			if err != nil {
+				return err
+			}
+			if it.Locked() {
 				continue
 			}
 			searched, stop, err := a.process(ctx, f, need, now)
