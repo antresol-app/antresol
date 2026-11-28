@@ -187,6 +187,35 @@ func mergeMeta(ctx context.Context, x execer, id int64, ids map[string]string, g
 	return err
 }
 
+// setLock sets or removes the lock mark of item id (MovieInput.Lock),
+// writing only when that changes it.
+func setLock(ctx context.Context, x execer, id int64, lock bool) error {
+	var raw string
+	if err := x.QueryRowContext(ctx, `SELECT meta_json FROM items WHERE id=?`, id).Scan(&raw); err != nil {
+		return err
+	}
+	m := map[string]any{}
+	_ = json.Unmarshal([]byte(raw), &m)
+	v, stored := m[metaLockData]
+	switch {
+	case lock && v != true:
+		if m == nil { // "null"
+			m = map[string]any{}
+		}
+		m[metaLockData] = true
+	case !lock && stored:
+		delete(m, metaLockData)
+	default:
+		return nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	_, err = x.ExecContext(ctx, `UPDATE items SET meta_json=? WHERE id=?`, string(b), id)
+	return err
+}
+
 // findMovie locates an existing movie for m: by any known file path, then by
 // tmdb id, then by a same-titled movie living in the same folder (a
 // quality upgrade by a media manager: the file was renamed, the item must
@@ -280,6 +309,12 @@ func (r *Repo) UpsertMovie(ctx context.Context, m MovieInput) (int64, error) {
 		}
 		if err := mergeMeta(ctx, tx, id, m.ExtIDs, m.Genres...); err != nil {
 			return err
+		}
+		// in this transaction: a new locked movie is never seen without its mark
+		if m.Lock != nil {
+			if err := setLock(ctx, tx, id, *m.Lock); err != nil {
+				return err
+			}
 		}
 		out = id
 		return addTitles(ctx, tx, id, append([]string{m.Title, m.OriginalTitle}, m.AltTitles...)...)
@@ -914,9 +949,24 @@ func (r *Repo) SeriesFolder(ctx context.Context, root string, tmdbID int64) (str
 	return "", ErrNotFound
 }
 
-// SetMetadata overwrites the non-empty fields of m on item id (TMDB enrichment).
+// SetMetadata overwrites the non-empty fields of m on item id (TMDB
+// enrichment). A locked item (Item.Locked) is left as it is: ErrLocked, also
+// when the mark appeared after the caller read the item.
 func (r *Repo) SetMetadata(ctx context.Context, id int64, m Metadata) error {
-	return r.inTx(ctx, func(tx *sql.Tx) error { return setMetadata(ctx, tx, id, m) })
+	return r.inTx(ctx, func(tx *sql.Tx) error {
+		var it Item
+		err := tx.QueryRowContext(ctx, `SELECT kind, meta_json FROM items WHERE id=?`, id).Scan(&it.Kind, &it.MetaJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if it.Locked() {
+			return ErrLocked
+		}
+		return setMetadata(ctx, tx, id, m)
+	})
 }
 
 func setMetadata(ctx context.Context, tx *sql.Tx, id int64, m Metadata) error {

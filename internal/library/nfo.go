@@ -20,6 +20,7 @@ type NFO struct {
 	Season   int
 	Episode  int
 	ExtIDs   map[string]string // meta_json keys tvdb_id, imdb_id (tmdb goes to TmdbID)
+	LockData bool              // <lockdata>true</lockdata>: the local metadata is final
 }
 
 type nfoXML struct {
@@ -40,6 +41,7 @@ type nfoXML struct {
 	ID      string `xml:"id"`
 	Season  string `xml:"season"`
 	Episode string `xml:"episode"`
+	Lock    string `xml:"lockdata"`
 }
 
 var (
@@ -68,6 +70,7 @@ func ParseNFO(data []byte) (NFO, bool) {
 		TmdbID:   atoi64(x.TmdbID),
 		Season:   int(atoi64(x.Season)),
 		Episode:  int(atoi64(x.Episode)),
+		LockData: strings.EqualFold(strings.TrimSpace(x.Lock), "true"),
 	}
 	seenGenre := map[string]bool{}
 	for _, g := range x.Genre {
@@ -117,18 +120,29 @@ func ParseNFO(data []byte) (NFO, bool) {
 	if strings.EqualFold(n.Original, n.Title) {
 		n.Original = ""
 	}
-	return n, n.Title != "" || n.TmdbID != 0 || n.Episode != 0
+	return n, n.Title != "" || n.TmdbID != 0 || n.Episode != 0 || n.LockData
 }
 
 // nfoLimit is the biggest .nfo the scan reads: a real one is a few KB, and
 // the scan reads one beside every title.
 const nfoLimit = 1 << 20
 
-// readNFO reads and parses the nfo file at path; ok=false if missing/unusable.
-func readNFO(path string) (NFO, bool) {
+// loadNFO reads and parses the nfo file at path; ok is ParseNFO's. empty: the
+// file holds nothing but whitespace (an editor caught while rewriting it).
+func loadNFO(path string) (n NFO, ok bool, empty bool, err error) {
 	b, err := readSmall(path, nfoLimit)
 	if err != nil {
-		return NFO{}, false
+		return NFO{}, false, false, err
 	}
-	return ParseNFO(b)
+	if len(bytes.TrimSpace(b)) == 0 {
+		return NFO{}, false, true, nil
+	}
+	n, ok = ParseNFO(b)
+	return n, ok, false, nil
+}
+
+// readNFO reads and parses the nfo file at path; ok=false if missing/unusable.
+func readNFO(path string) (NFO, bool) {
+	n, ok, _, _ := loadNFO(path)
+	return n, ok
 }

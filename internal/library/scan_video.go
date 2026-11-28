@@ -212,9 +212,7 @@ func (s *Scanner) scanMoviesIn(ctx context.Context, dir string, st *ScanStats) e
 		for _, f := range g.files {
 			in.Files = append(in.Files, FileInput{Path: f.path, Size: f.size, Mtime: f.mtime, sig: sig})
 		}
-		if n, ok := readNFOIf(nfoPath); ok {
-			applyMovieNFO(&in, n)
-		}
+		readMovieNFO(&in, nfoPath)
 		if in.Title == "" {
 			st.Skipped += len(g.files)
 			continue
@@ -297,12 +295,22 @@ func movieTitles(g *movieGroup, root string, single bool) (title string, year in
 	return title, year, alts
 }
 
-// readNFOIf is readNFO of a path that may be "" (no .nfo).
-func readNFOIf(path string) (NFO, bool) {
+// readMovieNFO applies the movie's .nfo (path "" is none) to in: what it says
+// about the movie and whether it locks that. One that cannot be read, or is
+// empty, says nothing: the stored lock stays.
+func readMovieNFO(in *MovieInput, path string) {
 	if path == "" {
-		return NFO{}, false
+		in.Lock = new(bool)
+		return
 	}
-	return readNFO(path)
+	n, ok, empty, err := loadNFO(path)
+	if err != nil || empty {
+		return
+	}
+	in.Lock = &n.LockData
+	if ok {
+		applyMovieNFO(in, n)
+	}
 }
 
 // applyMovieNFO lets the movie's .nfo override what the names said.

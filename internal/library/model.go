@@ -107,6 +107,20 @@ type Item struct {
 	Unlisted bool `json:"unlisted,omitempty"`
 }
 
+// metaLockData is the meta_json key of the lock (Item.Locked): true, or absent.
+const metaLockData = "lockdata"
+
+// Locked reports whether the item's local metadata is final: a movie whose
+// .nfo says so. Nothing automatic then brings it outside data.
+func (it Item) Locked() bool {
+	// the substring spares lists a decode of every unlocked movie's meta_json
+	if it.Kind != KindMovie || !strings.Contains(it.MetaJSON, metaLockData) {
+		return false
+	}
+	var m map[string]any
+	return json.Unmarshal([]byte(it.MetaJSON), &m) == nil && m[metaLockData] == true
+}
+
 // File is a row of the files table.
 type File struct {
 	ID         int64  `json:"id"`
@@ -155,6 +169,10 @@ type MovieInput struct {
 	Genres        []string          // meta_json "genres" when it has none (nfo)
 	File          FileInput         // used when Files is empty
 	Files         []FileInput       // parts of one movie (cd1, cd2), in playback order
+	// Lock sets (true) or removes (false) the mark that the local metadata is
+	// final, kept as meta_json "lockdata" (Item.Locked); nil keeps the stored
+	// one.
+	Lock *bool
 }
 
 // EpisodeInput describes an episode together with its series. Series and
