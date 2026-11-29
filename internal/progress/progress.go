@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/heavy"
 )
 
 // finishedPercent is the share of the duration after which an item counts as watched.
@@ -103,6 +104,10 @@ type Store struct {
 	// watched mark for the first time, and every «watched» / «unwatched»
 	// mark. Any caller, any client.
 	OnWatchedChange func(ctx context.Context, userID, itemID int64)
+	// OnPlayed, when set, is called after a player's report (PlayedAt,
+	// ListenedAt) that is under heavy.PlayingFor old: the item is playing
+	// now. A replayed offline queue, an import and a «watched» mark are not.
+	OnPlayed func(itemID int64)
 }
 
 // finishedBefore: the item already counts as watched for the user.
@@ -232,10 +237,19 @@ const upsertSQL = `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,
 
 // upsert writes the row with the stale-write rule; rate > 0 also credits
 // the time played since the stored report (at most rate × real time).
-func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64) error {
+func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64) (err error) {
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
+	}
+	if rate > 0 && s.OnPlayed != nil && now.Sub(at) < heavy.PlayingFor {
+		// after the write (the defers below it run first), a stale one too:
+		// the player reported all the same
+		defer func() {
+			if err == nil {
+				s.OnPlayed(itemID)
+			}
+		}()
 	}
 	ts := at.UTC().Format(tsLayout)
 	// a position that newly reaches the watched mark is announced
@@ -363,6 +377,31 @@ func (s *Store) ClearedAt(ctx context.Context, userID, itemID int64) (time.Time,
 	}
 	t, err := parseTS(ts)
 	return t, err == nil, err
+}
+
+// EpisodeAfter is the episode after itemID in its series (season and
+// episode order; specials are never "after"), whoever watched what. ok is
+// false for the last one and for anything that is not an episode.
+func (s *Store) EpisodeAfter(ctx context.Context, itemID int64) (int64, bool, error) {
+	var series sql.NullInt64
+	var season, number int64
+	err := s.db.QueryRowContext(ctx, `SELECT s.parent_id, COALESCE(e.season_no,0), COALESCE(e.episode_no,0)
+		FROM items e JOIN items s ON s.id=e.parent_id WHERE e.id=? AND e.kind='episode'`, itemID).Scan(&series, &season, &number)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !series.Valid) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	var next int64
+	err = s.db.QueryRowContext(ctx, `SELECT e.id FROM items e JOIN items s ON s.id=e.parent_id
+		WHERE s.parent_id=? AND e.kind='episode' AND e.missing_since IS NULL AND COALESCE(e.season_no,0)>0
+		  AND (COALESCE(e.season_no,0) > ? OR (COALESCE(e.season_no,0)=? AND COALESCE(e.episode_no,0) > ?))
+		ORDER BY e.season_no, e.episode_no, e.id LIMIT 1`, series.Int64, season, season, number).Scan(&next)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, nil
+	}
+	return next, err == nil, err
 }
 
 type episode struct {

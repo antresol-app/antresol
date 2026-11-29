@@ -10,6 +10,13 @@ import (
 	"slices"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/schedule"
+)
+
+// Window and Schedule say when the worker may encode.
+type (
+	Window   = schedule.Window
+	Schedule = schedule.Schedule
 )
 
 // settingsKey is the settings row that holds Settings.
@@ -119,7 +126,7 @@ func (s Settings) Validate() error {
 	if s.FreeFloorPct < 1 || s.FreeFloorPct > 90 {
 		return fmt.Errorf("freeFloorPct %d is outside 1..90", s.FreeFloorPct)
 	}
-	return s.Schedule.validate()
+	return s.Schedule.Validate()
 }
 
 // Load reads the settings; Defaults when none were saved. A stored row that

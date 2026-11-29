@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sync"
 	"time"
 )
 
@@ -23,8 +24,21 @@ func RunYielding(cmd *exec.Cmd, busy func() bool, every time.Duration) error {
 
 // RunYieldingLimit is RunYielding that kills cmd once it has RUN (not been
 // held stopped) longer than limit (0: no limit): a long playback that
-// keeps it stopped does not count.
+// keeps it stopped does not count. A cmd made with exec.CommandContext is
+// resumed before its Cancel runs and not stopped again after it: a stopped
+// process handles no signal.
 func RunYieldingLimit(cmd *exec.Cmd, busy func() bool, every, limit time.Duration) error {
+	var mu sync.Mutex // guards cancelled, and the stop and go against Cancel
+	cancelled := false
+	if cancel := cmd.Cancel; cancel != nil {
+		cmd.Cancel = func() error {
+			mu.Lock()
+			defer mu.Unlock()
+			cancelled = true
+			ResumeProcess(cmd.Process)
+			return cancel()
+		}
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -55,12 +69,16 @@ func RunYieldingLimit(cmd *exec.Cmd, busy func() bool, every, limit time.Duratio
 				continue
 			}
 			if b := busy(); b != paused {
-				if b {
-					PauseProcess(cmd.Process)
-				} else {
-					ResumeProcess(cmd.Process)
+				mu.Lock()
+				if !cancelled {
+					if b {
+						PauseProcess(cmd.Process)
+					} else {
+						ResumeProcess(cmd.Process)
+					}
+					paused = b
 				}
-				paused = b
+				mu.Unlock()
 			}
 		}
 	}

@@ -1,4 +1,6 @@
-package optimize
+// Package schedule is a weekly set of time windows in which background work
+// may run, in the server process's local time.
+package schedule
 
 import (
 	"fmt"
@@ -6,8 +8,8 @@ import (
 	"time"
 )
 
-// Window is a time of day, on the given weekdays, in which the worker may
-// encode. Days are the weekdays it starts on (0 is Sunday); To at or before
+// Window is a time of day, on the given weekdays, in which the work may
+// run. Days are the weekdays it starts on (0 is Sunday); To at or before
 // From makes it run overnight into the next day.
 type Window struct {
 	Days []int  `json:"days"`
@@ -15,7 +17,7 @@ type Window struct {
 	To   string `json:"to"`   // "HH:MM"
 }
 
-// Schedule says when the worker may encode. Times are the server process's
+// Schedule says when the work may run. Times are the server process's
 // local time.
 type Schedule struct {
 	Mode    string   `json:"mode"` // now|windows
@@ -26,7 +28,9 @@ type Schedule struct {
 // a week of windows that cover every hour has no end worth naming.
 const maxChain = 14
 
-func (s Schedule) validate() error {
+// Validate checks the mode and, in mode windows, that there is at least one
+// window and each is well formed.
+func (s Schedule) Validate() error {
 	if s.Mode != "now" && s.Mode != "windows" {
 		return fmt.Errorf("schedule: mode %q is not now or windows", s.Mode)
 	}
@@ -112,8 +116,8 @@ func (s Schedule) end(t time.Time) time.Time {
 	return end
 }
 
-// Open reports whether the worker may encode at t. t is taken in the
-// server's local time.
+// Open reports whether the work may run at t. t is taken in the server's
+// local time.
 func (s Schedule) Open(t time.Time) bool {
 	if s.Mode != "windows" {
 		return true
@@ -124,7 +128,7 @@ func (s Schedule) Open(t time.Time) bool {
 // Closes returns when the open stretch that contains t ends; zero in mode
 // now (it never ends) and when t is outside every window. Windows that
 // follow each other without a gap (22:00-00:00, then 00:00-06:00) are one
-// stretch: stopping at midnight only to start again would waste the encode.
+// stretch: stopping at midnight only to start again would waste the work.
 func (s Schedule) Closes(t time.Time) time.Time {
 	if s.Mode != "windows" {
 		return time.Time{}
@@ -162,4 +166,30 @@ func (s Schedule) Longest() time.Duration {
 		}
 	}
 	return longest
+}
+
+// NextOpen returns when the next open stretch after t starts (inside one:
+// the stretch after it closes); zero in mode now and when the windows cover
+// the whole week. A window that runs on from another starts no stretch.
+func (s Schedule) NextOpen(t time.Time) time.Time {
+	if s.Mode != "windows" {
+		return time.Time{}
+	}
+	t = t.In(time.Local)
+	var next time.Time
+	for _, w := range s.Windows {
+		from, _ := minutes(w.From)
+		// the same weekday a week on is the farthest a start can be
+		for ahead := 0; ahead <= 7; ahead++ {
+			day := t.AddDate(0, 0, ahead)
+			if !slices.Contains(w.Days, int(day.Weekday())) {
+				continue
+			}
+			start := at(day, from)
+			if start.After(t) && (next.IsZero() || start.Before(next)) && !s.Open(start.Add(-time.Nanosecond)) {
+				next = start
+			}
+		}
+	}
+	return next
 }

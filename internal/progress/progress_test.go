@@ -515,3 +515,71 @@ func TestOnWatchedChange(t *testing.T) {
 		t.Fatalf("heard %v", heard)
 	}
 }
+
+// Only a player's report of the last two minutes says a title is playing: not
+// an offline queue replayed later, an import or a «watched» mark.
+func TestOnPlayedOnlyForLiveReports(t *testing.T) {
+	e := newEnv(t)
+	u, m := e.user("a"), e.movie("Film")
+	var played []int64
+	e.s.OnPlayed = func(id int64) { played = append(played, id) }
+	check := func(what string, want int) {
+		t.Helper()
+		if len(played) != want {
+			t.Fatalf("%s: OnPlayed called %d times, want %d", what, len(played), want)
+		}
+	}
+	e.must(e.s.PlayedAt(ctx, u, m, 1_000, 100_000, time.Time{}))
+	check("a report now", 1)
+	if played[0] != m {
+		t.Fatalf("item %d, want %d", played[0], m)
+	}
+	e.must(e.s.PlayedAt(ctx, u, m, 2_000, 100_000, e.clock.Add(-110*time.Second)))
+	check("under two minutes old, and older than the stored one", 2)
+	e.must(e.s.ListenedAt(ctx, u, m, 3_000, 100_000, e.clock))
+	check("a listener's report", 3)
+	e.must(e.s.PlayedAt(ctx, u, m, 4_000, 100_000, e.clock.Add(-time.Hour)))
+	e.must(e.s.ListenedAt(ctx, u, m, 4_000, 100_000, e.clock.Add(-3*time.Minute)))
+	check("an offline replay", 3)
+	e.must(e.s.Save(ctx, u, m, 5_000, 100_000))
+	e.must(e.s.SaveAt(ctx, u, m, 6_000, 100_000, e.clock))
+	e.must(e.s.SaveListenAt(ctx, u, m, 7_000, 100_000, e.clock))
+	e.must(e.s.SaveLocator(ctx, u, m, "page:3", 0.1, time.Time{}))
+	check("imports and reading", 3)
+	e.must(e.s.MarkWatched(ctx, u, m, true))
+	e.must(e.s.MarkWatched(ctx, u, m, false))
+	check("a watched mark", 3)
+	if err := e.s.PlayedAt(ctx, u, m+1000, 1_000, 100_000, time.Time{}); err == nil {
+		t.Fatal("saved progress of no item")
+	}
+	check("a report that failed", 3)
+}
+
+func TestEpisodeAfter(t *testing.T) {
+	e := newEnv(t)
+	special := e.ep("Show", 0, 1)
+	b := e.ep("Show", 1, 2)
+	a := e.ep("Show", 1, 1)
+	gone := e.ep("Show", 1, 3)
+	c := e.ep("Show", 2, 1)
+	e.ep("Other", 1, 3)
+	if _, err := e.s.db.ExecContext(ctx, `UPDATE items SET missing_since='2026-01-01T00:00:00Z' WHERE id=?`, gone); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		what     string
+		from, to int64
+	}{
+		{"the next of its season", a, b},
+		{"over a missing one into the next season", b, c},
+		{"the last one", c, 0},
+		{"from a special to the first regular", special, a},
+		{"a film", e.movie("Film"), 0},
+		{"no item", 9999, 0},
+	} {
+		next, ok, err := e.s.EpisodeAfter(ctx, tc.from)
+		if err != nil || ok != (tc.to != 0) || next != tc.to {
+			t.Errorf("%s: EpisodeAfter(%d) = %d %v %v, want %d", tc.what, tc.from, next, ok, err, tc.to)
+		}
+	}
+}
