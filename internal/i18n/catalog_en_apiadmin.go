@@ -105,5 +105,9 @@ func init() {
 		"Слишком много отдельных историй": "Too many separate histories",
 		"Укажите название":                "Enter a name",
 		"Это устройство":                  "This device",
+
+		// media optimizer
+		"Неизвестное состояние задачи": "Unknown job state",
+		"Задача не найдена":            "Job not found",
 	})
 }
