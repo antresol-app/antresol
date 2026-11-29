@@ -12,12 +12,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -41,6 +43,10 @@ const (
 	cmdRunLimit   = 10 * time.Minute
 	chaptersLimit = time.Minute
 	yieldEvery    = 250 * time.Millisecond
+	// rebid: a read that waits for its turn starts the pass again this often
+	rebid = 10 * time.Minute
+	// holdEvery: how often a held read looks whether it may go on
+	holdEvery = 500 * time.Millisecond
 	// probeRetry: how soon a pass comes back for files still unprobed
 	probeRetry = 2 * time.Minute
 	// wantEvery: a play asks for a file never looked at at most this often
@@ -51,16 +57,18 @@ const (
 )
 
 // Worker finds the segments of the library's films and episodes in the
-// background, one season (or film) at a time: chapters, then the online
-// databases, then the analysis for what they leave unknown. Only files on
-// disk are read. The analysis runs only in full passes (after a scan, the
-// first one, every Idle), waits until playback has been quiet for
-// PlaybackIdle (Busy) and holds its ffmpeg stopped whenever playback starts
-// again. A play of a file never looked at asks only for the cheap steps
-// (chapters, online). What is done is stored with versions, failures with
-// a retry time (segment_status), so a pass redoes only what is due.
-// Fingerprints are cached on disk (CacheDir): a season re-analysed for a
-// new episode fingerprints only that episode.
+// background, one season (or film) at a time. A pass does the cheap steps
+// first for everything due (chapters, then the online databases), then, in
+// full passes only (after a scan, the first one, every Idle), the analysis
+// for what those leave unknown, the season or film with the best file due
+// first. Chapters wait until playback has been quiet for PlaybackIdle
+// (Busy); each ffmpeg read of the analysis has its own turn of the queue
+// (Queue), and its ffmpeg is held stopped while the turn says so. Only files
+// on disk are read. A play of a file never looked at asks only for the cheap
+// steps. What is done is stored with versions, failures with a retry time
+// (segment_status), so a pass redoes only what is due. Fingerprints are
+// cached on disk (CacheDir): a season re-analysed for a new episode
+// fingerprints only that episode, and a cached read takes no turn.
 type Worker struct {
 	Store  Store
 	FFmpeg string
@@ -69,10 +77,14 @@ type Worker struct {
 	// Online is nil (or has no URLs) when the databases are not asked.
 	Online *Online
 	// Busy: something plays (an HLS session, a stream read or a progress
-	// save in the last PlaybackIdle); nil never.
+	// save in the last PlaybackIdle); nil never. The chapter reads wait for
+	// it, and a worker without a Queue.
 	Busy func() bool
-	Log  *slog.Logger
-	Now  func() time.Time
+	// Queue gives each read of the analysis its turn (nil: heavy.Free(Busy),
+	// no queue).
+	Queue heavy.Gate
+	Log   *slog.Logger
+	Now   func() time.Time
 	// Idle: how often a pass runs unprompted (6 h when 0).
 	Idle time.Duration
 	// CacheDir keeps the fingerprints ("" none).
@@ -130,6 +142,13 @@ func (w *Worker) log() *slog.Logger {
 }
 
 func (w *Worker) busy() bool { return w.Busy != nil && w.Busy() }
+
+func (w *Worker) queue() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
 
 func signal(c chan struct{}) {
 	select {
@@ -261,10 +280,10 @@ func (w *Worker) ffprobe() string {
 	return "ffprobe"
 }
 
-// run holds ffmpeg stopped while playback is on and kills it after
-// cmdRunLimit of running time.
-func (w *Worker) run(cmd *exec.Cmd) error {
-	return media.RunYieldingLimit(cmd, w.busy, yieldEvery, cmdRunLimit)
+// runner runs an analysis' ffmpeg in its turn: held stopped while the turn
+// says so, killed after cmdRunLimit of running time.
+func runner(turn heavy.Turn) media.Runner {
+	return func(cmd *exec.Cmd) error { return heavy.Run(turn, cmd, yieldEvery, cmdRunLimit) }
 }
 
 func (w *Worker) chapters(ctx context.Context, path string) ([]media.Chapter, error) {
@@ -276,20 +295,20 @@ func (w *Worker) chapters(ctx context.Context, path string) ([]media.Chapter, er
 	return media.Chapters(ctx, w.ffprobe(), path)
 }
 
-func (w *Worker) fingerprint(ctx context.Context, path string, idx int, from, dur float64) ([]uint32, error) {
+func (w *Worker) fingerprint(turn heavy.Turn, path string, idx int, from, dur float64) ([]uint32, error) {
 	if w.Fingerprint != nil {
-		return w.Fingerprint(ctx, path, idx, from, dur)
+		return w.Fingerprint(turn.Context(), path, idx, from, dur)
 	}
-	return media.Fingerprint(ctx, w.ffmpeg(), path, idx, from, dur, w.run)
+	return media.Fingerprint(turn.Context(), w.ffmpeg(), path, idx, from, dur, runner(turn))
 }
 
-func (w *Worker) black(ctx context.Context, path string, from, dur, minSec float64, keyOnly bool) ([]Span, error) {
+func (w *Worker) black(turn heavy.Turn, path string, from, dur, minSec float64, keyOnly bool) ([]Span, error) {
 	var runs []media.BlackRun
 	var err error
 	if w.Black != nil {
-		runs, err = w.Black(ctx, path, from, dur, minSec, keyOnly)
+		runs, err = w.Black(turn.Context(), path, from, dur, minSec, keyOnly)
 	} else {
-		runs, err = media.BlackRuns(ctx, w.ffmpeg(), path, from, dur, minSec, keyOnly, w.run)
+		runs, err = media.BlackRuns(turn.Context(), w.ffmpeg(), path, from, dur, minSec, keyOnly, runner(turn))
 	}
 	out := make([]Span, len(runs))
 	for i, r := range runs {
@@ -309,17 +328,91 @@ func (w *Worker) idle(ctx context.Context) error {
 			return ctx.Err()
 		case <-w.light:
 			t.Stop()
-			if !w.inLight {
-				w.inLight = true
-				if err := w.pass(ctx, false); err != nil && ctx.Err() == nil {
-					w.log().Warn("segments: light pass", "err", err)
-				}
-				w.inLight = false
-			}
+			w.lightPass(ctx)
 		case <-t.C:
 		}
 	}
 	return ctx.Err()
+}
+
+// lightPass serves a play's request in the middle of a full pass' wait.
+func (w *Worker) lightPass(ctx context.Context) {
+	if w.inLight {
+		return
+	}
+	w.inLight = true
+	defer func() { w.inLight = false }()
+	if err := w.pass(ctx, false); err != nil && ctx.Err() == nil {
+		w.log().Warn("segments: light pass", "err", err)
+	}
+}
+
+// serveLight runs the light pass if a play asked for one.
+func (w *Worker) serveLight(ctx context.Context) {
+	select {
+	case <-w.light:
+		w.lightPass(ctx)
+	default:
+	}
+}
+
+// changed is a waiting read's heavy.Job.Changed: a play's request gets its
+// light pass meanwhile; new files (Kick), and every rebid, start the pass
+// again.
+func (w *Worker) changed(ctx context.Context) func() bool {
+	again := heavy.Changed(w.kick, rebid)
+	return func() bool {
+		w.serveLight(ctx)
+		return again()
+	}
+}
+
+// read makes one ffmpeg read of f in a turn of the queue; a read set aside is
+// bid again. heavy.ErrAgain: the work changed while it waited (new files came,
+// or this one went), nothing was read.
+func (w *Worker) read(ctx context.Context, f file, do func(heavy.Turn) error) error {
+	for {
+		w.serveLight(ctx)
+		job := f.bid
+		job.Item = f.Item
+		job.Changed = w.changed(ctx)
+		turn, err := w.queue().Acquire(ctx, job)
+		if err != nil {
+			return err
+		}
+		if err = w.hold(ctx, turn); err == nil {
+			// the wait may have lasted all night: a file gone meanwhile (an
+			// unmounted drive) is left for later, not noted as unreadable
+			if _, gone := os.Stat(f.Path); gone != nil {
+				err = heavy.ErrAgain
+			} else {
+				err = do(turn)
+			}
+		}
+		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+		turn.Release()
+		if err == nil || !setAside || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+// hold waits while the turn is held; a play's request meanwhile gets its light
+// pass.
+func (w *Worker) hold(ctx context.Context, turn heavy.Turn) error {
+	for turn.Hold() {
+		t := time.NewTimer(holdEvery)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-w.light:
+			t.Stop()
+			w.lightPass(ctx)
+		case <-t.C:
+		}
+	}
+	return turn.Wait(ctx)
 }
 
 // retryAfter is when a step that failed n times in a row is due again.
@@ -363,11 +456,44 @@ func (w *Worker) dueOf(f file, chromaprint bool) due {
 }
 
 // Pass works through every season and film with something due (a full
-// pass: the analysis too), those of files just played first, then the newest.
+// pass: the analysis too), the cheap steps of those of files just played
+// first, then of the newest.
 func (w *Worker) Pass(ctx context.Context) error { return w.pass(ctx, true) }
 
+// pass is a light pass (the cheap steps of what a play asked for) or a full
+// one, which starts again from the top whenever the work changed during a wait
+// of its analysis.
 func (w *Worker) pass(ctx context.Context, full bool) error {
 	w.init()
+	if !full {
+		return w.round(ctx, false)
+	}
+	defer w.queue().Pass(heavy.Segments)()
+	defer func() {
+		if w.Progress.Snapshot().Running {
+			w.Progress.End(w.now())
+		}
+	}()
+	for {
+		if err := w.round(ctx, true); !errors.Is(err, heavy.ErrAgain) {
+			return err
+		}
+	}
+}
+
+// toAnalyse is a season or film whose analysis is to run.
+type toAnalyse struct {
+	all     []file    // its files, for Changed
+	present []file    // those on disk
+	bid     heavy.Job // what its reads ask the queue
+	pending int       // its files with something due, for Progress
+}
+
+// round walks once over what is due: the cheap steps of every season and film,
+// then, in a full pass, the analysis of those that need it in the queue's
+// order. heavy.ErrAgain: new files came or the work changed during a wait, and
+// the list is to be read again.
+func (w *Worker) round(ctx context.Context, full bool) error {
 	files, err := w.Store.files(ctx)
 	if err != nil {
 		return err
@@ -400,15 +526,16 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 		}
 	}
 	w.mu.Unlock()
-	if full {
-		pending := 0
-		for _, f := range files {
+	pending := func(fs []file) (n int) {
+		for _, f := range fs {
 			if d := dues[f.ID]; d.cheap() || d.analysis {
-				pending++
+				n++
 			}
 		}
-		w.Progress.Begin(len(files)-pending, len(files))
-		defer func() { w.Progress.End(w.now()) }()
+		return n
+	}
+	if full {
+		w.Progress.Begin(len(files)-pending(files), len(files))
 	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].wanted != list[j].wanted {
@@ -416,43 +543,111 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 		}
 		return list[i].newest > list[j].newest
 	})
+	q := w.queue()
+	var waiting []toAnalyse
 	for _, t := range list {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		before := w.picks(ctx, units[t.key])
-		err := w.unit(ctx, units[t.key], dues, full)
-		if w.Changed != nil {
-			// what got stored before a failure counts too
-			if ids := w.changedSince(context.WithoutCancel(ctx), units[t.key], before); len(ids) > 0 {
-				w.Changed(ids)
-			}
+		var err error
+		fs := units[t.key]
+		var present []file
+		run := func() (err error) {
+			present, err = w.cheap(ctx, fs, dues, full)
+			return err
+		}
+		// a unit that only waits for its analysis changes nothing here (a pass
+		// that waits for its turn comes by again and again)
+		if slices.ContainsFunc(fs, func(f file) bool { return dues[f.ID].cheap() }) {
+			err = w.step(ctx, fs, run)
+		} else {
+			err = run()
 		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			w.log().Warn("segments: unit", "show", units[t.key][0].Show, "err", err)
+			w.log().Warn("segments: unit", "show", fs[0].Show, "err", err)
 		}
 		w.mu.Lock()
-		for _, f := range units[t.key] {
+		for _, f := range fs {
 			delete(w.want, f.ID)
 		}
 		w.mu.Unlock()
-		if full {
-			n := 0
-			for _, f := range units[t.key] {
-				if d := dues[f.ID]; d.cheap() || d.analysis {
-					n++
-				}
-			}
-			w.Progress.Add(n)
+		if !full {
+			continue
+		}
+		// counted now, unless its analysis is still to come
+		if bid, ok := w.bidFor(q, present, dues); ok && err == nil {
+			waiting = append(waiting, toAnalyse{all: fs, present: present, bid: bid, pending: pending(fs)})
+		} else {
+			w.Progress.Add(pending(fs))
 		}
 	}
-	if full {
-		w.pruneCache(files)
+	if !full {
+		return nil
 	}
+	sort.SliceStable(waiting, func(i, j int) bool { return heavy.Before(q, waiting[i].bid, waiting[j].bid) })
+	for i, s := range waiting {
+		if i > 0 {
+			select {
+			case <-w.kick: // new files go in their place, not after the old ones
+				return heavy.ErrAgain
+			default:
+			}
+		}
+		for k := range s.present {
+			s.present[k].bid = s.bid
+		}
+		err := w.step(ctx, s.all, func() error { return w.analyseAll(ctx, s.present) })
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, heavy.ErrAgain) {
+			return err
+		}
+		if err != nil {
+			w.log().Warn("segments: unit", "show", s.all[0].Show, "err", err)
+		}
+		w.Progress.Add(s.pending)
+	}
+	w.pruneCache(files)
 	return nil
+}
+
+// bidFor is what the analysis of a season asks the queue: the facts of its
+// best file due (false: none is due), so that a new episode takes the reads of
+// its whole season along.
+func (w *Worker) bidFor(q heavy.Gate, present []file, dues map[int64]due) (best heavy.Job, found bool) {
+	now := w.now()
+	w.mu.Lock()
+	var jobs []heavy.Job
+	for _, f := range present {
+		if dues[f.ID].analysis {
+			jobs = append(jobs, heavy.Job{Task: heavy.Segments, Item: f.Item, Added: f.Added, Asked: heavy.Recent(w.asked[f.ID], now)})
+		}
+	}
+	w.mu.Unlock()
+	for _, j := range jobs {
+		if !found || heavy.Before(q, j, best) {
+			best, found = j, true
+		}
+	}
+	return best, found
+}
+
+// step runs one phase of a season or film and tells Changed of the files
+// whose segments for the player it changed.
+func (w *Worker) step(ctx context.Context, fs []file, run func() error) error {
+	before := w.picks(ctx, fs)
+	err := run()
+	if w.Changed != nil {
+		// what got stored before a failure counts too
+		if ids := w.changedSince(context.WithoutCancel(ctx), fs, before); len(ids) > 0 {
+			w.Changed(ids)
+		}
+	}
+	return err
 }
 
 // picks are what the player gets of each of fs now (nil without Changed).
@@ -484,11 +679,10 @@ func (w *Worker) changedSince(ctx context.Context, fs []file, before map[int64]s
 	return out
 }
 
-// unit does what is due for one season or film; the analysis only in a
-// full pass.
-func (w *Worker) unit(ctx context.Context, fs []file, dues map[int64]due, full bool) error {
+// cheap does what is due of the steps that read next to nothing for one season
+// or film, its chapters and the online lookups, and returns its files on disk.
+func (w *Worker) cheap(ctx context.Context, fs []file, dues map[int64]due, full bool) ([]file, error) {
 	var present []file
-	analysis := false
 	for _, f := range fs {
 		if _, err := os.Stat(f.Path); err != nil {
 			continue // not on disk (an unmounted drive): left for later
@@ -496,7 +690,7 @@ func (w *Worker) unit(ctx context.Context, fs []file, dues map[int64]due, full b
 		d := dues[f.ID]
 		if d.changed {
 			if err := w.Store.forget(ctx, f.ID); err != nil {
-				return err
+				return nil, err
 			}
 			f.St, f.HasStatus = status{}, false
 		}
@@ -506,33 +700,37 @@ func (w *Worker) unit(ctx context.Context, fs []file, dues map[int64]due, full b
 		if d.chapters && (full || !w.busy()) {
 			if full {
 				if err := w.idle(ctx); err != nil {
-					return err
+					return nil, err
 				}
 			}
 			if err := w.chaptersStep(ctx, &f); err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if d.online && !w.now().Before(w.resumeAt) {
 			if err := w.online(ctx, &f); err != nil {
 				if ctx.Err() != nil {
-					return ctx.Err()
+					return nil, ctx.Err()
 				}
 				w.onlineFailed(&f, err)
 			}
 		}
-		f.HasStatus = true
-		if err := w.Store.saveStatus(ctx, f.ID, f.St); err != nil {
-			return err
+		if d.cheap() {
+			f.HasStatus = true
+			if err := w.Store.saveStatus(ctx, f.ID, f.St); err != nil {
+				return nil, err
+			}
 		}
-		analysis = analysis || d.analysis
 		present = append(present, f)
 	}
 	// a pending or failed lookup does not hold the analysis: a database
 	// answer found later wins by priority
-	if !full || !analysis || len(present) == 0 {
-		return nil
-	}
+	return present, nil
+}
+
+// analyseAll analyses a season or film (its files on disk) and records how it
+// went for each of them.
+func (w *Worker) analyseAll(ctx context.Context, present []file) error {
 	failed, err := w.analyse(ctx, present)
 	if err != nil {
 		return err
@@ -544,7 +742,7 @@ func (w *Worker) unit(ctx context.Context, fs []file, dues map[int64]due, full b
 		} else {
 			f.St.AnalysisV, f.St.AnalysisFails, f.St.AnalysisRetry = AnalysisVersion, 0, 0
 		}
-		if err := w.Store.saveStatus(ctx, f.ID, f.St); err != nil {
+		if err := w.Store.saveAnalysis(ctx, f.ID, f.St); err != nil {
 			return err
 		}
 	}
@@ -725,12 +923,12 @@ func (w *Worker) analyse(ctx context.Context, fs []file) (failed map[int64]bool,
 			if !covered(segs, true) {
 				dur := float64(f.DurationMs) / 1000
 				tail := TailSec(dur, true)
-				if err := w.idle(ctx); err != nil {
-					return nil, err
-				}
 				bl, err := w.cachedBlack(ctx, f, dur-tail, tail)
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
+				}
+				if errors.Is(err, heavy.ErrAgain) {
+					return nil, err
 				}
 				if err != nil {
 					w.log().Warn("segments: black frames", "file", f.Path, "err", err)
@@ -767,6 +965,9 @@ func (w *Worker) analyse(ctx context.Context, fs []file) (failed map[int64]bool,
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if errors.Is(err, heavy.ErrAgain) {
+				return nil, err
+			}
 			if err != nil {
 				w.log().Warn("segments: fingerprint", "file", f.Path, "err", err)
 				failed[f.ID] = true
@@ -788,12 +989,13 @@ func (w *Worker) analyse(ctx context.Context, fs []file) (failed map[int64]bool,
 		if s, ok := intros[f.ID]; ok {
 			segs = append(segs, Segment{Kind: Intro, Source: SourceAnalysis, StartMs: ms(s.Start), EndMs: ms(s.End)})
 			if end, ok := stings[f.ID]; ok {
-				if r, ok := w.recap(ctx, eps, f, end, s, intoTitles); ok {
+				r, ok, err := w.recap(ctx, eps, f, end, s, intoTitles)
+				if err != nil {
+					return nil, err
+				}
+				if ok {
 					segs = append(segs, Segment{Kind: Recap, Source: SourceAnalysis, StartMs: ms(r.Start), EndMs: ms(r.End)})
 					nRecap++
-				}
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
 				}
 			}
 		}
@@ -822,6 +1024,9 @@ func (w *Worker) recapsOnly(ctx context.Context, fs []file, known map[int64][]Se
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, heavy.ErrAgain) {
+			return nil, err
+		}
 		if err != nil {
 			w.log().Warn("segments: fingerprint", "file", f.Path, "err", err)
 			failed[f.ID] = true
@@ -843,12 +1048,13 @@ func (w *Worker) recapsOnly(ctx context.Context, fs []file, known map[int64][]Se
 		}
 		var segs []Segment
 		if end, ok := stings[f.ID]; ok {
-			if r, ok := w.recap(ctx, eps, f, end, intros[f.ID], intoTitles); ok {
+			r, ok, err := w.recap(ctx, eps, f, end, intros[f.ID], intoTitles)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
 				segs = append(segs, Segment{Kind: Recap, Source: SourceAnalysis, StartMs: ms(r.Start), EndMs: ms(r.End)})
 				n++
-			}
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
 			}
 		}
 		if err := w.Store.replace(ctx, f.ID, SourceAnalysis, segs); err != nil {
@@ -909,6 +1115,9 @@ func (w *Worker) episode(ctx context.Context, f file) (Episode, error) {
 		if ctx.Err() != nil {
 			return e, ctx.Err()
 		}
+		if errors.Is(err, heavy.ErrAgain) {
+			return e, err
+		}
 		w.log().Warn("segments: black frames", "file", f.Path, "err", err)
 		e.Black = nil // the credits then come from the audio alone
 	}
@@ -949,29 +1158,36 @@ func firstOf(eps []Episode, f int64) bool {
 // (intoTitles) the recap ends at the intro instead, without that audio
 // check (the heads and tails it compares miss clips from mid-episode),
 // except in the season's first episode, where a cold open is likeliest.
-func (w *Worker) recap(ctx context.Context, eps []Episode, f file, stingEnd float64, intro Span, intoTitles bool) (Span, bool) {
+// An error only when the read did not happen: ctx ended, or heavy.ErrAgain.
+func (w *Worker) recap(ctx context.Context, eps []Episode, f file, stingEnd float64, intro Span, intoTitles bool) (Span, bool, error) {
 	lent := intoTitles && !firstOf(eps, f.ID)
 	if intro.Start-stingEnd < recapBlackSec || (!lent && !EarlierClip(eps, f.ID, stingEnd, intro.Start)) {
-		return Span{}, false
+		return Span{}, false, nil
 	}
-	if err := w.idle(ctx); err != nil {
-		return Span{}, false
+	var bl []Span
+	err := w.read(ctx, f, func(turn heavy.Turn) (err error) {
+		bl, err = w.black(turn, f.Path, stingEnd, intro.Start-stingEnd+1, recapBlackSec, false)
+		return err
+	})
+	if ctx.Err() != nil {
+		return Span{}, false, ctx.Err()
 	}
-	bl, err := w.black(ctx, f.Path, stingEnd, intro.Start-stingEnd+1, recapBlackSec, false)
+	if errors.Is(err, heavy.ErrAgain) {
+		return Span{}, false, err
+	}
 	if err != nil {
-		if ctx.Err() == nil {
-			w.log().Warn("segments: recap black frames", "file", f.Path, "err", err)
-		}
-		return Span{}, false
+		w.log().Warn("segments: recap black frames", "file", f.Path, "err", err)
+		return Span{}, false, nil
 	}
 	if lent {
-		return RecapIntoTitles(stingEnd, intro, bl)
+		r, ok := RecapIntoTitles(stingEnd, intro, bl)
+		return r, ok, nil
 	}
 	r, ok := RecapAfter(stingEnd, intro, bl)
 	if !ok || !EarlierClip(eps, f.ID, stingEnd, r.End) {
-		return Span{}, false
+		return Span{}, false, nil
 	}
-	return r, true
+	return r, true, nil
 }
 
 // ---------- the fingerprint cache ----------
@@ -1015,11 +1231,11 @@ func (w *Worker) cachedFingerprint(ctx context.Context, f file, part string, idx
 			return out, nil
 		}
 	}
-	if err := w.idle(ctx); err != nil {
-		return nil, err
-	}
-	fp, err := w.fingerprint(ctx, f.Path, idx, from, dur)
-	if err != nil {
+	var fp []uint32
+	if err := w.read(ctx, f, func(turn heavy.Turn) (err error) {
+		fp, err = w.fingerprint(turn, f.Path, idx, from, dur)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if p != "" {
@@ -1042,11 +1258,11 @@ func (w *Worker) cachedBlack(ctx context.Context, f file, from, dur float64) ([]
 			}
 		}
 	}
-	if err := w.idle(ctx); err != nil {
-		return nil, err
-	}
-	bl, err := w.black(ctx, f.Path, from, dur, 1, true)
-	if err != nil {
+	var bl []Span
+	if err := w.read(ctx, f, func(turn heavy.Turn) (err error) {
+		bl, err = w.black(turn, f.Path, from, dur, 1, true)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	if p != "" {

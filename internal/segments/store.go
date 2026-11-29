@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/heavy"
 )
 
 // Store keeps segments, what was looked at per file, and the online
@@ -73,6 +75,15 @@ func (s Store) saveStatus(ctx context.Context, fileID int64, st status) error {
 	return err
 }
 
+// saveAnalysis records how the analysis of a file went, if what is known of
+// the file is still of the content analysed (its size and mtime): the analysis
+// may end long after the file's other steps, which keep their own record.
+func (s Store) saveAnalysis(ctx context.Context, fileID int64, st status) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE segment_status SET analysis_v=?, analysis_fails=?, analysis_retry=?
+		WHERE file_id=? AND size=? AND mtime=?`, st.AnalysisV, st.AnalysisFails, st.AnalysisRetry, fileID, st.Size, st.Mtime)
+	return err
+}
+
 // forget drops everything known of a file (it was replaced on disk).
 func (s Store) forget(ctx context.Context, fileID int64) error {
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM file_segments WHERE file_id=?`, fileID); err != nil {
@@ -132,8 +143,10 @@ type file struct {
 	Show        string // the series' (or film's) title, for the log
 	TmdbID      int64  // the series' (or film's)
 	IMDb        string
+	Added       time.Time // when the file came into the library
 	St          status
 	HasStatus   bool
+	bid         heavy.Job // what a read of the file asks the queue (the analysis sets it)
 }
 
 // unit is the key the queue works by: a season, or one film.
@@ -158,7 +171,8 @@ func (s Store) files(ctx context.Context) ([]file, error) {
 		  st.file_id IS NOT NULL, COALESCE(st.size,0), COALESCE(st.mtime,0), COALESCE(st.chapters_v,0),
 		  COALESCE(st.online_key,''), COALESCE(st.online_at,0), COALESCE(st.analysis_v,0),
 		  COALESCE(st.chapters_fails,0), COALESCE(st.chapters_retry,0), COALESCE(st.online_fails,0),
-		  COALESCE(st.online_retry,0), COALESCE(st.analysis_fails,0), COALESCE(st.analysis_retry,0)
+		  COALESCE(st.online_retry,0), COALESCE(st.analysis_fails,0), COALESCE(st.analysis_retry,0),
+		  COALESCE(f.added_at, e.added_at, '')
 		FROM files f JOIN items e ON e.id=f.item_id
 		LEFT JOIN items sea ON e.kind='episode' AND sea.id=e.parent_id
 		LEFT JOIN items top ON top.id = CASE WHEN e.kind='episode' THEN sea.parent_id ELSE e.id END
@@ -174,11 +188,14 @@ func (s Store) files(ctx context.Context) ([]file, error) {
 	for rows.Next() {
 		var f file
 		var imdb any
+		var added string
 		if err := rows.Scan(&f.ID, &f.Item, &f.Path, &f.Size, &f.Mtime, &f.DurationMs, &f.Movie, &f.Season, &f.SeasonNo, &f.EpisodeNo,
 			&f.Show, &f.TmdbID, &imdb, &f.HasStatus, &f.St.Size, &f.St.Mtime, &f.St.ChaptersV, &f.St.OnlineKey, &f.St.OnlineAt, &f.St.AnalysisV,
-			&f.St.ChaptersFails, &f.St.ChaptersRetry, &f.St.OnlineFails, &f.St.OnlineRetry, &f.St.AnalysisFails, &f.St.AnalysisRetry); err != nil {
+			&f.St.ChaptersFails, &f.St.ChaptersRetry, &f.St.OnlineFails, &f.St.OnlineRetry, &f.St.AnalysisFails, &f.St.AnalysisRetry,
+			&added); err != nil {
 			return nil, err
 		}
+		f.Added, _ = time.Parse(time.RFC3339, added) // none: old
 		if v, ok := imdb.(string); ok {
 			f.IMDb = v
 		}

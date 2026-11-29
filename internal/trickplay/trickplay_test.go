@@ -3,6 +3,7 @@ package trickplay
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"image/jpeg"
@@ -152,7 +153,9 @@ func TestStore(t *testing.T) {
 
 type wfix struct {
 	w     *Worker
+	db    *sql.DB
 	repo  *library.Repo
+	media string // where the library's files are
 	dir   string
 	paths map[string]string // title → path
 	ids   map[string]int64
@@ -162,51 +165,26 @@ type wfix struct {
 
 func newWorkerFixture(t *testing.T) *wfix {
 	t.Helper()
-	ctx := context.Background()
 	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	media := t.TempDir()
-	fx := &wfix{repo: library.NewRepo(d), dir: filepath.Join(t.TempDir(), "trickplay"), paths: map[string]string{}, ids: map[string]int64{}}
-	add := func(title string, durMs int64, probe string) {
-		p := filepath.Join(media, title+".mkv")
-		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := fx.repo.UpsertMovie(ctx, library.MovieInput{Title: title, File: library.FileInput{Path: p, Size: 100, Mtime: 1}}); err != nil {
-			t.Fatal(err)
-		}
-		f, err := fx.repo.FileByPath(ctx, p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := fx.repo.SetProbe(ctx, f.ID, probe, durMs); err != nil {
-			t.Fatal(err)
-		}
-		fx.paths[title], fx.ids[title] = p, f.ID
-	}
+	fx := &wfix{db: d, repo: library.NewRepo(d), media: t.TempDir(), dir: filepath.Join(t.TempDir(), "trickplay"), paths: map[string]string{}, ids: map[string]int64{}}
 	video := `{"Container":"matroska","DurationMs":600000,"Video":{"Codec":"h264","Width":1920,"Height":800}}`
-	add("Old", 600_000, video)
-	add("Short", 200_000, video) // under 5 min: none
-	add("Watching", 600_000, video)
-	add("Newest", 600_000, video)
-	add("NoPicture", 600_000, `{"Container":"matroska","DurationMs":600000}`)
-	// Old was added first, Newest last
+	fx.add(t, "Old", 600_000, video)
+	fx.add(t, "Short", 200_000, video) // under 5 min: none
+	fx.add(t, "Watching", 600_000, video)
+	fx.add(t, "Newest", 600_000, video)
+	fx.add(t, "NoPicture", 600_000, `{"Container":"matroska","DurationMs":600000}`)
+	// Old was added first, Newest last, all long ago
 	for i, title := range []string{"Old", "Short", "Watching", "Newest", "NoPicture"} {
-		if _, err := d.Exec(`UPDATE items SET added_at=? WHERE id=(SELECT item_id FROM files WHERE id=?)`,
-			time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), fx.ids[title]); err != nil {
-			t.Fatal(err)
-		}
+		fx.age(t, title, time.Date(2026, 1, 1+i, 0, 0, 0, 0, time.UTC))
 	}
 	if _, err := d.Exec(`INSERT INTO users(id, name, avatar) VALUES(1,'u','a')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at)
-		SELECT 1, item_id, 30000, 600000, 0, '2026-02-01T00:00:00Z' FROM files WHERE id=?`, fx.ids["Watching"]); err != nil {
-		t.Fatal(err)
-	}
+	fx.watch(t, "Watching", time.Now().Add(-time.Hour))
 	fx.w = &Worker{DB: d, Dir: fx.dir, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Frame: func(_ context.Context, path string, _ float64, w, h int) ([]byte, error) {
 		fx.mu.Lock()
 		if n := len(fx.reads); n == 0 || fx.reads[n-1] != path {
@@ -219,6 +197,57 @@ func newWorkerFixture(t *testing.T) *wfix {
 		return solid(w, h, 90), nil
 	}}
 	return fx
+}
+
+// add puts a film of the library on disk.
+func (fx *wfix) add(t *testing.T, title string, durMs int64, probe string) {
+	t.Helper()
+	ctx := context.Background()
+	p := filepath.Join(fx.media, title+".mkv")
+	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fx.repo.UpsertMovie(ctx, library.MovieInput{Title: title, File: library.FileInput{Path: p, Size: 100, Mtime: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := fx.repo.FileByPath(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.repo.SetProbe(ctx, f.ID, probe, durMs); err != nil {
+		t.Fatal(err)
+	}
+	fx.paths[title], fx.ids[title] = p, f.ID
+}
+
+func (fx *wfix) exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	if _, err := fx.db.Exec(query, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// age says when title's file came into the library.
+func (fx *wfix) age(t *testing.T, title string, at time.Time) {
+	t.Helper()
+	stamp := at.UTC().Format(time.RFC3339)
+	fx.exec(t, `UPDATE files SET added_at=? WHERE id=?`, stamp, fx.ids[title])
+	fx.exec(t, `UPDATE items SET added_at=? WHERE id=(SELECT item_id FROM files WHERE id=?)`, stamp, fx.ids[title])
+}
+
+// watch leaves title started and unfinished, last watched at at.
+func (fx *wfix) watch(t *testing.T, title string, at time.Time) {
+	t.Helper()
+	fx.exec(t, `INSERT OR REPLACE INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at)
+		SELECT 1, item_id, 30000, 600000, 0, ? FROM files WHERE id=?`, at.UTC().Format(time.RFC3339), fx.ids[title])
+}
+
+func (fx *wfix) item(t *testing.T, title string) (id int64) {
+	t.Helper()
+	if err := fx.db.QueryRow(`SELECT item_id FROM files WHERE id=?`, fx.ids[title]).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 func (fx *wfix) order() []string {
@@ -247,14 +276,23 @@ func eq(a, b []string) bool {
 	return true
 }
 
+// The queue's order: what was asked for or just came in, the newest first (a
+// play here, a new file, a title watched lately), then the old library, the
+// newest first; progress older than two days no longer asks for anything.
 func TestWorkerOrderAndSkips(t *testing.T) {
 	fx := newWorkerFixture(t)
 	ctx := context.Background()
+	video := `{"Container":"matroska","DurationMs":600000,"Video":{"Codec":"h264","Width":1920,"Height":800}}`
+	fx.add(t, "Lapsed", 600_000, video)
+	fx.age(t, "Lapsed", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
+	fx.watch(t, "Lapsed", time.Now().Add(-72*time.Hour))
+	fx.add(t, "Arrived", 600_000, video)
+	fx.age(t, "Arrived", time.Now().Add(-30*time.Minute))
 	fx.w.Want(fx.ids["Old"]) // a play here
 	if err := fx.w.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := fx.order(), []string{"Old", "Watching", "Newest"}; !eq(got, want) {
+	if got, want := fx.order(), []string{"Old", "Arrived", "Watching", "Newest", "Lapsed"}; !eq(got, want) {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 	// «Задачи»: every file that gets previews has them, the pass is over

@@ -28,6 +28,7 @@ type fixture struct {
 	chCalls  int
 	blCalls  int
 	fpTracks map[int]int
+	reads    []string // the files fingerprinted or searched for black, in order
 	mu       sync.Mutex
 }
 
@@ -124,6 +125,7 @@ func newFixture(t *testing.T) *fixture {
 			fx.mu.Lock()
 			fx.fpCalls++
 			fx.fpTracks[idx]++
+			fx.reads = append(fx.reads, path)
 			fx.mu.Unlock()
 			if from == 0 {
 				return heads[path], nil
@@ -133,6 +135,7 @@ func newFixture(t *testing.T) *fixture {
 		Black: func(_ context.Context, path string, from, dur, minSec float64, keyOnly bool) ([]media.BlackRun, error) {
 			fx.mu.Lock()
 			fx.blCalls++
+			fx.reads = append(fx.reads, path)
 			fx.mu.Unlock()
 			if path == fx.movie {
 				return []media.BlackRun{{Start: 1200, End: 1299}}, nil

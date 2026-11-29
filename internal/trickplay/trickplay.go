@@ -1,9 +1,9 @@
 // Package trickplay makes the scrub previews of the library's videos: a
 // small frame every IntervalSec, tiled into JPEG sheets of Columns×Rows,
 // with an index the players read (GET /api/files/{id}/trickplay). They are
-// made in the background, one file at a time, at the lowest priority and
-// only while nothing plays (Worker), and kept under the data dir by the
-// file's path, size and mtime (a replaced file gets new ones).
+// made in the background, one file at a time, at the lowest priority and in
+// their turn of the server's queue (Worker), and kept under the data dir by
+// the file's path, size and mtime (a replaced file gets new ones).
 package trickplay
 
 import (

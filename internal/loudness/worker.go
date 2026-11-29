@@ -1,8 +1,8 @@
 // Package loudness measures the loudness of the library's music for
 // «Выравнивание громкости» (ReplayGain): a track without a ReplayGain tag
 // is read once with ffmpeg's ebur128 filter, in the background at the
-// lowest priority and only while nothing plays; an album's gain comes from
-// the loudness of all of its tracks (tags or measured).
+// lowest priority and in its turn of the server's queue; an album's gain
+// comes from the loudness of all of its tracks (tags or measured).
 package loudness
 
 import (
@@ -13,12 +13,13 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
-	"github.com/antresol-app/antresol/internal/media"
 )
 
 const (
@@ -27,8 +28,10 @@ const (
 	// hour decodes in well under a minute.
 	runLimit   = 20 * time.Minute
 	yieldEvery = 250 * time.Millisecond
-	retryBase  = time.Hour
-	retryMax   = 7 * 24 * time.Hour
+	// rebid: a pass reads its tracks again this often
+	rebid     = 10 * time.Minute
+	retryBase = time.Hour
+	retryMax  = 7 * 24 * time.Hour
 	// minWeightMs: a track of unknown length still counts in its album
 	minWeightMs = 1000
 	// maxFails: a track that failed this many times is given up on
@@ -50,12 +53,11 @@ type Result struct {
 }
 
 // Worker measures the tracks that have no ReplayGain track tag, one at a
-// time, the newest first. Each waits until playback has been quiet (Busy)
-// and its ffmpeg is held stopped while playback reads the disk
-// (media.RunYieldingLimit), at the lowest CPU and I/O priority. A track
-// whose measurement fails is retried after an hour, doubling to a week,
-// and given up on after maxFails (its album's gain then comes from the
-// rest).
+// time, each in a turn of the queue (Queue), the newest files first. Its
+// ffmpeg is held stopped while the turn says so (heavy.Run), at the lowest
+// CPU and I/O priority. A track whose measurement fails is retried after an
+// hour, doubling to a week, and given up on after maxFails (its album's
+// gain then comes from the rest).
 //
 // A track from before ReplayGain tags were read (rg_scanned 0) first has
 // its file's tags read again here, an album folder at a time behind the
@@ -63,10 +65,14 @@ type Result struct {
 type Worker struct {
 	DB     *sql.DB
 	FFmpeg string
-	// Busy: something plays (nil: never).
+	// Busy: something plays (nil: never). The tag re-read waits for it, and
+	// a worker without a Queue.
 	Busy func() bool
-	Log  *slog.Logger
-	Now  func() time.Time
+	// Queue gives each measurement its turn (nil: heavy.Free(Busy), no
+	// queue).
+	Queue heavy.Gate
+	Log   *slog.Logger
+	Now   func() time.Time
 	// Idle: how often a pass runs unprompted (6 h when 0).
 	Idle time.Duration
 	// Measure overrides the ffmpeg read of a track (tests); endMs nil: to
@@ -103,6 +109,13 @@ func (w *Worker) log() *slog.Logger {
 }
 
 func (w *Worker) busy() bool { return w.Busy != nil && w.Busy() }
+
+func (w *Worker) queue() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
 
 // Kick asks for a pass soon (a scan added tracks); never blocks.
 func (w *Worker) Kick() {
@@ -162,10 +175,17 @@ type candidate struct {
 	Path        string
 	StartMs     int64
 	EndMs       *int64
+	Added       time.Time // when its file came into the library
+}
+
+// job is what the track's measurement asks the queue.
+func (c candidate) job() heavy.Job {
+	return heavy.Job{Task: heavy.Loudness, Item: c.ID, Added: c.Added}
 }
 
 func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
-	rows, err := w.DB.QueryContext(ctx, `SELECT t.item_id, COALESCE(i.parent_id,0), f.path, t.start_ms, t.end_ms
+	rows, err := w.DB.QueryContext(ctx, `SELECT t.item_id, COALESCE(i.parent_id,0), f.path, t.start_ms, t.end_ms,
+		  COALESCE(f.added_at, i.added_at, '')
 		FROM tracks t JOIN items i ON i.id=t.item_id JOIN files f ON f.id=t.file_id
 		WHERE t.loud_state=0 AND t.rg_scanned=1 AND t.rg_track_gain IS NULL
 		  AND i.missing_since IS NULL AND f.missing_since IS NULL
@@ -179,9 +199,11 @@ func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
 	for rows.Next() {
 		var c candidate
 		var end sql.NullInt64
-		if err := rows.Scan(&c.ID, &c.AlbumID, &c.Path, &c.StartMs, &end); err != nil {
+		var added string
+		if err := rows.Scan(&c.ID, &c.AlbumID, &c.Path, &c.StartMs, &end, &added); err != nil {
 			return nil, err
 		}
+		c.Added, _ = time.Parse(time.RFC3339, added) // none: old
 		if end.Valid {
 			v := end.Int64
 			c.EndMs = &v
@@ -191,42 +213,92 @@ func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
 	return out, rows.Err()
 }
 
+// due reads the tags still to be read, works out the gain of every album
+// whose tracks are all known, and lists the tracks to measure in the queue's
+// order (q).
+func (w *Worker) due(ctx context.Context, q heavy.Gate) ([]candidate, error) {
+	if err := w.rereadTags(ctx); err != nil {
+		return nil, err
+	}
+	if err := w.RefreshAlbums(ctx, 0); err != nil {
+		return nil, err
+	}
+	list, err := w.candidates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(list, func(i, j int) bool { return heavy.Before(q, list[i].job(), list[j].job()) })
+	return list, nil
+}
+
 // Pass works out the gain of every album whose tracks are all known, then
-// measures every track still without a loudness, its album's gain again
-// after each.
+// measures every track still without a loudness, each in its turn of the
+// queue, its album's gain again after each. A scan meanwhile (Kick), and
+// every rebid, start the list over: what is new goes in its place.
 func (w *Worker) Pass(ctx context.Context) error {
 	w.init()
 	if w.DB == nil {
 		return nil
 	}
-	if err := w.rereadTags(ctx); err != nil {
-		return err
-	}
-	if err := w.RefreshAlbums(ctx, 0); err != nil {
-		return err
-	}
-	list, err := w.candidates(ctx)
+	q := w.queue()
+	defer q.Pass(heavy.Loudness)()
+	changed := heavy.Changed(w.kick, rebid)
+	list, err := w.due(ctx, q)
 	if err != nil {
 		return err
 	}
 	w.Progress.Begin(0, len(list))
 	defer func() { w.Progress.End(w.now()) }()
-	measured := 0
-	for _, c := range list {
+	// done: the tracks measured or failed, as Progress counts them
+	measured, done := 0, 0
+	again := false
+	for i := 0; ; {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if again {
+			if list, err = w.due(ctx, q); err != nil {
+				return err
+			}
+			i, again = 0, false
+			w.Progress.Begin(done, done+len(list))
+		}
+		if i >= len(list) {
+			break
+		}
+		c := list[i]
 		if _, err := os.Stat(c.Path); err != nil {
+			i++
 			continue // not on disk (an unmounted drive): left for later
 		}
-		if err := w.wait(ctx); err != nil {
+		if changed() {
+			again = true
+			continue
+		}
+		job := c.job()
+		job.Changed = changed
+		turn, err := q.Acquire(ctx, job)
+		if errors.Is(err, heavy.ErrAgain) {
+			again = true
+			continue
+		}
+		if err != nil {
 			return err
 		}
-		r, err := w.measure(ctx, c)
+		r, there, err := w.measureIn(turn, c)
+		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+		turn.Release()
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && setAside {
+			continue // no failure: the same track again
+		}
+		i++
+		if !there {
+			continue
+		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 			if errors.Is(err, exec.ErrNotFound) {
 				w.log().Warn("loudness: no ffmpeg, no measurements", "err", err)
 				return nil
@@ -235,18 +307,16 @@ func (w *Worker) Pass(ctx context.Context) error {
 			if err := w.failed(ctx, c.ID); err != nil {
 				return err
 			}
-			// given up on at last: the album's gain from the rest
-			if err := w.RefreshAlbums(ctx, c.AlbumID); err != nil {
+		} else {
+			if err := w.store(ctx, c.ID, r); err != nil {
 				return err
 			}
-			w.Progress.Add(1)
-			continue
+			measured++
 		}
-		if err := w.store(ctx, c.ID, r); err != nil {
-			return err
-		}
-		measured++
+		done++
 		w.Progress.Add(1)
+		// after a failure too: given up on at last, the album's gain is from
+		// the rest
 		if err := w.RefreshAlbums(ctx, c.AlbumID); err != nil {
 			return err
 		}
@@ -255,6 +325,19 @@ func (w *Worker) Pass(ctx context.Context) error {
 		w.log().Info("loudness: tracks measured", "tracks", measured)
 	}
 	return nil
+}
+
+// measureIn measures a track once its turn goes on. there false: its file went
+// during the wait (it may have lasted all night), nothing was measured.
+func (w *Worker) measureIn(turn heavy.Turn, c candidate) (r Result, there bool, err error) {
+	if err := turn.Wait(turn.Context()); err != nil {
+		return Result{}, true, err
+	}
+	if _, err := os.Stat(c.Path); err != nil {
+		return Result{}, false, nil
+	}
+	r, err = w.measure(turn, c)
+	return r, true, err
 }
 
 // wait holds until nothing plays.
@@ -271,7 +354,8 @@ func (w *Worker) wait(ctx context.Context) error {
 	return ctx.Err()
 }
 
-func (w *Worker) measure(ctx context.Context, c candidate) (Result, error) {
+func (w *Worker) measure(turn heavy.Turn, c candidate) (Result, error) {
+	ctx := turn.Context()
 	if w.Measure != nil {
 		return w.Measure(ctx, c.Path, c.StartMs, c.EndMs)
 	}
@@ -280,7 +364,7 @@ func (w *Worker) measure(ctx context.Context, c candidate) (Result, error) {
 		ff = "ffmpeg"
 	}
 	return FFmpegLoudness(ctx, ff, c.Path, c.StartMs, c.EndMs, func(cmd *exec.Cmd) error {
-		return media.RunYieldingLimit(cmd, w.busy, yieldEvery, runLimit)
+		return heavy.Run(turn, cmd, yieldEvery, runLimit)
 	})
 }
 

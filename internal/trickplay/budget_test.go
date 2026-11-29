@@ -183,7 +183,7 @@ func TestWorkerForgetsStaleWants(t *testing.T) {
 	fx.w.Want(fx.ids["Short"]) // under 5 min: never listed
 	fx.w.Want(fx.ids["Old"])
 	now = now.Add(25 * time.Hour)
-	if _, err := fx.w.candidates(context.Background()); err != nil {
+	if _, err := fx.w.candidates(context.Background(), fx.w.queue()); err != nil {
 		t.Fatal(err)
 	}
 	if len(fx.w.want) != 0 {

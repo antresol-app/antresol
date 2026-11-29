@@ -9,12 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -25,8 +28,10 @@ const (
 	// linearRunLimit bounds the one-pass read of a file without an index.
 	linearRunLimit = 20 * time.Minute
 	yieldEvery     = 250 * time.Millisecond
-	retryBase      = time.Hour
-	retryMax       = 7 * 24 * time.Hour
+	// rebid: a file that waits for its turn reads the list again this often
+	rebid     = 10 * time.Minute
+	retryBase = time.Hour
+	retryMax  = 7 * 24 * time.Hour
 	// pruneEvery: previews of files gone from the library are swept this
 	// often, between files of a long pass too
 	pruneEvery = time.Hour
@@ -40,26 +45,29 @@ const (
 )
 
 // Worker makes the scrub previews of the library's films and episodes in
-// the background, one file at a time: those someone is watching first
-// (a play or a scrub here, then a started and unfinished progress), then
-// the newest. Every frame waits until playback has been quiet (Busy) and
-// its ffmpeg is held stopped while playback reads the disk
-// (media.RunYieldingLimit), at the lowest CPU and I/O priority. Files
-// shorter than MinDuration get none; the parts of a film in parts and the
-// other versions of a title only when asked for (Want). A file whose
-// previews fail is retried after an hour, doubling to a week.
+// the background, one file at a time, each in a turn of the queue (Queue):
+// what plays first, then what was asked for (a play or a scrub here, a
+// title watched in the last two days) and the new files, then the old
+// library, the newest first. A frame is read only while the turn goes on
+// and its ffmpeg is held stopped while the turn says so (heavy.Run), at
+// the lowest CPU and I/O priority. Files shorter than MinDuration get
+// none; the parts of a film in parts and the other versions of a title
+// only when asked for (Want). A file whose previews fail is retried after
+// an hour, doubling to a week.
 //
 // The previews keep within a budget: the background stops there, and a
-// file asked for makes room by deleting the least recently viewed. Those
-// of files no longer in the library (or replaced) are deleted; turned off,
-// all of them.
+// file asked for or playing makes room by deleting the least recently
+// viewed. Those of files no longer in the library (or replaced) are
+// deleted; turned off, all of them.
 type Worker struct {
 	DB *sql.DB
 	// Dir keeps the previews (Store); "" makes none.
 	Dir    string
 	FFmpeg string
-	// Busy: something plays (nil: never).
+	// Busy: something plays (nil: never). Only a worker without a Queue asks.
 	Busy func() bool
+	// Queue gives each file its turn (nil: heavy.Free(Busy), no queue).
+	Queue heavy.Gate
 	// Settings is «Превью при перемотке» and «Место для превью» (bytes);
 	// nil: on, DefaultBudget. Read before each file.
 	Settings func(ctx context.Context) (on bool, budget int64)
@@ -128,7 +136,12 @@ func (w *Worker) gen() uint64 {
 	return w.wantGen
 }
 
-func (w *Worker) busy() bool { return w.Busy != nil && w.Busy() }
+func (w *Worker) queue() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
 
 func (w *Worker) settings(ctx context.Context) (bool, int64) {
 	if w.Settings == nil {
@@ -225,9 +238,14 @@ func (w *Worker) Run(ctx context.Context) {
 // candidate is a library video file as the queue sees it.
 type candidate struct {
 	ID          int64
+	Item        int64
 	Path        string
 	Size, Mtime int64
 	DurationMs  int64
+	// Added is when the file came into the library; Asked when someone asked
+	// for its previews: a play or a scrub (Want), else a progress still
+	// recent (zero: nobody)
+	Added, Asked time.Time
 	// Shared: its title has other files (parts, versions): only when asked for
 	Shared bool
 	wanted bool
@@ -235,34 +253,19 @@ type candidate struct {
 
 func (c candidate) key() string { return Key(c.Path, c.Size, c.Mtime) }
 
-// candidates lists the films and episodes on disk long enough for
-// previews: those asked for first (the latest first), then the started and
-// unfinished ones (latest progress first), then the newest; a file sharing
-// its title with others only when asked for. Requests older than wantTTL
-// or for files not listed are forgotten.
-func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
+// job is what the file's previews ask the queue.
+func (c candidate) job() heavy.Job {
+	return heavy.Job{Task: heavy.Trickplay, Item: c.Item, Added: c.Added, Asked: c.Asked}
+}
+
+// candidates lists the films and episodes on disk long enough for previews,
+// in the queue's order (q); a file sharing its title with others only when
+// asked for. Requests older than wantTTL or for files not listed are
+// forgotten.
+func (w *Worker) candidates(ctx context.Context, q heavy.Gate) ([]candidate, error) {
 	w.queries++
-	rows, err := w.DB.QueryContext(ctx, `SELECT f.id, f.path, f.size, f.mtime, f.duration_ms,
-		  (SELECT COUNT(*) FROM files o WHERE o.item_id=f.item_id AND o.missing_since IS NULL) > 1,
-		  (SELECT MAX(p.updated_at) FROM progress p WHERE p.item_id=f.item_id AND p.position_ms>0 AND p.finished=0) AS watching
-		FROM files f JOIN items e ON e.id=f.item_id
-		WHERE e.kind IN ('movie','episode') AND f.missing_since IS NULL AND e.missing_since IS NULL
-		  AND COALESCE(f.duration_ms,0) >= ?
-		ORDER BY watching IS NULL, watching DESC, e.added_at DESC, f.id DESC`, MinDuration.Milliseconds())
+	all, err := w.files(ctx, nil)
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var all []candidate
-	for rows.Next() {
-		var c candidate
-		var watching sql.NullString
-		if err := rows.Scan(&c.ID, &c.Path, &c.Size, &c.Mtime, &c.DurationMs, &c.Shared, &watching); err != nil {
-			return nil, err
-		}
-		all = append(all, c)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	listed := make(map[int64]bool, len(all))
@@ -271,31 +274,102 @@ func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
 	}
 	now := w.now()
 	w.mu.Lock()
-	wantAt := make(map[int64]time.Time, len(w.want))
 	for id, at := range w.want {
 		if !listed[id] || now.Sub(at) >= wantTTL {
 			delete(w.want, id)
-			continue
 		}
-		wantAt[id] = at
 	}
 	w.mu.Unlock()
+	out := w.eligible(all)
+	sort.SliceStable(out, func(i, j int) bool { return heavy.Before(q, out[i].job(), out[j].job()) })
+	return out, nil
+}
+
+// eligible keeps of all the files that may be made now, marking those asked
+// for: a file sharing its title only if it is one of them.
+func (w *Worker) eligible(all []candidate) []candidate {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	out := all[:0]
 	for _, c := range all {
-		_, c.wanted = wantAt[c.ID]
+		at, wanted := w.want[c.ID]
+		if c.wanted = wanted; wanted {
+			c.Asked = at
+		}
 		if c.Shared && !c.wanted {
 			continue
 		}
 		out = append(out, c)
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		ai, aj := wantAt[out[i].ID], wantAt[out[j].ID]
-		if ai.IsZero() != aj.IsZero() {
-			return !ai.IsZero()
+	return out
+}
+
+// files reads the video files on disk long enough for previews, those of
+// items only when any are given. Equal in the queue's eyes, they keep this
+// order: the newest first.
+func (w *Worker) files(ctx context.Context, items []int64) ([]candidate, error) {
+	only, args := "", []any{MinDuration.Milliseconds()}
+	if len(items) > 0 {
+		only = ` AND f.item_id IN ` + db.In(len(items))
+		args = append(args, db.Args(items)...)
+	}
+	rows, err := w.DB.QueryContext(ctx, `SELECT f.id, f.item_id, f.path, f.size, f.mtime, f.duration_ms,
+		  COALESCE(f.added_at, e.added_at, ''),
+		  (SELECT COUNT(*) FROM files o WHERE o.item_id=f.item_id AND o.missing_since IS NULL) > 1,
+		  (SELECT MAX(p.updated_at) FROM progress p WHERE p.item_id=f.item_id AND p.position_ms>0 AND p.finished=0)
+		FROM files f JOIN items e ON e.id=f.item_id
+		WHERE e.kind IN ('movie','episode') AND f.missing_since IS NULL AND e.missing_since IS NULL
+		  AND COALESCE(f.duration_ms,0) >= ?`+only+`
+		ORDER BY e.added_at DESC, f.id DESC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := w.now()
+	var out []candidate
+	for rows.Next() {
+		var c candidate
+		var added string
+		var watching sql.NullString
+		if err := rows.Scan(&c.ID, &c.Item, &c.Path, &c.Size, &c.Mtime, &c.DurationMs, &added, &c.Shared, &watching); err != nil {
+			return nil, err
 		}
-		return ai.After(aj)
-	})
-	return out, nil
+		c.Added, c.Asked = stamp(added), heavy.Recent(stamp(watching.String), now)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// stamp reads a stored time (zero: none, or not one).
+func stamp(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
+}
+
+// urgent is the job's Urgent while the file current is made: a file of a title
+// that plays waits for the worker, one the pass would bid next (due, on disk
+// with a picture, not tried).
+func (w *Worker) urgent(q heavy.Gate, current int64, tried map[int64]bool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		playing := q.Playing()
+		if len(playing) == 0 {
+			return false
+		}
+		list, err := w.files(ctx, playing)
+		if err != nil {
+			return false
+		}
+		return slices.ContainsFunc(w.eligible(list), func(c candidate) bool {
+			if c.ID == current || tried[c.ID] || !w.due(c) {
+				return false
+			}
+			if _, err := os.Stat(c.Path); err != nil {
+				return false
+			}
+			p, err := w.probe(ctx, c.ID)
+			return err == nil && !blind(p)
+		})
+	}
 }
 
 func (w *Worker) forget(id int64) {
@@ -347,15 +421,18 @@ func (w *Worker) due(c candidate) bool {
 }
 
 // Pass makes the previews of every file still without them, one at a
-// time, the list read again after each file made or tried and after a
-// Want (a request meanwhile goes next), within the budget; and deletes
-// those of files gone from the library (between files too). Turned off, it
-// deletes them all; while the media disk is offline it does nothing.
+// time and in its turn of the queue, the list read again after each file made
+// or tried, after a Want (a request meanwhile goes next) and when the work
+// changed during a wait, within the budget; and deletes those of files gone
+// from the library (between files too). Turned off, it deletes them all;
+// while the media disk is offline it does nothing.
 func (w *Worker) Pass(ctx context.Context) error {
 	w.init()
 	if w.Dir == "" || w.DB == nil {
 		return nil
 	}
+	q := w.queue()
+	defer q.Pass(heavy.Trickplay)()
 	if w.offline() {
 		w.Progress.SetState(bgtask.StateOffline)
 		return nil
@@ -395,7 +472,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 		}
 		if g := w.gen(); stale || g != gen {
 			var err error
-			if list, err = w.candidates(ctx); err != nil {
+			if list, err = w.candidates(ctx, q); err != nil {
 				return err
 			}
 			pos, gen, stale = 0, g, false
@@ -403,6 +480,11 @@ func (w *Worker) Pass(ctx context.Context) error {
 			if full {
 				w.Progress.SetState(bgtask.StateFull)
 			}
+		}
+		// at the budget only what someone asked for, or plays, is made
+		playing := q.Playing()
+		over := func(c candidate) bool {
+			return !c.wanted && !slices.Contains(playing, c.Item) && w.total() >= budget
 		}
 		var next *candidate
 		for ; pos < len(list); pos++ {
@@ -416,8 +498,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 				}
 				continue
 			}
-			// at the budget only what someone asked for is made
-			if !c.wanted && w.total() >= budget {
+			if over(*c) {
 				if !full {
 					w.log().Info("trickplay: the previews have used their space; more only for what is played", "budget", budget)
 				}
@@ -431,21 +512,59 @@ func (w *Worker) Pass(ctx context.Context) error {
 		if next == nil {
 			return nil
 		}
-		tried[next.ID] = true
-		pos++
 		if _, err := os.Stat(next.Path); err != nil {
 			if w.offline() {
 				return nil // the disk went away mid-pass
 			}
+			tried[next.ID] = true
+			pos++
 			continue // not on disk: left for later
 		}
+		// no picture, nothing to show: noted without a turn
+		if p, err := w.probe(ctx, next.ID); err == nil && blind(p) {
+			w.failed(next.key(), true)
+			w.forget(next.ID)
+			w.Progress.Add(1)
+			continue // not due any more
+		}
+		job := next.job()
+		job.Changed = heavy.Changed(w.kick, rebid)
+		job.Urgent = w.urgent(q, next.ID, tried)
+		turn, err := q.Acquire(ctx, job)
+		if errors.Is(err, heavy.ErrAgain) {
+			stale = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
 		stale = true
-		err := w.file(ctx, *next)
+		// the wait may have lasted all night: the settings, the disk and the
+		// file are looked at again
+		on, budget = w.settings(ctx)
+		_, gone := os.Stat(next.Path)
+		if offline := w.offline(); offline || !on || gone != nil || over(*next) {
+			turn.Release()
+			if offline {
+				return nil
+			}
+			if gone != nil {
+				tried[next.ID] = true
+			}
+			continue
+		}
+		err = w.file(turn, *next)
+		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+		turn.Release()
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && setAside {
+			continue // no failure: still asked for, and a candidate again
+		}
+		tried[next.ID] = true
 		w.forget(next.ID)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 			if errors.Is(err, exec.ErrNotFound) {
 				w.log().Warn("trickplay: no ffmpeg, no previews", "err", err)
 				return nil
@@ -474,20 +593,6 @@ func (w *Worker) coverage(list []candidate) (done, total int) {
 	return done, total
 }
 
-// wait holds until nothing plays.
-func (w *Worker) wait(ctx context.Context) error {
-	for w.busy() {
-		t := time.NewTimer(time.Second)
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return ctx.Err()
-		case <-t.C:
-		}
-	}
-	return ctx.Err()
-}
-
 func (w *Worker) ffmpeg() string {
 	if w.FFmpeg != "" {
 		return w.FFmpeg
@@ -495,15 +600,17 @@ func (w *Worker) ffmpeg() string {
 	return "ffmpeg"
 }
 
-func (w *Worker) frame(ctx context.Context, path string, at float64, tw, th int) ([]byte, error) {
-	if err := w.wait(ctx); err != nil {
+// frame reads one frame once the turn goes on.
+func (w *Worker) frame(turn heavy.Turn, path string, at float64, tw, th int) ([]byte, error) {
+	ctx := turn.Context()
+	if err := turn.Wait(ctx); err != nil {
 		return nil, err
 	}
 	if w.Frame != nil {
 		return w.Frame(ctx, path, at, tw, th)
 	}
 	return FFmpegFrame(ctx, w.ffmpeg(), path, at, tw, th, func(cmd *exec.Cmd) error {
-		return media.RunYieldingLimit(cmd, w.busy, yieldEvery, frameRunLimit)
+		return heavy.Run(turn, cmd, yieldEvery, frameRunLimit)
 	})
 }
 
@@ -524,52 +631,65 @@ func (w *Worker) seekable(path string) bool {
 	return strings.Contains(msg, "not MP4 or Matroska") || strings.Contains(msg, "apart")
 }
 
-// file makes one file's previews in Dir/<key>.tmp, renamed to Dir/<key>
-// when complete (a reader never sees half of them).
-func (w *Worker) file(ctx context.Context, c candidate) error {
-	key := c.key()
+// probe is the file's stored probe (nil: none).
+func (w *Worker) probe(ctx context.Context, fileID int64) (*media.ProbeResult, error) {
+	var js string
+	if err := w.DB.QueryRowContext(ctx, `SELECT COALESCE(probe_json,'') FROM files WHERE id=?`, fileID).Scan(&js); err != nil || js == "" {
+		return nil, err
+	}
 	var p media.ProbeResult
-	var probe string
-	if err := w.DB.QueryRowContext(ctx, `SELECT COALESCE(probe_json,'') FROM files WHERE id=?`, c.ID).Scan(&probe); err != nil {
+	json.Unmarshal([]byte(js), &p)
+	return &p, nil
+}
+
+// blind: a probed file without a picture.
+func blind(p *media.ProbeResult) bool { return p != nil && p.Video == nil }
+
+// file makes one file's previews in Dir/<key>.tmp, renamed to Dir/<key>
+// when complete (a reader never sees half of them), in its turn of the queue.
+func (w *Worker) file(turn heavy.Turn, c candidate) error {
+	ctx := turn.Context()
+	key := c.key()
+	p, err := w.probe(ctx, c.ID)
+	if err != nil {
 		return err
 	}
-	if probe != "" {
-		json.Unmarshal([]byte(probe), &p)
-		if p.Video == nil {
-			w.failed(key, true) // no picture: nothing to show
-			return nil
-		}
+	if blind(p) { // probed again during the wait
+		w.failed(key, true)
+		return nil
 	}
 	tw, th := TileWidth, DefaultTileHeight
-	if p.Video != nil {
+	if p != nil {
 		th = TileHeight(p.Video.Width, p.Video.Height)
 	}
 	tmp := filepath.Join(w.Dir, key+".tmp")
 	os.RemoveAll(tmp)
 	began := w.now()
 	dur := float64(c.DurationMs) / 1000
-	if err := w.wait(ctx); err != nil { // the index read touches the disk too
+	if err := turn.Wait(ctx); err != nil { // the index read touches the disk too
 		return err
 	}
 	var ix Index
-	var err error
 	var notFound error
 	mode := "seek"
 	if !w.seekable(c.Path) {
 		mode = "linear"
+		if err := turn.Wait(ctx); err != nil {
+			return err
+		}
 		if w.Linear != nil {
 			ix, err = w.Linear(ctx, tmp, key, dur, tw, th, c.Path)
 		} else {
 			ix, err = GenerateLinear(ctx, tmp, key, dur, tw, th, w.ffmpeg(), c.Path, func(cmd *exec.Cmd) error {
-				return media.RunYieldingLimit(cmd, w.busy, yieldEvery, linearRunLimit)
+				return heavy.Run(turn, cmd, yieldEvery, linearRunLimit)
 			})
 		}
 		if errors.Is(err, exec.ErrNotFound) {
 			notFound = err
 		}
 	} else {
-		ix, err = Generate(ctx, tmp, key, dur, tw, th, func(ctx context.Context, at float64) ([]byte, error) {
-			px, err := w.frame(ctx, c.Path, at, tw, th)
+		ix, err = Generate(ctx, tmp, key, dur, tw, th, func(_ context.Context, at float64) ([]byte, error) {
+			px, err := w.frame(turn, c.Path, at, tw, th)
 			if errors.Is(err, exec.ErrNotFound) {
 				notFound = err
 			}
