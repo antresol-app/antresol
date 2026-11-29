@@ -582,7 +582,7 @@ func TestYieldingViewerStandsWhileWatched(t *testing.T) {
 	if turn.Class() != Viewer || turn.Hold() {
 		t.Fatalf("class %d held %v", turn.Class(), turn.Hold())
 	}
-	b.bid(fresh(Loudness, time.Minute)).granted() // nobody watches: it goes on
+	b.bid(fresh(Loudness, time.Minute)).waits("beside compression run now")
 	b.busy.set(true)
 	if !turn.Hold() {
 		t.Fatal("compression goes on while someone watches")
@@ -881,7 +881,7 @@ func TestStates(t *testing.T) {
 	}
 	viewer := b.take(Job{Task: Trickplay})
 	check(Trickplay, "running")
-	check(Segments, "running") // «Run Now» holds nothing while nobody watches
+	check(Segments, "queued") // held, nobody watching
 	viewer.Release()
 	run.Release()
 
@@ -923,19 +923,15 @@ func TestStateHasNoSideEffects(t *testing.T) {
 
 func TestDowngradedViewerWaitsForSlot(t *testing.T) {
 	b := newBench(t)
-	c := &clock{t: time.Now()}
-	b.s.Players = &Players{Now: c.now}
 	running := b.take(fresh(Segments, time.Hour))
-	b.s.Players.Touch(7)
-	j := fresh(Trickplay, 2*time.Hour)
-	j.Item = 7
-	viewer := b.take(j)
+	b.runNow(Trickplay)
+	viewer := b.take(fresh(Trickplay, 2*time.Hour))
 	if viewer.Hold() || !running.Hold() {
 		t.Fatal("the viewer's job runs, the queued one stands")
 	}
-	c.set(c.now().Add(PlayingFor)) // the film ends
+	b.s.Return(Trickplay)
 	if viewer.Class() != Fresh || !viewer.Hold() {
-		t.Fatalf("no longer the viewer's beside the running one: class %d held %v", viewer.Class(), viewer.Hold())
+		t.Fatalf("returned beside the running one: class %d held %v", viewer.Class(), viewer.Hold())
 	}
 	if running.Hold() {
 		t.Fatal("the slot's owner is still held")
@@ -1108,46 +1104,36 @@ func TestPlayingTitleStartsWithOneThread(t *testing.T) {
 	}
 }
 
-// «Run Now» with nobody watching holds nothing back: queued work goes on
-// beside it, one job at a time as ever, and stands once someone watches.
-func TestRunNowHoldsNothingWhileNobodyWatches(t *testing.T) {
+// «Run Now» with nobody watching runs with all its threads, and no queued job
+// goes on or starts beside it: never both at once on a small server.
+func TestRunNowHoldsOthersWhileNobodyWatches(t *testing.T) {
 	b := newBench(t)
+	running := b.take(old(Optimize, time.Hour))
 	b.runNow(Trickplay)
 	hurried := b.take(old(Trickplay, time.Hour))
-	next := b.take(fresh(Segments, time.Minute))
-	if hurried.Hold() || next.Hold() {
-		t.Fatal("held with nobody watching")
+	if hurried.OneThread() || hurried.Hold() {
+		t.Fatal("nobody watches: «Run Now» goes on with all its threads")
 	}
-	b.bid(fresh(Loudness, time.Minute)).waits("a second queued job")
-	b.busy.set(true)
-	if !next.Hold() || hurried.Hold() {
-		t.Fatal("while watched the queued job stands and «Run Now» goes on")
+	if !running.Hold() {
+		t.Fatal("a queued job goes on beside «Run Now»")
 	}
-	b.busy.set(false)
-	if next.Hold() {
-		t.Fatal("still held")
+	next := b.bid(fresh(Segments, time.Minute))
+	next.waits("new work beside «Run Now»")
+	b.end(hurried, Trickplay)
+	b.end(next.granted(), Segments)
+	if running.Hold() {
+		t.Fatal("still held after «Run Now»")
 	}
-}
 
-// A queued job hurried by «Run Now» leaves the queue's slot to the others;
-// back in the schedule it waits for it.
-func TestRunNowFreesTheSlot(t *testing.T) {
-	b := newBench(t)
-	hurried := b.take(old(Optimize, time.Hour))
-	waiting := b.bid(old(Loudness, time.Hour))
-	waiting.waits("a second old job")
+	// a queued job hurried itself keeps the others waiting too, until it is
+	// back in the schedule
 	b.runNow(Optimize)
-	other := waiting.granted()
-	if hurried.Hold() || other.Hold() {
-		t.Fatal("held with nobody watching")
-	}
+	later := b.bid(fresh(Loudness, time.Minute))
+	later.waits("beside a hurried job")
 	b.s.Return(Optimize)
-	if !hurried.Hold() || other.Hold() {
-		t.Fatal("back in the schedule it waits for the slot")
-	}
-	b.end(other, Loudness)
-	if hurried.Hold() {
-		t.Fatal("held with the slot free")
+	later.granted()
+	if !running.Hold() {
+		t.Fatal("old work goes on beside new")
 	}
 }
 

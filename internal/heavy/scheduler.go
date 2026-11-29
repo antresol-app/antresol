@@ -14,9 +14,7 @@ import (
 //   - A Viewer job starts at once, beside whatever runs.
 //   - Of the others one runs at a time, the slot's owner: new work before
 //     old, inside a class the newest first. None runs while someone watches
-//     or while a job of what plays runs, and old work starts only in the
-//     window. A job that is the viewer's by «Run Now» alone holds none of
-//     them back while nobody watches, and a slot it holds is free for them.
+//     or while a Viewer job runs, and old work starts only in the window.
 //   - A job under way is not interrupted by another of its class. New work
 //     does take the slot from old work: the old job is held where it is and
 //     goes on, before any other old job, once no new work wants the slot.
@@ -250,11 +248,14 @@ func goesFirst(a Class, aj Job, aSeq uint64, b Class, bj Job, bSeq uint64) bool 
 	return ranksBefore(a, as, b, bs)
 }
 
-// playingRunsLocked: a job of what plays is under way, so no other goes on.
-// One that is the viewer's by «Run Now» alone holds none back: while someone
-// watches the others stand anyway, and while nobody does they go on as ever.
-func (s *Scheduler) playingRunsLocked(v view) bool {
-	return slices.ContainsFunc(s.turns, func(t *turn) bool { return t.ctx.Err() == nil && plays(t.job, v) })
+// viewerRunsLocked: a Viewer job is under way, so no other goes on.
+func (s *Scheduler) viewerRunsLocked(v view) bool {
+	for _, t := range s.turns {
+		if t.ctx.Err() == nil && s.classOf(t, v) == Viewer {
+			return true
+		}
+	}
+	return false
 }
 
 // keptFromLocked: the slot is reserved for another task and the job, of
@@ -265,15 +266,10 @@ func (s *Scheduler) keptFromLocked(j Job, c Class, v view) bool {
 		!ranksBefore(c, j.stamp(), s.classLocked(k.job, v, v.now), k.job.stamp())
 }
 
-// slotOpenLocked: a job of class c may have the slot: it is free, its job is
-// the viewer's by now (which needs none), or an old job holds it and this one
-// is new.
+// slotOpenLocked: a job of class c may have the slot: it is free, or an old
+// job holds it and this one is new.
 func (s *Scheduler) slotOpenLocked(c Class, v view) bool {
-	if s.slot == nil {
-		return true
-	}
-	owner := s.classOf(s.slot, v)
-	return owner == Viewer || c == Fresh && owner == Backlog
+	return s.slot == nil || c == Fresh && s.classOf(s.slot, v) == Backlog
 }
 
 // waitingLocked are the jobs under way that stand without the slot (new work
@@ -295,7 +291,7 @@ func (s *Scheduler) grantableLocked(b *bid, v view) bool {
 	if c == Viewer {
 		return !b.job.Yields || !v.busy
 	}
-	if v.busy || s.playingRunsLocked(v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
+	if v.busy || s.viewerRunsLocked(v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
 		return false
 	}
 	if c == Backlog && !fits(s.window, v.now, b.job.Need) {
@@ -330,7 +326,7 @@ func (s *Scheduler) nextLocked(b *bid, v view) bool {
 }
 
 // mayTakeLocked: the job under way t, which does not own the slot, may take
-// it now (nobody watches and no job of what plays runs).
+// it now (nobody watches and no Viewer job runs).
 func (s *Scheduler) mayTakeLocked(t *turn, v view) bool {
 	c := s.classOf(t, v)
 	if !s.slotOpenLocked(c, v) || s.keptFromLocked(t.job, c, v) {
@@ -370,7 +366,7 @@ func (s *Scheduler) heldLocked(t *turn, v view) bool {
 	switch {
 	case c == Viewer:
 		return t.job.Yields && v.busy
-	case v.busy || s.playingRunsLocked(v):
+	case v.busy || s.viewerRunsLocked(v):
 		return true
 	case s.slot == t:
 		return c == Backlog && s.newWorkWaitsLocked(v)
