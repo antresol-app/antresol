@@ -292,6 +292,7 @@ func TestWorkerBudgetStillAppliesUnderRunNow(t *testing.T) {
 	fx.w.Settings = func(context.Context) (bool, int64) { return true, 1 }
 	sched := quickScheduler()
 	sched.SetWindow(closedNow())
+	sched.Pass(heavy.Trickplay) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Trickplay)
 	fx.w.Queue = sched
 	ended(t, fx.start(t))
@@ -469,6 +470,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		}
 	}
 	sched := quickScheduler()
+	sched.Pass(heavy.Trickplay) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Trickplay)
 	fx.w.Queue, fx.w.FFmpeg, fx.w.Frame = sched, ff, nil
 	fx.w.KeyIndex = func(path string) error {

@@ -670,6 +670,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		t.Skipf("ffmpeg cannot make a test clip: %v %s", err, out)
 	}
 	sched := &heavy.Scheduler{Poll: time.Millisecond}
+	sched.Pass(heavy.Segments) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Segments)
 	w := &Worker{FFmpeg: ff, Queue: sched}
 	w.init()

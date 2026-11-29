@@ -566,6 +566,7 @@ func TestWorkerReturnedToScheduleWaits(t *testing.T) {
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
 	x.hang()
 	_, _, j := x.film("pass")
+	s.Pass(heavy.Optimize) // «Run Now» is pressed while a pass is under way
 	s.RunNow(heavy.Optimize)
 	stop, done := x.start()
 	x.encoding(1, 2)

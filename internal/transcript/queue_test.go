@@ -459,6 +459,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	sched := quickScheduler()
+	sched.Pass(heavy.Transcripts) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Transcripts)
 	turn, err := sched.Acquire(context.Background(), heavy.Job{Task: heavy.Transcripts})
 	if err != nil {

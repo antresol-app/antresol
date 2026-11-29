@@ -137,6 +137,12 @@ func (o *offer) waits(what string) {
 	}
 }
 
+// runNow presses «Run Now» of a task during a pass of it.
+func (b *bench) runNow(task string) {
+	b.s.Pass(task)
+	b.s.RunNow(task)
+}
+
 // take is a bid that must be granted.
 func (b *bench) take(j Job) Turn {
 	b.t.Helper()
@@ -189,6 +195,7 @@ func TestRank(t *testing.T) {
 			t.Errorf("%s: class %d, want %d", name, got, tc.want)
 		}
 	}
+	defer s.Pass(Optimize)()
 	s.RunNow(Optimize)
 	if got, _ := s.Rank(Job{Task: Optimize, Added: oldAt, Bulk: true}); got != Viewer {
 		t.Errorf("run now beats the whole library: class %d", got)
@@ -392,7 +399,7 @@ func TestRunNowAndReturn(t *testing.T) {
 	j := Job{Task: Loudness, Added: local(1, 0, 0).Add(-FreshFor)}
 	o := b.bid(j)
 	o.waits("by day")
-	b.s.RunNow(Loudness)
+	b.runNow(Loudness)
 	turn := o.granted()
 	if turn.Class() != Viewer || turn.Expired() {
 		t.Fatalf("run now: class %d expired %v", turn.Class(), turn.Expired())
@@ -416,6 +423,31 @@ func TestRunNowAndReturn(t *testing.T) {
 	b.bid(j).waits("after the pass, by day")
 }
 
+// «Run Now» of a task with no pass under way is ignored: kept, it would send
+// the next pass past the window and beside playback.
+func TestRunNowWithoutAPassIsIgnored(t *testing.T) {
+	b := newBench(t)
+	c := &clock{t: local(2, 12, 0)}
+	b.s.Now = c.now
+	b.s.SetWindow(night)
+	j := Job{Task: Loudness, Added: local(1, 0, 0).Add(-FreshFor)}
+	for _, when := range []string{"before the first pass", "between two passes"} {
+		b.s.RunNow(Loudness)
+		done := b.s.Pass(Loudness)
+		if b.s.State(Loudness).Urgent {
+			t.Fatalf("%s: kept for the next pass", when)
+		}
+		b.bid(j).waits(when + ", by day")
+		done()
+		done() // more than once is allowed
+	}
+	defer b.s.Pass(Loudness)()
+	b.s.RunNow(Loudness)
+	if !b.s.State(Loudness).Urgent {
+		t.Fatal("ignored while a pass is under way")
+	}
+}
+
 // «Run Now» is pressed on a page whose own loading holds the background work
 // (Busy) though nobody plays anything (Watching): the job goes on with what it
 // has done. Playback sets it aside, to start again with one thread.
@@ -428,7 +460,7 @@ func TestRunNowWhileBrowsingKeepsTheJob(t *testing.T) {
 	if !turn.Hold() {
 		t.Fatal("not held while a page loads")
 	}
-	b.s.RunNow(Trickplay)
+	b.runNow(Trickplay)
 	if turn.Hold() {
 		t.Fatal("«Run Now» is held by its own page")
 	}
@@ -469,7 +501,7 @@ func TestStatesWhileBrowsing(t *testing.T) {
 
 func TestYieldingViewerStandsWhileWatched(t *testing.T) {
 	b := newBench(t)
-	b.s.RunNow(Optimize)
+	b.runNow(Optimize)
 	b.busy.set(true)
 	o := b.bid(Job{Task: Optimize, Yields: true})
 	o.waits("compression while someone watches")
@@ -538,7 +570,7 @@ func TestPreemptsOwnHeldTurn(t *testing.T) {
 	}
 
 	// the viewer's own job is never asked
-	b.s.RunNow(Optimize)
+	b.runNow(Optimize)
 	b.busy.set(false)
 	before := asked.Load()
 	v := b.take(Job{Task: Optimize, Yields: true, Urgent: j.Urgent})
@@ -774,7 +806,7 @@ func TestStates(t *testing.T) {
 	check(Loudness, "window")
 	b.busy.set(false)
 
-	b.s.RunNow(Trickplay)
+	b.runNow(Trickplay)
 	if got := check(Trickplay, ""); !got.Urgent {
 		t.Fatalf("urgent with nothing to do: %+v", got)
 	}
@@ -796,7 +828,7 @@ func TestStates(t *testing.T) {
 func TestStateHasNoSideEffects(t *testing.T) {
 	b := newBench(t)
 	a := b.take(fresh(Segments, time.Hour))
-	b.s.RunNow(Trickplay)
+	b.runNow(Trickplay)
 	var asked atomic.Int32
 	j := fresh(Trickplay, time.Hour)
 	j.Urgent = func(context.Context) bool { asked.Add(1); return false }
@@ -823,7 +855,7 @@ func TestStateHasNoSideEffects(t *testing.T) {
 func TestDowngradedViewerWaitsForSlot(t *testing.T) {
 	b := newBench(t)
 	running := b.take(fresh(Segments, time.Hour))
-	b.s.RunNow(Trickplay)
+	b.runNow(Trickplay)
 	viewer := b.take(fresh(Trickplay, 2*time.Hour))
 	if viewer.Hold() || !running.Hold() {
 		t.Fatal("the viewer's job runs, the queued one stands")
@@ -850,7 +882,7 @@ func TestDowngradedViewerWaitsForSlot(t *testing.T) {
 func TestDowngradedFreshTakesSlotFromBacklog(t *testing.T) {
 	b := newBench(t)
 	backlog := b.take(old(Segments, time.Hour))
-	b.s.RunNow(Trickplay)
+	b.runNow(Trickplay)
 	viewer := b.take(fresh(Trickplay, time.Hour))
 	b.s.Return(Trickplay)
 	if viewer.Hold() {
@@ -872,7 +904,7 @@ func TestDowngradedFreshTakesSlotFromBacklog(t *testing.T) {
 func TestQueuedJobTurnedViewerStartsAgain(t *testing.T) {
 	for name, becomes := range map[string]func(*bench){
 		"its title starts playing": func(b *bench) { b.s.Players.Touch(7) },
-		"run now":                  func(b *bench) { b.s.RunNow(Trickplay) },
+		"run now":                  func(b *bench) { b.runNow(Trickplay) },
 	} {
 		for _, held := range []bool{true, false} {
 			for age, job := range map[string]func(string, time.Duration) Job{"new": fresh, "old": old} {
@@ -957,7 +989,7 @@ func TestYieldingJobTurnedViewerIsKept(t *testing.T) {
 	j.Yields = true
 	turn := b.take(j)
 	b.busy.set(true)
-	b.s.RunNow(Optimize)
+	b.runNow(Optimize)
 	if !turn.Hold() || turn.Context().Err() != nil {
 		t.Fatalf("compression run now while watched: %v", context.Cause(turn.Context()))
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -28,10 +29,11 @@ type HeavyQueue interface {
 }
 
 // heavyView is GET /api/settings/heavy: the window, and the time zone its
-// times of day are in, the server's.
+// times of day are in, the server's, named as optimizeSettingsView names it.
 type heavyView struct {
-	Schedule schedule.Schedule `json:"schedule"`
-	TimeZone string            `json:"timeZone"`
+	Schedule  schedule.Schedule `json:"schedule"`
+	TimeZone  string            `json:"timeZone"`
+	UTCOffset string            `json:"utcOffset"`
 }
 
 // mountHeavy: «Настройки сервера → Тяжёлые задачи» and the buttons of
@@ -40,17 +42,18 @@ type heavyView struct {
 //   - GET /api/settings/heavy: heavyView;
 //   - PUT /api/settings/heavy {"schedule": …}: validated, saved and in force
 //     at once; answers heavyView;
-//   - POST /api/admin/tasks/{id}/run: «Run Now» for one of heavy.Tasks;
-//     DELETE: back to the schedule.
+//   - POST /api/admin/tasks/{id}/run: «Run Now» for one of heavy.Tasks
+//     (ignored while the task has no pass under way); DELETE: back to the
+//     schedule.
 func mountHeavy(r chi.Router, deps Deps) {
 	q := deps.Heavy
 	if q == nil || deps.DB == nil {
 		return
 	}
 	answer := func(w http.ResponseWriter) {
-		zone, _ := time.Now().Zone()
+		zone, offset := serverZone(time.Local, os.Getenv("TZ"), time.Now())
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, heavyView{Schedule: q.Window(), TimeZone: zone})
+		writeJSON(w, http.StatusOK, heavyView{Schedule: q.Window(), TimeZone: zone, UTCOffset: offset})
 	}
 	// saving a window and putting it in force are one step: of two saves at
 	// once, the stored one is the one in force

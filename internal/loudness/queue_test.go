@@ -314,6 +314,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		}
 	}
 	sched := &heavy.Scheduler{Poll: time.Millisecond}
+	sched.Pass(heavy.Loudness) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Loudness)
 	w := &Worker{DB: f.db, FFmpeg: ff, Queue: sched}
 	if err := w.Pass(context.Background()); err != nil {

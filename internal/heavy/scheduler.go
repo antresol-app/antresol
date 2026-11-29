@@ -43,6 +43,7 @@ type Scheduler struct {
 	mu     sync.Mutex
 	window schedule.Schedule
 	runNow map[string]bool // tasks under «Run Now»
+	passes map[string]int  // passes under way, by task
 	bids   []*bid          // jobs waiting in Acquire
 	turns  []*turn         // jobs granted and not released
 	slot   *turn           // the one job under way that is not the viewer's
@@ -141,10 +142,15 @@ func (s *Scheduler) Window() schedule.Schedule {
 }
 
 // RunNow makes the task's jobs Viewer ones until Return or the end of its
-// pass.
+// pass. A task with no pass under way has no job to hurry and the call is
+// ignored: kept, it would send the next pass, whenever it comes, past the
+// window and beside playback.
 func (s *Scheduler) RunNow(task string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.passes[task] == 0 {
+		return
+	}
 	if s.runNow == nil {
 		s.runNow = map[string]bool{}
 	}
@@ -161,12 +167,19 @@ func (s *Scheduler) Return(task string) {
 // Pass implements Gate: done ends the task's «Run Now» and its claim on the
 // slot.
 func (s *Scheduler) Pass(task string) (done func()) {
-	return func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.passes == nil {
+		s.passes = map[string]int{}
+	}
+	s.passes[task]++
+	return sync.OnceFunc(func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		s.passes[task]--
 		delete(s.runNow, task)
 		s.forgetLocked(task)
-	}
+	})
 }
 
 func (s *Scheduler) forgetLocked(task string) {

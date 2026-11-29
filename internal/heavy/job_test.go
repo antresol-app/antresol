@@ -191,6 +191,7 @@ func TestRunUsesOneThreadForTheViewer(t *testing.T) {
 	if got := run(Job{Task: Trickplay, Added: time.Now()}); got != "-i in out" {
 		t.Errorf("fresh: %q", got)
 	}
+	defer s.Pass(Trickplay)()
 	s.RunNow(Trickplay)
 	if got, want := run(Job{Task: Trickplay}), "-filter_threads 1 -threads 1 -i in -threads 1 out"; got != want {
 		t.Errorf("viewer: %q, want %q", got, want)

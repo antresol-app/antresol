@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -36,8 +37,9 @@ func newHeavyEnv(t *testing.T, q HeavyQueue) *libEnv {
 }
 
 type heavySettings struct {
-	Schedule schedule.Schedule `json:"schedule"`
-	TimeZone string            `json:"timeZone"`
+	Schedule  schedule.Schedule `json:"schedule"`
+	TimeZone  string            `json:"timeZone"`
+	UTCOffset string            `json:"utcOffset"`
 }
 
 func heavyAnswer(t *testing.T, w *httptest.ResponseRecorder) heavySettings {
@@ -50,22 +52,25 @@ func heavyAnswer(t *testing.T, w *httptest.ResponseRecorder) heavySettings {
 }
 
 // GET and PUT /api/settings/heavy: none at first; a saved window is stored,
-// in force at once and answered back, with the server's time zone.
+// in force at once and answered back, with the server's time zone as the
+// optimizer's settings name it: its IANA name and its offset.
 func TestHeavySettingsRoundTrip(t *testing.T) {
 	q := &heavy.Scheduler{}
 	e := newHeavyEnv(t, q)
-	zone, _ := time.Now().Zone()
+	zone, offset := serverZone(time.Local, os.Getenv("TZ"), time.Now())
+	zoned := func(v heavySettings) bool { return v.TimeZone == zone && v.UTCOffset == offset }
 
 	w := e.do("GET", "/api/settings/heavy", "", e.admin)
 	got := heavyAnswer(t, w)
-	if got.Schedule.Mode != "now" || got.TimeZone != zone || !strings.Contains(w.Body.String(), `"windows":[]`) {
+	if got.Schedule.Mode != "now" || !zoned(got) || !strings.HasPrefix(got.UTCOffset, "UTC") ||
+		!strings.Contains(w.Body.String(), `"timeZone":`) || !strings.Contains(w.Body.String(), `"windows":[]`) {
 		t.Fatalf("at first: %s", w.Body)
 	}
 
 	night := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{{Days: []int{0, 6}, From: "01:00", To: "07:00"}}}
 	body := `{"schedule":{"mode":"windows","windows":[{"days":[0,6],"from":"01:00","to":"07:00"}]}}`
 	got = heavyAnswer(t, e.do("PUT", "/api/settings/heavy", body, e.admin))
-	if !reflect.DeepEqual(got.Schedule, night) || got.TimeZone != zone {
+	if !reflect.DeepEqual(got.Schedule, night) || !zoned(got) {
 		t.Fatalf("saved: %+v", got)
 	}
 	if in := q.Window(); !reflect.DeepEqual(in, night) {

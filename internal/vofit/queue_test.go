@@ -490,6 +490,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	sched := &heavy.Scheduler{Poll: time.Millisecond}
+	sched.Pass(heavy.Vofit) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Vofit)
 	fx.w.Queue, fx.w.FFmpeg, fx.w.Fit = sched, ff, nil
 	fx.pass()

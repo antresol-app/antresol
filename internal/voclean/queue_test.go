@@ -605,6 +605,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 	id := fx.file("m", item, string(probe))
 	fx.exec(`UPDATE files SET path=?, duration_ms=? WHERE id=?`, path, testSeconds*1000, id)
 	sched := &heavy.Scheduler{Poll: time.Millisecond}
+	sched.Pass(heavy.Voclean) // «Run Now» is pressed while a pass is under way
 	sched.RunNow(heavy.Voclean)
 	fx.w.Queue, fx.w.FFmpeg, fx.w.FFprobe = sched, ff, ffprobe
 	fx.w.Eligible, fx.w.Clean, fx.w.StartOf = nil, nil, nil
