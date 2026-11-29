@@ -188,11 +188,9 @@ func (r *Repacker) repackOne(ctx context.Context, id int64, src string) error {
 		return r.fail(ctx, src, stamp, err)
 	}
 	orig := filepath.Join(dir, "."+base+repackOriginalSuffix)
-	info, err := os.Stat(tmp)
-	if err != nil {
-		return err
-	}
-	if err := r.swap(ctx, id, src, tmp, out, orig, info); err != nil {
+	// the .mkv takes the .ts's place: disk and file row together, under the
+	// scan lock (ReplaceFile), so the row, its progress and subtitles stay
+	if err := r.Scanner.ReplaceFile(ctx, r.DB, id, src, tmp, out, orig); err != nil {
 		return err
 	}
 	r.Log.Info("library: repacked", "file", out, "took", time.Since(start).Round(time.Second))
@@ -202,27 +200,6 @@ func (r *Repacker) repackOne(ctx context.Context, id int64, src string) error {
 	}
 	kept[orig] = strconv.FormatInt(r.Now().Unix(), 10)
 	return r.saveMap(ctx, repackOriginalsKey, kept)
-}
-
-// swap puts the .mkv in the .ts's place: renames on disk and the file row
-// together, under the scan lock, so no scan sees one without the other.
-func (r *Repacker) swap(ctx context.Context, id int64, src, tmp, out, orig string, info os.FileInfo) error {
-	if r.Scanner != nil {
-		r.Scanner.mu.Lock()
-		defer r.Scanner.mu.Unlock()
-	}
-	if err := os.Rename(src, orig); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, out); err != nil {
-		return errors.Join(err, os.Rename(orig, src))
-	}
-	_, err := r.DB.ExecContext(ctx, `UPDATE files SET path=?, size=?, mtime=?, probe_json=NULL, duration_ms=NULL WHERE id=? AND path=?`,
-		out, info.Size(), info.ModTime().Unix(), id, src)
-	if err != nil {
-		return errors.Join(err, os.Rename(out, tmp), os.Rename(orig, src))
-	}
-	return nil
 }
 
 // same checks the copy: as long as the source (within 2 s or 0.5 %) and

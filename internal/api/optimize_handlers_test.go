@@ -1,0 +1,447 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/media"
+	"github.com/antresol-app/antresol/internal/optimize"
+)
+
+const optGiB = int64(1) << 30
+
+// optEnv is the router over a library on disk with the optimizer's service;
+// kicked counts the wake-ups of the worker.
+type optEnv struct {
+	*env
+	svc    *optimize.Service
+	dir    string
+	admin  *http.Cookie
+	kicked int
+}
+
+func newOptimizeEnv(t *testing.T) *optEnv {
+	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	x := &optEnv{dir: t.TempDir()}
+	x.svc = &optimize.Service{DB: d, Store: optimize.Store{DB: d}, Checker: optimize.Checker{DB: d},
+		Kick: func() { x.kicked++ }}
+	a := &media.Accel{Resolve: func(_ context.Context, o media.HWOptions) media.HWStatus {
+		return media.HWStatus{Mode: media.HWVAAPI, Requested: o.Mode, Device: "/dev/dri/renderD128", HEVC: true}
+	}}
+	a.Apply(context.Background(), media.AccelConfig{Mode: "auto", HEVC: true}, false)
+	st, ss := auth.NewStore(d), auth.NewSessions(d)
+	x.env = &env{db: d, t: t, store: st, h: NewRouter(Deps{Users: st, Sessions: ss, DB: d, Accel: a, Optimize: x.svc})}
+	x.admin = x.setup()
+	return x
+}
+
+// video is a movie of an H.264 file of size bytes that plays for ten minutes,
+// with a cached probe (a sparse file: a gigabyte costs nothing).
+func (x *optEnv) video(name string, size int64) (int64, string) {
+	x.t.Helper()
+	path := filepath.Join(x.dir, name)
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		x.t.Fatal(err)
+	}
+	if err := os.Truncate(path, size); err != nil {
+		x.t.Fatal(err)
+	}
+	res, err := x.db.Exec(`INSERT INTO items(kind, title) VALUES('movie', ?)`, name)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	item, _ := res.LastInsertId()
+	res, err = x.db.Exec(`INSERT INTO files(item_id, path, size, mtime, probe_json) VALUES(?,?,?,1,?)`, item, path, size,
+		`{"DurationMs":600000,"Video":{"Codec":"h264","Width":1920,"Height":1080,"BitDepth":8},"Audio":[{"Codec":"ac3","Channels":2}]}`)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id, path
+}
+
+func (x *optEnv) call(method, path, body string) *httptest.ResponseRecorder {
+	return x.do(method, path, body, x.admin)
+}
+
+func optJSON[T any](t *testing.T, w *httptest.ResponseRecorder, wantCode int) T {
+	t.Helper()
+	if w.Code != wantCode {
+		t.Fatalf("status %d, want %d: %s", w.Code, wantCode, w.Body)
+	}
+	var v T
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	return v
+}
+
+type optJob struct {
+	ID        int64      `json:"id"`
+	FileID    int64      `json:"fileId"`
+	Title     string     `json:"title"`
+	Source    string     `json:"source"`
+	State     string     `json:"state"`
+	SizeAfter int64      `json:"sizeAfter"`
+	EstAfter  int64      `json:"estAfter"`
+	OrigUntil *time.Time `json:"origUntil"`
+	CanRevert bool       `json:"canRevert"`
+}
+
+type optJobs struct {
+	Jobs   []optJob `json:"jobs"`
+	Totals struct {
+		Freed            int64 `json:"freed"`
+		PendingOriginals int64 `json:"pendingOriginals"`
+		PendingSaving    int64 `json:"pendingSaving"`
+		Queued           int   `json:"queued"`
+	} `json:"totals"`
+}
+
+func TestOptimizeAdminOnly(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.addUser(`{"name":"Маша","password":"masha-pass-1"}`, x.admin)
+	w := x.do("POST", "/api/login", `{"userId":2,"password":"masha-pass-1"}`, nil)
+	user := session(w)
+	if user == nil {
+		t.Fatalf("login %d %s", w.Code, w.Body)
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{"GET", "/api/settings/optimize", ""},
+		{"PUT", "/api/settings/optimize", `{}`},
+		{"POST", "/api/admin/optimize/estimate", `{"scope":{"library":true}}`},
+		{"POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`},
+		{"GET", "/api/admin/optimize/jobs", ""},
+		{"POST", "/api/admin/optimize/jobs/1/revert", ""},
+		{"POST", "/api/admin/optimize/jobs/1/cancel", ""},
+		{"POST", "/api/admin/optimize/jobs/1/retry", ""},
+		{"POST", "/api/admin/optimize/originals/delete", ""},
+	} {
+		if w := x.do(c.method, c.path, c.body, user); w.Code != 403 {
+			t.Errorf("%s %s as a member: %d", c.method, c.path, w.Code)
+		}
+		if w := x.do(c.method, c.path, c.body, nil); w.Code != 401 {
+			t.Errorf("%s %s signed out: %d", c.method, c.path, w.Code)
+		}
+	}
+}
+
+func TestOptimizeSettings(t *testing.T) {
+	x := newOptimizeEnv(t)
+	for i := 0; i < 3; i++ {
+		x.video("f"+string(rune('a'+i))+".mkv", optGiB)
+	}
+	type view struct {
+		Settings  optimize.Settings `json:"settings"`
+		Encoder   string            `json:"encoder"`
+		TimeZone  string            `json:"timeZone"`
+		UTCOffset string            `json:"utcOffset"`
+		Totals    struct {
+			Queued int `json:"queued"`
+		} `json:"totals"`
+	}
+	first := x.call("GET", "/api/settings/optimize", "")
+	// a fresh install has no windows: the web app reads a list, never null
+	if !strings.Contains(first.Body.String(), `"windows":[]`) {
+		t.Errorf("fresh install: windows is not an empty list: %s", first.Body)
+	}
+	v := optJSON[view](t, first, 200)
+	if v.UTCOffset == "" || !strings.HasPrefix(v.UTCOffset, "UTC") {
+		t.Errorf("utcOffset %q", v.UTCOffset)
+	}
+	if v.Settings.AnyRule() || v.Settings.MinSavingPct != 15 || v.Settings.KeepDays != 7 || v.Encoder != "vaapi" {
+		t.Fatalf("defaults %+v", v)
+	}
+	body := `{"video":{"maxHeight":1080,"hevc":true,"quality":"high"},"music":{"lossless":false,"mp3":"v0"},"auto":true,
+		"autoSince":999,"minSavingPct":20,"keepDays":3,"freeFloorPct":12,
+		"schedule":{"mode":"windows","windows":[{"days":[1,2],"from":"23:00","to":"06:00"}]}}`
+	saved := optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", body), 200)
+	if !saved.Video.HEVC || saved.Video.Quality != "high" || saved.Music.MP3 != "v0" || saved.KeepDays != 3 ||
+		len(saved.Schedule.Windows) != 1 || saved.Schedule.Windows[0].From != "23:00" {
+		t.Fatalf("saved %+v", saved)
+	}
+	// the watermark is the server's: the highest file id when a rule went on
+	if saved.AutoSince != 3 {
+		t.Errorf("autoSince %d, want 3 (the client's 999 is ignored)", saved.AutoSince)
+	}
+	if x.kicked != 1 {
+		t.Errorf("worker kicked %d times", x.kicked)
+	}
+	v = optJSON[view](t, x.call("GET", "/api/settings/optimize", ""), 200)
+	if v.Settings.KeepDays != 3 || v.Settings.AutoSince != 3 || !v.Settings.Auto {
+		t.Errorf("stored %+v", v.Settings)
+	}
+	// a partial body leaves the rest as it was
+	saved = optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"keepDays":9}`), 200)
+	if saved.KeepDays != 9 || !saved.Video.HEVC || saved.MinSavingPct != 20 {
+		t.Errorf("partial %+v", saved)
+	}
+
+	for _, bad := range []string{
+		`{"schedule":{"mode":"windows","windows":[{"days":[1],"from":"25:00","to":"06:00"}]}}`,
+		`{"schedule":{"mode":"windows","windows":[]}}`,
+		`{"video":{"maxHeight":999,"quality":"high"}}`,
+		`{"keepDays":-1}`,
+		`not json`,
+	} {
+		w := x.call("PUT", "/api/settings/optimize", bad)
+		if w.Code != 400 || !strings.Contains(w.Body.String(), `"error"`) {
+			t.Errorf("%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	if got := optJSON[view](t, x.call("GET", "/api/settings/optimize", ""), 200); got.Settings.KeepDays != 9 {
+		t.Errorf("a refused PUT changed the settings: %+v", got.Settings)
+	}
+}
+
+func TestOptimizeEstimateAndEnqueue(t *testing.T) {
+	x := newOptimizeEnv(t)
+	a, _ := x.video("a.mkv", optGiB)
+	b, _ := x.video("b.mkv", optGiB)
+	var est optimize.Estimate
+
+	// every rule is off: a pass has nothing to do, a hand pick still does
+	est = optJSON[optimize.Estimate](t, x.call("POST", "/api/admin/optimize/estimate", `{"scope":{"library":true}}`), 200)
+	if est.Files != 0 || est.Skipped["rule_off"] != 2 {
+		t.Fatalf("pass estimate %+v", est)
+	}
+	est = optJSON[optimize.Estimate](t, x.call("POST", "/api/admin/optimize/estimate",
+		`{"scope":{"fileIds":[`+itoa(a)+`]},"params":{"kind":"video","hevc":true,"quality":"balanced"}}`), 200)
+	if est.Files != 1 || est.Bytes != optGiB || est.EstBytes <= 0 || est.EstBytes >= optGiB {
+		t.Fatalf("manual estimate %+v", est)
+	}
+	// an estimate queues nothing
+	if jobs := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs", ""), 200); len(jobs.Jobs) != 0 {
+		t.Fatalf("estimate queued %+v", jobs)
+	}
+
+	q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs",
+		`{"scope":{"fileIds":[`+itoa(a)+`]},"params":{"kind":"video","hevc":true,"quality":"balanced"},"now":true}`), 200)
+	if q.Queued != 1 || x.kicked != 1 {
+		t.Fatalf("queued %+v, kicked %d", q, x.kicked)
+	}
+	// the same file again is already queued
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs",
+		`{"scope":{"fileIds":[`+itoa(a)+`]},"params":{"kind":"video","hevc":true,"quality":"balanced"}}`), 200); q.Queued != 0 {
+		t.Errorf("queued twice: %+v", q)
+	}
+	// «Оптимизировать всё» with the rules off takes nothing, with one on both
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 0 {
+		t.Errorf("pass with no rule: %+v", q)
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 1 {
+		t.Errorf("pass: %+v (the second file only, the first is queued)", q)
+	}
+
+	jobs := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs", ""), 200)
+	if len(jobs.Jobs) != 2 || jobs.Totals.Queued != 2 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	// newest first: the pass's job for b, then the hand pick of a
+	if j := jobs.Jobs[0]; j.FileID != b || j.Source != "pass" || j.State != "queued" || j.Title != "b.mkv" || j.EstAfter <= 0 || j.CanRevert {
+		t.Errorf("job %+v", j)
+	}
+	if j := jobs.Jobs[1]; j.FileID != a || j.Source != "manual" {
+		t.Errorf("job %+v", j)
+	}
+
+	for _, bad := range []string{`{"scope":{"library":true},"params":{"kind":"video","maxHeight":5,"quality":"high"}}`,
+		`{"scope":{"library":true},"params":{"kind":"book"}}`, `nope`} {
+		for _, p := range []string{"estimate", "jobs"} {
+			if w := x.call("POST", "/api/admin/optimize/"+p, bad); w.Code != 400 {
+				t.Errorf("%s %s: %d", p, bad, w.Code)
+			}
+		}
+	}
+}
+
+func TestOptimizeJobsListAndActions(t *testing.T) {
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	ids := make([]int64, 3)
+	paths := make([]string, 3)
+	for i := range ids {
+		ids[i], paths[i] = x.video("m"+itoa(int64(i))+".mkv", optGiB)
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 3 {
+		t.Fatalf("queued %+v", q)
+	}
+	all, err := x.svc.Store.InState(ctx, optimize.StateQueued)
+	if err != nil || len(all) != 3 {
+		t.Fatal(all, err)
+	}
+	// job 0 is done and its original is there, job 1 is done and its original was deleted by hand
+	until := time.Now().Add(48 * time.Hour)
+	for i := 0; i < 2; i++ {
+		j := all[i]
+		j.State, j.SizeAfter, j.OrigUntil = optimize.StateDone, optGiB/2, &until
+		j.OrigPath = filepath.Join(x.dir, "."+filepath.Base(paths[i])+".vault-optimized-"+itoa(j.ID))
+		j.OutPath = paths[i]
+		if i == 0 {
+			if err := os.WriteFile(j.OrigPath, make([]byte, 1000), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs", ""), 200)
+	by := map[int64]optJob{}
+	for _, j := range jobs.Jobs {
+		by[j.ID] = j
+	}
+	if !by[all[0].ID].CanRevert || by[all[1].ID].CanRevert || by[all[2].ID].CanRevert || by[all[0].ID].OrigUntil == nil {
+		t.Errorf("canRevert %+v", jobs.Jobs)
+	}
+	// both originals are still kept as far as the rows say: nothing is freed yet
+	if jobs.Totals.Freed != 0 || jobs.Totals.PendingSaving != optGiB || jobs.Totals.PendingOriginals != 2*optGiB || jobs.Totals.Queued != 1 {
+		t.Errorf("totals %+v", jobs.Totals)
+	}
+
+	// filters: by file ids (the page's rows), by state, paging
+	f := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?fileIds="+itoa(ids[0])+","+itoa(ids[2]), ""), 200)
+	if len(f.Jobs) != 2 || f.Jobs[0].FileID != ids[2] || f.Jobs[1].FileID != ids[0] {
+		t.Errorf("fileIds filter %+v", f.Jobs)
+	}
+	if f := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?state=done", ""), 200); len(f.Jobs) != 2 {
+		t.Errorf("state filter %+v", f.Jobs)
+	}
+	if f := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?limit=1&offset=1", ""), 200); len(f.Jobs) != 1 || f.Jobs[0].ID != all[1].ID {
+		t.Errorf("paging %+v", f.Jobs)
+	}
+	for _, bad := range []string{"fileIds=1,x", "state=bogus"} {
+		if w := x.call("GET", "/api/admin/optimize/jobs?"+bad, ""); w.Code != 400 {
+			t.Errorf("%s: %d", bad, w.Code)
+		}
+	}
+
+	// the original of job 1 is gone: nothing to restore
+	w := x.call("POST", "/api/admin/optimize/jobs/"+itoa(all[1].ID)+"/revert", "")
+	if w.Code != 409 || !strings.Contains(w.Body.String(), `"original_gone"`) {
+		t.Errorf("revert without the original: %d %s", w.Code, w.Body)
+	}
+	if w := x.call("POST", "/api/admin/optimize/jobs/999/revert", ""); w.Code != 404 {
+		t.Errorf("revert of no job: %d", w.Code)
+	}
+	if w := x.call("POST", "/api/admin/optimize/jobs/x/revert", ""); w.Code != 400 {
+		t.Errorf("revert of a bad id: %d", w.Code)
+	}
+
+	// cancel the queued one, then retry it; a done job is neither
+	if w := x.call("POST", "/api/admin/optimize/jobs/"+itoa(all[2].ID)+"/cancel", ""); w.Code != 204 {
+		t.Fatalf("cancel: %d %s", w.Code, w.Body)
+	}
+	if w := x.call("POST", "/api/admin/optimize/jobs/"+itoa(all[2].ID)+"/cancel", ""); w.Code != 409 {
+		t.Errorf("second cancel: %d", w.Code)
+	}
+	if w := x.call("POST", "/api/admin/optimize/jobs/"+itoa(all[2].ID)+"/retry", ""); w.Code != 204 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	if w := x.call("POST", "/api/admin/optimize/jobs/"+itoa(all[0].ID)+"/retry", ""); w.Code != 409 {
+		t.Errorf("retry of a done job: %d", w.Code)
+	}
+	if q, _ := x.svc.Store.InState(ctx, optimize.StateQueued); len(q) != 1 || q[0].FileID != ids[2] || q[0].Source != "manual" {
+		t.Errorf("after retry %+v", q)
+	}
+
+	// delete the kept originals: the one that is there is freed
+	freed := optJSON[struct{ Freed int64 }](t, x.call("POST", "/api/admin/optimize/originals/delete", ""), 200)
+	if freed.Freed != 1000 {
+		t.Errorf("freed %d", freed.Freed)
+	}
+	jobs = optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?state=done", ""), 200)
+	for _, j := range jobs.Jobs {
+		if j.CanRevert || j.OrigUntil != nil {
+			t.Errorf("job %d after the delete: %+v", j.ID, j)
+		}
+	}
+}
+
+// A file that was optimized twice offers «Вернуть оригинал» on its newest
+// finished job only.
+func TestOptimizeCanRevertNewestOnly(t *testing.T) {
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	id, path := x.video("twice.mkv", optGiB)
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	until := time.Now().Add(48 * time.Hour)
+	var done []int64
+	for i := 0; i < 2; i++ {
+		if n, err := x.svc.Enqueue(ctx, optimize.Scope{FileIDs: []int64{id}}, nil, "manual", false); err != nil || n != 1 {
+			t.Fatalf("enqueue %d: %d %v", i, n, err)
+		}
+		q, _ := x.svc.Store.InState(ctx, optimize.StateQueued)
+		j := q[0]
+		j.State, j.SizeAfter, j.OrigUntil, j.OutPath = optimize.StateDone, optGiB/2, &until, path
+		j.OrigPath = filepath.Join(x.dir, "."+filepath.Base(path)+".vault-optimized-"+itoa(j.ID))
+		if err := os.WriteFile(j.OrigPath, []byte("o"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		done = append(done, j.ID)
+	}
+	jobs := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs", ""), 200)
+	by := map[int64]optJob{}
+	for _, j := range jobs.Jobs {
+		by[j.ID] = j
+	}
+	if len(by) != 2 || by[done[0]].CanRevert || !by[done[1]].CanRevert {
+		t.Errorf("canRevert on the older job, or not on the newest: %+v", jobs.Jobs)
+	}
+}
+
+func TestServerZone(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Skip("no zoneinfo:", err)
+	}
+	kolkata, _ := time.LoadLocation("Asia/Kolkata")
+	winter := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	summer := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name         string
+		loc          *time.Location
+		tz           string
+		now          time.Time
+		wantN, wantO string
+	}{
+		{"named location", berlin, "", winter, "Europe/Berlin", "UTC+1"},
+		{"offset follows the date", berlin, "", summer, "Europe/Berlin", "UTC+2"},
+		{"half an hour", kolkata, "", winter, "Asia/Kolkata", "UTC+5:30"},
+		{"no name known", time.UTC, "", winter, "UTC", "UTC+0"},
+	} {
+		n, o := serverZone(c.loc, c.tz, c.now)
+		if n != c.wantN || o != c.wantO {
+			t.Errorf("%s: got %q %q, want %q %q", c.name, n, o, c.wantN, c.wantO)
+		}
+	}
+	// a location that is only called Local falls back to TZ, then to no name
+	local := time.FixedZone("Local", 3*3600)
+	if n, o := serverZone(local, "Europe/Berlin", winter); n != "Europe/Berlin" || o != "UTC+3" {
+		t.Errorf("Local with TZ: %q %q", n, o)
+	}
+	if n, o := serverZone(local, "", winter); n != "" || o != "UTC+3" {
+		t.Errorf("Local without TZ: %q %q", n, o)
+	}
+	if n, _ := serverZone(local, "not/a-zone", winter); n != "" {
+		t.Errorf("a bad TZ was taken as a name: %q", n)
+	}
+}

@@ -403,3 +403,51 @@ func TestClientCapsHevcFlagJSON(t *testing.T) {
 		t.Fatalf("%+v %v", c, err)
 	}
 }
+
+// The optimizer's command leaves the data streams out and turns mov_text
+// subtitles into SRT: the probe names both by their ffprobe index.
+func TestParseProbeDataStreamsAndMovText(t *testing.T) {
+	js := `{"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"10"},
+"streams":[
+{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080},
+{"index":1,"codec_type":"audio","codec_name":"aac","channels":2},
+{"index":2,"codec_type":"subtitle","codec_name":"mov_text","tags":{"language":"eng"}},
+{"index":3,"codec_type":"data","codec_name":"bin_data"},
+{"index":4,"codec_type":"data","codec_name":"tmcd"}]}`
+	r, err := parseProbe([]byte(js), "/x/a.mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.DataStreams) != 2 || r.DataStreams[0] != 3 || r.DataStreams[1] != 4 {
+		t.Fatalf("data streams %v", r.DataStreams)
+	}
+	if len(r.Subs) != 1 || r.Subs[0].Index != 2 || r.Subs[0].Codec != "mov_text" {
+		t.Fatalf("subs %+v", r.Subs)
+	}
+}
+
+// ffprobe's field_order tells interlaced video from progressive; unknown and
+// a missing field both read as progressive.
+func TestParseProbeFieldOrder(t *testing.T) {
+	for _, c := range []struct {
+		order      string
+		interlaced bool
+	}{
+		{"tt", true}, {"bb", true}, {"tb", true}, {"bt", true},
+		{"progressive", false}, {"unknown", false}, {"", false},
+	} {
+		field := ""
+		if c.order != "" {
+			field = `,"field_order":"` + c.order + `"`
+		}
+		js := `{"format":{"format_name":"matroska,webm","duration":"10"},
+"streams":[{"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080` + field + `}]}`
+		r, err := parseProbe([]byte(js), "/x/a.mkv")
+		if err != nil || r.Video == nil {
+			t.Fatalf("%q: %+v %v", c.order, r, err)
+		}
+		if r.Video.FieldOrder != c.order || r.Video.Interlaced() != c.interlaced {
+			t.Errorf("%q: field order %q, interlaced %v", c.order, r.Video.FieldOrder, r.Video.Interlaced())
+		}
+	}
+}

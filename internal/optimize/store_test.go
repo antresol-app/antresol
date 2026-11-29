@@ -1,0 +1,330 @@
+package optimize
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+var t0 = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+
+func newStore(t *testing.T) Store {
+	t.Helper()
+	return Store{DB: openDB(t), Now: func() time.Time { return t0 }}
+}
+
+func job(file int64, src string) Job {
+	return Job{FileID: file, Source: src, Params: Params{Kind: "video", MaxHeight: 1080, HEVC: true, Quality: "balanced"},
+		Title: "T", SrcPath: "/m/a.mkv", SizeBefore: 1000, EstAfter: 400}
+}
+
+func TestEnqueueDedup(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f := addFile(t, s.DB, "/m/a.mkv")
+	g := addFile(t, s.DB, "/m/b.mkv")
+	n, err := s.Enqueue(ctx, []Job{job(f, "auto"), job(f, "pass"), job(g, "pass")})
+	if err != nil || n != 2 {
+		t.Fatalf("first: %d %v", n, err)
+	}
+	if n, _ := s.Enqueue(ctx, []Job{job(f, "manual")}); n != 0 {
+		t.Errorf("a queued file was queued again: %d", n)
+	}
+	// running and swapping count as active; a finished one does not.
+	for _, st := range []string{"running", "swapping"} {
+		jobs, _ := s.InState(ctx, "queued", "running", "swapping")
+		j := jobs[0]
+		j.State = st
+		if err := s.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := s.Enqueue(ctx, []Job{job(j.FileID, "manual")}); n != 0 {
+			t.Errorf("%s: queued again", st)
+		}
+	}
+	j, _ := s.Get(ctx, 1)
+	j.State = "done"
+	s.Set(ctx, j)
+	if n, _ := s.Enqueue(ctx, []Job{job(j.FileID, "manual")}); n != 1 {
+		t.Errorf("after done: %d", n)
+	}
+}
+
+func TestEnqueueRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f := addFile(t, s.DB, "/m/a.mkv")
+	in := job(f, "manual")
+	in.Now, in.Priority = true, 3
+	if _, err := s.Enqueue(ctx, []Job{in}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != "queued" || got.FileID != f || got.Source != "manual" || got.Params != in.Params || !got.Now ||
+		got.Priority != 3 || got.SizeBefore != 1000 || got.EstAfter != 400 || !got.CreatedAt.Equal(t0) ||
+		got.StartedAt != nil || got.FinishedAt != nil || got.OrigUntil != nil {
+		t.Errorf("round trip: %+v", got)
+	}
+	st, until := t0.Add(time.Minute), t0.Add(48*time.Hour)
+	got.State, got.StartedAt, got.OrigUntil, got.OrigPath, got.Error = "done", &st, &until, "/m/.a.vault-optimized-1", "e"
+	if err := s.Set(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.Get(ctx, 1)
+	if again.StartedAt == nil || !again.StartedAt.Equal(st) || again.OrigUntil == nil || !again.OrigUntil.Equal(until) ||
+		again.OrigPath != got.OrigPath || again.Error != "e" || again.State != "done" {
+		t.Errorf("after Set: %+v", again)
+	}
+	if _, err := s.Get(ctx, 99); err == nil {
+		t.Error("Get of a missing job")
+	}
+}
+
+func TestNextOrder(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	var ids [5]int64
+	for i := range ids {
+		ids[i] = addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv")
+	}
+	a, b, c, d, e := job(ids[0], "auto"), job(ids[1], "manual"), job(ids[2], "pass"), job(ids[3], "auto"), job(ids[4], "pass")
+	c.Priority = 5
+	d.Now = true
+	if _, err := s.Enqueue(ctx, []Job{a, b, c, d, e}); err != nil {
+		t.Fatal(err)
+	}
+	var order []int64
+	for {
+		j, ok, err := s.Next(ctx, func(Job) bool { return true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			break
+		}
+		order = append(order, j.FileID)
+		j.State = "running"
+		s.Set(ctx, j)
+	}
+	// d (now), b (manual), c (priority 5), then a and e by id.
+	want := []int64{ids[3], ids[1], ids[2], ids[0], ids[4]}
+	if len(order) != 5 {
+		t.Fatalf("order %v", order)
+	}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("order %v, want %v", order, want)
+		}
+	}
+}
+
+func TestNextFits(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f, g := addFile(t, s.DB, "/m/a.mkv"), addFile(t, s.DB, "/m/b.mkv")
+	big, small := job(f, "auto"), job(g, "auto")
+	big.EstAfter, small.EstAfter = 9000, 10
+	s.Enqueue(ctx, []Job{big, small})
+	j, ok, err := s.Next(ctx, func(j Job) bool { return j.EstAfter < 100 })
+	if err != nil || !ok || j.FileID != g {
+		t.Fatalf("%+v %v %v", j, ok, err)
+	}
+	if _, ok, _ := s.Next(ctx, func(Job) bool { return false }); ok {
+		t.Error("nothing fits, yet a job came back")
+	}
+}
+
+func TestInStateAndList(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	var ids []int64
+	for i := 0; i < 5; i++ {
+		ids = append(ids, addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"))
+		s.Enqueue(ctx, []Job{job(ids[i], "auto")})
+	}
+	j, _ := s.Get(ctx, 2)
+	j.State = "failed"
+	s.Set(ctx, j)
+	if got, _ := s.InState(ctx, "failed", "running"); len(got) != 1 || got[0].ID != 2 {
+		t.Errorf("InState: %+v", got)
+	}
+	if got, _ := s.InState(ctx); len(got) != 0 {
+		t.Errorf("InState with no states: %+v", got)
+	}
+	all, _ := s.List(ctx, "", nil, 0, 0)
+	if len(all) != 5 || all[0].ID != 5 {
+		t.Errorf("List all, newest first: %+v", all)
+	}
+	if page, _ := s.List(ctx, "queued", nil, 1, 2); len(page) != 2 || page[0].ID != 4 || page[1].ID != 3 {
+		t.Errorf("List page: %+v", page)
+	}
+	if got, _ := s.List(ctx, "", []int64{ids[0], ids[4]}, 0, 10); len(got) != 2 {
+		t.Errorf("List by file: %+v", got)
+	}
+	if got, _ := s.List(ctx, "failed", []int64{ids[0]}, 0, 10); len(got) != 0 {
+		t.Errorf("List state and file: %+v", got)
+	}
+	if got, _ := s.List(ctx, "", []int64{}, 0, 10); len(got) != 0 {
+		t.Errorf("List with an empty file list: %+v", got)
+	}
+}
+
+func TestLatestDoneAndDueOriginals(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f := addFile(t, s.DB, "/m/a.mkv")
+	if _, ok, _ := s.LatestDone(ctx, f); ok {
+		t.Fatal("LatestDone without jobs")
+	}
+	for i, until := range []time.Duration{-time.Hour, time.Hour} {
+		s.Enqueue(ctx, []Job{job(f, "manual")})
+		j, _ := s.Get(ctx, int64(i+1))
+		u := t0.Add(until)
+		j.State, j.OrigUntil, j.OrigPath = "done", &u, "/m/.a"
+		s.Set(ctx, j)
+	}
+	last, ok, err := s.LatestDone(ctx, f)
+	if err != nil || !ok || last.ID != 2 {
+		t.Fatalf("LatestDone: %+v %v %v", last, ok, err)
+	}
+	due, err := s.DueOriginals(ctx, t0)
+	if err != nil || len(due) != 1 || due[0].ID != 1 {
+		t.Fatalf("DueOriginals: %+v %v", due, err)
+	}
+	j, _ := s.Get(ctx, 1)
+	j.OrigPath = ""
+	s.Set(ctx, j)
+	if due, _ := s.DueOriginals(ctx, t0); len(due) != 0 {
+		t.Errorf("a purged original is due: %+v", due)
+	}
+}
+
+func TestTotals(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	if tot, err := s.Totals(ctx); err != nil || tot.Freed != 0 || tot.NextPurge != nil || tot.Queued != 0 {
+		t.Fatalf("empty: %+v %v", tot, err)
+	}
+	var ids []int64
+	for i := 0; i < 4; i++ {
+		ids = append(ids, addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"))
+		s.Enqueue(ctx, []Job{job(ids[i], "auto")})
+	}
+	u1, u2 := t0.Add(72*time.Hour), t0.Add(24*time.Hour)
+	// job 1: done, original kept; job 2: done, original purged; job 3: failed.
+	j, _ := s.Get(ctx, 1)
+	j.State, j.SizeBefore, j.SizeAfter, j.OrigPath, j.OrigUntil = "done", 1000, 400, "/m/.a", &u1
+	s.Set(ctx, j)
+	j, _ = s.Get(ctx, 2)
+	j.State, j.SizeBefore, j.SizeAfter, j.OrigUntil = "done", 500, 300, &u2
+	s.Set(ctx, j)
+	j, _ = s.Get(ctx, 3)
+	j.State, j.SizeBefore, j.SizeAfter = "failed", 700, 100
+	s.Set(ctx, j)
+	tot, err := s.Totals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tot.Freed != 200 || tot.PendingOriginals != 1000 || tot.PendingSaving != 600 || tot.Queued != 1 || tot.NextPurge == nil || !tot.NextPurge.Equal(u1) {
+		t.Errorf("Totals: %+v", tot)
+	}
+	// the purge keeps orig_path and clears orig_until: nothing is kept then
+	j, _ = s.Get(ctx, 1)
+	j.OrigUntil = nil
+	s.Set(ctx, j)
+	if tot, _ := s.Totals(ctx); tot.PendingOriginals != 0 || tot.PendingSaving != 0 || tot.Freed != 800 || tot.NextPurge != nil {
+		t.Errorf("Totals after a purge: %+v", tot)
+	}
+}
+
+// A 10 GB file squeezed to 5 GB frees nothing while the original is kept (the
+// disk holds 15 GB), and frees 5 GB once the original is gone.
+func TestTotalsOriginalKept(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	const gb = int64(1) << 30
+	s.Enqueue(ctx, []Job{job(addFile(t, s.DB, "/m/a.mkv"), "auto")})
+	until := time.Now().Add(24 * time.Hour)
+	j, _ := s.Get(ctx, 1)
+	j.State, j.SizeBefore, j.SizeAfter, j.OrigPath, j.OrigUntil = "done", 10*gb, 5*gb, "/m/.a", &until
+	s.Set(ctx, j)
+	tot, err := s.Totals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tot.Freed != 0 || tot.PendingSaving != 5*gb || tot.PendingOriginals != 10*gb {
+		t.Errorf("original kept: %+v", tot)
+	}
+	j.OrigUntil = nil
+	s.Set(ctx, j)
+	if tot, _ := s.Totals(ctx); tot.Freed != 5*gb || tot.PendingSaving != 0 || tot.PendingOriginals != 0 {
+		t.Errorf("original gone: %+v", tot)
+	}
+}
+
+func TestJobSurvivesFileDelete(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f := addFile(t, s.DB, "/m/a.mkv")
+	s.Enqueue(ctx, []Job{job(f, "auto")})
+	j, _ := s.Get(ctx, 1)
+	j.State, j.OrigPath = "done", "/m/.a.vault-optimized-1"
+	s.Set(ctx, j)
+	if _, err := s.DB.Exec(`DELETE FROM files WHERE id=?`, f); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Get(ctx, 1)
+	if err != nil || got.OrigPath != "/m/.a.vault-optimized-1" {
+		t.Fatalf("job lost with its file: %+v %v", got, err)
+	}
+	if due, _ := s.InState(ctx, "done"); len(due) != 1 {
+		t.Errorf("InState: %+v", due)
+	}
+}
+
+func TestSkip(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	f := addFile(t, s.DB, "/m/a.mkv")
+	if err := s.Skip(ctx, f, "1:2:abc", "already small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Skip(ctx, f, "1:3:abc", "dolby vision"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := s.Skipped(ctx)
+	if err != nil || len(m) != 1 || m[f] != "1:3:abc" {
+		t.Errorf("Skipped: %v %v", m, err)
+	}
+	r, err := s.SkipReasons(ctx)
+	if err != nil || len(r) != 1 || r[f] != "dolby vision" {
+		t.Errorf("SkipReasons: %v %v", r, err)
+	}
+}
+
+func TestStampChangesWithParams(t *testing.T) {
+	mt := time.Unix(1700000000, 5)
+	p := Params{Kind: "video", MaxHeight: 1080, HEVC: true, Quality: "balanced"}
+	base := Stamp(100, mt, p)
+	if base != Stamp(100, mt, p) {
+		t.Error("not deterministic")
+	}
+	q := p
+	q.MaxHeight = 720
+	for name, other := range map[string]string{
+		"params": Stamp(100, mt, q),
+		"size":   Stamp(101, mt, p),
+		"mtime":  Stamp(100, mt.Add(1), p),
+	} {
+		if other == base {
+			t.Errorf("stamp does not change with %s", name)
+		}
+	}
+	// size:mtimeNano:8 hex digits
+	if want := "100:1700000000000000005:"; len(base) != len(want)+8 || base[:len(want)] != want {
+		t.Errorf("format: %s", base)
+	}
+}

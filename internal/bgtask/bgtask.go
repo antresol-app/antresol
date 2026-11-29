@@ -21,6 +21,8 @@ const (
 	// StateWaiting: a service it asks is limiting or failing; it goes on
 	// later (Error says why).
 	StateWaiting = "waiting"
+	// StateWindow: it has work, but its schedule does not allow it now.
+	StateWindow = "window"
 )
 
 // Progress is a worker's state as «Задачи» shows it.
@@ -33,7 +35,7 @@ type Progress struct {
 	Done  int `json:"done"`
 	Total int `json:"total"`
 	// State: why it stands still (StateOff, StateFull, StateOffline,
-	// StateWaiting; "" none).
+	// StateWaiting, StateWindow; "" none).
 	State string `json:"state,omitempty"`
 	// Error is what went wrong last ("" nothing).
 	Error string `json:"error,omitempty"`

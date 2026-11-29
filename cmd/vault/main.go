@@ -54,6 +54,7 @@ import (
 	"github.com/antresol-app/antresol/internal/music"
 	"github.com/antresol-app/antresol/internal/notify"
 	"github.com/antresol-app/antresol/internal/opds"
+	"github.com/antresol-app/antresol/internal/optimize"
 	"github.com/antresol-app/antresol/internal/playlistimport"
 	"github.com/antresol-app/antresol/internal/progress"
 	"github.com/antresol-app/antresol/internal/publicurl"
@@ -423,6 +424,22 @@ func run() error {
 		Busy: func() bool {
 			return hls.Reading(segments.PlaybackIdle) || playback.Reading(segments.PlaybackIdle) || browsing.Reading(browseQuiet)
 		}}
+	// the media optimizer: re-encodes library files smaller, one at a time at
+	// the lowest priority, paused while someone plays; an addon's hold on a
+	// path keeps it out (the holds load below, so the lookup reads them at
+	// the call; without addons nothing is held)
+	optWorker := &optimize.Worker{Accel: accel, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, Busy: segWorker.Busy,
+		Log: slog.Default().With("component", "optimize")}
+	optSvc := &optimize.Service{DB: database, Store: optimize.Store{DB: database}, Scanner: jobs.Scanner,
+		Checker: optimize.Checker{DB: database, Held: func(path string) bool {
+			if holds == nil {
+				return false
+			}
+			_, _, _, ok := holds.Lookup(path)
+			return ok
+		}},
+		Abort: optWorker.Abort, Kick: optWorker.Kick, Log: slog.Default().With("component", "optimize")}
+	optWorker.Svc = optSvc
 	// scrub previews of the library's videos (DataDir/trickplay), a file at
 	// a time behind the same quiet as the analysis, at the lowest priority;
 	// «Превью при перемотке» (on by default) turns them off and deletes them,
@@ -552,6 +569,7 @@ func run() error {
 	// that found some (the rest are kicked by AfterProbe)
 	jobs.AfterChange = func(context.Context) {
 		lyricsAuto.Kick() // new tracks first
+		optWorker.Kick()  // the auto mode's new files
 		if cfg.RepackTS {
 			repacker.Kick()
 		}
@@ -601,12 +619,14 @@ func run() error {
 		Accounts:     accts.routes,
 		Voclean:      vocWorker,
 		Transcripts:  transcripts,
+		Optimize:     optSvc,
 		// «Задачи»: the background workers' progress
 		Background: []api.BackgroundTask{
 			{ID: "trickplay", Progress: trickWorker.Progress.Snapshot},
 			{ID: "segments", Progress: segWorker.Progress.Snapshot},
 			{ID: "loudness", Progress: loudWorker.Progress.Snapshot},
 			{ID: "transcripts", Progress: transcripts.Progress.Snapshot},
+			{ID: "optimize", Progress: optWorker.Progress.Snapshot},
 		},
 		// «Состояние → Сеть»: the services the server reaches out to
 		NetTargets: netTargets(cfg),
@@ -884,6 +904,8 @@ func run() error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); repacker.Run(ctx) }()
+	wg.Add(1)
+	go func() { defer wg.Done(); optWorker.Run(ctx) }()
 	if lyricsAuto != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); lyricsAuto.Run(ctx) }()

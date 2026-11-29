@@ -32,6 +32,7 @@ import (
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/antresol-app/antresol/internal/music"
 	"github.com/antresol-app/antresol/internal/notify"
+	"github.com/antresol-app/antresol/internal/optimize"
 	"github.com/antresol-app/antresol/internal/playlistimport"
 	"github.com/antresol-app/antresol/internal/progress"
 	"github.com/antresol-app/antresol/internal/screentime"
@@ -205,6 +206,10 @@ type Deps struct {
 	// Trickplay are the scrub previews of the library's videos
 	// (/api/files/{fileId}/trickplay); nil: none (404).
 	Trickplay Trickplay
+
+	// Optimize is the media optimizer (/api/settings/optimize and
+	// /api/admin/optimize/*); nil: none.
+	Optimize *optimize.Service
 
 	// Background are the workers «Задачи» shows the progress of
 	// (/api/admin/tasks), besides the scan (Jobs) and Voclean.
@@ -586,6 +591,7 @@ func mountServerRoutes(r chi.Router, deps Deps, guard *auth.Guard) {
 			mountExternal(r, deps)
 			mountUpdates(r, deps.CoreRelease)
 			mountTranscoding(r, deps)
+			mountOptimize(r, deps)
 			mountStorage(r, deps)
 			mountVoclean(r, deps)
 			mountTasks(r, deps)

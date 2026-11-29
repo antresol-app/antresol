@@ -1,0 +1,399 @@
+package optimize
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Job states.
+const (
+	StateQueued    = "queued"
+	StateRunning   = "running"
+	StateSwapping  = "swapping"
+	StateDone      = "done"
+	StateFailed    = "failed"
+	StateSkipped   = "skipped"
+	StateReverted  = "reverted"
+	StateCancelled = "cancelled"
+)
+
+// Job is one re-encode of a library file, a row of optimize_jobs.
+type Job struct {
+	ID, FileID int64
+	Source     string // auto|pass|manual
+	Params     Params
+	Now        bool // started by hand for this file: ahead of everything queued
+	Priority   int
+	State      string
+	Reason     string
+	Title      string
+	// SrcPath is the file as it was queued; TmpPath the encode in progress;
+	// OutPath where the result lives (a video's extension becomes .mkv);
+	// OrigPath where the original was moved aside to, until the purge.
+	SrcPath, TmpPath, OutPath, OrigPath string
+	// Stamp is what Stamp returned for the source file and Params.
+	Stamp                           string
+	SizeBefore, SizeAfter, EstAfter int64
+	CreatedAt                       time.Time
+	StartedAt, FinishedAt           *time.Time
+	// OrigUntil: from this time on the kept original may be deleted.
+	OrigUntil *time.Time
+	Error     string
+	// EncodeMs is the encode time measured when a schedule window's end
+	// killed the encode (0: never measured); Kills counts those kills.
+	EncodeMs int64
+	Kills    int
+}
+
+// Totals sum up the store for the settings page.
+type Totals struct {
+	// Freed: the space saved by the finished jobs whose original is gone
+	// (the original's size minus the result's). While the original is kept
+	// the disk holds both files, so nothing is freed yet. PendingSaving: the
+	// same saving for the jobs whose original is still kept; it becomes
+	// freed when the purge takes the original. PendingOriginals: the size
+	// of those kept originals, which is what deleting them gives back.
+	Freed, PendingOriginals, PendingSaving int64
+	// NextPurge: when the first kept original may go; nil when none is kept.
+	NextPurge *time.Time
+	Queued    int
+}
+
+// Store keeps the jobs and the skipped files in the database. Now is the
+// clock (nil: time.Now); tests set it.
+type Store struct {
+	DB  *sql.DB
+	Now func() time.Time
+}
+
+func (s Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+const jobColumns = `id, file_id, source, params_json, now, priority, state, reason, title, src_path, tmp_path,
+	out_path, orig_path, stamp, size_before, size_after, est_after, created_at, started_at, finished_at, orig_until, error, encode_ms, kills`
+
+const timeLayout = time.RFC3339
+
+func fmtTime(t time.Time) string { return t.UTC().Format(timeLayout) }
+
+func fmtTimePtr(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return fmtTime(*t)
+}
+
+// Enqueue stores jobs as queued and returns how many it stored: a file that
+// already has a queued, running or swapping job is left out, so two ways of
+// asking for the same file (the auto scan and a click) make one job. The
+// jobs' CreatedAt and State are set here.
+func (s Store) Enqueue(ctx context.Context, jobs []Job) (int, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	created := fmtTime(s.now())
+	n := 0
+	for _, j := range jobs {
+		var busy bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM optimize_jobs
+			WHERE file_id=? AND state IN ('queued', 'running', 'swapping'))`, j.FileID).Scan(&busy); err != nil {
+			return 0, err
+		}
+		if busy {
+			continue
+		}
+		params, err := json.Marshal(j.Params)
+		if err != nil {
+			return 0, err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO optimize_jobs(file_id, source, params_json, now, priority, state, reason, title,
+			src_path, tmp_path, out_path, orig_path, stamp, size_before, size_after, est_after, created_at, error)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			j.FileID, j.Source, string(params), j.Now, j.Priority, StateQueued, j.Reason, j.Title,
+			j.SrcPath, j.TmpPath, j.OutPath, j.OrigPath, j.Stamp, j.SizeBefore, j.SizeAfter, j.EstAfter, created, j.Error)
+		if err != nil {
+			return 0, err
+		}
+		n++
+	}
+	return n, tx.Commit()
+}
+
+type scanner interface{ Scan(dest ...any) error }
+
+func scanJob(r scanner) (Job, error) {
+	var j Job
+	var params, created string
+	var started, finished sql.NullString
+	var until sql.NullInt64
+	if err := r.Scan(&j.ID, &j.FileID, &j.Source, &params, &j.Now, &j.Priority, &j.State, &j.Reason, &j.Title, &j.SrcPath,
+		&j.TmpPath, &j.OutPath, &j.OrigPath, &j.Stamp, &j.SizeBefore, &j.SizeAfter, &j.EstAfter, &created, &started, &finished,
+		&until, &j.Error, &j.EncodeMs, &j.Kills); err != nil {
+		return Job{}, err
+	}
+	if err := json.Unmarshal([]byte(params), &j.Params); err != nil {
+		return Job{}, fmt.Errorf("optimize job %d: params: %w", j.ID, err)
+	}
+	var err error
+	if j.CreatedAt, err = time.Parse(timeLayout, created); err != nil {
+		return Job{}, fmt.Errorf("optimize job %d: created_at: %w", j.ID, err)
+	}
+	for _, f := range []struct {
+		from sql.NullString
+		to   **time.Time
+	}{{started, &j.StartedAt}, {finished, &j.FinishedAt}} {
+		if f.from.Valid {
+			t, err := time.Parse(timeLayout, f.from.String)
+			if err != nil {
+				return Job{}, fmt.Errorf("optimize job %d: %w", j.ID, err)
+			}
+			*f.to = &t
+		}
+	}
+	if until.Valid {
+		t := time.Unix(until.Int64, 0)
+		j.OrigUntil = &t
+	}
+	return j, nil
+}
+
+func (s Store) query(ctx context.Context, where string, args ...any) ([]Job, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+jobColumns+` FROM optimize_jobs `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Job
+	for rows.Next() {
+		j, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// Get returns a job; sql.ErrNoRows (wrapped) when there is none.
+func (s Store) Get(ctx context.Context, id int64) (Job, error) {
+	j, err := scanJob(s.DB.QueryRowContext(ctx, `SELECT `+jobColumns+` FROM optimize_jobs WHERE id=?`, id))
+	if err != nil {
+		return Job{}, fmt.Errorf("optimize job %d: %w", id, err)
+	}
+	return j, nil
+}
+
+// nextBatch is how many queued jobs Next reads at a time: a full pass queues
+// the whole library, and most of it need not be read to find a job that fits.
+const nextBatch = 200
+
+// Next returns the queued job to run: a job started by hand for its file
+// first, then manual ones, then by priority, then the oldest; the first of
+// them that fits says so. false when no queued job does.
+func (s Store) Next(ctx context.Context, fits func(Job) bool) (Job, bool, error) {
+	for off := 0; ; off += nextBatch {
+		batch, err := s.query(ctx, `WHERE state='queued' ORDER BY now DESC, source='manual' DESC, priority DESC, id LIMIT ? OFFSET ?`, nextBatch, off)
+		if err != nil {
+			return Job{}, false, err
+		}
+		for _, j := range batch {
+			if fits(j) {
+				return j, true, nil
+			}
+		}
+		if len(batch) < nextBatch {
+			return Job{}, false, nil
+		}
+	}
+}
+
+// Set writes every field of j (but its ID and creation time) to the job with
+// j.ID.
+func (s Store) Set(ctx context.Context, j Job) error {
+	params, err := json.Marshal(j.Params)
+	if err != nil {
+		return err
+	}
+	var until any
+	if j.OrigUntil != nil {
+		until = j.OrigUntil.Unix()
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE optimize_jobs SET file_id=?, source=?, params_json=?, now=?, priority=?, state=?,
+		reason=?, title=?, src_path=?, tmp_path=?, out_path=?, orig_path=?, stamp=?, size_before=?, size_after=?, est_after=?,
+		started_at=?, finished_at=?, orig_until=?, error=?, encode_ms=?, kills=? WHERE id=?`,
+		j.FileID, j.Source, string(params), j.Now, j.Priority, j.State, j.Reason, j.Title, j.SrcPath, j.TmpPath, j.OutPath,
+		j.OrigPath, j.Stamp, j.SizeBefore, j.SizeAfter, j.EstAfter, fmtTimePtr(j.StartedAt), fmtTimePtr(j.FinishedAt), until, j.Error, j.EncodeMs, j.Kills, j.ID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return fmt.Errorf("optimize job %d: %w", j.ID, sql.ErrNoRows)
+	}
+	return err
+}
+
+func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+
+// InState returns the jobs in any of the states, oldest first.
+func (s Store) InState(ctx context.Context, states ...string) ([]Job, error) {
+	if len(states) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(states))
+	for i, st := range states {
+		args[i] = st
+	}
+	return s.query(ctx, `WHERE state IN (`+placeholders(len(states))+`) ORDER BY id`, args...)
+}
+
+// List returns jobs newest first, a page of them. state "" is any state;
+// fileIDs nil is any file (an empty, non-nil list matches none); limit 0 is
+// no limit.
+func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, limit int) ([]Job, error) {
+	var conds []string
+	var args []any
+	if state != "" {
+		conds = append(conds, "state=?")
+		args = append(args, state)
+	}
+	if fileIDs != nil {
+		if len(fileIDs) == 0 {
+			return nil, nil
+		}
+		conds = append(conds, "file_id IN ("+placeholders(len(fileIDs))+")")
+		for _, id := range fileIDs {
+			args = append(args, id)
+		}
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + strings.Join(conds, " AND ")
+	}
+	if limit <= 0 {
+		limit = -1
+	}
+	args = append(args, limit, max(offset, 0))
+	return s.query(ctx, where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
+}
+
+// LatestDone returns the newest finished job of the file.
+func (s Store) LatestDone(ctx context.Context, fileID int64) (Job, bool, error) {
+	jobs, err := s.query(ctx, `WHERE file_id=? AND state='done' ORDER BY id DESC LIMIT 1`, fileID)
+	if err != nil || len(jobs) == 0 {
+		return Job{}, false, err
+	}
+	return jobs[0], true, nil
+}
+
+// NewestDone returns the id of the newest finished job of each of the files,
+// by file id; a file with none is left out.
+func (s Store) NewestDone(ctx context.Context, fileIDs []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(fileIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(fileIDs))
+	for i, id := range fileIDs {
+		args[i] = id
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT file_id, MAX(id) FROM optimize_jobs
+		WHERE state='done' AND file_id IN (`+placeholders(len(fileIDs))+`) GROUP BY file_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var file, job int64
+		if err := rows.Scan(&file, &job); err != nil {
+			return nil, err
+		}
+		out[file] = job
+	}
+	return out, rows.Err()
+}
+
+// Totals sums up the finished jobs and the queue.
+func (s Store) Totals(ctx context.Context) (Totals, error) {
+	var t Totals
+	var next sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN state='done' AND NOT (orig_path<>'' AND orig_until IS NOT NULL) THEN size_before - size_after END), 0),
+		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before END), 0),
+		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before - size_after END), 0),
+		MIN(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN orig_until END),
+		COALESCE(SUM(state='queued'), 0)
+		FROM optimize_jobs`).Scan(&t.Freed, &t.PendingOriginals, &t.PendingSaving, &next, &t.Queued)
+	if err != nil {
+		return Totals{}, err
+	}
+	if next.Valid {
+		u := time.Unix(next.Int64, 0)
+		t.NextPurge = &u
+	}
+	return t, nil
+}
+
+// DueOriginals returns the finished jobs whose kept original may be deleted
+// by now.
+func (s Store) DueOriginals(ctx context.Context, now time.Time) ([]Job, error) {
+	return s.query(ctx, `WHERE state='done' AND orig_path<>'' AND orig_until IS NOT NULL AND orig_until<=? ORDER BY id`, now.Unix())
+}
+
+// Skip remembers that the file was judged at stamp and left alone, and why;
+// a later Skip of the same file replaces it.
+func (s Store) Skip(ctx context.Context, fileID int64, stamp, reason string) error {
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO optimize_skip(file_id, stamp, reason) VALUES(?,?,?)
+		ON CONFLICT(file_id) DO UPDATE SET stamp=excluded.stamp, reason=excluded.reason`, fileID, stamp, reason)
+	return err
+}
+
+// Skipped returns the stamp every skipped file was judged at, by file id: a
+// caller compares it to Stamp of the file as it is now, and looks at the
+// file again only when they differ.
+func (s Store) Skipped(ctx context.Context) (map[int64]string, error) {
+	return s.skipColumn(ctx, "stamp")
+}
+
+// SkipReasons returns why every skipped file was skipped, by file id.
+func (s Store) SkipReasons(ctx context.Context) (map[int64]string, error) {
+	return s.skipColumn(ctx, "reason")
+}
+
+func (s Store) skipColumn(ctx context.Context, col string) (map[int64]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT file_id, `+col+` FROM optimize_skip`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var v string
+		if err := rows.Scan(&id, &v); err != nil {
+			return nil, err
+		}
+		out[id] = v
+	}
+	return out, rows.Err()
+}
+
+// Stamp identifies a file as it was judged: "size:mtimeNano:hash", where
+// the hash is the first 8 hex digits of the SHA-256 of the parameters' JSON.
+// A file that changed on disk, or a rule that changed, gets another stamp.
+func Stamp(size int64, mtime time.Time, p Params) string {
+	raw, _ := json.Marshal(p)
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%d:%d:%s", size, mtime.UnixNano(), hex.EncodeToString(sum[:])[:8])
+}

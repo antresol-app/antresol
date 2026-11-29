@@ -1,0 +1,368 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/media"
+	"github.com/antresol-app/antresol/internal/optimize"
+	"github.com/go-chi/chi/v5"
+)
+
+// optimizeAPI is «Настройки сервера → Оптимизация медиатеки» (admin): the
+// optimizer's settings, what a request would save, the jobs and the undo.
+type optimizeAPI struct {
+	svc   *optimize.Service
+	accel *media.Accel // nil: the CPU encoder is reported
+}
+
+func mountOptimize(r chi.Router, deps Deps) {
+	if deps.Optimize == nil || deps.DB == nil {
+		return
+	}
+	o := &optimizeAPI{svc: deps.Optimize, accel: deps.Accel}
+	r.Group(func(r chi.Router) {
+		r.Use(auth.RequireAdmin)
+		r.Get("/api/settings/optimize", o.getSettings)
+		r.Put("/api/settings/optimize", o.putSettings)
+		r.Post("/api/admin/optimize/estimate", o.estimate)
+		r.Post("/api/admin/optimize/jobs", o.enqueue)
+		r.Get("/api/admin/optimize/jobs", o.list)
+		r.Post("/api/admin/optimize/jobs/{id}/revert", o.revert)
+		r.Post("/api/admin/optimize/jobs/{id}/cancel", o.cancel)
+		r.Post("/api/admin/optimize/jobs/{id}/retry", o.retry)
+		r.Post("/api/admin/optimize/originals/delete", o.deleteOriginals)
+	})
+}
+
+// optimizeTotals is optimize.Totals as the web app reads it.
+type optimizeTotals struct {
+	Freed            int64      `json:"freed"`
+	PendingOriginals int64      `json:"pendingOriginals"`
+	PendingSaving    int64      `json:"pendingSaving"`
+	NextPurge        *time.Time `json:"nextPurge"`
+	Queued           int        `json:"queued"`
+}
+
+func (o *optimizeAPI) totals(r *http.Request) (optimizeTotals, error) {
+	t, err := o.svc.Store.Totals(r.Context())
+	return optimizeTotals{Freed: t.Freed, PendingOriginals: t.PendingOriginals, PendingSaving: t.PendingSaving, NextPurge: t.NextPurge, Queued: t.Queued}, err
+}
+
+// encoder names what a re-encode runs on now: qsv, vaapi, or software (the
+// CPU, when no GPU has a working HEVC encoder).
+func (o *optimizeAPI) encoder() string {
+	if o.accel == nil {
+		return "software"
+	}
+	switch m := o.accel.OptimizeEncoder().Mode; m {
+	case media.HWQSV, media.HWVAAPI:
+		return m
+	}
+	return "software"
+}
+
+// optimizeSettingsView is GET /api/settings/optimize. TimeZone and UTCOffset
+// say which zone the schedule's times are in: the server process's. TimeZone
+// is its IANA name, empty when the process does not know one (a container
+// with no TZ and no zoneinfo link); UTCOffset is always there.
+type optimizeSettingsView struct {
+	Settings  optimize.Settings `json:"settings"`
+	Encoder   string            `json:"encoder"`
+	TimeZone  string            `json:"timeZone"`
+	UTCOffset string            `json:"utcOffset"`
+	Totals    optimizeTotals    `json:"totals"`
+}
+
+// serverZone names the zone of loc: the IANA name when it is known (the
+// location's own, which Go takes from TZ or /etc/localtime, else the TZ
+// variable) and the offset from UTC at now, as "UTC+1" or "UTC+5:30". The
+// zone abbreviation is no help: it is "+03" for many zones, "IST" for three,
+// and "UTC" when a container has no zoneinfo.
+func serverZone(loc *time.Location, tzEnv string, now time.Time) (name, offset string) {
+	name = loc.String()
+	if name == "Local" || name == "" {
+		name = strings.TrimPrefix(tzEnv, ":")
+		if _, err := time.LoadLocation(name); err != nil || name == "Local" {
+			name = ""
+		}
+	}
+	_, secs := now.In(loc).Zone()
+	sign := "+"
+	if secs < 0 {
+		sign, secs = "-", -secs
+	}
+	offset = fmt.Sprintf("UTC%s%d", sign, secs/3600)
+	if m := secs % 3600 / 60; m != 0 {
+		offset += fmt.Sprintf(":%02d", m)
+	}
+	return name, offset
+}
+
+func (o *optimizeAPI) getSettings(w http.ResponseWriter, r *http.Request) {
+	s, err := optimize.Load(r.Context(), o.svc.DB)
+	if err != nil {
+		internalErr(w, r, "optimize settings", err)
+		return
+	}
+	t, err := o.totals(r)
+	if err != nil {
+		internalErr(w, r, "optimize totals", err)
+		return
+	}
+	zone, offset := serverZone(time.Local, os.Getenv("TZ"), time.Now())
+	writeJSON(w, http.StatusOK, optimizeSettingsView{Settings: s, Encoder: o.encoder(), TimeZone: zone, UTCOffset: offset, Totals: t})
+}
+
+// putSettings stores the settings: a field the body lacks stays as it was.
+// The watermark is the server's (Save ignores the body's), and the worker
+// is woken: a rule or the schedule may just have let it work.
+func (o *optimizeAPI) putSettings(w http.ResponseWriter, r *http.Request) {
+	in, err := optimize.Load(r.Context(), o.svc.DB)
+	if err != nil {
+		internalErr(w, r, "optimize settings", err)
+		return
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	if err := in.Validate(); err != nil {
+		writeErr(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	saved, err := optimize.Save(r.Context(), o.svc.DB, in)
+	if err != nil {
+		internalErr(w, r, "optimize settings", err)
+		return
+	}
+	if o.svc.Kick != nil {
+		o.svc.Kick()
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// optimizeRequest is the body of the estimate and of queueing jobs. Params
+// is the choice made in the dialog for its kind of file; without it the
+// settings' rules apply.
+type optimizeRequest struct {
+	Scope  optimize.Scope   `json:"scope"`
+	Params *optimize.Params `json:"params"`
+	Now    bool             `json:"now"`
+}
+
+// checkParams: p, if given, is a choice the worker understands. The checks
+// are Settings.Validate's, run on the rule the params would be.
+func checkParams(p *optimize.Params) error {
+	if p == nil {
+		return nil
+	}
+	s := optimize.Defaults()
+	switch p.Kind {
+	case "video":
+		s.Video = optimize.VideoRule{MaxHeight: p.MaxHeight, HEVC: p.HEVC, Quality: p.Quality}
+	case "audio":
+		s.Music.MP3 = p.MP3
+	default:
+		return errors.New("params: kind is not video or audio")
+	}
+	return s.Validate()
+}
+
+// readRequest decodes and checks the body; false: the answer is written. A
+// scope that is not the whole library is somebody's pick by hand, which the
+// optimizer judges by looser rules.
+func readRequest(w http.ResponseWriter, r *http.Request) (optimizeRequest, bool) {
+	var in optimizeRequest
+	if !decodeBody(w, r, &in, 1<<20, "", false) {
+		return in, false
+	}
+	if err := checkParams(in.Params); err != nil {
+		writeErr(w, r, http.StatusBadRequest, err.Error())
+		return in, false
+	}
+	in.Scope.Manual = !in.Scope.Library
+	return in, true
+}
+
+func (o *optimizeAPI) estimate(w http.ResponseWriter, r *http.Request) {
+	in, ok := readRequest(w, r)
+	if !ok {
+		return
+	}
+	est, err := o.svc.Estimate(r.Context(), in.Scope, in.Params)
+	if err != nil {
+		internalErr(w, r, "optimize estimate", err)
+		return
+	}
+	if est.Skipped == nil {
+		est.Skipped = map[string]int{}
+	}
+	writeJSON(w, http.StatusOK, est)
+}
+
+func (o *optimizeAPI) enqueue(w http.ResponseWriter, r *http.Request) {
+	in, ok := readRequest(w, r)
+	if !ok {
+		return
+	}
+	source := "manual"
+	if in.Scope.Library {
+		source = "pass"
+	}
+	n, err := o.svc.Enqueue(r.Context(), in.Scope, in.Params, source, in.Now)
+	if err != nil {
+		internalErr(w, r, "optimize enqueue", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"queued": n})
+}
+
+// optimizeJobView is a job of GET /api/admin/optimize/jobs.
+type optimizeJobView struct {
+	ID         int64      `json:"id"`
+	FileID     int64      `json:"fileId"`
+	Title      string     `json:"title"`
+	Source     string     `json:"source"`
+	State      string     `json:"state"`
+	Reason     string     `json:"reason"`
+	SizeBefore int64      `json:"sizeBefore"`
+	SizeAfter  int64      `json:"sizeAfter"`
+	EstAfter   int64      `json:"estAfter"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	OrigUntil  *time.Time `json:"origUntil"`
+	CanRevert  bool       `json:"canRevert"`
+	Error      string     `json:"error"`
+}
+
+// canRevert: the newest finished job of its file, with the original still
+// there. An older job of a file that was optimized again cannot be reverted:
+// the original it kept is not what the file is now. The job's due date is
+// cleared when the purge or «Удалить оригиналы» takes the original, so only
+// a job that still has one is looked for on the disk (one that somebody
+// deleted by hand is not).
+func canRevert(j optimize.Job, newestDone map[int64]int64) bool {
+	if j.State != optimize.StateDone || newestDone[j.FileID] != j.ID || j.OrigUntil == nil || j.OrigPath == "" {
+		return false
+	}
+	_, err := os.Lstat(j.OrigPath)
+	return err == nil
+}
+
+var optimizeStates = []string{optimize.StateQueued, optimize.StateRunning, optimize.StateSwapping, optimize.StateDone,
+	optimize.StateFailed, optimize.StateSkipped, optimize.StateReverted, optimize.StateCancelled}
+
+func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	state := q.Get("state")
+	if state != "" && !slices.Contains(optimizeStates, state) {
+		writeErr(w, r, http.StatusBadRequest, "Неизвестное состояние задачи")
+		return
+	}
+	var fileIDs []int64
+	if s := q.Get("fileIds"); s != "" {
+		fileIDs = []int64{}
+		for _, f := range strings.Split(s, ",") {
+			id, err := strconv.ParseInt(f, 10, 64)
+			if err != nil || id <= 0 {
+				writeErr(w, r, http.StatusBadRequest, "Неверный id")
+				return
+			}
+			fileIDs = append(fileIDs, id)
+		}
+	}
+	limit, offset := pageParams(r, 100)
+	jobs, err := o.svc.Store.List(r.Context(), state, fileIDs, offset, limit)
+	if err != nil {
+		internalErr(w, r, "optimize jobs", err)
+		return
+	}
+	t, err := o.totals(r)
+	if err != nil {
+		internalErr(w, r, "optimize totals", err)
+		return
+	}
+	pageFiles := make([]int64, 0, len(jobs))
+	for _, j := range jobs {
+		pageFiles = append(pageFiles, j.FileID)
+	}
+	newest, err := o.svc.Store.NewestDone(r.Context(), pageFiles)
+	if err != nil {
+		internalErr(w, r, "optimize jobs", err)
+		return
+	}
+	out := make([]optimizeJobView, 0, len(jobs))
+	for _, j := range jobs {
+		out = append(out, optimizeJobView{ID: j.ID, FileID: j.FileID, Title: j.Title, Source: j.Source, State: j.State,
+			Reason: j.Reason, SizeBefore: j.SizeBefore, SizeAfter: j.SizeAfter, EstAfter: j.EstAfter,
+			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Error: j.Error})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": out, "totals": t})
+}
+
+// jobAction answers an action on the job of the path: 204, 404 for no such
+// job, 409 with a code the web app names for a job that is not in a state
+// the action fits.
+func (o *optimizeAPI) jobAction(w http.ResponseWriter, r *http.Request, what string, do func(id int64) error) {
+	id, ok := idParam(w, r, "id")
+	if !ok {
+		return
+	}
+	err := do(id)
+	code := ""
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+		return
+	case errors.Is(err, sql.ErrNoRows):
+		writeErr(w, r, http.StatusNotFound, "Задача не найдена")
+		return
+	case errors.Is(err, optimize.ErrOriginalGone):
+		code = "original_gone"
+	case errors.Is(err, optimize.ErrNotLatest):
+		code = "not_latest"
+	case errors.Is(err, optimize.ErrNotCancellable):
+		code = "not_cancellable"
+	case errors.Is(err, optimize.ErrNotRetryable):
+		code = "not_retryable"
+	case errors.Is(err, optimize.ErrNothingToQueue):
+		code = "nothing_to_queue"
+	default:
+		internalErr(w, r, what, err)
+		return
+	}
+	// a code, not a sentence: the web app words it in the viewer's language
+	writeJSON(w, http.StatusConflict, map[string]string{"error": code})
+}
+
+func (o *optimizeAPI) revert(w http.ResponseWriter, r *http.Request) {
+	o.jobAction(w, r, "optimize revert", func(id int64) error { return o.svc.Revert(r.Context(), id) })
+}
+
+func (o *optimizeAPI) cancel(w http.ResponseWriter, r *http.Request) {
+	o.jobAction(w, r, "optimize cancel", func(id int64) error { return o.svc.Cancel(r.Context(), id) })
+}
+
+func (o *optimizeAPI) retry(w http.ResponseWriter, r *http.Request) {
+	o.jobAction(w, r, "optimize retry", func(id int64) error { return o.svc.Retry(r.Context(), id) })
+}
+
+// deleteOriginals gives up the undo of every finished job at once. The
+// bytes freed are answered even when an original could not be deleted (it
+// stays, and is tried again by the next purge): the ones that went are gone.
+func (o *optimizeAPI) deleteOriginals(w http.ResponseWriter, r *http.Request) {
+	freed, err := o.svc.DeleteOriginals(r.Context())
+	if err != nil && freed == 0 {
+		internalErr(w, r, "optimize delete originals", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"freed": freed})
+}
