@@ -25,6 +25,8 @@ import m from './Manage.module.css'
 
 /** How often the progress is read again while the page is open. */
 export const TASKS_POLL_MS = 5000
+/** How soon after «Run Now» it is read once more: the read right after the press comes before the task has its turn. */
+export const RUN_NOW_REREAD_MS = 1000
 
 type T = ReturnType<typeof useT>
 
@@ -35,7 +37,7 @@ const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: Settings
   loudness: { label: 'tasks.loudness', glyph: 'note', tint: 'pink', to: '' },
   optimize: { label: 'tasks.optimize', glyph: 'box', tint: 'green', to: '/manage/optimize' },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
-  vofit: { label: 'tasks.vofit', glyph: 'sliders', tint: 'purple', to: '' },
+  vofit: { label: 'tasks.vofit', glyph: 'waveform', tint: 'purple', to: '' },
 }
 
 const percent = (done: number, total: number) => (total > 0 ? formatPercent(Math.floor((done / total) * 100)) : '')
@@ -112,6 +114,8 @@ export function Tasks() {
   const answered = useRef(false)
   // a press starts the polling over, so that its effect is read at once and a read already out is dropped
   const [presses, setPresses] = useState(0)
+  // how many times «Run Now» went through: each is followed by one more read
+  const [hurried, setHurried] = useState(0)
   const ids = useId()
 
   useEffect(() => {
@@ -141,11 +145,18 @@ export function Tasks() {
     { key: presses },
   )
 
+  useEffect(() => {
+    if (!hurried) return
+    const later = window.setTimeout(() => setPresses((n) => n + 1), RUN_NOW_REREAD_MS)
+    return () => window.clearTimeout(later)
+  }, [hurried])
+
   const press = async (id: string, action: 'return' | 'runNow') => {
     setBusy(id)
     setProblem('')
     try {
       await (action === 'return' ? returnTask(id) : runTaskNow(id))
+      if (action === 'runNow') setHurried((n) => n + 1)
     } catch (e) {
       setProblem(errorText(e, t('tasks.actionFailed')))
     }

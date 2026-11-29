@@ -62,6 +62,20 @@ describe('«Тяжёлые задачи»: the window', () => {
     await waitFor(() => expect(puts(calls).at(-1)).toEqual({ schedule: { mode: 'windows', windows: [{ ...NIGHT, to: '08:30' }] } }))
   })
 
+  it('a new window is saved once it has a day, and holds back no other change', async () => {
+    const calls = mount(settings({ schedule: { mode: 'windows', windows: [NIGHT] } }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Добавить окно' }))
+    fireEvent.change(within(screen.getByRole('group', { name: 'Окно 1' })).getByLabelText('До'), { target: { value: '08:00' } })
+    const longer = { ...NIGHT, to: '08:00' }
+    await waitFor(() => expect(puts(calls).at(-1)).toEqual({ schedule: { mode: 'windows', windows: [longer] } }))
+    // every save is one the server takes
+    for (const put of puts(calls)) expect((put as Pick<HeavySettings, 'schedule'>).schedule.windows.every((w) => w.days.length > 0)).toBe(true)
+    const second = screen.getByRole('group', { name: 'Окно 2' })
+    await userEvent.click(within(second).getByRole('button', { name: 'сб' }))
+    await waitFor(() => expect(puts(calls).at(-1)).toEqual({ schedule: { mode: 'windows', windows: [longer, { ...NIGHT, days: [6] }] } }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('names the offset alone when the server knows no zone name', async () => {
     mount(settings({ schedule: { mode: 'windows', windows: [NIGHT] }, timeZone: '', utcOffset: 'UTC+3' }))
     expect(await screen.findByText('Время сервера (UTC+3)')).toBeInTheDocument()

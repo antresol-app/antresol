@@ -43,13 +43,41 @@ describe('ScheduleWindowsEditor', () => {
     const second = screen.getByRole('group', { name: 'Окно 2' })
     fireEvent.change(within(second).getByLabelText('От'), { target: { value: '23:30' } })
     await waitFor(() => expect(seen.mock.lastCall![0].windows[1]).toMatchObject({ from: '23:30', to: '07:00' }))
-    // a day goes off
+    // a day goes on, another one, and off again
     await userEvent.click(within(second).getByRole('button', { name: 'вс' }))
-    await waitFor(() => expect(seen.mock.lastCall![0].windows[1].days).toEqual([1, 2, 3, 4, 5, 6]))
+    await userEvent.click(within(second).getByRole('button', { name: 'пн' }))
+    await waitFor(() => expect(seen.mock.lastCall![0].windows[1].days).toEqual([0, 1]))
+    await userEvent.click(within(second).getByRole('button', { name: 'вс' }))
+    await waitFor(() => expect(seen.mock.lastCall![0].windows[1].days).toEqual([1]))
 
     await userEvent.click(screen.getByRole('button', { name: 'Удалить окно 2' }))
     await waitFor(() => expect(screen.getAllByRole('group', { name: /^Окно/ })).toHaveLength(1))
     expect(seen.mock.lastCall![0].windows).toHaveLength(1)
+  })
+
+  it('adds a window with no day chosen, which says it is not saved yet', async () => {
+    const night = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }
+    const seen = vi.fn()
+    render(<Harness initial={{ mode: 'windows', windows: [night] }} seen={seen} />)
+    const hint = 'Выберите дни: без них окно не сохранится.'
+    expect(screen.queryByText(hint)).toBeNull()
+    const add = screen.getByRole('button', { name: 'Добавить окно' })
+    await userEvent.click(add)
+    expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [night, { ...night, days: [] }] })
+    const second = screen.getByRole('group', { name: 'Окно 2' })
+    for (const day of within(second).getAllByRole('button', { pressed: false })) expect(day).toHaveAttribute('aria-pressed', 'false')
+    expect(within(second).queryAllByRole('button', { pressed: true })).toHaveLength(0)
+    expect(within(second).getByText(hint)).toBeInTheDocument()
+    // one unfinished window at a time, and the only finished one stays
+    expect(add).toBeDisabled()
+    // its button keeps its place, so that the rows' times stay in line
+    expect(screen.getByRole('button', { name: 'Удалить окно 1' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Удалить окно 2' })).toBeEnabled()
+
+    await userEvent.click(within(second).getByRole('button', { name: 'сб' }))
+    expect(screen.queryByText(hint)).toBeNull()
+    expect(add).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Удалить окно 1' })).toBeEnabled()
   })
 
   it('has a short word for each choice where a phone has no room for the sentence', () => {

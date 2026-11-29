@@ -17,3 +17,10 @@
   align-items: center;
   gap: var(--s-2);
 }
+/* under a window with no day yet: why it is not saved */
+.hint {
+  flex-basis: 100%;
+  margin: 0;
+  font: var(--t-footnote);
+  color: var(--label-2);
+}

@@ -4,13 +4,16 @@
 // task says what it waits for in the queue, and a waiting one has «Запустить
 // сейчас» («Вернуть в расписание» once pressed).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { TaskQueue } from '../../../api/heavy'
 import type { TasksView } from '../../../api/types'
 import { t } from '../../../i18n'
-import { Tasks, workerLine } from '../Tasks'
+import en from '../../../i18n/en/manageLibrary'
+import ru from '../../../i18n/ru/manageLibrary'
+import { SettingsIcon } from '../../../ui/SettingsIcon'
+import { RUN_NOW_REREAD_MS, Tasks, workerLine } from '../Tasks'
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
@@ -28,7 +31,10 @@ const view: TasksView = {
   ],
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 describe('«Задачи»', () => {
   it('shows every background job with its progress and opens its settings', async () => {
@@ -98,9 +104,9 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
   it('says what each state waits for', () => {
     expect(line({ state: 'running' })).toBe('Готово 120 из 3400 · идёт сейчас')
     expect(line({ state: 'queued' })).toBe('Готово 120 из 3400 · ждёт очереди')
-    expect(line({ state: 'window', startsAt: '01:00' })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в 01:00')
-    expect(line({ state: 'window', startsAt: '01:00', startsDay: 4 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в четверг в 01:00')
-    expect(line({ state: 'window', startsAt: '23:30', startsDay: 0 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в воскресенье в 23:30')
+    expect(line({ state: 'window', startsAt: '01:00' })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в\u00a001:00')
+    expect(line({ state: 'window', startsAt: '01:00', startsDay: 4 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в четверг в\u00a001:00')
+    expect(line({ state: 'window', startsAt: '23:30', startsDay: 0 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в воскресенье в\u00a023:30')
     // no window opens that can be named
     expect(line({ state: 'window' })).toBe('Готово 120 из 3400 · ждёт окна')
     expect(line({ state: 'playback' })).toBe('Готово 120 из 3400 · пауза: идёт просмотр')
@@ -110,7 +116,14 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
 
   it('says the queue’s state in place of the worker’s, and starts a line with a capital', () => {
     expect(workerLine({ id: 'trickplay', running: true, done: 1, total: 2, state: 'full', queue: { state: 'queued' } }, t)).toBe('Готово 1 из 2 · ждёт очереди')
-    expect(workerLine({ id: 'optimize', running: true, done: 0, total: 0, queue: { state: 'window', startsAt: '01:00' } }, t)).toBe('Ждёт окна, начнёт в 01:00')
+    expect(workerLine({ id: 'optimize', running: true, done: 0, total: 0, queue: { state: 'window', startsAt: '01:00' } }, t)).toBe('Ждёт окна, начнёт в\u00a001:00')
+  })
+
+  it('never leaves the time alone on the next line', () => {
+    for (const catalog of [ru, en]) {
+      expect(catalog['tasks.queue.window']).toMatch(/\S\u00a0\{at\}/)
+      expect(catalog['tasks.queue.windowDay']).toMatch(/\S\u00a0\{at\}/)
+    }
   })
 
   /** The server: `view` as it is, `after` once a button was pressed. */
@@ -180,7 +193,43 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
     // long before the next poll
     expect(await screen.findByRole('button', { name: 'Вернуть в расписание' }, { timeout: 2000 })).toBeEnabled()
-    expect(calls).toEqual(['GET /api/admin/tasks', 'POST /api/admin/tasks/trickplay/run', 'GET /api/admin/tasks'])
+    expect(calls.slice(0, 3)).toEqual(['GET /api/admin/tasks', 'POST /api/admin/tasks/trickplay/run', 'GET /api/admin/tasks'])
+  })
+
+  it('after «Запустить сейчас» the tasks are read once more, a second later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const calls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+        const method = init?.method ?? 'GET'
+        calls.push(method)
+        if (method !== 'GET') return new Response(null, { status: 204 })
+        // the read right after the press comes before the worker has its turn
+        const state = calls.filter((c) => c === 'GET').length < 3 ? 'queued' : 'running'
+        return json({ workers: [worker('trickplay', { state })] })
+      }),
+    )
+    render(
+      <MemoryRouter>
+        <Tasks />
+      </MemoryRouter>,
+    )
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
+    await waitFor(() => expect(calls).toEqual(['GET', 'POST', 'GET']))
+    await act(() => vi.advanceTimersByTimeAsync(RUN_NOW_REREAD_MS))
+    await waitFor(() => expect(screen.getByText('Готово 1 из 4 · идёт сейчас')).toBeInTheDocument())
+    // once: the next read is the poll's
+    await act(() => vi.advanceTimersByTimeAsync(RUN_NOW_REREAD_MS))
+    expect(calls).toEqual(['GET', 'POST', 'GET', 'GET'])
+  })
+
+  it('draws the voice-over fit with a tile of its own, not that of «Тяжёлые задачи»', async () => {
+    mount({ workers: [worker('vofit')] })
+    const tile = (await screen.findByText('Подгонка озвучки')).closest('li')!.querySelector('svg')!
+    const heavy = render(<SettingsIcon glyph="sliders" tint="indigo" />).container.querySelector('svg')!
+    expect(tile.innerHTML).not.toBe(heavy.innerHTML)
   })
 
   it('«Вернуть в расписание» deletes, for the voice-overs too', async () => {

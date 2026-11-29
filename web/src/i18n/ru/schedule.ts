@@ -10,5 +10,6 @@ export default {
   'schedule.window.to': 'До',
   'schedule.window.add': 'Добавить окно',
   'schedule.window.remove': 'Удалить окно {n}',
+  'schedule.window.noDays': 'Выберите дни: без них окно не сохранится.',
   'schedule.window.zone': 'Время сервера ({timeZone})',
 }

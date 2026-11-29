@@ -13,5 +13,6 @@ export default {
   'schedule.window.to': 'To',
   'schedule.window.add': 'Add Window',
   'schedule.window.remove': 'Remove window {n}',
+  'schedule.window.noDays': 'Choose days: a window without them is not saved.',
   'schedule.window.zone': 'Server time ({timeZone})',
 } satisfies EnOf<typeof ru>

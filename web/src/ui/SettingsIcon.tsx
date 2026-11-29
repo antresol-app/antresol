@@ -156,6 +156,16 @@ const glyphs = {
       <circle cx="14.4" cy="17.5" r="2.7" />
     </>
   ),
+  /** an audio track: a waveform */
+  waveform: (
+    <>
+      <rect x="2.6" y="9.4" width="2.4" height="5.2" rx="1.2" />
+      <rect x="6.7" y="5.8" width="2.4" height="12.4" rx="1.2" />
+      <rect x="10.8" y="2.8" width="2.4" height="18.4" rx="1.2" />
+      <rect x="14.9" y="7.2" width="2.4" height="9.6" rx="1.2" />
+      <rect x="19" y="10" width="2.4" height="4" rx="1.2" />
+    </>
+  ),
   /** following: an open eye */
   eye: cut('M12 5c5.1 0 8.7 4 10 7-1.3 3-4.9 7-10 7S3.3 15 2 12c1.3-3 4.9-7 10-7zm0 3.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6zm0 2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6z'),
   /** notifications */

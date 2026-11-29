@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
 import { getHeavy, saveHeavy, type HeavySettings } from '../../api/heavy'
-import { ScheduleWindowsEditor, type ScheduleValue } from '../../components/schedule/ScheduleWindowsEditor'
+import { savable, ScheduleWindowsEditor, type ScheduleValue } from '../../components/schedule/ScheduleWindowsEditor'
 import { useT } from '../../i18n'
 import { GroupedSection, ListRow } from '../../ui/List'
 import { Spinner } from '../../ui/Spinner'
@@ -40,7 +40,8 @@ export function HeavyWindowSection() {
   const change = (schedule: ScheduleValue) => {
     changes.current++
     setView((v) => v && { ...v, schedule })
-    saveHeavy(schedule).then(
+    // a window still without days stays on screen only
+    saveHeavy(savable(schedule)).then(
       () => setError(''),
       (e: unknown) => {
         setError(errorText(e, t('settings.heavy.saveFailed')))

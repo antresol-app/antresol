@@ -41,8 +41,8 @@ export default {
   'tasks.state.waiting': 'ждёт сервис',
   // what a heavy task waits for in the queue
   'tasks.queue.queued': 'ждёт очереди',
-  'tasks.queue.window': 'ждёт окна, начнёт в {at}',
-  'tasks.queue.windowDay': 'ждёт окна, начнёт {day} в {at}',
+  'tasks.queue.window': 'ждёт окна, начнёт в {at}',
+  'tasks.queue.windowDay': 'ждёт окна, начнёт {day} в {at}',
   'tasks.queue.windowAny': 'ждёт окна',
   'tasks.queue.playback': 'пауза: идёт просмотр',
   'tasks.day.0': 'в воскресенье',
