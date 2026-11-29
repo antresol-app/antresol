@@ -271,6 +271,36 @@ func TestWorkerOrderByClass(t *testing.T) {
 	}
 }
 
+// «Run Now» with nobody watching measures and cleans with every thread;
+// while someone watches, with one.
+func TestWorkerRunNowThreads(t *testing.T) {
+	for name, watched := range map[string]bool{"nobody watches": false, "someone watches": true} {
+		t.Run(name, func(t *testing.T) {
+			fx := newWFix(t)
+			fx.oldFile("old", month)
+			sched := quickScheduler()
+			sched.Busy = func() bool { return watched }
+			sched.Pass(heavy.Voclean) // «Run Now» is pressed while a pass is under way
+			sched.RunNow(heavy.Voclean)
+			fx.w.Queue = sched
+			var got []bool // one thread, by step
+			measure, clean := fx.w.Eligible, fx.w.Clean
+			fx.w.Eligible = func(ctx context.Context, in Input, pairs []Pair) ([]Measure, error) {
+				got = append(got, in.OneThread)
+				return measure(ctx, in, pairs)
+			}
+			fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+				got = append(got, in.OneThread)
+				return clean(ctx, in, jobs)
+			}
+			fx.pass()
+			if want := []bool{watched, watched}; !reflect.DeepEqual(got, want) {
+				t.Fatalf("one thread %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // The old library is cleaned in the window; with «Обработать всю медиатеку»
 // whenever nobody watches. Never beside a viewer.
 func TestWorkerBackfillTakesOldFilesOutOfTheWindow(t *testing.T) {

@@ -14,15 +14,18 @@ import (
 //   - A Viewer job starts at once, beside whatever runs.
 //   - Of the others one runs at a time, the slot's owner: new work before
 //     old, inside a class the newest first. None runs while someone watches
-//     or while a Viewer job runs, and old work starts only in the window.
+//     or while a job of what plays runs, and old work starts only in the
+//     window. A job that is the viewer's by «Run Now» alone holds none of
+//     them back while nobody watches, and a slot it holds is free for them.
 //   - A job under way is not interrupted by another of its class. New work
 //     does take the slot from old work: the old job is held where it is and
 //     goes on, before any other old job, once no new work wants the slot.
 //   - A released slot stays Settle with its task, for the task's next job,
 //     unless a job that ranks before the released one wants it.
-//   - A job that becomes a Viewer one while someone is playing something,
-//     after it may have started ffmpeg with all threads, is set aside to
-//     start again with one (a job that yields stands still instead).
+//   - A Viewer job that may have started ffmpeg with all threads (it was not
+//     the viewer's then, or nobody was watching) is set aside once someone is
+//     playing something, to start again with one (a job that yields stands
+//     still instead).
 //
 // The zero value with no Busy and no Players is ready to use.
 type Scheduler struct {
@@ -78,8 +81,8 @@ type turn struct {
 	// guarded by s.mu
 	released bool
 	asked    time.Time // the last Urgent
-	// allThreads: the turn was granted, or has answered Class, as not the
-	// viewer's, so an ffmpeg it started may use all threads
+	// allThreads: the turn was granted as not the viewer's, or has answered
+	// OneThread with false, so an ffmpeg it started may use all threads
 	allThreads bool
 }
 
@@ -205,18 +208,22 @@ func (s *Scheduler) Rank(j Job) (Class, time.Time) {
 	return s.classLocked(j, v, v.now), j.stamp()
 }
 
+// plays: the job makes previews or voice-overs of what plays now, or of the
+// episode after it.
+func plays(j Job, v view) bool {
+	switch j.Task {
+	case Trickplay, Voclean, Vofit:
+		return j.Item != 0 && slices.Contains(v.playing, j.Item)
+	}
+	return false
+}
+
 // classLocked is the job's class, the first rule that matches: «Run Now» of
 // its task; previews and voice-overs of what plays; else the job's own facts,
 // its file's age judged as of asOf.
 func (s *Scheduler) classLocked(j Job, v view, asOf time.Time) Class {
-	if s.runNow[j.Task] {
+	if s.runNow[j.Task] || plays(j, v) {
 		return Viewer
-	}
-	switch j.Task {
-	case Trickplay, Voclean, Vofit:
-		if j.Item != 0 && slices.Contains(v.playing, j.Item) {
-			return Viewer
-		}
 	}
 	return j.ownClass(asOf)
 }
@@ -233,14 +240,11 @@ func goesFirst(a Class, aj Job, aSeq uint64, b Class, bj Job, bSeq uint64) bool 
 	return ranksBefore(a, as, b, bs)
 }
 
-// viewerRunsLocked: a Viewer job is under way, so no other goes on.
-func (s *Scheduler) viewerRunsLocked(v view) bool {
-	for _, t := range s.turns {
-		if t.ctx.Err() == nil && s.classOf(t, v) == Viewer {
-			return true
-		}
-	}
-	return false
+// playingRunsLocked: a job of what plays is under way, so no other goes on.
+// One that is the viewer's by «Run Now» alone holds none back: while someone
+// watches the others stand anyway, and while nobody does they go on as ever.
+func (s *Scheduler) playingRunsLocked(v view) bool {
+	return slices.ContainsFunc(s.turns, func(t *turn) bool { return t.ctx.Err() == nil && plays(t.job, v) })
 }
 
 // keptFromLocked: the slot is reserved for another task and the job, of
@@ -251,10 +255,15 @@ func (s *Scheduler) keptFromLocked(j Job, c Class, v view) bool {
 		!ranksBefore(c, j.stamp(), s.classLocked(k.job, v, v.now), k.job.stamp())
 }
 
-// slotOpenLocked: a job of class c may have the slot: it is free, or an old
-// job holds it and this one is new.
+// slotOpenLocked: a job of class c may have the slot: it is free, its job is
+// the viewer's by now (which needs none), or an old job holds it and this one
+// is new.
 func (s *Scheduler) slotOpenLocked(c Class, v view) bool {
-	return s.slot == nil || c == Fresh && s.classOf(s.slot, v) == Backlog
+	if s.slot == nil {
+		return true
+	}
+	owner := s.classOf(s.slot, v)
+	return owner == Viewer || c == Fresh && owner == Backlog
 }
 
 // waitingLocked are the jobs under way that stand without the slot (new work
@@ -276,7 +285,7 @@ func (s *Scheduler) grantableLocked(b *bid, v view) bool {
 	if c == Viewer {
 		return !b.job.Yields || !v.busy
 	}
-	if v.busy || s.viewerRunsLocked(v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
+	if v.busy || s.playingRunsLocked(v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
 		return false
 	}
 	if c == Backlog && !fits(s.window, v.now, b.job.Need) {
@@ -311,7 +320,7 @@ func (s *Scheduler) nextLocked(b *bid, v view) bool {
 }
 
 // mayTakeLocked: the job under way t, which does not own the slot, may take
-// it now (nobody watches and no Viewer job runs).
+// it now (nobody watches and no job of what plays runs).
 func (s *Scheduler) mayTakeLocked(t *turn, v view) bool {
 	c := s.classOf(t, v)
 	if !s.slotOpenLocked(c, v) || s.keptFromLocked(t.job, c, v) {
@@ -351,7 +360,7 @@ func (s *Scheduler) heldLocked(t *turn, v view) bool {
 	switch {
 	case c == Viewer:
 		return t.job.Yields && v.busy
-	case v.busy || s.viewerRunsLocked(v):
+	case v.busy || s.playingRunsLocked(v):
 		return true
 	case s.slot == t:
 		return c == Backlog && s.newWorkWaitsLocked(v)
@@ -475,17 +484,26 @@ func (s *Scheduler) State(task string) State {
 
 func (t *turn) Context() context.Context { return t.ctx }
 
-// Class implements Turn. A worker asks it to choose the threads of a command
-// it is about to start.
+// Class implements Turn.
 func (t *turn) Class() Class {
 	v := t.s.look()
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	c := t.s.classOf(t, v)
-	if c != Viewer {
+	return t.s.classOf(t, v)
+}
+
+// OneThread implements Turn. A job of what plays is watched from the play's
+// start, before the first media read: started with all threads then, it would
+// only be set aside a moment later.
+func (t *turn) OneThread() bool {
+	v := t.s.look()
+	t.s.mu.Lock()
+	defer t.s.mu.Unlock()
+	one := t.s.classOf(t, v) == Viewer && (v.watching || plays(t.job, v))
+	if !one {
 		t.allThreads = true
 	}
-	return c
+	return one
 }
 
 func (t *turn) Expired() bool {
@@ -497,10 +515,10 @@ func (t *turn) Expired() bool {
 
 // Hold implements Turn. A job that may go on without the slot takes it here.
 // While a job that is not the viewer's is held, its Urgent is asked now and
-// then, and true sets the job aside. So is, at once, a job that may run with
-// all threads and has become the viewer's while someone is playing something:
-// it does not go on beside playback, and the viewer's file does not wait for
-// it. A turn that ended is not held: its process must run to die.
+// then, and true sets the job aside. So is, at once, a viewer's job that may
+// run with all threads while someone is playing something: it does not go on
+// beside playback, and a viewer's file does not wait for it. A turn that ended
+// is not held: its process must run to die.
 func (t *turn) Hold() bool {
 	s := t.s
 	v := s.look()

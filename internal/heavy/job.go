@@ -24,7 +24,7 @@ type Class int
 const (
 	// Viewer: a viewer needs it now (previews and voice-overs of the playing
 	// title or the episode after it, «Run Now»). It starts at once and goes on
-	// while someone watches.
+	// while someone watches, with one thread then (Turn.OneThread).
 	Viewer Class = iota + 1
 	// Fresh: new files and requests. Any time nobody watches.
 	Fresh
@@ -81,9 +81,9 @@ var (
 	// them again and bids anew.
 	ErrAgain = errors.New("heavy: the work changed while it waited")
 	// ErrPreempted is the cause of a turn's context when the job is set aside:
-	// for the task's own viewer's work, or because it became the viewer's work
-	// itself while someone watches and must start again with one thread. Not a
-	// failure: the job is a candidate again.
+	// for the task's own viewer's work, or because it is the viewer's work, its
+	// ffmpeg may run with all threads and someone is now watching: it starts
+	// again with one. Not a failure: the job is a candidate again.
 	ErrPreempted = errors.New("heavy: set aside for the viewer's work")
 )
 
@@ -108,6 +108,12 @@ type Turn interface {
 	Context() context.Context
 	// Class is the job's class now: it may change while held.
 	Class() Class
+	// OneThread reports that a command started now must use one thread: the
+	// job is the viewer's and someone is watching. A worker asks it right
+	// before it starts a command. After a false the command may use all
+	// threads, and a job that is the viewer's while someone is then playing
+	// something is set aside, to start again with one.
+	OneThread() bool
 	// Hold reports that the work must stand still now.
 	Hold() bool
 	// Wait blocks while Hold; an error when the context or the turn ended.
@@ -184,10 +190,11 @@ func Changed(kick <-chan struct{}, every time.Duration) func() bool {
 
 // Run runs an ffmpeg command of the turn's job: held stopped while the turn
 // says so, killed once it has run longer than limit (0: no limit), and with
-// one thread when the job runs beside a viewer. The command is made with
-// turn.Context and is already at low priority (media.LowPriority).
+// one thread when the job runs beside a viewer (Turn.OneThread). The command
+// is made with turn.Context and is already at low priority
+// (media.LowPriority).
 func Run(t Turn, cmd *exec.Cmd, every, limit time.Duration) error {
-	if t.Class() == Viewer {
+	if t.OneThread() {
 		media.SingleThread(cmd)
 	}
 	return media.RunYieldingLimit(cmd, t.Hold, every, limit)
@@ -228,6 +235,7 @@ type freeTurn struct {
 
 func (t *freeTurn) Context() context.Context { return t.ctx }
 func (t *freeTurn) Class() Class             { return t.class }
+func (t *freeTurn) OneThread() bool          { return false }
 func (t *freeTurn) Hold() bool               { return t.busy != nil && t.busy() }
 func (t *freeTurn) Expired() bool            { return false }
 func (t *freeTurn) Release()                 { t.cancel() }

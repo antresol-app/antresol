@@ -78,8 +78,9 @@ server's time zone. When the hours end, nothing more of the old library starts: 
 way is interrupted and starts again in the next window, the other tasks finish what they are on.
 
 A task that is waiting has **Run Now**: it goes ahead of the queue and of the hours until it has
-finished its current round or you press **Back to Schedule**. Compression still pauses while someone
-is watching. A restart of the server forgets **Run Now**.
+finished its current round or you press **Back to Schedule**. While nobody is watching it uses the
+whole processor and the other tasks go on beside it. Compression still pauses while someone is
+watching. A restart of the server forgets **Run Now**.
 
 What each task does is set up where it belongs: in **Library**, **Processing** and **AI
 Assistant**.

@@ -296,6 +296,27 @@ func TestWorkerPlayingTitleSetsAsideHeldFit(t *testing.T) {
 	}
 }
 
+// «Run Now» with nobody watching fits with every thread; while someone
+// watches, with one.
+func TestWorkerRunNowThreads(t *testing.T) {
+	for name, watched := range map[string]bool{"nobody watches": false, "someone watches": true} {
+		t.Run(name, func(t *testing.T) {
+			fx := newWFix(t)
+			id, v := fx.oldVideo("Old")
+			fx.retry(id, v, ".ru.X.ac3")
+			sched := quickScheduler()
+			sched.Busy = func() bool { return watched }
+			sched.Pass(heavy.Vofit) // «Run Now» is pressed while a pass is under way
+			sched.RunNow(heavy.Vofit)
+			fx.w.Queue = sched
+			fx.pass()
+			if len(fx.fitted()) != 1 || fx.single("Old.ru.X.ac3") != watched {
+				t.Fatalf("fitted, one thread %v, want %v", fx.oneThread, watched)
+			}
+		})
+	}
+}
+
 // An old retry waits for the window; a track found meanwhile is fitted at
 // once, and the cleaned voice-overs hear of it while the pass still waits.
 func TestWorkerOldRetryWaitsForWindow(t *testing.T) {

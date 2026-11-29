@@ -460,7 +460,7 @@ func (w *Worker) run(turn heavy.Turn, j job) error {
 		res = Result{State: StateUnmeasured, Tempo: 1, Why: "the video has no track in the title's original language to measure against"}
 	} else {
 		in := Input{Video: j.video, OrigIndex: orig.Index, DurationMs: j.durationMs, Track: j.path,
-			Busy: turn.Hold, OneThread: turn.Class() == heavy.Viewer}
+			Busy: turn.Hold, OneThread: turn.OneThread()}
 		res, err = w.fit(ctx, in)
 		if err != nil {
 			if ctx.Err() != nil {

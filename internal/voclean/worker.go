@@ -430,7 +430,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	for i, t := range j.tracks {
 		pairs[i] = t.Pair
 	}
-	in.OneThread = turn.Class() == heavy.Viewer
+	in.OneThread = turn.OneThread()
 	ms, err := w.eligible(ctx, in, pairs)
 	if err == nil && len(ms) != len(pairs) {
 		err = fmt.Errorf("voclean: %d measures for %d tracks", len(ms), len(pairs))
@@ -462,7 +462,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		return 0, nil
 	}
 	start := time.Now()
-	in.OneThread = turn.Class() == heavy.Viewer
+	in.OneThread = turn.OneThread()
 	errs := w.clean(ctx, in, jobs)
 	if n := len(errs); n != len(jobs) {
 		errs = make([]error, len(jobs))

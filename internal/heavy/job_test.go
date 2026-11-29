@@ -168,12 +168,14 @@ func TestRunStartsAgainWithOneThread(t *testing.T) {
 	}
 }
 
-// A class-1 job runs ffmpeg with one thread; any other runs it as it is.
+// A class-1 job runs ffmpeg with one thread while someone watches; any other
+// job, and any job with nobody watching, runs it as it is.
 func TestRunUsesOneThreadForTheViewer(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}
-	s := &Scheduler{Poll: time.Millisecond}
+	var watching flag
+	s := &Scheduler{Poll: time.Millisecond, Watching: watching.get}
 	run := func(j Job) string {
 		turn, err := s.Acquire(context.Background(), j)
 		if err != nil {
@@ -193,6 +195,10 @@ func TestRunUsesOneThreadForTheViewer(t *testing.T) {
 	}
 	defer s.Pass(Trickplay)()
 	s.RunNow(Trickplay)
+	if got := run(Job{Task: Trickplay}); got != "-i in out" {
+		t.Errorf("viewer, nobody watching: %q", got)
+	}
+	watching.set(true)
 	if got, want := run(Job{Task: Trickplay}), "-filter_threads 1 -threads 1 -i in -threads 1 out"; got != want {
 		t.Errorf("viewer: %q, want %q", got, want)
 	}

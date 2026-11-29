@@ -96,6 +96,9 @@ func (t *turn) Hold() bool               { return t.g.HoldFunc != nil && t.g.Hol
 func (t *turn) Expired() bool            { return false }
 func (t *turn) Release()                 { t.cancel() }
 
+// OneThread: the fake's viewer is a title that plays, so someone watches.
+func (t *turn) OneThread() bool { return t.Class() == heavy.Viewer }
+
 func (t *turn) Class() heavy.Class {
 	class, _ := t.g.Rank(t.job)
 	return class
