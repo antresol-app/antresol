@@ -40,6 +40,7 @@ export default {
   'tasks.state.full': 'out of space',
   'tasks.state.offline': 'media disk unavailable',
   'tasks.state.waiting': 'waiting for the service',
+  'tasks.state.window': 'waiting for its schedule window',
   'tasks.transcripts': 'Audiobook Transcripts',
   'tasks.now': '“{name}”: {percent}',
   'tasks.error': 'Error: {error}',

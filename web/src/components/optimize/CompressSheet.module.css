@@ -1,0 +1,33 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  width: 100%;
+  margin-top: var(--s-3);
+  text-align: left;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-3);
+  min-width: 0;
+}
+.label {
+  font: var(--t-body);
+  color: var(--label);
+}
+.estimate {
+  font: var(--t-body);
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.hint {
+  margin: var(--s-1) 0 0;
+  font: var(--t-footnote);
+  color: var(--label-2);
+}
+.error {
+  color: var(--destructive);
+}

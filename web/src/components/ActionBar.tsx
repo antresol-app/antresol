@@ -57,6 +57,10 @@ export interface ActionBarProps {
   deletion?: { itemId: number; title: string; onDeleted: (d: Deleted) => void }
   /** Admin: «Найти субтитры…» in «Ещё» (OpenSubtitles search for the file). */
   onFindSubtitles?: () => void
+  /** Admin: «Сжать…» in «Ещё» (the optimizer's sheet for the title's files). */
+  onCompress?: () => void
+  /** Admin: «Вернуть оригинал» in «Ещё» (a compression of the title's file that is still undoable). */
+  onRevertCompression?: () => void
   /** «Трейлер» in «Ещё» (GET /api/items/{id}/trailers, best first): plays inside the app (TrailerSheet). */
   trailers?: Trailer[]
 }
@@ -106,7 +110,7 @@ function fileBadges(f: MediaFile, quality = true): string {
   return [quality && f.resolution, langs(f.audio), subs && t('comp.action.subs', { langs: subs }), formatSize(f.size)].filter(Boolean).join(' · ')
 }
 
-export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, primary, download, toggles, watchlistButton = true, deletion, onFindSubtitles, trailers = [] }: ActionBarProps) {
+export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, primary, download, toggles, watchlistButton = true, deletion, onFindSubtitles, onCompress, onRevertCompression, trailers = [] }: ActionBarProps) {
   const t = useT()
   const [inList, setInList] = useState(item.inWatchlist)
   const [busy, setBusy] = useState(false)
@@ -320,6 +324,26 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
                       onSelect={() => {
                         close(false)
                         onFindSubtitles()
+                      }}
+                    />
+                  )}
+                  {onCompress && (
+                    <MenuItem
+                      icon={<Icon name="collapse" size={18} />}
+                      label={t('optimize.menu')}
+                      onSelect={() => {
+                        close(false)
+                        onCompress()
+                      }}
+                    />
+                  )}
+                  {onRevertCompression && (
+                    <MenuItem
+                      icon={<Icon name="restart" size={18} />}
+                      label={t('optimize.revert')}
+                      onSelect={() => {
+                        close(false)
+                        onRevertCompression()
                       }}
                     />
                   )}

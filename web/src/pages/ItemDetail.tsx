@@ -9,6 +9,10 @@ import type { Episode, ItemDetail as Detail, MediaFile, SourceChoice, TitleEpiso
 import { MarkButton } from '../components/MarkButton'
 import { ItemPanels } from '../components/ItemPanels'
 import { ActionBar, episodeToPlay, type PlayOptions } from '../components/ActionBar'
+import { CompressSheet } from '../components/optimize/CompressSheet'
+import { actionError } from '../components/optimize/format'
+import { listOptimizeJobs, revertOptimizeJob, type OptimizeJob } from '../api/optimize'
+import { Notice } from '../ui/Notice'
 import type { WatchWay } from '../components/WatchButton'
 import { ButtonLink, Button } from '../ui/Button'
 import { itemHref } from '../components/Card'
@@ -131,6 +135,10 @@ export function ItemDetail() {
   const [title, setTitle] = useState<TitleInfo | undefined>(undefined)
   const [problem, setProblem] = useState('')
   const [findingSubs, setFindingSubs] = useState(false)
+  // «Сжать…» (admin): the sheet, what it said, and the title's file jobs that can still be undone
+  const [compressing, setCompressing] = useState(false)
+  const [optimizeNote, setOptimizeNote] = useState('')
+  const [undoable, setUndoable] = useState<OptimizeJob[]>([])
   const [guide, setGuide] = useState<Guide>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const autoplay = params.get('play') === '1'
@@ -195,6 +203,39 @@ export function ItemDetail() {
     getTrailers(trailerOf, ac.signal).then(setTrailers, () => {}) // none: no item in «Ещё»
     return () => ac.abort()
   }, [trailerOf])
+
+  // «Вернуть оригинал»: shown while a compression of one of the title's files can be undone (the newest job of each file)
+  const optimizable = Boolean(user?.isAdmin && !user.isKid) && !isTitle && item !== undefined && item.id > 0 && ['movie', 'episode', 'series', 'season'].includes(item.kind)
+  const fileIds = item?.files?.map((f) => f.id).join(',') ?? ''
+  const loadUndoable = useCallback(
+    (signal?: AbortSignal) => {
+      if (!optimizable || !fileIds) return setUndoable([])
+      listOptimizeJobs({ fileIds: fileIds.split(',').map(Number) }, signal).then(
+        (r) => {
+          const newest = new Map<number, OptimizeJob>()
+          for (const j of r.jobs ?? []) if (!newest.has(j.fileId)) newest.set(j.fileId, j) // newest first
+          setUndoable([...newest.values()].filter((j) => j.canRevert))
+        },
+        () => setUndoable([]),
+      )
+    },
+    [optimizable, fileIds],
+  )
+  useEffect(() => {
+    const ac = new AbortController()
+    loadUndoable(ac.signal)
+    return () => ac.abort()
+  }, [loadUndoable])
+  const revertCompression = async () => {
+    try {
+      for (const j of undoable) await revertOptimizeJob(j.id)
+      setOptimizeNote('')
+      load(true)
+    } catch (e) {
+      setOptimizeNote(actionError(e, t))
+    }
+    loadUndoable()
+  }
 
   const logoSrc = imageUrl(item?.logo)
   const [logoFailed, setLogoFailed] = useState(false)
@@ -294,6 +335,8 @@ export function ItemDetail() {
       waysMenu={waysMenu}
       onChanged={() => load(true)}
       onFindSubtitles={subsFile ? () => setFindingSubs(true) : undefined}
+      onCompress={optimizable ? () => (setOptimizeNote(''), setCompressing(true)) : undefined}
+      onRevertCompression={undoable.length > 0 ? () => void revertCompression() : undefined}
       trailers={trailers}
       deletion={
         canDelete
@@ -381,6 +424,16 @@ export function ItemDetail() {
                 kind={FAMILY_KIND[it.kind] ?? 'movie'}
                 onOpen={(m) => navigate(`/watch/${m.itemId}?t=${m.next ? 0 : Math.floor(m.positionMs / 1000)}`)}
               />
+              {optimizeNote && <Notice tone="accent">{optimizeNote}</Notice>}
+              {compressing && (
+                <CompressSheet
+                  scope={it.files.length > 0 ? { fileIds: it.files.map((f) => f.id) } : { itemIds: [it.id] }}
+                  kinds={['video']}
+                  title={it.title}
+                  onClose={() => setCompressing(false)}
+                  onQueued={(n) => setOptimizeNote(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))}
+                />
+              )}
               {findingSubs && subsFile && (
                 <SubtitleSearchSheet fileId={subsFile.id} onClose={() => setFindingSubs(false)} onDownloaded={() => load(true)} />
               )}

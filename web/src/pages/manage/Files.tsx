@@ -17,6 +17,7 @@ import { Icon } from '../../components/Icon'
 import { SegmentedControl } from '../../ui/SegmentedControl'
 import { Sheet } from '../../ui/Sheet'
 import { Checkbox } from '../../ui/Checkbox'
+import { CompressSheet, type OptimizeKind } from '../../components/optimize/CompressSheet'
 import { mediaKindIcon, mediaSegmentIcon, useMediaSegments, useUrlView, ViewMenu, ViewToolbar, type ViewSpec } from '../../components/ViewMenu'
 import { itemHref } from '../../components/Card'
 import { resetUsageCache } from '../files/StorageBar'
@@ -28,6 +29,12 @@ import m from './Manage.module.css'
 import styles from './Files.module.css'
 
 type Confirm = { item: StorageItem; warnings?: string[] } | null
+
+/** What «Сжать…» is asked for: the titles' ids and what kinds of file they hold. */
+type Compress = { items: StorageItem[] } | null
+
+/** The kind of file the optimizer would re-encode in a title; none: books, comics, audiobooks. */
+const compressKind = (kind: StorageItem['kind']): OptimizeKind | undefined => (kind === 'movie' || kind === 'series' ? 'video' : kind === 'album' ? 'audio' : undefined)
 
 /** How many rows show before «Показать ещё» (a library is thousands of albums at most). */
 const PAGE = 60
@@ -41,7 +48,7 @@ const AGO: Record<Verb, [Key, Key]> = {
   read: ['mfiles.readAgo', 'mfiles.neverRead'],
 }
 
-function ItemRow({ it, onDelete }: { it: StorageItem; onDelete: () => void }) {
+function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: StorageItem; selected: boolean; onSelect: (on: boolean) => void; onCompress: () => void; onDelete: () => void }) {
   const t = useT()
   const poster = imageUrl(it.poster, 160)
   const [agoKey, neverKey] = AGO[kindVerb(it.kind)]
@@ -56,6 +63,7 @@ function ItemRow({ it, onDelete }: { it: StorageItem; onDelete: () => void }) {
   const href = itemHref(it.kind, it.id)
   return (
     <li className={styles.item} data-testid="storage-item">
+      {compressKind(it.kind) ? <Checkbox aria-label={t('optimize.selected', { title: it.title })} checked={selected} onChange={onSelect} /> : <span className={styles.noBox} aria-hidden />}
       <Link to={href} className={styles.poster} aria-label={it.title}>
         {poster ? <img src={poster} alt="" loading="lazy" /> : <Icon name={mediaKindIcon(it.kind)} size={20} />}
       </Link>
@@ -69,6 +77,11 @@ function ItemRow({ it, onDelete }: { it: StorageItem; onDelete: () => void }) {
         </p>
       </div>
       <span className={styles.size}>{formatSize(it.size)}</span>
+      {compressKind(it.kind) && (
+        <Button size="small" variant="plain" icon="collapse" aria-label={t('optimize.rowTitle', { title: it.title })} onClick={onCompress}>
+          <span className={styles.deleteLabel}>{t('optimize.row')}</span>
+        </Button>
+      )}
       <Button size="small" variant="plain" icon="trash" className={styles.delete} disabled={it.trash.length === 0} onClick={onDelete} aria-label={t('mfiles.deleteTitle', { title: it.title })}>
         <span className={styles.deleteLabel}>{t('common.delete')}</span>
       </Button>
@@ -139,6 +152,9 @@ export function Files() {
   const [done, setDone] = useState('')
   const [view, setView] = useUrlView(FILE_VIEW)
   const [shown, setShown] = useState(PAGE)
+  // «Сжать…»: the sheet's titles, and the rows ticked for «Сжать выбранные»
+  const [compress, setCompress] = useState<Compress>(null)
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set())
 
   const load = useCallback(() => {
     setUsageFailed(false)
@@ -190,7 +206,9 @@ export function Files() {
   const total = list.reduce((n, x) => n + x.size, 0)
   // a new view starts from the top of the list
   useEffect(() => setShown(PAGE), [view.segment, view.sort, view.watch])
-  const setViewDone = (p: Partial<FileView>) => (setDone(''), setView(p))
+  const setViewDone = (p: Partial<FileView>) => (setDone(''), setPicked(new Set()), setView(p))
+  const pickedItems = list.filter((x) => picked.has(x.id))
+  const pick = (id: number, on: boolean) => setPicked((p) => (on ? new Set(p).add(id) : new Set([...p].filter((x) => x !== id))))
 
   return (
     <section aria-labelledby="files-title">
@@ -262,9 +280,26 @@ export function Files() {
               <p className={`${m.groupFoot} ${m.footSummary}`} data-testid="storage-summary">
                 {t('mfiles.summary', { count: list.length, size: formatSize(total) })}
               </p>
+              {pickedItems.length > 0 && (
+                <div className={styles.selectBar} role="toolbar" aria-label={t('optimize.selectedBar', { count: pickedItems.length })}>
+                  <Button size="small" variant="primary" icon="collapse" onClick={() => (setDone(''), setCompress({ items: pickedItems }))}>
+                    {t('optimize.selectedBar', { count: pickedItems.length })}
+                  </Button>
+                  <Button size="small" variant="plain" onClick={() => setPicked(new Set())}>
+                    {t('optimize.clearSelection')}
+                  </Button>
+                </div>
+              )}
               <ul className={m.group}>
                 {list.slice(0, shown).map((it) => (
-                  <ItemRow key={it.id} it={it} onDelete={() => (setDone(''), setPermanent(false), setConfirm({ item: it }))} />
+                  <ItemRow
+                    key={it.id}
+                    it={it}
+                    selected={picked.has(it.id)}
+                    onSelect={(on) => pick(it.id, on)}
+                    onCompress={() => (setDone(''), setCompress({ items: [it] }))}
+                    onDelete={() => (setDone(''), setPermanent(false), setConfirm({ item: it }))}
+                  />
                 ))}
               </ul>
               {list.length > shown && (
@@ -277,6 +312,20 @@ export function Files() {
             </>
           )}
         </>
+      )}
+
+      {compress && (
+        <CompressSheet
+          scope={{ itemIds: compress.items.map((x) => x.id) }}
+          kinds={[...new Set(compress.items.map((x) => compressKind(x.kind)).filter((k): k is OptimizeKind => k !== undefined))]}
+          title={compress.items[0]?.title}
+          count={compress.items.length}
+          onClose={() => setCompress(null)}
+          onQueued={(n) => {
+            setDone(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))
+            setPicked(new Set())
+          }}
+        />
       )}
 
       {confirm && (

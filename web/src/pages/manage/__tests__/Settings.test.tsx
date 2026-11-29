@@ -23,6 +23,7 @@ function stub(v: Values) {
       }
       if (url.endsWith('/api/settings')) return json(v)
       if (url.endsWith('/api/settings/transcoding')) return json({ error: 'нет' }, 500)
+      if (url.endsWith('/api/settings/optimize')) return json({ error: 'нет' }, 500)
       if (url.endsWith('/api/admin/voclean')) return json({ done: 0, queued: 0, failed: 0, notEligible: 0, backfill: false })
       if (url.endsWith('/api/library/status')) return json({ running: false, queued: false, movies: 0, episodes: 0 })
       return json({})
@@ -130,6 +131,8 @@ describe('Настройки сервера: the groups', () => {
     expect(await screen.findByRole('heading', { name: 'Обработка', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Превью при перемотке' })).toBeInTheDocument()
     expect(await screen.findByText('Очищенные озвучки')).toBeInTheDocument()
+    // the library compression sits after the transcoding
+    expect(screen.getByRole('heading', { name: 'Сжатие медиатеки', level: 3 })).toBeInTheDocument()
   })
 })
 

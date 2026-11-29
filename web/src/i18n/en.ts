@@ -24,6 +24,8 @@ import pairing from './en/pairing'
 import setupWizard from './en/setupWizard'
 import apiKeys from './en/apiKeys'
 import selfcheck from './en/selfcheck'
+import optimize from './en/optimize'
+import schedule from './en/schedule'
 import full from './en/full'
 
 export const en: EnOf<typeof ru> = {
@@ -49,5 +51,7 @@ export const en: EnOf<typeof ru> = {
   ...setupWizard,
   ...apiKeys,
   ...selfcheck,
+  ...optimize,
+  ...schedule,
   ...(__LIBRARY_EDITION__ ? ({} as typeof full) : full),
 }

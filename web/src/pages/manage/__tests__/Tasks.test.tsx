@@ -70,6 +70,20 @@ describe('«Задачи»', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/ai')
   })
 
+  it('names the library compression and opens its history', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ workers: [{ id: 'optimize', running: true, done: 3, total: 10 }] })))
+    render(
+      <MemoryRouter initialEntries={['/manage/tasks']}>
+        <Routes>
+          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /Сжатие медиатеки/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
+  })
+
   it('says a worker that never ran', () => {
     expect(workerLine({ id: 'x', running: false, done: 0, total: 0 }, t)).toBe('Ещё не запускалась')
   })

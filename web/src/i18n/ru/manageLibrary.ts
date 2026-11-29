@@ -39,6 +39,7 @@ export default {
   'tasks.state.full': 'место закончилось',
   'tasks.state.offline': 'медиа-диск недоступен',
   'tasks.state.waiting': 'ждёт сервис',
+  'tasks.state.window': 'ждёт окна расписания',
   'tasks.transcripts': 'Расшифровки аудиокниг',
   'tasks.now': '«{name}»: {percent}',
   'tasks.error': 'Ошибка: {error}',

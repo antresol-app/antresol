@@ -26,6 +26,8 @@ import pairing from './ru/pairing'
 import setupWizard from './ru/setupWizard'
 import apiKeys from './ru/apiKeys'
 import selfcheck from './ru/selfcheck'
+import optimize from './ru/optimize'
+import schedule from './ru/schedule'
 import full from './ru/full'
 
 export const ru = {
@@ -51,5 +53,7 @@ export const ru = {
   ...setupWizard,
   ...apiKeys,
   ...selfcheck,
+  ...optimize,
+  ...schedule,
   ...(__LIBRARY_EDITION__ ? ({} as typeof full) : full),
 }

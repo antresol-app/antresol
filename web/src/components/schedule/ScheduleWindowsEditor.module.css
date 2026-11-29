@@ -1,0 +1,19 @@
+/* The schedule's windows: layout only, the controls are the palette's. */
+.windows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  width: 100%;
+}
+.window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+}
+.times {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+}

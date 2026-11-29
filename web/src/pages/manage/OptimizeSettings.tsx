@@ -1,0 +1,191 @@
+// «Настройки сервера → Обработка → Сжатие медиатеки»: what the server
+// re-encodes smaller (a video to HEVC and/or a lower height, lossless music
+// to MP3), when, and for how long the original is kept for the undo. Every
+// rule is off until switched on; «Сжимать новые файлы автоматически» takes
+// only the files added after it was turned on, the rest of the library is
+// «Проверить медиатеку» (the estimate, then «Сжать всё»). A change saves at
+// once (/api/settings/optimize, its own endpoint). The schedule's times are
+// the server's: the zone's name comes with the settings. The jobs and their
+// undo are on «История» (pages/manage/OptimizeHistory.tsx).
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { errorText } from '../../api/client'
+import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizeQuality, type OptimizeSettings, type OptimizeView } from '../../api/optimize'
+import { ScheduleWindowsEditor } from '../../components/schedule/ScheduleWindowsEditor'
+import { totalsLine } from '../../components/optimize/format'
+import { CompressSheet, HEIGHTS, MP3S, QUALITIES } from '../../components/optimize/CompressSheet'
+import { useT, type Key } from '../../i18n'
+import { Button } from '../../ui/Button'
+import { GroupedSection, ListRow } from '../../ui/List'
+import { Select } from '../../ui/Select'
+import { Spinner } from '../../ui/Spinner'
+import { Toggle } from '../../ui/Toggle'
+import m from './Manage.module.css'
+import styles from './OptimizeSettings.module.css'
+
+const KEEP_DAYS = [0, 1, 3, 7, 14, 30]
+const MIN_SAVINGS = [10, 15, 25]
+const FLOORS = [5, 10, 20]
+/** A list of numbers with the saved value among them (a value set through the API is shown, not lost). */
+const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
+
+/** `title`: the group's heading (the section is one part of «Обработка»). */
+export function OptimizeSection({ title }: { title?: string } = {}) {
+  const t = useT()
+  const navigate = useNavigate()
+  const [view, setView] = useState<OptimizeView | null>(null)
+  const [error, setError] = useState('')
+  const [checking, setChecking] = useState(false)
+  // what «Сжать всё» queued
+  const [note, setNote] = useState('')
+  // the settings as the last change left them: a quick second change builds on it, not on a stale render
+  const latest = useRef<OptimizeSettings | null>(null)
+
+  useEffect(() => {
+    const ac = new AbortController()
+    getOptimize(ac.signal).then(
+      (v) => {
+        // an answer that is not the settings (a proxy's page) is no settings
+        if (!v?.settings?.schedule) return setError(t('optimize.loadFailed'))
+        latest.current = v.settings
+        setView(v)
+      },
+      (e: unknown) => !ac.signal.aborted && setError(errorText(e, t('optimize.loadFailed'))),
+    )
+    return () => ac.abort()
+  }, [t])
+
+  const change = (patch: Partial<OptimizeSettings>) => {
+    const base = latest.current
+    if (!base) return
+    const next = { ...base, ...patch }
+    latest.current = next
+    setView((v) => v && { ...v, settings: next })
+    saveOptimize(next).then(
+      () => setError(''),
+      (e: unknown) => {
+        setError(errorText(e, t('optimize.saveFailed')))
+        // what the server holds is what the rows show
+        getOptimize().then(
+          (v) => {
+            latest.current = v.settings
+            setView(v)
+          },
+          () => undefined,
+        )
+      },
+    )
+  }
+
+  if (!view) {
+    return (
+      <GroupedSection title={title}>
+        <ListRow label={t('optimize.group')}>
+          {error ? (
+            <span className={m.problem} role="alert">
+              {error}
+            </span>
+          ) : (
+            <span className={m.spinnerRow} role="status">
+              <Spinner track className={m.spinner} />
+            </span>
+          )}
+        </ListRow>
+      </GroupedSection>
+    )
+  }
+
+  const s = view.settings
+
+  return (
+    <GroupedSection
+      title={title}
+      footer={
+        <>
+          {t('optimize.encoder', { name: t(`optimize.encoder.${view.encoder}` as Key) })}
+          <br />
+          {t('optimize.redo.hint')}
+        </>
+      }
+    >
+      {error && <ListRow label={t('optimize.group')} status={<span className={m.problem}>{error}</span>} />}
+      <ListRow stack label={t('optimize.maxHeight')}>
+        <Select
+          label={t('optimize.maxHeight')}
+          placement="bottom-end"
+          value={String(s.video.maxHeight)}
+          options={HEIGHTS.map((h) => ({ value: String(h), label: t(`optimize.maxHeight.${h || 'none'}` as Key) }))}
+          onChange={(v) => change({ video: { ...s.video, maxHeight: Number(v) } })}
+        />
+      </ListRow>
+      <ListRow label={t('optimize.hevc')}>
+        <Toggle label={t('optimize.hevc')} checked={s.video.hevc} onChange={(hevc) => change({ video: { ...s.video, hevc } })} />
+      </ListRow>
+      <ListRow stack label={t('optimize.quality')}>
+        <Select
+          label={t('optimize.quality')}
+          placement="bottom-end"
+          value={s.video.quality}
+          options={QUALITIES.map((q) => ({ value: q, label: t(`optimize.quality.${q}` as Key) }))}
+          onChange={(quality: OptimizeQuality) => change({ video: { ...s.video, quality } })}
+        />
+      </ListRow>
+      <ListRow label={t('optimize.lossless')}>
+        <Toggle label={t('optimize.lossless')} checked={s.music.lossless} onChange={(lossless) => change({ music: { ...s.music, lossless } })} />
+      </ListRow>
+      {s.music.lossless && (
+        <ListRow stack label={t('optimize.mp3')}>
+          <Select
+            label={t('optimize.mp3')}
+            placement="bottom-end"
+            value={s.music.mp3}
+            options={MP3S.map((v) => ({ value: v, label: t(`optimize.mp3.${v}` as Key) }))}
+            onChange={(mp3: OptimizeMP3) => change({ music: { ...s.music, mp3 } })}
+          />
+        </ListRow>
+      )}
+      <ListRow label={t('optimize.auto')} hint={t('optimize.auto.hint')}>
+        <Toggle label={t('optimize.auto')} checked={s.auto} onChange={(auto) => change({ auto })} />
+      </ListRow>
+      <ScheduleWindowsEditor label={t('optimize.when')} value={s.schedule} onChange={(schedule) => change({ schedule })} timeZone={[view.timeZone, view.utcOffset].filter(Boolean).join(', ')} />
+      <ListRow stack label={t('optimize.keep')}>
+        <Select
+          label={t('optimize.keep')}
+          placement="bottom-end"
+          value={String(s.keepDays)}
+          options={withCurrent(KEEP_DAYS, s.keepDays).map((d) => ({ value: String(d), label: d === 0 ? t('optimize.keep.none') : t('optimize.keep.days', { count: d }) }))}
+          onChange={(v) => change({ keepDays: Number(v) })}
+        />
+      </ListRow>
+      <ListRow stack label={t('optimize.minSaving')}>
+        <Select
+          label={t('optimize.minSaving')}
+          placement="bottom-end"
+          value={String(s.minSavingPct)}
+          options={withCurrent(MIN_SAVINGS, s.minSavingPct).map((n) => ({ value: String(n), label: t('optimize.percent', { n }) }))}
+          onChange={(v) => change({ minSavingPct: Number(v) })}
+        />
+      </ListRow>
+      <ListRow stack label={t('optimize.freeFloor')}>
+        <Select
+          label={t('optimize.freeFloor')}
+          placement="bottom-end"
+          value={String(s.freeFloorPct)}
+          options={withCurrent(FLOORS, s.freeFloorPct).map((n) => ({ value: String(n), label: t('optimize.percentOfDisk', { n }) }))}
+          onChange={(v) => change({ freeFloorPct: Number(v) })}
+        />
+      </ListRow>
+      <ListRow label={totalsLine(view.totals, t)} status={note || undefined}>
+        <div className={styles.buttons}>
+          <Button size="small" variant="secondary" onClick={() => setChecking(true)}>
+            {t('optimize.check')}
+          </Button>
+          <Button size="small" variant="secondary" onClick={() => navigate('/manage/optimize')}>
+            {t('optimize.history')}
+          </Button>
+        </div>
+      </ListRow>
+      {checking && <CompressSheet scope={{ library: true }} onClose={() => setChecking(false)} onQueued={(n) => setNote(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))} />}
+    </GroupedSection>
+  )
+}

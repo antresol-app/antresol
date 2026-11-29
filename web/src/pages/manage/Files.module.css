@@ -100,3 +100,15 @@
 .skipTrash {
   align-self: center;
 }
+/* the ticked rows' bar, and the column a row without a box keeps free */
+.selectBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-2);
+}
+.noBox {
+  flex: none;
+  width: 22px;
+}

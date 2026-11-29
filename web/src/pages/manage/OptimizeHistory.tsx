@@ -1,0 +1,194 @@
+// «Управление → Сжатие»: the optimizer's jobs, newest first — the title,
+// what the file was and became (or is estimated to), the state and the
+// reason it was left alone or failed, and when. A finished job whose original
+// is still kept has «Вернуть оригинал»; a failed, skipped or cancelled one
+// «Повторить»; a queued or running one «Отменить». At the top: what has been
+// freed and «Удалить сохранённые оригиналы сейчас» (it gives up every undo at
+// once, so it asks). Read again while the page is open (the queue moves).
+// Its own endpoints (/api/admin/optimize/*), not the settings object.
+import { useCallback, useEffect, useState } from 'react'
+import { APP_NAME } from '../../brand'
+import { errorText } from '../../api/client'
+import {
+  cancelOptimizeJob,
+  deleteOptimizeOriginals,
+  listOptimizeJobs,
+  retryOptimizeJob,
+  revertOptimizeJob,
+  type OptimizeJob,
+  type OptimizeJobs,
+} from '../../api/optimize'
+import { Icon } from '../../components/Icon'
+import { actionError, reasonText, totalsLine } from '../../components/optimize/format'
+import { locale, useT, type Key } from '../../i18n'
+import { ago, formatSize } from '../../state/format'
+import { usePolling } from '../../state/usePolling'
+import { Button } from '../../ui/Button'
+import { GroupedSection, ListRow } from '../../ui/List'
+import { Notice } from '../../ui/Notice'
+import { Sheet } from '../../ui/Sheet'
+import { Spinner } from '../../ui/Spinner'
+import m from './Manage.module.css'
+
+/** How often the queue is read again while the page is open. */
+export const OPTIMIZE_POLL_MS = 5000
+/** How many jobs a page holds. */
+const PAGE = 100
+
+type T = ReturnType<typeof useT>
+
+/** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера». */
+export function jobLine(j: OptimizeJob, t: T): string {
+  const parts: string[] = []
+  if (j.state === 'done' && j.sizeAfter > 0) {
+    const saved = j.sizeBefore > 0 ? Math.round((1 - j.sizeAfter / j.sizeBefore) * 100) : 0
+    parts.push(t('optimize.history.sizes', { before: formatSize(j.sizeBefore), after: formatSize(j.sizeAfter) }))
+    if (saved > 0) parts.push(t('optimize.history.saved', { percent: `${saved} %` }))
+  } else if (j.estAfter > 0) parts.push(t('optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(j.estAfter) }))
+  else if (j.sizeBefore > 0) parts.push(formatSize(j.sizeBefore))
+  parts.push(t(`optimize.state.${j.state}` as Key))
+  if (j.reason) parts.push(reasonText(j.reason, t))
+  if (j.error) parts.push(j.error)
+  parts.push(ago(j.finishedAt ?? j.createdAt))
+  if (j.canRevert && j.origUntil) parts.push(t('optimize.history.keptUntil', { date: new Date(j.origUntil).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }))
+  return parts.filter(Boolean).join(' · ')
+}
+
+export function OptimizeHistory() {
+  const t = useT()
+  const [limit, setLimit] = useState(PAGE)
+  const [data, setData] = useState<OptimizeJobs | null>(null)
+  const [error, setError] = useState('')
+  // what the last action said (a refusal stays until the next one; a poll's answer is not a reason to hide it)
+  const [problem, setProblem] = useState('')
+  const [done, setDone] = useState('')
+  const [busy, setBusy] = useState(0)
+  const [confirm, setConfirm] = useState(false)
+
+  useEffect(() => {
+    document.title = `${t('optimize.history.title')} — ${APP_NAME}`
+  }, [t])
+  const load = useCallback(
+    (signal?: AbortSignal) =>
+      listOptimizeJobs({ limit }, signal).then(
+        (d) => {
+          setData(d)
+          setError('')
+        },
+        (e: unknown) => !signal?.aborted && setError(errorText(e, t('optimize.history.loadFailed'))),
+      ),
+    [limit, t],
+  )
+  usePolling(load, OPTIMIZE_POLL_MS, { key: limit })
+
+  const act = async (j: OptimizeJob, call: (id: number) => Promise<void>) => {
+    setBusy(j.id)
+    setDone('')
+    setProblem('')
+    try {
+      await call(j.id)
+      await load()
+    } catch (e) {
+      setProblem(actionError(e, t))
+      // the job moved on (a 409): show it as it is now
+      void load()
+    } finally {
+      setBusy(0)
+    }
+  }
+
+  const purge = async () => {
+    setBusy(-1)
+    setProblem('')
+    try {
+      const r = await deleteOptimizeOriginals()
+      setConfirm(false)
+      setDone(t('optimize.history.deleted', { size: formatSize(r.freed) }))
+      await load()
+    } catch (e) {
+      setConfirm(false)
+      setProblem(errorText(e, t('optimize.history.deleteFailed')))
+    } finally {
+      setBusy(0)
+    }
+  }
+
+  const totals = data?.totals
+  const pending = totals?.pendingOriginals ?? 0
+  return (
+    <section aria-labelledby="optimize-title">
+      <header className={m.header}>
+        <h2 id="optimize-title" className={m.title}>
+          {t('optimize.history.title')}
+        </h2>
+        <div className={m.headerActions}>
+          <Button variant="secondary" icon="trash" disabled={!data || busy !== 0} onClick={() => setConfirm(true)}>
+            {t('optimize.history.deleteOriginals')}
+          </Button>
+        </div>
+      </header>
+      {(error || problem) && <Notice tone="destructive">{problem || error}</Notice>}
+      {done && (
+        <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">
+          {done}
+        </p>
+      )}
+      {!data && !error && (
+        <div className={m.spinnerRow} role="status">
+          <Spinner track className={m.spinner} /> {t('optimize.history.loading')}
+        </div>
+      )}
+      {data && totals && (
+        <p className={m.groupFoot} data-testid="optimize-totals">
+          {totalsLine(totals, t)}
+        </p>
+      )}
+      {data && data.jobs.length === 0 && <p className={m.groupFoot}>{t('optimize.history.empty')}</p>}
+      {data && data.jobs.length > 0 && (
+        <>
+          <GroupedSection>
+            {data.jobs.map((j) => (
+              <ListRow key={j.id} label={j.title} hint={jobLine(j, t)}>
+                {j.canRevert && (
+                  <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
+                    {t('optimize.revert')}
+                  </Button>
+                )}
+                {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && (
+                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
+                    {t('optimize.history.retry')}
+                  </Button>
+                )}
+                {(j.state === 'queued' || j.state === 'running') && (
+                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, cancelOptimizeJob)}>
+                    {t('optimize.history.cancel')}
+                  </Button>
+                )}
+              </ListRow>
+            ))}
+          </GroupedSection>
+          {data.jobs.length >= limit && (
+            <div>
+              <Button size="small" variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>
+                {t('optimize.history.more')}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+      {confirm && (
+        <Sheet
+          title={t('optimize.history.deleteTitle')}
+          message={pending > 0 ? t('optimize.history.deleteText', { size: formatSize(pending) }) : t('optimize.history.deleteTextNone')}
+          icon={<Icon name="trash" size={34} strokeWidth={1.6} />}
+          busy={busy === -1}
+          onCancel={() => setConfirm(false)}
+          actions={[
+            { label: t('common.cancel'), kind: 'cancel', run: () => setConfirm(false) },
+            { label: t('common.delete'), kind: 'destructive', disabled: pending === 0, run: () => void purge() },
+          ]}
+        />
+      )}
+    </section>
+  )
+}

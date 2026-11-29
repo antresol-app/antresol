@@ -1,0 +1,99 @@
+// «История сжатия»: the jobs with before → after and the reason; «Вернуть
+// оригинал» undoes and the list is read again; the server's refusals are said
+// in words; «Удалить сохранённые оригиналы сейчас» asks first.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import type { OptimizeJob } from '../../../api/optimize'
+import { OptimizeHistory } from '../OptimizeHistory'
+import { GB, job, json, stubFetch } from './optimizeFixtures'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB, nextPurge: '2026-12-04T12:00:00Z', queued: 1 }
+
+function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 })) {
+  const calls = stubFetch((c) => {
+    if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) return json({ jobs: jobs(), totals })
+    if (c.method === 'POST') return onPost(c.path)
+    return undefined
+  })
+  render(
+    <MemoryRouter>
+      <OptimizeHistory />
+    </MemoryRouter>,
+  )
+  return calls
+}
+
+describe('«История сжатия»', () => {
+  it('lists the jobs with sizes, state and reason, and the totals', async () => {
+    mount(() => [
+      job(),
+      job({ id: 2, title: 'Брат', state: 'skipped', reason: 'dolby_vision', sizeAfter: 0, estAfter: 0, canRevert: false, origUntil: null }),
+      job({ id: 3, title: 'Вий', state: 'failed', reason: 'verify', sizeAfter: 0, canRevert: false, origUntil: null, error: 'ffmpeg: exit 1' }),
+      job({ id: 4, title: 'Сёгун', state: 'queued', sizeAfter: 0, canRevert: false, origUntil: null, finishedAt: null }),
+    ])
+    expect(await screen.findByText('Дюна')).toBeInTheDocument()
+    expect(screen.getByText(/4,0 ГБ → 2,0 ГБ · −50 % · Готово/)).toBeInTheDocument()
+    expect(screen.getByText(/Пропущено · Dolby Vision не трогаем/)).toBeInTheDocument()
+    expect(screen.getByText(/Не удалось · Результат не прошёл проверку · ffmpeg: exit 1/)).toBeInTheDocument()
+    expect(screen.getByTestId('optimize-totals')).toHaveTextContent('Освобождено 5,0 ГБ · ещё 2,0 ГБ освободится 4 декабря')
+    // the buttons fit the state
+    expect(screen.getAllByRole('button', { name: 'Вернуть оригинал' })).toHaveLength(1)
+    expect(screen.getAllByRole('button', { name: 'Повторить' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Отменить' })).toHaveLength(1)
+  })
+
+  it('«Вернуть оригинал» posts the revert and reads the list again', async () => {
+    let reverted = false
+    const calls = mount(
+      () => [job({ state: reverted ? 'reverted' : 'done', canRevert: !reverted })],
+      (path) => {
+        if (path.endsWith('/jobs/1/revert')) reverted = true
+        return new Response(null, { status: 204 })
+      },
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/1/revert')).toBe(true))
+    expect(await screen.findByText(/Оригинал возвращён/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Вернуть оригинал' })).toBeNull()
+  })
+
+  it('retry and cancel post to their job', async () => {
+    const calls = mount(() => [job({ id: 7, state: 'failed', canRevert: false }), job({ id: 8, state: 'queued', canRevert: false })])
+    await userEvent.click(await screen.findByRole('button', { name: 'Повторить' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/optimize/jobs/7/retry')).toBe(true))
+    await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/optimize/jobs/8/cancel')).toBe(true))
+  })
+
+  it('a refusal is said in words', async () => {
+    mount(
+      () => [job()],
+      () => json({ error: 'original_gone' }, 409),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
+    expect(await screen.findByText('Оригинал уже удалён')).toBeInTheDocument()
+  })
+
+  it('«Удалить сохранённые оригиналы сейчас» asks first, then deletes', async () => {
+    const calls = mount(
+      () => [job()],
+      (path) => (path.endsWith('/originals/delete') ? json({ freed: 4 * GB }) : new Response(null, { status: 204 })),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' }))
+    const sheet = await screen.findByRole('alertdialog', { name: 'Удалить сохранённые оригиналы?' })
+    expect(within(sheet).getByText('Освободится 4,0 ГБ. Вернуть оригиналы после этого будет нельзя.')).toBeInTheDocument()
+    expect(calls.some((c) => c.path.endsWith('/originals/delete'))).toBe(false)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/originals/delete')).toBe(true))
+    expect(await screen.findByText('Оригиналы удалены, освобождено 4,0 ГБ')).toBeInTheDocument()
+  })
+
+  it('an empty history says so', async () => {
+    mount(() => [])
+    expect(await screen.findByText('Пока ничего не сжималось.')).toBeInTheDocument()
+  })
+})

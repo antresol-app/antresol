@@ -30,6 +30,7 @@ const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: Settings
   trickplay: { label: 'tasks.trickplay', glyph: 'eye', tint: 'teal', to: '/manage/settings/processing' },
   segments: { label: 'tasks.segments', glyph: 'playRect', tint: 'red', to: '/manage/settings/processing' },
   loudness: { label: 'tasks.loudness', glyph: 'note', tint: 'pink', to: '' },
+  optimize: { label: 'tasks.optimize', glyph: 'box', tint: 'green', to: '/manage/optimize' },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
 }
 

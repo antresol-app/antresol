@@ -30,6 +30,7 @@ import { PublicAddressSection } from './PublicAddressSettings'
 import { StorageSection } from './StorageSettings'
 import { TelegramSection } from './TelegramSettings'
 import { TranscodingSection } from './TranscodingSettings'
+import { OptimizeSection } from './OptimizeSettings'
 import { VocleanSection } from './VocleanSettings'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
@@ -328,6 +329,8 @@ export function Settings() {
       {at('kindle') && <TelegramSection />}
 
       {at('processing') && <TranscodingSection title={t('settings.group.transcoding')} />}
+
+      {at('processing') && <OptimizeSection title={t('optimize.group')} />}
 
       {at('processing') && (
         <GroupedSection title={t('settings.trickplayGroup')}>
