@@ -20,6 +20,9 @@ import (
 //     goes on, before any other old job, once no new work wants the slot.
 //   - A released slot stays Settle with its task, for the task's next job,
 //     unless a job that ranks before the released one wants it.
+//   - A job that becomes a Viewer one while someone watches, after it may
+//     have started ffmpeg with all threads, is set aside to start again with
+//     one (a job that yields stands still instead).
 //
 // The zero value with no Busy and no Players is ready to use.
 type Scheduler struct {
@@ -68,6 +71,9 @@ type turn struct {
 	// guarded by s.mu
 	released bool
 	asked    time.Time // the last Urgent
+	// allThreads: the turn was granted, or has answered Class, as not the
+	// viewer's, so an ffmpeg it started may use all threads
+	allThreads bool
 }
 
 // reservation keeps a released slot for the released job's task.
@@ -386,6 +392,7 @@ func (s *Scheduler) grant(ctx context.Context, b *bid) *turn {
 	s.turns = append(s.turns, t)
 	if s.classOf(t, v) != Viewer {
 		s.slot = t
+		t.allThreads = true
 	}
 	return t
 }
@@ -441,11 +448,17 @@ func (s *Scheduler) State(task string) State {
 
 func (t *turn) Context() context.Context { return t.ctx }
 
+// Class implements Turn. A worker asks it to choose the threads of a command
+// it is about to start.
 func (t *turn) Class() Class {
 	v := t.s.look()
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	return t.s.classOf(t, v)
+	c := t.s.classOf(t, v)
+	if c != Viewer {
+		t.allThreads = true
+	}
+	return c
 }
 
 func (t *turn) Expired() bool {
@@ -457,8 +470,10 @@ func (t *turn) Expired() bool {
 
 // Hold implements Turn. A job that may go on without the slot takes it here.
 // While a job that is not the viewer's is held, its Urgent is asked now and
-// then, and true sets the job aside. A turn that ended is not held: its
-// process must run to die.
+// then, and true sets the job aside. So is, at once, a job that may run with
+// all threads and has become the viewer's while someone watches: it does not
+// go on beside playback, and the viewer's file does not wait for it. A turn
+// that ended is not held: its process must run to die.
 func (t *turn) Hold() bool {
 	s := t.s
 	v := s.look()
@@ -467,8 +482,13 @@ func (t *turn) Hold() bool {
 		s.mu.Unlock()
 		return false
 	}
-	held := s.heldLocked(t, v)
 	viewer := s.classOf(t, v) == Viewer
+	if viewer && v.busy && t.allThreads && !t.job.Yields {
+		s.mu.Unlock()
+		t.cancel(ErrPreempted)
+		return false
+	}
+	held := s.heldLocked(t, v)
 	if !held && !viewer {
 		s.slot = t
 	}

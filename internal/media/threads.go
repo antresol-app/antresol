@@ -8,7 +8,8 @@ import (
 // SingleThread makes an ffmpeg command (not started) use one thread for its
 // filters, for each input and for the output: work that goes on while
 // someone watches leaves the processor to playback. A command without an
-// input is left as it is.
+// input is left as it is. The output must be the command's last argument:
+// that is where its limit goes.
 func SingleThread(cmd *exec.Cmd) {
 	if cmd.Process != nil || !slices.Contains(cmd.Args, "-i") {
 		return

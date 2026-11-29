@@ -80,9 +80,10 @@ var (
 	// ErrAgain: the worker's candidates changed while it waited; it reads
 	// them again and bids anew.
 	ErrAgain = errors.New("heavy: the work changed while it waited")
-	// ErrPreempted is the cause of a turn's context when the job is set aside
-	// for the task's own viewer's work. Not a failure: the job is a candidate
-	// again.
+	// ErrPreempted is the cause of a turn's context when the job is set aside:
+	// for the task's own viewer's work, or because it became the viewer's work
+	// itself while someone watches and must start again with one thread. Not a
+	// failure: the job is a candidate again.
 	ErrPreempted = errors.New("heavy: set aside for the viewer's work")
 )
 
@@ -113,7 +114,8 @@ type Turn interface {
 	Wait(ctx context.Context) error
 	// Expired: a backlog job whose window is closed.
 	Expired() bool
-	// Release ends the turn.
+	// Release ends the turn. Every granted turn must be released: one that
+	// never is holds the slot for every task.
 	Release()
 }
 
@@ -161,8 +163,9 @@ func Recent(at, now time.Time) time.Time {
 	return at
 }
 
-// Changed is a Job.Changed that is true on a kick, or once every has passed
-// since this call.
+// Changed is a Job.Changed that is true on a kick, and once each time every
+// has passed since this call or since the time last made it true. It serves
+// one waiting job at a time.
 func Changed(kick <-chan struct{}, every time.Duration) func() bool {
 	began := time.Now()
 	return func() bool {
@@ -170,8 +173,12 @@ func Changed(kick <-chan struct{}, every time.Duration) func() bool {
 		case <-kick:
 			return true
 		default:
-			return time.Since(began) >= every
 		}
+		if time.Since(began) < every {
+			return false
+		}
+		began = time.Now()
+		return true
 	}
 }
 

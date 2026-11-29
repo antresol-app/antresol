@@ -40,6 +40,20 @@ func TestChanged(t *testing.T) {
 	if Changed(nil, time.Hour)() {
 		t.Fatal("true with a nil channel before its time")
 	}
+
+	// the time starts again once it has passed: a worker that keeps one for a
+	// whole pass is not told to look again at every poll
+	const every = 200 * time.Millisecond
+	periodic := Changed(nil, every)
+	var asked time.Time
+	await(t, "the time to pass", func() bool {
+		asked = time.Now()
+		return periodic()
+	})
+	if periodic() && time.Since(asked) < every {
+		t.Fatal("true again right after the time passed")
+	}
+	await(t, "the time to pass again", periodic)
 }
 
 func TestFree(t *testing.T) {
@@ -111,6 +125,46 @@ func TestFree(t *testing.T) {
 	idle, err := Free(nil).Acquire(context.Background(), Job{Task: Trickplay})
 	if err != nil || idle.Hold() {
 		t.Fatalf("no busy func: held, %v", err)
+	}
+}
+
+// The command of a held job whose title starts playing ends, and the job's
+// next one runs with one thread.
+func TestRunStartsAgainWithOneThread(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	b := newBench(t)
+	b.s.Players = &Players{}
+	j := fresh(Trickplay, time.Hour)
+	j.Item = 7
+	turn := b.take(j)
+	b.busy.set(true)
+	cmd := exec.CommandContext(turn.Context(), "sh", "-c", "while :; do :; done", "sh", "-i", "in", "out")
+	done := make(chan error, 1)
+	go func() { done <- Run(turn, cmd, time.Millisecond, 0) }()
+	select {
+	case err := <-done:
+		t.Fatalf("ended while only held: %v", err)
+	case <-time.After(quiet):
+	}
+	b.s.Players.Touch(7)
+	if err := recv(t, "the command to end", done); err == nil {
+		t.Fatal("the set-aside command succeeded")
+	}
+	if cause := context.Cause(turn.Context()); cause != ErrPreempted {
+		t.Fatalf("cause %v", cause)
+	}
+	turn.Release()
+	again := b.take(j)
+	var out bytes.Buffer
+	cmd = exec.CommandContext(again.Context(), "sh", "-c", `echo "$@"`, "sh", "-i", "in", "out")
+	cmd.Stdout = &out
+	if err := Run(again, cmd, time.Millisecond, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.TrimSpace(out.String()), "-filter_threads 1 -threads 1 -i in -threads 1 out"; got != want {
+		t.Fatalf("started again with %q, want %q", got, want)
 	}
 }
 

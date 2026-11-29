@@ -815,6 +815,107 @@ func TestDowngradedFreshTakesSlotFromBacklog(t *testing.T) {
 	}
 }
 
+// A queued job whose title starts playing, or whose task is run now, may
+// have ffmpeg at all its threads: while someone watches it is set aside, to
+// start again as the viewer's with one.
+func TestQueuedJobTurnedViewerStartsAgain(t *testing.T) {
+	for name, becomes := range map[string]func(*bench){
+		"its title starts playing": func(b *bench) { b.s.Players.Touch(7) },
+		"run now":                  func(b *bench) { b.s.RunNow(Trickplay) },
+	} {
+		for _, held := range []bool{true, false} {
+			for age, job := range map[string]func(string, time.Duration) Job{"new": fresh, "old": old} {
+				what := map[bool]string{true: "held", false: "running"}[held]
+				t.Run(name+", "+age+" and "+what, func(t *testing.T) {
+					b := newBench(t)
+					b.s.Players = &Players{}
+					j := job(Trickplay, time.Hour)
+					j.Item = 7
+					turn := b.take(j)
+					if held {
+						b.busy.set(true)
+						if !turn.Hold() {
+							t.Fatal("not held while someone watches")
+						}
+						becomes(b)
+					} else {
+						becomes(b)
+						// nobody watches: all the threads are fine
+						if turn.Hold() || turn.Context().Err() != nil {
+							t.Fatalf("with nobody watching: %v", context.Cause(turn.Context()))
+						}
+						b.busy.set(true)
+					}
+					if turn.Hold() {
+						t.Fatal("held: the set-aside process must go on to die")
+					}
+					if cause := context.Cause(turn.Context()); cause != ErrPreempted {
+						t.Fatalf("goes on beside someone watching: cause %v", cause)
+					}
+					turn.Release()
+					again := b.take(j) // at once, while watched
+					if again.Class() != Viewer || again.Hold() || again.Context().Err() != nil {
+						t.Fatalf("the new turn: class %d, %v", again.Class(), context.Cause(again.Context()))
+					}
+				})
+			}
+		}
+	}
+}
+
+// A job that only ran as the viewer's has one thread already: it goes on
+// after a pause of the film. Once it was asked its class in between, ffmpeg
+// may have started with all of them.
+func TestViewerJobAfterAPause(t *testing.T) {
+	b := newBench(t)
+	c := &clock{t: local(2, 12, 0)}
+	b.s.Now = c.now
+	b.s.Players = &Players{Now: c.now}
+	play := func() { b.s.Players.Touch(7) }
+	pause := func() { c.set(c.now().Add(PlayingFor)) }
+	b.busy.set(true)
+	play()
+	turn := b.take(Job{Task: Trickplay, Item: 7, Added: c.now()})
+	if turn.Class() != Viewer {
+		t.Fatalf("class %d", turn.Class())
+	}
+	pause()
+	if !turn.Hold() {
+		t.Fatal("no longer the viewer's, yet not held")
+	}
+	play()
+	if turn.Hold() || turn.Context().Err() != nil {
+		t.Fatalf("the viewer's job after a pause: held or ended (%v)", context.Cause(turn.Context()))
+	}
+	pause()
+	if got := turn.Class(); got != Fresh { // a command started now has all threads
+		t.Fatalf("class %d", got)
+	}
+	play()
+	turn.Hold()
+	if cause := context.Cause(turn.Context()); cause != ErrPreempted {
+		t.Fatalf("cause %v", cause)
+	}
+}
+
+// Compression stands while watched whatever its class: there is nothing to
+// start again.
+func TestYieldingJobTurnedViewerIsKept(t *testing.T) {
+	b := newBench(t)
+	j := old(Optimize, time.Hour)
+	j.Yields = true
+	turn := b.take(j)
+	b.busy.set(true)
+	b.s.RunNow(Optimize)
+	if !turn.Hold() || turn.Context().Err() != nil {
+		t.Fatalf("compression run now while watched: %v", context.Cause(turn.Context()))
+	}
+	b.busy.set(false)
+	if turn.Hold() || turn.Context().Err() != nil {
+		t.Fatalf("after the quiet: %v", context.Cause(turn.Context()))
+	}
+}
+
 // Many jobs of every class, someone starting and stopping to watch: never
 // two queued jobs go on at once, and all of them finish.
 func TestNoDeadlockUnderLoad(t *testing.T) {
@@ -840,7 +941,9 @@ func TestNoDeadlockUnderLoad(t *testing.T) {
 				}
 				for range 3 {
 					if err := turn.Wait(ctx); err != nil {
-						t.Errorf("%s: %v", task, err)
+						if !errors.Is(err, ErrPreempted) {
+							t.Errorf("%s: %v", task, err)
+						}
 						break
 					}
 					time.Sleep(100 * time.Microsecond)
