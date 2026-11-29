@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,33 +19,37 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
-// Worker runs the queued jobs, one at a time: it looks at the file again,
-// probes it, decides once more, encodes it with ffmpeg at the lowest
-// priority (held stopped while someone plays, killed when the schedule
-// window ends), checks the result against the source, and swaps it in under
-// the file row's id with the original set aside. Nothing it does ever
-// overwrites or deletes an original: a result that fails a check is thrown
-// away, and the original goes only by the purge.
+// Worker runs the queued jobs, one at a time, each in its turn of the queue
+// (Queue): it looks at the file again, probes it, decides once more, encodes
+// it with ffmpeg at the lowest priority (held stopped while the turn says so,
+// as while someone watches; an old file's encode killed when the window
+// ends), checks the result against the source, and swaps it in under the file
+// row's id with the original set aside. Nothing it does ever overwrites or
+// deletes an original: a result that fails a check is thrown away, and the
+// original goes only by the purge.
 //
-// Busy says that playback needs the media disk; Command runs ffmpeg and
-// ffprobe; FreeSpace measures the media filesystem; Probe is the probe the
-// job is decided on (nil: the scanner's, media.ProbeLowPriority). Nil
+// Busy says that someone watches: the swap waits for it. Command runs ffmpeg
+// and ffprobe; FreeSpace measures the media filesystem; Probe is the probe
+// the job is decided on (nil: the scanner's, media.ProbeLowPriority). Nil
 // fields get the real thing.
 type Worker struct {
 	Svc             *Service
 	Accel           *media.Accel
 	FFmpeg, FFprobe string
 	Busy            func() bool
-	Log             *slog.Logger
-	Now             func() time.Time
-	Command         func(ctx context.Context, name string, args ...string) *exec.Cmd
-	FreeSpace       func(dir string) (free, total uint64, err error)
-	Probe           func(ctx context.Context, path string) (media.ProbeResult, error)
-	Progress        bgtask.Tracker
+	// Queue gives each job its turn (nil: heavy.Free(Busy), no queue).
+	Queue     heavy.Gate
+	Log       *slog.Logger
+	Now       func() time.Time
+	Command   func(ctx context.Context, name string, args ...string) *exec.Cmd
+	FreeSpace func(dir string) (free, total uint64, err error)
+	Probe     func(ctx context.Context, path string) (media.ProbeResult, error)
+	Progress  bgtask.Tracker
 
 	// poll is how often playback is looked at (tests shorten it).
 	poll time.Duration
@@ -57,8 +63,8 @@ type Worker struct {
 	full    bool                    // the lack of space was logged
 }
 
-// idleEvery is how often the worker looks for work without a Kick: the
-// auto mode's new files, the purge, a window that opened.
+// idleEvery is how often the worker looks for work without a Kick, also
+// while a job waits for its turn: the auto mode's new files, the purge.
 const idleEvery = 10 * time.Minute
 
 var (
@@ -128,6 +134,13 @@ func statFree(dir string) (free, total uint64, err error) {
 
 func (w *Worker) busy() bool { return w.Busy != nil && w.Busy() }
 
+func (w *Worker) gate() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
+
 // Kick asks Run to look at the queue now; never blocks.
 func (w *Worker) Kick() {
 	w.init()
@@ -156,7 +169,7 @@ func (w *Worker) setCurrent(id int64, abort context.CancelCauseFunc) {
 
 // Run recovers from an earlier crash, then works on every Kick and every
 // idleEvery until ctx ends: the auto mode's new files are queued, the due
-// originals purged, and the queued jobs run while the schedule lets them.
+// originals purged, and the queued jobs run as their turns come.
 func (w *Worker) Run(ctx context.Context) {
 	w.init()
 	if err := w.Recover(ctx); err != nil && ctx.Err() == nil {
@@ -175,32 +188,47 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// cycle is one look at the work: auto queueing, the purge, then the jobs
-// that may run now, one after the other, until none may.
-func (w *Worker) cycle(ctx context.Context) {
-	svc := w.Svc
-	if err := svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
+// outcome is how a job's turn left it.
+type outcome int
+
+const (
+	jobEnded    outcome = iota // the job is over
+	jobRequeued                // queued again, a candidate again in this pass
+	jobDeferred                // queued again after a failure: not before the next pass
+)
+
+// upkeep queues the auto mode's new files and purges the due originals.
+func (w *Worker) upkeep(ctx context.Context) {
+	if err := w.Svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto queue", "err", err)
 	}
-	if err := svc.Purge(ctx); err != nil && ctx.Err() == nil {
+	if err := w.Svc.Purge(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: purge", "err", err)
 	}
-	began := false
+}
+
+// cycle is one pass over the work: auto queueing, the purge, then the queued
+// jobs, one after the other in their turns, until none is left. A pass may
+// wait all night for a turn, so a Kick, and every idleEvery of waiting, look
+// at the work again: what is new goes in its place.
+func (w *Worker) cycle(ctx context.Context) {
+	q := w.gate()
+	defer q.Pass(heavy.Optimize)()
+	changed := heavy.Changed(w.kick, idleEvery)
+	w.upkeep(ctx)
+	done, began := 0, false
 	defer func() {
 		if began {
 			w.Progress.End(w.Now())
 		}
 	}()
-	// jobs that must wait for a later cycle (a fresh probe showed they do
-	// not fit the window after all, or the database failed on them)
-	deferred := map[int64]bool{}
+	// jobs the database failed on: they wait for the next pass
+	later := map[int64]bool{}
 	for ctx.Err() == nil {
-		st, err := Load(ctx, svc.DB)
-		if err != nil {
-			w.Log.Warn("optimize: settings", "err", err)
-			return
+		if changed() { // between jobs that did not have to wait
+			w.upkeep(ctx)
 		}
-		j, ok, err := w.next(ctx, st, deferred)
+		j, bid, ok, err := w.next(ctx, q, later)
 		if err != nil {
 			if ctx.Err() == nil {
 				w.Log.Warn("optimize: queue", "err", err)
@@ -208,23 +236,53 @@ func (w *Worker) cycle(ctx context.Context) {
 			return
 		}
 		if !ok {
-			w.idle(ctx, st)
+			w.idle(ctx)
 			return
 		}
-		if w.lowSpace(j, st) {
+		if _, ok := w.room(ctx, j); !ok {
 			return
 		}
-		if !began {
-			began = true
-			w.Progress.Begin(0, w.queued(ctx))
+		began = true
+		w.Progress.Begin(done, done+w.queued(ctx))
+		bid.Changed = changed
+		turn, err := q.Acquire(ctx, bid)
+		if errors.Is(err, heavy.ErrAgain) {
+			w.upkeep(ctx)
+			continue
 		}
-		w.Progress.SetState("")
-		if w.run(ctx, j, st) {
-			deferred[j.ID] = true
-		} else {
+		if err != nil {
+			return
+		}
+		// the wait may have lasted all night: the settings and the space are
+		// looked at again
+		st, ok := w.room(ctx, j)
+		if !ok {
+			turn.Release()
+			return
+		}
+		out := w.run(ctx, turn, j, st)
+		turn.Release()
+		switch out {
+		case jobEnded:
+			done++
 			w.Progress.Add(1)
+		case jobDeferred:
+			later[j.ID] = true
 		}
 	}
+}
+
+// room reads the settings and reports whether the encode of j may start: not
+// when they cannot be read, or the space is too little.
+func (w *Worker) room(ctx context.Context, j Job) (Settings, bool) {
+	st, err := Load(ctx, w.Svc.DB)
+	if err != nil {
+		if ctx.Err() == nil {
+			w.Log.Warn("optimize: settings", "err", err)
+		}
+		return st, false
+	}
+	return st, !w.lowSpace(j, st)
 }
 
 func (w *Worker) queued(ctx context.Context) int {
@@ -233,17 +291,15 @@ func (w *Worker) queued(ctx context.Context) int {
 	return n
 }
 
-// idle says why the worker stands still: off when there is no rule and no
-// queue, window when jobs wait for the schedule.
-func (w *Worker) idle(ctx context.Context, st Settings) {
-	switch n := w.queued(ctx); {
-	case n == 0 && !st.AnyRule():
+// idle says why the worker has nothing to bid: off when there is no rule and
+// no queue.
+func (w *Worker) idle(ctx context.Context) {
+	st, err := Load(ctx, w.Svc.DB)
+	if err == nil && !st.AnyRule() && w.queued(ctx) == 0 {
 		w.Progress.SetState(bgtask.StateOff)
-	case n > 0:
-		w.Progress.SetState(bgtask.StateWindow)
-	default:
-		w.Progress.SetState("")
+		return
 	}
+	w.Progress.SetState("")
 }
 
 // lowSpace reports whether the encode of j would eat into the free-space
@@ -273,42 +329,67 @@ func (w *Worker) lowSpace(j Job, st Settings) bool {
 	return true
 }
 
-// next picks the queued job to run now. In mode now every job may run; with
-// windows, a job started by hand for its file always may, and any other
-// only while a window is open and its encode fits into what is left of it.
-// A job whose encode is longer than the longest window could never run: it
-// is skipped.
-func (w *Worker) next(ctx context.Context, st Settings, deferred map[int64]bool) (Job, bool, error) {
-	sch := st.Schedule
-	now := w.Now()
-	open := sch.Open(now)
+// ask is the job as it asks the queue for its turn. A hand pick and a job to
+// start now are asked for; a pass is the old library however new the file.
+// The one video encoder does not run beside a viewer, whatever the class.
+func (p Pending) ask() heavy.Job {
+	j := heavy.Job{Task: heavy.Optimize, Item: p.Item, Added: p.Added, Bulk: p.Source == "pass" && !p.Now, Yields: true}
+	if p.Source == "manual" || p.Now {
+		j.Asked = p.CreatedAt
+	}
+	return j
+}
+
+// next picks the queued job to bid for, and its bid: the first of the queue's
+// order (new work before old, the newest first, then the greater saving) if
+// it is new work; else, of the old work, the first whose encode fits what is
+// left of the window, else the first, which waits for a window in the queue.
+// An old job longer than any window could never run: it is skipped.
+func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (Job, heavy.Job, bool, error) {
+	list, err := w.Svc.Store.Queued(ctx)
+	if err != nil {
+		return Job{}, heavy.Job{}, false, err
+	}
+	list = slices.DeleteFunc(list, func(p Pending) bool { return later[p.ID] })
+	sort.SliceStable(list, func(a, b int) bool { return heavy.Before(q, list[a].ask(), list[b].ask()) })
+	window, now := q.Window(), w.Now()
+	longest := window.Longest()
 	left := time.Duration(0)
-	if open {
-		left = sch.Closes(now).Sub(now)
+	if window.Open(now) {
+		left = window.Closes(now).Sub(now)
 	}
-	longest := sch.Longest()
-	var tooShort []Job
-	j, ok, err := w.Svc.Store.Next(ctx, func(j Job) bool {
-		if deferred[j.ID] {
-			return false
+	var first *Job // the first old job, when none fits
+	var firstBid heavy.Job
+	for _, p := range list {
+		bid := p.ask()
+		if class, _ := q.Rank(bid); class != heavy.Backlog {
+			return p.Job, bid, true, nil // new work is at the head of the list
 		}
-		if j.Now || sch.Mode != "windows" {
-			return true
+		bid.Need = w.need(ctx, p.Job)
+		if longest > 0 && bid.Need > longest {
+			w.skip(ctx, p.Job, reasonTooShort, true)
+			continue
 		}
-		est := time.Duration(j.EncodeMs) * time.Millisecond
-		if est == 0 {
-			est = w.estimate(ctx, j)
+		if window.Mode != "windows" || window.Open(now) && bid.Need <= left {
+			return p.Job, bid, true, nil
 		}
-		if longest > 0 && est > longest {
-			tooShort = append(tooShort, j)
-			return false
+		if first == nil {
+			first, firstBid = &p.Job, bid
 		}
-		return open && est <= left
-	})
-	for _, t := range tooShort {
-		w.skip(ctx, t, reasonTooShort, true)
 	}
-	return j, ok, err
+	if first == nil {
+		return Job{}, heavy.Job{}, false, nil
+	}
+	return *first, firstBid, true, nil
+}
+
+// need is how much of a window the job's encode takes: what is known of it,
+// else the estimate.
+func (w *Worker) need(ctx context.Context, j Job) time.Duration {
+	if j.EncodeMs > 0 {
+		return time.Duration(j.EncodeMs) * time.Millisecond
+	}
+	return w.estimate(ctx, j)
 }
 
 // estimate is how long the job's encode takes, from the cached probe; 0
@@ -406,10 +487,9 @@ func (w *Worker) claim(ctx context.Context, j Job) (bool, error) {
 	return n == 1, err
 }
 
-// run does the job and reports whether it went back to the queue for a
-// later cycle.
-func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
-	jobCtx, abort := context.WithCancelCause(ctx)
+// run does the job in its turn.
+func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) outcome {
+	jobCtx, abort := context.WithCancelCause(turn.Context())
 	defer abort(nil)
 	w.setCurrent(j.ID, abort)
 	defer w.setCurrent(0, nil)
@@ -417,84 +497,82 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 	ok, err := w.claim(ctx, j)
 	if err != nil {
 		w.Log.Warn("optimize: claim job", "job", j.ID, "err", err)
-		return true
+		return jobDeferred
 	}
 	if !ok {
-		return false // cancelled meanwhile
+		return jobEnded // cancelled meanwhile
 	}
 	now := w.Now()
 	j.State, j.StartedAt = StateRunning, &now
 	w.Progress.SetNow(j.Title, 0)
 	defer w.Progress.SetNow("", 0)
 
-	// stopped says whether the job was cancelled or the server is stopping,
-	// and ends or requeues it then
-	stopped := func(tmp string) bool {
+	// stopped says whether the job was cancelled, or the server is stopping or
+	// the queue set the job aside (no failure), and ends or requeues it then
+	stopped := func(tmp string) (outcome, bool) {
 		switch {
 		case errors.Is(context.Cause(jobCtx), errAborted):
 			w.removeTemp(tmp)
 			w.finish(ctx, j, StateCancelled, "", "", reasonCancelled)
-			return true
-		case ctx.Err() != nil:
+			return jobEnded, true
+		case jobCtx.Err() != nil:
 			w.removeTemp(tmp)
 			w.requeue(ctx, j)
-			return true
+			return jobRequeued, true
 		}
-		return false
+		return jobEnded, false
 	}
 
 	cand, reason, err := w.Svc.Checker.Check(jobCtx, j.FileID)
-	if stopped("") {
-		return false
+	if out, ok := stopped(""); ok {
+		return out
 	}
 	if err != nil {
 		w.Log.Warn("optimize: check file", "job", j.ID, "err", err)
 		w.requeue(ctx, j)
-		return true
+		return jobDeferred
 	}
 	if reason != "" {
 		w.skip(ctx, j, reason, false)
-		return false
+		return jobEnded
 	}
 	if cand.Path != j.SrcPath || Stamp(cand.Size, cand.MTime, j.Params) != j.Stamp {
 		w.skip(ctx, j, reasonChanged, false)
-		return false
+		return jobEnded
 	}
 	src := cand.Path
 	pr, err := w.Probe(jobCtx, src)
-	if stopped("") {
-		return false
+	if out, ok := stopped(""); ok {
+		return out
 	}
 	if err != nil {
 		w.fail(ctx, j, reasonProbe, err.Error())
-		return false
+		return jobEnded
 	}
 	manual := j.Source == "manual"
 	d := Decide(Input{Probe: pr, Path: src, Size: cand.Size, CueSplit: cand.CueSplit}, j.Params, st.MinSavingPct, manual)
 	if !d.Do {
 		w.skip(ctx, j, d.Skip, true)
-		return false
+		return jobEnded
 	}
-	var limit time.Duration // 0: the encode may take as long as it needs
-	if !j.Now && st.Schedule.Mode == "windows" {
+	// old work: the window's end stops its encode
+	backlog := turn.Class() == heavy.Backlog
+	if backlog {
 		// a speed measured on this file beats the estimate
 		need := d.EncodeTime
 		if j.EncodeMs > 0 {
 			need = time.Duration(j.EncodeMs) * time.Millisecond
 		}
-		if l := st.Schedule.Longest(); l > 0 && need > l {
+		window, now := w.gate().Window(), w.Now()
+		if l := window.Longest(); l > 0 && need > l {
 			w.skip(ctx, j, reasonTooShort, true)
-			return false
+			return jobEnded
 		}
-		now := w.Now()
-		if !st.Schedule.Open(now) {
+		if window.Mode == "windows" && (!window.Open(now) || need > window.Closes(now).Sub(now)) {
+			// the next bid asks for this much of a window
+			j.EncodeMs = need.Milliseconds()
 			w.requeue(ctx, j)
-			return true
-		}
-		limit = st.Schedule.Closes(now).Sub(now)
-		if need > limit {
-			w.requeue(ctx, j)
-			return true
+			return jobRequeued
 		}
 	}
 
@@ -509,7 +587,7 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 		}
 		if has, err := present(p); err != nil || has {
 			w.fail(ctx, j, reasonExists, fmt.Sprintf("%s already exists (%v)", filepath.Base(p), err))
-			return false
+			return jobEnded
 		}
 	}
 	w.removeTemp(tmp) // a leftover of this very job
@@ -517,25 +595,31 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 	if err := w.Svc.Store.Set(ctx, j); err != nil {
 		w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
 		w.requeue(ctx, j)
-		return true
+		return jobDeferred
 	}
 
-	if ran, err := w.encode(jobCtx, j, src, tmp, pr, d, limit); err != nil {
+	if ran, err := w.encode(jobCtx, turn, j, src, tmp, pr, d); err != nil {
 		w.removeTemp(tmp)
-		if stopped("") {
-			return false
+		if out, ok := stopped(""); ok {
+			return out
 		}
 		if errors.Is(err, errWindowClosed) {
-			w.windowKilled(ctx, j, pr, ran, st)
-			return true
+			if backlog {
+				w.windowKilled(ctx, j, pr, ran)
+			} else {
+				// «Back to Schedule» outside the window: the window's end
+				// did not stop it, so nothing is counted against the file
+				w.requeue(ctx, j)
+			}
+			return jobRequeued
 		}
 		w.fail(ctx, j, reasonFFmpeg, err.Error())
-		return false
+		return jobEnded
 	}
 
-	state, reason, detail := w.verify(jobCtx, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual)
-	if stopped(tmp) {
-		return false
+	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual)
+	if out, ok := stopped(tmp); ok {
+		return out
 	}
 	if state != "" {
 		w.removeTemp(tmp)
@@ -544,7 +628,7 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 		} else {
 			w.fail(ctx, j, reason, detail)
 		}
-		return false
+		return jobEnded
 	}
 
 	// Nobody may be watching the film while its file changes names. The
@@ -556,8 +640,8 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 			case <-jobCtx.Done():
 			case <-time.After(w.poll):
 			}
-			if stopped(tmp) {
-				return false
+			if out, ok := stopped(tmp); ok {
+				return out
 			}
 		}
 		w.Svc.swapMu.Lock()
@@ -568,7 +652,7 @@ func (w *Worker) run(ctx context.Context, j Job, st Settings) (deferred bool) {
 	}
 	defer w.Svc.swapMu.Unlock()
 	w.swap(ctx, j, st, src, tmp, out, orig)
-	return false
+	return jobEnded
 }
 
 // encodeRun is what an encode did: the media time it encoded and the time
@@ -582,13 +666,13 @@ type encodeRun struct {
 // encode would take at the speed it ran, and one more kill. An encode that
 // would be longer than the longest window, or that was killed
 // maxWindowKills times, is skipped; any other waits for a window it fits.
-func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, st Settings) {
+func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun) {
 	j.Kills++
 	if ran.mediaUs > 0 && ran.ran > 0 && pr.DurationMs > 0 {
 		ms := int64(float64(pr.DurationMs) * float64(ran.ran.Microseconds()) / float64(ran.mediaUs))
 		j.EncodeMs = max(j.EncodeMs, ms)
 	}
-	longest := st.Schedule.Longest()
+	longest := w.gate().Window().Longest()
 	if longest > 0 && time.Duration(j.EncodeMs)*time.Millisecond > longest || j.Kills >= maxWindowKills {
 		w.Log.Info("optimize: the encode does not fit any window", "job", j.ID, "encodeMs", j.EncodeMs, "kills", j.Kills)
 		w.skip(ctx, j, reasonTooShort, true)
@@ -599,9 +683,9 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 }
 
 // encode runs ffmpeg from src into tmp: at the lowest priority, held
-// stopped while playback needs the disk, killed after limit (the window's
-// end; 0 none). The progress goes to the tracker.
-func (w *Worker) encode(ctx context.Context, j Job, src, tmp string, pr media.ProbeResult, d Decision, limit time.Duration) (encodeRun, error) {
+// stopped while the turn says so, killed (errWindowClosed) once the turn's
+// window is closed, held or not. The progress goes to the tracker.
+func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision) (encodeRun, error) {
 	var args []string
 	var err error
 	if j.Params.Kind == "audio" {
@@ -629,15 +713,12 @@ func (w *Worker) encode(ctx context.Context, j Job, src, tmp string, pr media.Pr
 	if err != nil {
 		return encodeRun{}, err
 	}
-	if limit > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeoutCause(ctx, limit, errWindowClosed)
-		defer cancel()
-	}
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	cmd := w.Command(ctx, w.FFmpeg, args...)
 	media.LowPriority(cmd)
 	if cmd.Cancel != nil {
-		// a process held stopped for playback must be let go to die at once
+		// a process held stopped must be let go to die at once
 		cmd.Cancel = func() error {
 			media.ResumeProcess(cmd.Process)
 			return cmd.Process.Kill()
@@ -649,19 +730,24 @@ func (w *Worker) encode(ctx context.Context, j Job, src, tmp string, pr media.Pr
 	cmd.Stderr = &stderr
 	w.Log.Info("optimize: encode", "job", j.ID, "file", src, "params", j.Params)
 	start := time.Now()
-	// the time ffmpeg ran, without the time playback held it stopped: busy
-	// is asked on every tick, and what it said holds until the next one
+	// the time ffmpeg ran, without the time it was held stopped: the turn is
+	// asked on every tick, and what it said holds until the next one
 	var run encodeRun
 	last, paused := start, false
-	busy := func() bool {
+	held := func() bool {
+		if turn.Expired() {
+			stop(errWindowClosed)
+		}
 		now := time.Now()
 		if !paused {
 			run.ran += now.Sub(last)
 		}
-		last, paused = now, w.busy()
+		last, paused = now, turn.Hold()
 		return paused
 	}
-	err = media.RunYielding(cmd, busy, w.poll)
+	// not heavy.Run: a job that yields never runs beside a viewer, so it is
+	// never cut to one thread
+	err = media.RunYielding(cmd, held, w.poll)
 	if !paused {
 		run.ran += time.Since(last)
 	}
@@ -817,8 +903,9 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 // verify checks the encode tmp against the source src. state "" says it
 // may take the source's place; otherwise the job ends in state (skipped:
 // not worth it; failed: not the source) for reason.
-func (w *Worker) verify(ctx context.Context, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision, kind string,
-	minSavingPct int, manual bool) (state, reason, detail string) {
+// The decodes stand still while hold says so.
+func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision,
+	kind string, minSavingPct int, manual bool) (state, reason, detail string) {
 	fi, err := os.Stat(tmp)
 	if err != nil {
 		return StateFailed, reasonVerify, err.Error()
@@ -853,7 +940,7 @@ func (w *Worker) verify(ctx context.Context, src, tmp string, srcSize int64, pr 
 	// the result must decode where a player seeks: the start, the middle
 	// and the end
 	for _, frac := range []float64{.1, .5, .9} {
-		if err := w.decodeCheck(ctx, tmp, b.dur*frac); err != nil {
+		if err := w.decodeCheck(ctx, hold, tmp, b.dur*frac); err != nil {
 			return failed("decode at %.0f%%: %v", frac*100, err)
 		}
 	}
@@ -965,7 +1052,7 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 
 // decodeCheck decodes two seconds of path from at (seconds): an error
 // message is a broken file.
-func (w *Worker) decodeCheck(ctx context.Context, path string, at float64) error {
+func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string, at float64) error {
 	opts, in, err := media.InputArgs(path)
 	if err != nil {
 		return err
@@ -976,7 +1063,7 @@ func (w *Worker) decodeCheck(ctx context.Context, path string, at float64) error
 	media.LowPriority(cmd)
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
-	if err := media.RunYielding(cmd, w.busy, w.poll); err != nil {
+	if err := media.RunYielding(cmd, hold, w.poll); err != nil {
 		return fmt.Errorf("%v: %s", err, stderr.String())
 	}
 	if s := stderr.String(); s != "" {

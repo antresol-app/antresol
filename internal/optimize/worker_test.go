@@ -27,6 +27,8 @@ import (
 //	frames-src.json, frames-part.json  ffprobe -show_frames (default: a frame without side data)
 //	encode.json                        {"size": bytes, "sleepMs": ms, "fail": bool, "durUs": µs}
 //	decode-err                         what a decode check prints on stderr
+//	decode-sleep                       how long a decode check takes, ms
+//	step                               how far the encode is (written by the fake)
 //	runs                               every command line, one per line (written by the fake)
 func TestOptimizeHelperProcess(t *testing.T) {
 	if os.Getenv("GO_WANT_OPTIMIZE_HELPER") != "1" {
@@ -63,6 +65,10 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		os.Exit(0)
 	case "ffmpeg":
 		if strings.Contains(strings.Join(rest, " "), "-f null") {
+			ms, _ := os.ReadFile(filepath.Join(dir, "decode-sleep"))
+			if n, _ := strconv.Atoi(string(ms)); n > 0 {
+				time.Sleep(time.Duration(n) * time.Millisecond)
+			}
 			b, _ := os.ReadFile(filepath.Join(dir, "decode-err"))
 			os.Stderr.Write(b)
 			os.Exit(0)
@@ -79,6 +85,7 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		for i := 1; i <= steps; i++ {
 			time.Sleep(time.Duration(enc.SleepMs/steps) * time.Millisecond)
 			fmt.Printf("frame=%d\nout_time_us=%d\nprogress=continue\n", i, enc.DurUs*int64(i)/int64(steps))
+			os.WriteFile(filepath.Join(dir, "step"), []byte(strconv.Itoa(i)), 0o644)
 		}
 		if enc.Fail {
 			fmt.Fprintln(os.Stderr, "Conversion failed!")
@@ -120,7 +127,7 @@ type wfx struct {
 	fake   string
 	log    *syncBuf
 	probe  media.ProbeResult
-	now    time.Time
+	now    atomic.Pointer[time.Time]
 	free   uint64
 	total  uint64
 	busy   atomic.Bool
@@ -130,11 +137,12 @@ type wfx struct {
 const filmSize = 10 * gib
 
 func newWfx(t *testing.T) *wfx {
-	x := &wfx{svcFx: newSvcFx(t), fake: t.TempDir(), log: &syncBuf{}, now: t0, free: 1 << 50, total: 1 << 50}
+	x := &wfx{svcFx: newSvcFx(t), fake: t.TempDir(), log: &syncBuf{}, free: 1 << 50, total: 1 << 50}
+	x.setNow(t0)
 	x.w = &Worker{
 		Svc: x.svc, FFmpeg: "ffmpeg", FFprobe: "ffprobe",
 		Log: slog.New(slog.NewTextHandler(x.log, nil)),
-		Now: func() time.Time { return x.now },
+		Now: x.clock,
 		Busy: func() bool {
 			if x.onBusy != nil {
 				x.onBusy()
@@ -143,7 +151,9 @@ func newWfx(t *testing.T) *wfx {
 		},
 		Command: func(ctx context.Context, name string, args ...string) *exec.Cmd {
 			cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestOptimizeHelperProcess$", "--", name}, args...)...)
-			cmd.Env = append(os.Environ(), "GO_WANT_OPTIMIZE_HELPER=1", "FAKE_DIR="+x.fake)
+			// no second of the race detector's wait at every exit of the fake:
+			// the tests measure what a check or an encode takes
+			cmd.Env = append(os.Environ(), "GO_WANT_OPTIMIZE_HELPER=1", "FAKE_DIR="+x.fake, "GORACE=atexit_sleep_ms=0")
 			return cmd
 		},
 		FreeSpace: func(string) (uint64, uint64, error) { return x.free, x.total, nil },
@@ -172,9 +182,14 @@ func newWfx(t *testing.T) *wfx {
 	return x
 }
 
+func (x *wfx) clock() time.Time     { return *x.now.Load() }
+func (x *wfx) setNow(now time.Time) { x.now.Store(&now) }
+
+func (x *wfx) fakePath(name string) string { return filepath.Join(x.fake, name) }
+
 func (x *wfx) fakeFile(name, body string) {
 	x.t.Helper()
-	if err := os.WriteFile(filepath.Join(x.fake, name), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(x.fakePath(name), []byte(body), 0o644); err != nil {
 		x.t.Fatal(err)
 	}
 }
@@ -332,78 +347,6 @@ func TestWorkerEncodesAndSwaps(t *testing.T) {
 	}
 	if p := x.w.Progress.Snapshot(); p.Running || p.Now != "" {
 		t.Errorf("progress after the pass %+v", p)
-	}
-}
-
-// The schedule window closes during the encode: ffmpeg is killed, the temp
-// file removed, and the job waits for the next window.
-func TestWorkerWindowCloseRequeues(t *testing.T) {
-	x := newWfx(t)
-	x.settings(func(s *Settings) {
-		s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "01:00", To: "04:00"}}}
-	})
-	// 1.5 s before the window ends; the film (8 s: 1 s of encoding) fits
-	x.now = time.Date(2026, 11, 30, 3, 59, 58, 500e6, time.Local)
-	x.probe.DurationMs = 8000
-	x.encode(gib, 6*time.Second, false)
-	fileID, src, j := x.film("pass")
-	start := time.Now()
-	x.cycle()
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("the encode ran %v past the window", d)
-	}
-	got := x.job(j.ID)
-	if got.State != StateQueued || got.TmpPath != "" || got.StartedAt != nil {
-		t.Fatalf("job %+v", got)
-	}
-	x.untouched(fileID, src, j.ID)
-	if x.encodes() != 1 {
-		t.Errorf("%d encodes, want 1", x.encodes())
-	}
-}
-
-// A film that takes longer than the longest window can never be encoded:
-// it is skipped, not tried every night.
-func TestWorkerWindowTooShort(t *testing.T) {
-	x := newWfx(t)
-	x.settings(func(s *Settings) {
-		s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "01:00", To: "02:00"}}}
-	})
-	x.now = time.Date(2026, 11, 30, 1, 0, 0, 0, time.Local)
-	// ten hours of film: 75 minutes of encoding
-	id, path := x.video("Long.mp4", filmSize, 10*time.Hour)
-	if _, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{id}}, nil, "pass", false); err != nil {
-		t.Fatal(err)
-	}
-	jobs, _ := x.svc.Store.InState(context.Background(), StateQueued)
-	x.cycle()
-	got := x.job(jobs[0].ID)
-	if got.State != StateSkipped || got.Reason != "window_too_short" {
-		t.Fatalf("job %+v", got)
-	}
-	if r := x.skipReason(id); r != "window_too_short" {
-		t.Errorf("skip %q", r)
-	}
-	if x.encodes() != 0 {
-		t.Errorf("encoded")
-	}
-	x.untouched(id, path, got.ID)
-}
-
-// A closed window leaves the queue alone and says why.
-func TestWorkerWindowClosedWaits(t *testing.T) {
-	x := newWfx(t)
-	x.settings(func(s *Settings) {
-		s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "01:00", To: "05:00"}}}
-	})
-	x.now = time.Date(2026, 11, 30, 12, 0, 0, 0, time.Local)
-	_, _, j := x.film("pass")
-	x.cycle()
-	if got := x.job(j.ID); got.State != StateQueued {
-		t.Fatalf("job %+v", got)
-	}
-	if p := x.w.Progress.Snapshot(); p.State != bgtask.StateWindow {
-		t.Errorf("state %q, want window", p.State)
 	}
 }
 
@@ -791,7 +734,7 @@ func TestWorkerKeepZeroFailedDeleteStaysDue(t *testing.T) {
 	}
 	x.w.done(ctx, j, 0, out)
 	got := x.job(j.ID)
-	if got.State != StateDone || got.OrigUntil == nil || got.OrigUntil.After(x.now) {
+	if got.State != StateDone || got.OrigUntil == nil || got.OrigUntil.After(x.clock()) {
 		t.Fatalf("after a failed delete: %+v", got)
 	}
 	saving := got.SizeBefore - got.SizeAfter
@@ -816,38 +759,6 @@ func TestWorkerKeepZeroFailedDeleteStaysDue(t *testing.T) {
 	}
 	if tot, _ := x.svc.Store.Totals(ctx); tot.Freed != saving || tot.PendingSaving != 0 {
 		t.Errorf("totals after the purge: %+v", tot)
-	}
-}
-
-// While someone plays, the encode is held stopped and the swap waits.
-func TestWorkerPausesWhenBusy(t *testing.T) {
-	x := newWfx(t)
-	x.settings(nil)
-	x.encode(gib, 200*time.Millisecond, false)
-	_, src, j := x.film("pass")
-	x.busy.Store(true)
-	done := make(chan struct{})
-	go func() { x.cycle(); close(done) }()
-	time.Sleep(time.Second)
-	got := x.job(j.ID)
-	if got.State != StateRunning {
-		t.Fatalf("while busy: %+v", got)
-	}
-	// a 200 ms encode, held for a second: it has not written its result
-	if fi, err := os.Stat(got.TmpPath); err == nil && fi.Size() > 0 {
-		t.Errorf("the encode ran while busy")
-	}
-	if !exists(src) {
-		t.Errorf("swapped while busy")
-	}
-	x.busy.Store(false)
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the worker did not go on")
-	}
-	if got := x.job(j.ID); got.State != StateDone {
-		t.Fatalf("after: %+v", got)
 	}
 }
 
@@ -914,67 +825,6 @@ func TestProgressWriter(t *testing.T) {
 	if len(got) != 2 || got[0] != 50 || got[1] != 100 {
 		t.Fatalf("%v", got)
 	}
-}
-
-// An encode slower than the estimate is measured when the window's end
-// kills it: it waits for a window it fits, and one that fits none, or that
-// was killed maxWindowKills times, is skipped instead of taking every
-// night's window.
-func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
-	setup := func(t *testing.T, durUs int64, kills int) (*wfx, int64, Job) {
-		x := newWfx(t)
-		x.settings(func(s *Settings) {
-			s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "01:00", To: "04:00"}}}
-		})
-		// 1.5 s left; the 8 s film is estimated at 1 s
-		x.now = time.Date(2026, 11, 30, 3, 59, 58, 500e6, time.Local)
-		x.probe.DurationMs = 8000
-		x.encode(gib, 6*time.Second, false)
-		b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "durUs": durUs})
-		x.fakeFile("encode.json", string(b))
-		fileID, _, j := x.film("pass")
-		if kills > 0 {
-			x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, kills, j.ID)
-		}
-		return x, fileID, j
-	}
-	t.Run("measured, waits for a window it fits", func(t *testing.T) {
-		// 8 s of film in 6 s: some 6 s of encoding, more than is left
-		x, _, j := setup(t, 8_000_000, 0)
-		x.cycle()
-		got := x.job(j.ID)
-		if got.State != StateQueued || got.Kills != 1 || got.EncodeMs <= 1500 {
-			t.Fatalf("job %+v", got)
-		}
-		x.cycle()
-		if n := x.encodes(); n != 1 {
-			t.Errorf("%d encodes: the measured time should keep it out of what is left", n)
-		}
-	})
-	t.Run("longer than any window", func(t *testing.T) {
-		// a few microseconds of film in over a second: hours of encoding
-		x, fileID, j := setup(t, 20, 0)
-		x.cycle()
-		got := x.job(j.ID)
-		if got.State != StateSkipped || got.Reason != "window_too_short" || got.EncodeMs <= (3*time.Hour).Milliseconds() {
-			t.Fatalf("job %+v", got)
-		}
-		if r := x.skipReason(fileID); r != "window_too_short" {
-			t.Errorf("skip %q", r)
-		}
-	})
-	t.Run("killed too often", func(t *testing.T) {
-		// no progress at all, so nothing is measured; the third kill ends it
-		x, fileID, j := setup(t, 0, maxWindowKills-1)
-		x.cycle()
-		got := x.job(j.ID)
-		if got.State != StateSkipped || got.Reason != "window_too_short" || got.Kills != maxWindowKills {
-			t.Fatalf("job %+v", got)
-		}
-		if r := x.skipReason(fileID); r != "window_too_short" {
-			t.Errorf("skip %q", r)
-		}
-	})
 }
 
 // A cancelled auto job stays cancelled: the next auto run does not queue

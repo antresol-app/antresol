@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/schedule"
 )
 
 func openDB(t *testing.T) *sql.DB {
@@ -188,23 +189,9 @@ func TestSaveRejectsInvalidAndStoresNothing(t *testing.T) {
 
 func TestValidateRejects(t *testing.T) {
 	cases := map[string]func(*Settings){
-		"MaxHeight 900": func(s *Settings) { s.Video.MaxHeight = 900 },
-		"Quality x":     func(s *Settings) { s.Video.Quality = "x" },
-		"MP3 x":         func(s *Settings) { s.Music.MP3 = "x" },
-		"From 25:00": func(s *Settings) {
-			s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{1}, From: "25:00", To: "06:00"}}}
-		},
-		"To 6:00": func(s *Settings) {
-			s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{1}, From: "22:00", To: "6:00"}}}
-		},
-		"no Days": func(s *Settings) {
-			s.Schedule = Schedule{Mode: "windows", Windows: []Window{{From: "22:00", To: "06:00"}}}
-		},
-		"Day 7": func(s *Settings) {
-			s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{7}, From: "22:00", To: "06:00"}}}
-		},
-		"windows, none":    func(s *Settings) { s.Schedule = Schedule{Mode: "windows"} },
-		"Mode x":           func(s *Settings) { s.Schedule.Mode = "x" },
+		"MaxHeight 900":    func(s *Settings) { s.Video.MaxHeight = 900 },
+		"Quality x":        func(s *Settings) { s.Video.Quality = "x" },
+		"MP3 x":            func(s *Settings) { s.Music.MP3 = "x" },
 		"KeepDays -1":      func(s *Settings) { s.KeepDays = -1 },
 		"FreeFloorPct 0":   func(s *Settings) { s.FreeFloorPct = 0 },
 		"FreeFloorPct 100": func(s *Settings) { s.FreeFloorPct = 100 },
@@ -223,7 +210,6 @@ func TestValidateRejects(t *testing.T) {
 	s.Video.MaxHeight = 2160
 	s.Video.Quality = "compact"
 	s.Music.MP3 = "v0"
-	s.Schedule = Schedule{Mode: "windows", Windows: []Window{{Days: []int{0, 6}, From: "00:00", To: "23:59"}}}
 	if err := s.Validate(); err != nil {
 		t.Errorf("valid settings rejected: %v", err)
 	}
@@ -241,32 +227,54 @@ func TestParamsFor(t *testing.T) {
 	}
 }
 
-// The windows list is never nil, so the settings read as "windows": [] and
-// not null, on a fresh install, after a save that had none, and for a stored
-// row written with null by an earlier build.
-func TestWindowsNeverNil(t *testing.T) {
+// The optimizer has no schedule of its own: whatever is stored or sent, the
+// field reads as mode now with an empty list of windows (the web app reads a
+// list, never null), and it is not checked.
+func TestScheduleIsAlwaysNow(t *testing.T) {
 	ctx := context.Background()
 	d := openDB(t)
-	if s := Defaults(); s.Schedule.Windows == nil {
-		t.Error("Defaults: windows is nil")
+	check := func(what string, s Settings) {
+		t.Helper()
+		if b, _ := json.Marshal(s.Schedule); string(b) != `{"mode":"now","windows":[]}` {
+			t.Errorf("%s: schedule %s", what, b)
+		}
 	}
+	check("Defaults", Defaults())
 	s, err := Load(ctx, d)
-	if err != nil || s.Schedule.Windows == nil {
-		t.Fatalf("Load of nothing: %+v %v", s.Schedule, err)
-	}
-	if err := db.PutJSON(ctx, d, settingsKey, map[string]any{"schedule": map[string]any{"mode": "now", "windows": nil}}); err != nil {
+	if err != nil {
 		t.Fatal(err)
 	}
-	if s, err := Load(ctx, d); err != nil || s.Schedule.Windows == nil {
-		t.Fatalf("Load of a stored null: %+v %v", s.Schedule, err)
+	check("Load of nothing", s)
+	windows := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{{Days: []int{1}, From: "22:00", To: "06:00"}}}
+	for what, stored := range map[string]any{
+		"stored windows": windows,
+		"a stored null":  map[string]any{"mode": "now", "windows": nil},
+	} {
+		if err := db.PutJSON(ctx, d, settingsKey, map[string]any{"keepDays": 3, "schedule": stored}); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Load(ctx, d)
+		if err != nil || s.KeepDays != 3 {
+			t.Fatalf("%s: %+v %v", what, s, err)
+		}
+		check(what, s)
 	}
-	in := Defaults()
-	in.Schedule.Windows = nil
-	saved, err := Save(ctx, d, in)
-	if err != nil || saved.Schedule.Windows == nil {
-		t.Fatalf("Save of nil windows: %+v %v", saved.Schedule, err)
-	}
-	if b, _ := json.Marshal(saved.Schedule); !strings.Contains(string(b), `"windows":[]`) {
-		t.Errorf("schedule JSON %s", b)
+	for what, sent := range map[string]schedule.Schedule{
+		"sent windows":    windows,
+		"windows, none":   {Mode: "windows"},
+		"a broken window": {Mode: "x", Windows: []schedule.Window{{From: "25:00"}}},
+		"nothing":         {},
+	} {
+		in := Defaults()
+		in.Schedule = sent
+		saved, err := Save(ctx, d, in)
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		check(what+", saved", saved)
+		raw, _, err := db.GetSetting(ctx, d, settingsKey)
+		if err != nil || !strings.Contains(raw, `"schedule":{"mode":"now","windows":[]}`) {
+			t.Errorf("%s: stored %s %v", what, raw, err)
+		}
 	}
 }

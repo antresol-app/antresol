@@ -1,0 +1,878 @@
+package optimize
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
+	"github.com/antresol-app/antresol/internal/heavy/heavytest"
+	"github.com/antresol-app/antresol/internal/schedule"
+)
+
+// patience is how long a test waits for the worker before it gives up.
+const patience = 20 * time.Second
+
+func waitFor(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(patience); !ok(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("gave up waiting for %s", what)
+		}
+	}
+}
+
+// watched is the test's view of the worker's queue: it counts the turns not
+// yet released and can set the latest one aside.
+type watched struct {
+	heavy.Gate
+	mu            sync.Mutex
+	granted, held int
+	cancel        context.CancelCauseFunc
+}
+
+func (g *watched) Acquire(ctx context.Context, j heavy.Job) (heavy.Turn, error) {
+	turn, err := g.Gate.Acquire(ctx, j)
+	if err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	tctx, cancel := context.WithCancelCause(turn.Context())
+	g.granted, g.held, g.cancel = g.granted+1, g.held+1, cancel
+	return &watchedTurn{Turn: turn, g: g, ctx: tctx}, nil
+}
+
+func (g *watched) turns() (granted, held int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.granted, g.held
+}
+
+func (g *watched) setAside() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cancel(heavy.ErrPreempted)
+}
+
+type watchedTurn struct {
+	heavy.Turn
+	g    *watched
+	ctx  context.Context
+	once sync.Once
+}
+
+func (t *watchedTurn) Context() context.Context { return t.ctx }
+
+func (t *watchedTurn) Release() {
+	t.once.Do(func() {
+		t.g.mu.Lock()
+		t.g.held--
+		t.g.mu.Unlock()
+	})
+	t.Turn.Release()
+}
+
+// at is a time of day on Monday 30 November 2026, in the server's zone.
+func at(hour, min int) time.Time { return time.Date(2026, 11, 30, hour, min, 0, 0, time.Local) }
+
+// nightly is a window open every day from one time to another.
+func nightly(from, to string) schedule.Window {
+	return schedule.Window{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: from, To: to}
+}
+
+// queue gives the worker a gate the test watches; the service's Kick wakes
+// the worker, as in the server.
+func (x *wfx) queue(g heavy.Gate) *watched {
+	q := &watched{Gate: g}
+	x.w.Queue = q
+	x.svc.Kick = x.w.Kick
+	x.svc.Abort = x.w.Abort
+	x.w.init()
+	return q
+}
+
+// scheduler gives the worker the server's queue over the test's clock and
+// playback, with the window (none: mode now).
+func (x *wfx) scheduler(now time.Time, windows ...schedule.Window) (*heavy.Scheduler, *watched) {
+	x.setNow(now)
+	x.svc.Store.Now = x.clock
+	s := &heavy.Scheduler{Now: x.clock, Busy: x.busy.Load, Poll: 5 * time.Millisecond, Settle: time.Millisecond}
+	if len(windows) > 0 {
+		s.SetWindow(schedule.Schedule{Mode: "windows", Windows: windows})
+	}
+	return s, x.queue(s)
+}
+
+// start runs one pass in the background; stop ends it as a server stop does.
+func (x *wfx) start() (stop context.CancelFunc, done <-chan struct{}) {
+	ctx, cancel := context.WithCancel(context.Background())
+	gone := make(chan struct{})
+	go func() { x.w.cycle(ctx); close(gone) }()
+	x.t.Cleanup(func() { cancel(); <-gone })
+	return cancel, gone
+}
+
+func ended(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(patience):
+		t.Fatal("the pass did not end")
+	}
+}
+
+// add is a film of the length added age ago, and its queued job.
+func (x *wfx) add(name, source string, age, length time.Duration, now bool) (int64, Job) {
+	x.t.Helper()
+	id, _ := x.video(name, filmSize, length)
+	x.age(id, age)
+	if n, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{id}}, nil, source, now); err != nil || n != 1 {
+		x.t.Fatalf("enqueue %d %v", n, err)
+	}
+	// in any state: a waiting worker takes the job as soon as it is queued
+	jobs, err := x.svc.Store.List(context.Background(), "", []int64{id}, 0, 1)
+	if err != nil || len(jobs) != 1 {
+		x.t.Fatalf("queued %v %v", jobs, err)
+	}
+	return id, jobs[0]
+}
+
+// age says when the file came into the library, counted back from the test's
+// clock.
+func (x *wfx) age(fileID int64, age time.Duration) {
+	x.exec(`UPDATE files SET added_at=? WHERE id=?`, fmtTime(x.clock().Add(-age)), fileID)
+}
+
+// hang makes the encode one that only a stop ends. It reports no media time,
+// so no speed is measured from it, however slow this machine is.
+func (x *wfx) hang() {
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds()})
+	x.fakeFile("encode.json", string(b))
+}
+
+// step is how far the fake encode has come (0: not started).
+func (x *wfx) step() int {
+	b, _ := os.ReadFile(x.fakePath("step"))
+	n, _ := strconv.Atoi(string(b))
+	return n
+}
+
+// encoding waits until the n-th encode is under way.
+func (x *wfx) encoding(n, step int) {
+	x.t.Helper()
+	waitFor(x.t, "the encode", func() bool { return x.encodes() == n && x.step() >= step })
+}
+
+// stands waits until the fake encode makes no more progress.
+func (x *wfx) stands() {
+	x.t.Helper()
+	waitFor(x.t, "the encode to stand still", func() bool {
+		before := x.step()
+		time.Sleep(500 * time.Millisecond)
+		return before > 0 && x.step() == before
+	})
+}
+
+func (x *wfx) waitState(s *heavy.Scheduler, state string) {
+	x.t.Helper()
+	waitFor(x.t, "the queue state "+state, func() bool { return s.State(heavy.Optimize).State == state })
+}
+
+func (x *wfx) waitJob(id int64, state string) {
+	x.t.Helper()
+	waitFor(x.t, "the job to be "+state, func() bool { return x.job(id).State == state })
+}
+
+// requeued fails unless the job is back in the queue as before it ran, its
+// temp file removed and nothing recorded against the file.
+func (x *wfx) requeued(id int64) Job {
+	x.t.Helper()
+	j := x.job(id)
+	if j.State != StateQueued || j.TmpPath != "" || j.StartedAt != nil || j.Reason != "" || j.Error != "" || j.FinishedAt != nil {
+		x.t.Fatalf("job %+v; log %s", j, x.log)
+	}
+	if r := x.skipReason(j.FileID); r != "" {
+		x.t.Errorf("skip %q", r)
+	}
+	x.untouched(j.FileID, j.SrcPath, j.ID)
+	return j
+}
+
+func released(t *testing.T, q *watched) {
+	t.Helper()
+	if _, held := q.turns(); held != 0 {
+		t.Errorf("%d turns not released", held)
+	}
+}
+
+// Every job takes one turn, asked for before it is looked at: it says whose
+// file it is, how old, who asked, and how much of the window it needs. They
+// bid new work first, the newest first, and of equals the greater saving.
+func TestWorkerAsksTheQueue(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.setNow(time.Now().Truncate(time.Second))
+	now := x.clock()
+	gate := &heavytest.Gate{Grant: make(chan struct{})}
+	q := x.queue(gate)
+	enqueue := func(name, source string, age time.Duration, created time.Time, hot bool, size int64) (int64, Job) {
+		x.svc.Store.Now = func() time.Time { return created }
+		id, _ := x.video(name, size, 2*time.Hour)
+		x.age(id, age)
+		if n, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{id}}, nil, source, hot); err != nil || n != 1 {
+			t.Fatalf("enqueue %d %v", n, err)
+		}
+		jobs, _ := x.svc.Store.List(context.Background(), StateQueued, []int64{id}, 0, 1)
+		return id, jobs[0]
+	}
+	const day = 24 * time.Hour
+	// an upgraded row: no age of its own, the item's counts
+	older, olderJob := enqueue("older.mp4", "auto", 0, now, false, filmSize)
+	x.exec(`UPDATE files SET added_at=NULL WHERE id=?`, older)
+	x.exec(`UPDATE items SET added_at=? WHERE id=(SELECT item_id FROM files WHERE id=?)`, fmtTime(now.Add(-40*day)), older)
+	x.exec(`UPDATE optimize_jobs SET encode_ms=12345 WHERE id=?`, olderJob.ID)
+	small, _ := enqueue("small.mp4", "pass", 30*day, now, false, filmSize)
+	big, _ := enqueue("big.mp4", "pass", 30*day, now, false, 2*filmSize)
+	// a pass is the old library however new the file
+	bulk, _ := enqueue("bulk.mp4", "pass", time.Minute, now, false, filmSize)
+	hot, _ := enqueue("hot.mp4", "pass", 30*day, now.Add(-3*time.Hour), true, filmSize)
+	picked, _ := enqueue("picked.mp4", "manual", 30*day, now.Add(-2*time.Hour), false, filmSize)
+	fresh, _ := enqueue("fresh.mp4", "auto", time.Hour, now, false, filmSize)
+
+	_, done := x.start()
+	for i, want := range []struct {
+		name         string
+		file         int64
+		added, asked time.Time
+		bulk         bool
+		need         time.Duration
+	}{
+		{"fresh", fresh, now.Add(-time.Hour), time.Time{}, false, 0},
+		{"picked", picked, now.Add(-30 * day), now.Add(-2 * time.Hour), false, 0},
+		{"hot", hot, now.Add(-30 * day), now.Add(-3 * time.Hour), false, 0},
+		{"bulk", bulk, now.Add(-time.Minute), time.Time{}, true, 15 * time.Minute},
+		{"big", big, now.Add(-30 * day), time.Time{}, true, 15 * time.Minute},
+		{"small", small, now.Add(-30 * day), time.Time{}, true, 15 * time.Minute},
+		{"older", older, now.Add(-40 * day), time.Time{}, false, 12345 * time.Millisecond},
+	} {
+		var item int64
+		if err := x.db.QueryRow(`SELECT item_id FROM files WHERE id=?`, want.file).Scan(&item); err != nil {
+			t.Fatal(err)
+		}
+		var j heavy.Job
+		waitFor(t, "the job of "+want.name, func() bool {
+			seen := gate.Seen()
+			if len(seen) <= i {
+				return false
+			}
+			j = seen[i]
+			return true
+		})
+		if j.Task != heavy.Optimize || j.Item != item || !j.Added.Equal(want.added) || !j.Asked.Equal(want.asked) || j.Bulk != want.bulk {
+			t.Fatalf("bid %d, want %s: %+v (item %d)", i, want.name, j, item)
+		}
+		if !j.Yields || j.Changed == nil || j.Urgent != nil {
+			t.Fatalf("%s: %+v", want.name, j)
+		}
+		// the estimate of a two-hour film is about a quarter of an hour
+		slack := time.Duration(0)
+		if want.need == 15*time.Minute {
+			slack = time.Minute
+		}
+		if diff := j.Need - want.need; diff < -slack || diff > slack {
+			t.Fatalf("%s: need %v, want %v", want.name, j.Need, want.need)
+		}
+		if n := x.encodes(); n != i {
+			t.Fatalf("%s: %d encodes before the grant, want %d", want.name, n, i)
+		}
+		select {
+		case gate.Grant <- struct{}{}:
+		case <-time.After(patience):
+			t.Fatal("no job waits for a turn")
+		}
+	}
+	ended(t, done)
+	if n := x.encodes(); n != 7 {
+		t.Errorf("%d encodes", n)
+	}
+	released(t, q)
+}
+
+// The window closes during the encode of an old file: ffmpeg is killed, the
+// temp file removed, and the job waits for the next window.
+func TestWorkerWindowCloseRequeues(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
+	x.hang()
+	_, _, j := x.film("pass")
+	stop, done := x.start()
+	x.encoding(1, 2)
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 1 || x.encodes() != 1 {
+		t.Errorf("kills %d, %d encodes", got.Kills, x.encodes())
+	}
+	if st := s.State(heavy.Optimize); st.StartsAt != "01:00" {
+		t.Errorf("state %+v", st)
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// A film that takes longer than the longest window can never be encoded: it
+// is skipped, not tried every night. The cached probe says so before a turn
+// is asked for, the fresh one after it.
+func TestWorkerWindowTooShort(t *testing.T) {
+	for name, c := range map[string]struct {
+		cached  time.Duration
+		granted int
+	}{
+		"the cached probe": {2 * time.Hour, 0},
+		"the fresh probe":  {10 * time.Minute, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(nil)
+			_, q := x.scheduler(at(1, 0), nightly("01:00", "01:10"))
+			// the film plays two hours: a quarter of an hour of encoding
+			id, j := x.add("Long.mp4", "pass", time.Hour, c.cached, false)
+			_, done := x.start()
+			ended(t, done)
+			got := x.job(j.ID)
+			if got.State != StateSkipped || got.Reason != "window_too_short" {
+				t.Fatalf("job %+v", got)
+			}
+			if r := x.skipReason(id); r != "window_too_short" {
+				t.Errorf("skip %q", r)
+			}
+			if x.encodes() != 0 {
+				t.Errorf("encoded")
+			}
+			if n, _ := q.turns(); n != c.granted {
+				t.Errorf("%d turns, want %d", n, c.granted)
+			}
+			x.untouched(id, got.SrcPath, got.ID)
+			released(t, q)
+		})
+	}
+}
+
+// A closed window leaves the queue alone; the job runs once it opens.
+func TestWorkerWindowClosedWaits(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.waitState(s, "window")
+	if st := s.State(heavy.Optimize); st.StartsAt != "01:00" {
+		t.Errorf("state %+v", st)
+	}
+	if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	if p := x.w.Progress.Snapshot(); p.State != "" || p.Now != "" {
+		t.Errorf("progress %+v: the queue says why it waits", p)
+	}
+	x.setNow(at(1, 0).AddDate(0, 0, 1))
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// Of the old files the one that fits what is left of the window goes first;
+// the one that does not waits for the next.
+func TestWorkerTakesWhatFitsTheWindow(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
+	_, big := x.add("big.mp4", "pass", 72*time.Hour, 10*time.Hour, false) // 75 minutes
+	_, small := x.add("small.mp4", "pass", 96*time.Hour, 2*time.Hour, false)
+	_, done := x.start()
+	x.waitJob(small.ID, StateDone)
+	x.waitState(s, "window")
+	if got := x.job(big.ID); got.State != StateQueued || x.encodes() != 1 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	x.setNow(at(1, 0).AddDate(0, 0, 1))
+	ended(t, done)
+	if got := x.job(big.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// A job asked for by hand does not wait for the window, and the window's end
+// does not stop it.
+func TestWorkerManualRunsOutsideWindow(t *testing.T) {
+	for name, c := range map[string]struct{ start, later time.Time }{
+		"outside the window": {at(12, 0), at(13, 0)},
+		"past its end":       {at(4, 59), at(5, 1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(nil)
+			_, q := x.scheduler(c.start, nightly("01:00", "05:00"))
+			x.encode(gib, 2*time.Second, false)
+			_, _, j := x.film("manual")
+			_, done := x.start()
+			x.encoding(1, 1)
+			x.setNow(c.later)
+			ended(t, done)
+			if got := x.job(j.ID); got.State != StateDone || got.Kills != 0 || x.encodes() != 1 {
+				t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+			}
+			released(t, q)
+		})
+	}
+}
+
+// A pass waits for the window even for a file just added; a pass started
+// «now» is a person's request and does not.
+func TestWorkerPassWaitsForWindow(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	_, plain := x.add("plain.mp4", "pass", time.Minute, 2*time.Hour, false)
+	_, hot := x.add("hot.mp4", "pass", 720*time.Hour, 2*time.Hour, true)
+	stop, done := x.start()
+	x.waitJob(hot.ID, StateDone)
+	x.waitState(s, "window")
+	if got := x.job(plain.ID); got.State != StateQueued || x.encodes() != 1 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// While the worker waits for the night with an old file, new work is done at
+// once: a hand pick, and a file the auto mode finds.
+func TestWorkerManualJobWhileWaitingForWindow(t *testing.T) {
+	for name, arrive := range map[string]func(x *wfx) int64{
+		"a hand pick": func(x *wfx) int64 {
+			_, j := x.add("picked.mp4", "manual", 720*time.Hour, 2*time.Hour, false)
+			return j.FileID
+		},
+		"an auto file": func(x *wfx) int64 {
+			id, _ := x.video("new.mp4", filmSize, 2*time.Hour)
+			x.age(id, 0)
+			x.w.Kick() // the end of a scan
+			return id
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+			x.settings(nil)
+			_, _, old := x.film("pass")
+			x.settings(func(s *Settings) { s.Auto = true }) // for the files after it
+			stop, done := x.start()
+			x.waitState(s, "window")
+			file := arrive(x)
+			waitFor(t, "the new file's job", func() bool {
+				jobs, err := x.svc.Store.List(context.Background(), StateDone, []int64{file}, 0, 1)
+				return err == nil && len(jobs) == 1
+			})
+			x.waitState(s, "window")
+			if got := x.job(old.ID); got.State != StateQueued || x.encodes() != 1 {
+				t.Fatalf("job %+v, %d encodes", got, x.encodes())
+			}
+			stop()
+			ended(t, done)
+			released(t, q)
+		})
+	}
+}
+
+// «Run Now» does not wait for the window, but the encode still stands while
+// someone watches, with all the threads it had.
+func TestWorkerRunNowIgnoresWindowButPausesWhileWatched(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	x.encode(gib, 3*time.Second, false)
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.waitState(s, "window")
+	x.busy.Store(true)
+	s.RunNow(heavy.Optimize)
+	x.waitState(s, "playback")
+	time.Sleep(200 * time.Millisecond)
+	if x.encodes() != 0 {
+		t.Fatal("started while someone watches")
+	}
+	x.busy.Store(false)
+	x.encoding(1, 1)
+	x.busy.Store(true)
+	x.stands()
+	if st := s.State(heavy.Optimize); st.State != "playback" || !st.Urgent {
+		t.Errorf("state %+v", st)
+	}
+	if got := x.job(j.ID); got.State != StateRunning {
+		t.Fatalf("job %+v", got)
+	}
+	x.busy.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone || got.Kills != 0 || x.encodes() != 1 {
+		t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+	}
+	for _, r := range x.runs() {
+		if strings.Contains(r, "-filter_threads") {
+			t.Errorf("one thread: %s", r)
+		}
+	}
+	if st := s.State(heavy.Optimize); st.Urgent {
+		t.Errorf("«Run Now» outlived the pass: %+v", st)
+	}
+	released(t, q)
+}
+
+// «Back to Schedule» outside the window stops the encode; that is not the
+// window's end killing it.
+func TestWorkerReturnedToScheduleWaits(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	x.hang()
+	_, _, j := x.film("pass")
+	s.RunNow(heavy.Optimize)
+	stop, done := x.start()
+	x.encoding(1, 2)
+	s.Return(heavy.Optimize)
+	x.waitState(s, "window")
+	if got := x.requeued(j.ID); got.Kills != 0 || got.EncodeMs != 0 {
+		t.Errorf("counted against the file: %+v", got)
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// Playback that starts during the encode holds it stopped; it goes on
+// afterwards where it was, never started again.
+func TestWorkerPausesWhenBusy(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0))
+	x.encode(gib, 3*time.Second, false)
+	_, src, j := x.film("manual")
+	_, done := x.start()
+	x.encoding(1, 1)
+	x.busy.Store(true)
+	x.stands()
+	x.waitState(s, "playback")
+	if got := x.job(j.ID); got.State != StateRunning || !exists(got.SrcPath) || exists(origName(src, j.ID)) {
+		t.Fatalf("while busy: %+v", got)
+	}
+	x.busy.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone || x.encodes() != 1 {
+		t.Fatalf("after: %+v, %d encodes", got, x.encodes())
+	}
+	released(t, q)
+}
+
+// New work of another task takes the slot from an old encode, which stands
+// until that work is done.
+func TestWorkerHeldForNewWork(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(2, 0), nightly("01:00", "05:00"))
+	x.encode(gib, 3*time.Second, false)
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.encoding(1, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	other, err := s.Acquire(ctx, heavy.Job{Task: heavy.Loudness, Added: x.clock()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.stands()
+	x.waitState(s, "queued")
+	if got := x.job(j.ID); got.State != StateRunning {
+		t.Fatalf("job %+v", got)
+	}
+	other.Release()
+	// the slot stays a moment with the task that released it
+	x.setNow(at(2, 1))
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone || x.encodes() != 1 {
+		t.Fatalf("after: %+v, %d encodes", got, x.encodes())
+	}
+	released(t, q)
+}
+
+// The window's end stops an encode that stands for playback too.
+func TestWorkerWindowEndsWhilePaused(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
+	x.hang()
+	_, _, j := x.film("pass")
+	stop, done := x.start()
+	x.encoding(1, 2)
+	x.busy.Store(true)
+	x.stands()
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	if got := x.requeued(j.ID); got.Kills != 1 {
+		t.Errorf("kills %d", got.Kills)
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// A cancel while the job waits for its turn ends the wait; a cancel the
+// worker has not seen yet is found by the claim, and the turn goes back.
+func TestWorkerCancelWhileWaiting(t *testing.T) {
+	t.Run("kicked", func(t *testing.T) {
+		x := newWfx(t)
+		x.settings(nil)
+		s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+		fileID, src, j := x.film("pass")
+		_, done := x.start()
+		x.waitState(s, "window")
+		if err := x.svc.Cancel(context.Background(), j.ID); err != nil {
+			t.Fatal(err)
+		}
+		ended(t, done)
+		if got := x.job(j.ID); got.State != StateCancelled || x.encodes() != 0 {
+			t.Fatalf("job %+v, %d encodes", got, x.encodes())
+		}
+		if n, _ := q.turns(); n != 0 {
+			t.Errorf("%d turns", n)
+		}
+		if st := s.State(heavy.Optimize); st.State != "" {
+			t.Errorf("state %+v", st)
+		}
+		x.untouched(fileID, src, j.ID)
+	})
+	t.Run("found by the claim", func(t *testing.T) {
+		x := newWfx(t)
+		x.settings(nil)
+		gate := &heavytest.Gate{Grant: make(chan struct{})}
+		q := x.queue(gate)
+		x.setNow(time.Now())
+		_, first := x.add("first.mp4", "manual", time.Hour, 2*time.Hour, false)
+		_, second := x.add("second.mp4", "auto", 720*time.Hour, 2*time.Hour, false)
+		x.svc.Kick = nil
+		select { // the kicks of the queueing
+		case <-x.w.kick:
+		default:
+		}
+		_, done := x.start()
+		waitFor(t, "the first bid", func() bool { return len(gate.Seen()) == 1 })
+		if err := x.svc.Cancel(context.Background(), first.ID); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			select {
+			case gate.Grant <- struct{}{}:
+			case <-time.After(patience):
+				t.Fatal("no job waits for a turn")
+			}
+		}
+		ended(t, done)
+		if a, b := x.job(first.ID), x.job(second.ID); a.State != StateCancelled || b.State != StateDone || x.encodes() != 1 {
+			t.Fatalf("jobs %+v %+v, %d encodes", a, b, x.encodes())
+		}
+		released(t, q)
+	})
+}
+
+// The server stops while ffmpeg is held stopped: the pass ends, the job goes
+// back to the queue and leaves nothing behind.
+func TestWorkerStopWhilePausedRequeues(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0))
+	x.hang()
+	_, _, j := x.film("manual")
+	stop, done := x.start()
+	x.encoding(1, 1)
+	x.busy.Store(true)
+	x.stands()
+	stop()
+	ended(t, done)
+	x.requeued(j.ID)
+	released(t, q)
+	if st := s.State(heavy.Optimize); st.State != "" {
+		t.Errorf("state %+v", st)
+	}
+}
+
+// A job the queue sets aside is not a failure: the encode goes, nothing is
+// recorded, and the same pass does it again.
+func TestWorkerSetAsideRequeues(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0))
+	x.hang()
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	x.encoding(1, 1)
+	x.busy.Store(true) // the next turn waits, so the job can be looked at
+	x.stands()
+	q.setAside()
+	x.waitJob(j.ID, StateQueued)
+	x.waitState(s, "playback")
+	x.requeued(j.ID)
+	x.encode(gib, 0, false)
+	x.busy.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone || x.encodes() != 2 {
+		t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+	}
+	released(t, q)
+}
+
+// The checks of the result decode the file: they stand still when the turn
+// says so.
+func TestWorkerDecodeChecksStandStill(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	var held, hold atomic.Bool
+	hold.Store(true)
+	q := x.queue(&heavytest.Gate{HoldFunc: held.Load})
+	x.fakeFile("decode-sleep", "500")
+	command := x.w.Command
+	x.w.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
+		if i := slices.Index(args, "null"); i > 0 && args[i-1] == "-f" && hold.Load() {
+			held.Store(true)
+		}
+		return command(ctx, name, args...)
+	}
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	waitFor(t, "the first check", held.Load)
+	time.Sleep(2500 * time.Millisecond) // the three checks take 1.5 s when they run
+	if got := x.job(j.ID); got.State != StateRunning {
+		t.Fatalf("checked while held: %+v", got)
+	}
+	hold.Store(false)
+	held.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// The space is looked at again once the turn comes: the wait may have lasted
+// all night.
+func TestWorkerSpaceLookedAtAfterWaiting(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	var free atomic.Uint64
+	free.Store(1 << 50)
+	x.w.FreeSpace = func(string) (uint64, uint64, error) { return free.Load(), uint64(100 * gib), nil }
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.waitState(s, "window")
+	free.Store(uint64(filmSize))
+	x.setNow(at(1, 0).AddDate(0, 0, 1))
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	if p := x.w.Progress.Snapshot(); p.State != bgtask.StateFull || p.Running {
+		t.Errorf("progress %+v", p)
+	}
+	released(t, q)
+}
+
+// An encode slower than the estimate is measured when the window's end kills
+// it: it waits for a window with that much left, and one that fits none, or
+// that was killed maxWindowKills times, is skipped instead of taking every
+// night's window.
+func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
+	setup := func(t *testing.T, durUs int64, kills int) (*wfx, *heavy.Scheduler, int64, Job) {
+		x := newWfx(t)
+		x.settings(nil)
+		s, _ := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
+		// the 8 s film is estimated at 1 s; the fake takes 60 steps of 0.1 s
+		x.probe.DurationMs = 8000
+		b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "durUs": durUs})
+		x.fakeFile("encode.json", string(b))
+		fileID, _, j := x.film("pass")
+		if kills > 0 {
+			x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, kills, j.ID)
+		}
+		return x, s, fileID, j
+	}
+	// kill starts the pass and closes the window during the encode
+	kill := func(x *wfx) (stop context.CancelFunc, done <-chan struct{}) {
+		stop, done = x.start()
+		x.encoding(1, 10)
+		x.setNow(at(4, 0).Add(time.Second))
+		return stop, done
+	}
+	t.Run("measured, waits for a window it fits", func(t *testing.T) {
+		// 8 s of film in about 6 s or more of encoding
+		x, s, _, j := setup(t, 8_000_000, 0)
+		stop, done := kill(x)
+		x.waitState(s, "window")
+		got := x.requeued(j.ID)
+		if got.Kills != 1 || got.EncodeMs <= 3000 {
+			t.Fatalf("job %+v", got)
+		}
+		// 2 s left: more than the estimate, less than the measured time
+		x.encode(gib, 0, false)
+		x.setNow(at(4, 0).AddDate(0, 0, 1).Add(-2 * time.Second))
+		time.Sleep(300 * time.Millisecond)
+		if n := x.encodes(); n != 1 {
+			t.Errorf("%d encodes: the measured time should keep it out of what is left", n)
+		}
+		x.setNow(at(1, 0).AddDate(0, 0, 2))
+		ended(t, done)
+		if got := x.job(j.ID); got.State != StateDone {
+			t.Errorf("job %+v", got)
+		}
+		stop()
+	})
+	t.Run("longer than any window", func(t *testing.T) {
+		// a few microseconds of film in seconds: hours of encoding
+		x, _, fileID, j := setup(t, 60, 0)
+		_, done := kill(x)
+		ended(t, done)
+		got := x.job(j.ID)
+		if got.State != StateSkipped || got.Reason != "window_too_short" || got.EncodeMs <= (3*time.Hour).Milliseconds() {
+			t.Fatalf("job %+v", got)
+		}
+		if r := x.skipReason(fileID); r != "window_too_short" {
+			t.Errorf("skip %q", r)
+		}
+	})
+	t.Run("killed too often", func(t *testing.T) {
+		// no progress at all, so nothing is measured; the third kill ends it
+		x, _, fileID, j := setup(t, 0, maxWindowKills-1)
+		_, done := kill(x)
+		ended(t, done)
+		got := x.job(j.ID)
+		if got.State != StateSkipped || got.Reason != "window_too_short" || got.Kills != maxWindowKills {
+			t.Fatalf("job %+v", got)
+		}
+		if r := x.skipReason(fileID); r != "window_too_short" {
+			t.Errorf("skip %q", r)
+		}
+	})
+}

@@ -71,7 +71,7 @@ func (o *optimizeAPI) encoder() string {
 }
 
 // optimizeSettingsView is GET /api/settings/optimize. TimeZone and UTCOffset
-// say which zone the schedule's times are in: the server process's. TimeZone
+// say which zone the server's times of day are in: the process's. TimeZone
 // is its IANA name, empty when the process does not know one (a container
 // with no TZ and no zoneinfo link); UTCOffset is always there.
 type optimizeSettingsView struct {
@@ -123,8 +123,9 @@ func (o *optimizeAPI) getSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // putSettings stores the settings: a field the body lacks stays as it was.
-// The watermark is the server's (Save ignores the body's), and the worker
-// is woken: a rule or the schedule may just have let it work.
+// The watermark is the server's (Save ignores the body's), as is the
+// deprecated schedule, and the worker is woken: a rule may just have given
+// it work.
 func (o *optimizeAPI) putSettings(w http.ResponseWriter, r *http.Request) {
 	in, err := optimize.Load(r.Context(), o.svc.DB)
 	if err != nil {

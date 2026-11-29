@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -83,7 +84,9 @@ func TestEnqueueRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNextOrder(t *testing.T) {
+// Queued gives every queued job with its file's item and age, the greater
+// priority first, then the older job.
+func TestQueued(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
 	var ids [5]int64
@@ -91,49 +94,46 @@ func TestNextOrder(t *testing.T) {
 		ids[i] = addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv")
 	}
 	a, b, c, d, e := job(ids[0], "auto"), job(ids[1], "manual"), job(ids[2], "pass"), job(ids[3], "auto"), job(ids[4], "pass")
-	c.Priority = 5
-	d.Now = true
+	c.Priority, e.Priority = 5, 9
 	if _, err := s.Enqueue(ctx, []Job{a, b, c, d, e}); err != nil {
 		t.Fatal(err)
 	}
-	var order []int64
-	for {
-		j, ok, err := s.Next(ctx, func(Job) bool { return true })
-		if err != nil {
+	must := func(q string, args ...any) {
+		t.Helper()
+		if _, err := s.DB.Exec(q, args...); err != nil {
 			t.Fatal(err)
 		}
-		if !ok {
-			break
-		}
-		order = append(order, j.FileID)
-		j.State = "running"
-		s.Set(ctx, j)
 	}
-	// d (now), b (manual), c (priority 5), then a and e by id.
-	want := []int64{ids[3], ids[1], ids[2], ids[0], ids[4]}
-	if len(order) != 5 {
-		t.Fatalf("order %v", order)
+	must(`UPDATE files SET added_at='2026-11-01T10:00:00Z' WHERE id=?`, ids[0])
+	// a row from before files had an age counts with its item's
+	must(`UPDATE files SET added_at=NULL WHERE id=?`, ids[1])
+	must(`UPDATE items SET added_at='2026-10-01T10:00:00Z' WHERE id=(SELECT item_id FROM files WHERE id=?)`, ids[1])
+	var item int64
+	if err := s.DB.QueryRow(`SELECT item_id FROM files WHERE id=?`, ids[0]).Scan(&item); err != nil {
+		t.Fatal(err)
 	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Fatalf("order %v, want %v", order, want)
-		}
+	must(`DELETE FROM files WHERE id=?`, ids[3]) // gone since it was queued
+	must(`UPDATE optimize_jobs SET state='failed' WHERE file_id=?`, ids[4])
+	got, err := s.Queued(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestNextFits(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
-	f, g := addFile(t, s.DB, "/m/a.mkv"), addFile(t, s.DB, "/m/b.mkv")
-	big, small := job(f, "auto"), job(g, "auto")
-	big.EstAfter, small.EstAfter = 9000, 10
-	s.Enqueue(ctx, []Job{big, small})
-	j, ok, err := s.Next(ctx, func(j Job) bool { return j.EstAfter < 100 })
-	if err != nil || !ok || j.FileID != g {
-		t.Fatalf("%+v %v %v", j, ok, err)
+	var order []int64
+	for _, p := range got {
+		order = append(order, p.FileID)
 	}
-	if _, ok, _ := s.Next(ctx, func(Job) bool { return false }); ok {
-		t.Error("nothing fits, yet a job came back")
+	if want := []int64{ids[2], ids[0], ids[1], ids[3]}; !slices.Equal(order, want) {
+		t.Fatalf("order %v, want %v", order, want)
+	}
+	if p := got[1]; p.Item != item || !p.Added.Equal(time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)) ||
+		p.State != StateQueued || p.Source != "auto" || p.SrcPath != "/m/a.mkv" || !p.CreatedAt.Equal(t0) {
+		t.Errorf("%+v", p)
+	}
+	if p := got[2]; !p.Added.Equal(time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)) {
+		t.Errorf("item age: %v", p.Added)
+	}
+	if p := got[3]; p.Item != 0 || !p.Added.IsZero() {
+		t.Errorf("a gone file: %+v", p)
 	}
 }
 

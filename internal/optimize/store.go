@@ -28,7 +28,7 @@ type Job struct {
 	ID, FileID int64
 	Source     string // auto|pass|manual
 	Params     Params
-	Now        bool // started by hand for this file: ahead of everything queued
+	Now        bool // a person asked to start it now: new work, however it was queued
 	Priority   int
 	State      string
 	Reason     string
@@ -45,8 +45,10 @@ type Job struct {
 	// OrigUntil: from this time on the kept original may be deleted.
 	OrigUntil *time.Time
 	Error     string
-	// EncodeMs is the encode time measured when a schedule window's end
-	// killed the encode (0: never measured); Kills counts those kills.
+	// EncodeMs is how much of a window the encode is known to need (0:
+	// nothing known beyond the estimate): measured when a window's end killed
+	// it, or the fresh probe's estimate when that did not fit what was left.
+	// Kills counts those kills.
 	EncodeMs int64
 	Kills    int
 }
@@ -133,14 +135,16 @@ func (s Store) Enqueue(ctx context.Context, jobs []Job) (int, error) {
 
 type scanner interface{ Scan(dest ...any) error }
 
-func scanJob(r scanner) (Job, error) {
+// scanJob reads a row of jobColumns, and into extra the columns after them.
+func scanJob(r scanner, extra ...any) (Job, error) {
 	var j Job
 	var params, created string
 	var started, finished sql.NullString
 	var until sql.NullInt64
-	if err := r.Scan(&j.ID, &j.FileID, &j.Source, &params, &j.Now, &j.Priority, &j.State, &j.Reason, &j.Title, &j.SrcPath,
+	dest := []any{&j.ID, &j.FileID, &j.Source, &params, &j.Now, &j.Priority, &j.State, &j.Reason, &j.Title, &j.SrcPath,
 		&j.TmpPath, &j.OutPath, &j.OrigPath, &j.Stamp, &j.SizeBefore, &j.SizeAfter, &j.EstAfter, &created, &started, &finished,
-		&until, &j.Error, &j.EncodeMs, &j.Kills); err != nil {
+		&until, &j.Error, &j.EncodeMs, &j.Kills}
+	if err := r.Scan(append(dest, extra...)...); err != nil {
 		return Job{}, err
 	}
 	if err := json.Unmarshal([]byte(params), &j.Params); err != nil {
@@ -195,28 +199,38 @@ func (s Store) Get(ctx context.Context, id int64) (Job, error) {
 	return j, nil
 }
 
-// nextBatch is how many queued jobs Next reads at a time: a full pass queues
-// the whole library, and most of it need not be read to find a job that fits.
-const nextBatch = 200
+// Pending is a queued job with what the queue ranks it by: its file's item
+// (0: the file is gone) and when the file came into the library (zero: not
+// known).
+type Pending struct {
+	Job
+	Item  int64
+	Added time.Time
+}
 
-// Next returns the queued job to run: a job started by hand for its file
-// first, then manual ones, then by priority, then the oldest; the first of
-// them that fits says so. false when no queued job does.
-func (s Store) Next(ctx context.Context, fits func(Job) bool) (Job, bool, error) {
-	for off := 0; ; off += nextBatch {
-		batch, err := s.query(ctx, `WHERE state='queued' ORDER BY now DESC, source='manual' DESC, priority DESC, id LIMIT ? OFFSET ?`, nextBatch, off)
-		if err != nil {
-			return Job{}, false, err
-		}
-		for _, j := range batch {
-			if fits(j) {
-				return j, true, nil
-			}
-		}
-		if len(batch) < nextBatch {
-			return Job{}, false, nil
-		}
+// Queued returns every queued job, the greater priority first, then the one
+// queued earlier: the order of jobs the queue ranks the same.
+func (s Store) Queued(ctx context.Context) ([]Pending, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT q.*, COALESCE(f.item_id, 0), COALESCE(f.added_at, i.added_at, '')
+		FROM (SELECT `+jobColumns+` FROM optimize_jobs WHERE state='queued') q
+		LEFT JOIN files f ON f.id=q.file_id
+		LEFT JOIN items i ON i.id=f.item_id
+		ORDER BY q.priority DESC, q.id`)
+	if err != nil {
+		return nil, err
 	}
+	defer rows.Close()
+	var out []Pending
+	for rows.Next() {
+		var p Pending
+		var added string
+		if p.Job, err = scanJob(rows, &p.Item, &added); err != nil {
+			return nil, err
+		}
+		p.Added, _ = time.Parse(timeLayout, added) // none: old
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // Set writes every field of j (but its ID and creation time) to the job with

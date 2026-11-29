@@ -44,7 +44,7 @@ const skipRuleOff = "rule_off"
 // Service is what the HTTP API and the worker ask of the optimizer: what a
 // request would save, queueing jobs, and the undo and clean-up of finished
 // ones. Abort stops a running job (the worker's); Kick wakes the worker
-// after jobs were queued. Both may be nil.
+// after jobs were queued or a queued one was cancelled. Both may be nil.
 type Service struct {
 	DB      *sql.DB
 	Store   Store
@@ -167,8 +167,9 @@ func (s *Service) Estimate(ctx context.Context, sc Scope, p *Params) (Estimate, 
 // returns how many it queued. source is auto, pass (the full pass, on
 // command) or manual (a pick by hand: it is judged by looser rules and the
 // files it names are looked at again even if they were judged before). now
-// puts the jobs ahead of everything queued. A pass orders its jobs by the
-// size they save, in MB, the biggest first.
+// says a person asked to start them now: they are new work for the queue. A
+// pass records what each job saves, in MB, as its priority: of jobs the
+// queue ranks the same, the greater saving goes first.
 func (s *Service) Enqueue(ctx context.Context, sc Scope, p *Params, source string, now bool) (int, error) {
 	plans, _, err := s.plan(ctx, sc, p, source == "manual")
 	if err != nil {
@@ -276,7 +277,11 @@ func (s *Service) Cancel(ctx context.Context, jobID int64) error {
 		if err != nil {
 			return err
 		}
-		return s.Store.Skip(ctx, j.FileID, j.Stamp, reasonCancelled)
+		err = s.Store.Skip(ctx, j.FileID, j.Stamp, reasonCancelled)
+		if s.Kick != nil {
+			s.Kick() // the worker may be waiting for this job's turn
+		}
+		return err
 	}
 	j, err := s.Store.Get(ctx, jobID)
 	if err != nil {

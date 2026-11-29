@@ -13,12 +13,6 @@ import (
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
-// Window and Schedule say when the worker may encode.
-type (
-	Window   = schedule.Window
-	Schedule = schedule.Schedule
-)
-
 // settingsKey is the settings row that holds Settings.
 const settingsKey = "optimize"
 
@@ -55,8 +49,10 @@ type Settings struct {
 	KeepDays int `json:"keepDays"`
 	// FreeFloorPct: the free space, as a share of the media filesystem, that
 	// the encode must leave.
-	FreeFloorPct int      `json:"freeFloorPct"`
-	Schedule     Schedule `json:"schedule"`
+	FreeFloorPct int `json:"freeFloorPct"`
+	// Deprecated: the shared window replaced it (heavy.LoadWindow). It stays
+	// in the API and is always mode now with no windows.
+	Schedule schedule.Schedule `json:"schedule"`
 }
 
 // Params are the encoding parameters of one job: a copy of the rule that was
@@ -79,13 +75,11 @@ func ParamsFor(s Settings, kind string) Params {
 	return Params{Kind: "video", MaxHeight: s.Video.MaxHeight, HEVC: s.Video.HEVC, Quality: s.Video.Quality}
 }
 
-// nonNil is ws, or an empty list for nil: the web app reads the windows as a
-// list, and JSON writes a nil slice as null.
-func nonNil(ws []Window) []Window {
-	if ws == nil {
-		return []Window{}
-	}
-	return ws
+// noSchedule is what the deprecated Schedule always holds. The windows are
+// an empty list, not nil: the web app reads a list, and JSON writes a nil
+// slice as null.
+func noSchedule() schedule.Schedule {
+	return schedule.Schedule{Mode: "now", Windows: []schedule.Window{}}
 }
 
 // Defaults are the settings of an installation that never saved any: every
@@ -97,7 +91,7 @@ func Defaults() Settings {
 		MinSavingPct: 15,
 		KeepDays:     7,
 		FreeFloorPct: 10,
-		Schedule:     Schedule{Mode: "now", Windows: []Window{}},
+		Schedule:     noSchedule(),
 	}
 }
 
@@ -106,7 +100,8 @@ func (s Settings) AnyRule() bool {
 	return s.Video.MaxHeight > 0 || s.Video.HEVC || s.Music.Lossless
 }
 
-// Validate checks every field against what the worker understands.
+// Validate checks every field against what the worker understands (the
+// deprecated Schedule is not looked at).
 func (s Settings) Validate() error {
 	if !slices.Contains([]int{0, 720, 1080, 1440, 2160}, s.Video.MaxHeight) {
 		return fmt.Errorf("video: maxHeight %d is not 0, 720, 1080, 1440 or 2160", s.Video.MaxHeight)
@@ -126,7 +121,7 @@ func (s Settings) Validate() error {
 	if s.FreeFloorPct < 1 || s.FreeFloorPct > 90 {
 		return fmt.Errorf("freeFloorPct %d is outside 1..90", s.FreeFloorPct)
 	}
-	return s.Schedule.Validate()
+	return nil
 }
 
 // Load reads the settings; Defaults when none were saved. A stored row that
@@ -136,7 +131,7 @@ func Load(ctx context.Context, q db.Querier) (Settings, error) {
 	if _, err := db.GetJSON(ctx, q, settingsKey, &s); err != nil {
 		return Defaults(), err
 	}
-	s.Schedule.Windows = nonNil(s.Schedule.Windows)
+	s.Schedule = noSchedule()
 	return s, nil
 }
 
@@ -151,7 +146,7 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 	if err := s.Validate(); err != nil {
 		return Settings{}, err
 	}
-	s.Schedule.Windows = nonNil(s.Schedule.Windows)
+	s.Schedule = noSchedule()
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Settings{}, err

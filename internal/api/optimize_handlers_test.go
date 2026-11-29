@@ -169,8 +169,7 @@ func TestOptimizeSettings(t *testing.T) {
 		"autoSince":999,"minSavingPct":20,"keepDays":3,"freeFloorPct":12,
 		"schedule":{"mode":"windows","windows":[{"days":[1,2],"from":"23:00","to":"06:00"}]}}`
 	saved := optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", body), 200)
-	if !saved.Video.HEVC || saved.Video.Quality != "high" || saved.Music.MP3 != "v0" || saved.KeepDays != 3 ||
-		len(saved.Schedule.Windows) != 1 || saved.Schedule.Windows[0].From != "23:00" {
+	if !saved.Video.HEVC || saved.Video.Quality != "high" || saved.Music.MP3 != "v0" || saved.KeepDays != 3 {
 		t.Fatalf("saved %+v", saved)
 	}
 	// the watermark is the server's: the highest file id when a rule went on
@@ -191,8 +190,6 @@ func TestOptimizeSettings(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		`{"schedule":{"mode":"windows","windows":[{"days":[1],"from":"25:00","to":"06:00"}]}}`,
-		`{"schedule":{"mode":"windows","windows":[]}}`,
 		`{"video":{"maxHeight":999,"quality":"high"}}`,
 		`{"keepDays":-1}`,
 		`not json`,
@@ -204,6 +201,16 @@ func TestOptimizeSettings(t *testing.T) {
 	}
 	if got := optJSON[view](t, x.call("GET", "/api/settings/optimize", ""), 200); got.Settings.KeepDays != 9 {
 		t.Errorf("a refused PUT changed the settings: %+v", got.Settings)
+	}
+	// the shared window replaced the optimizer's schedule: one that is sent,
+	// good or not, is answered as «now»
+	for _, sent := range []string{body, `{"schedule":{"mode":"windows","windows":[]}}`,
+		`{"schedule":{"mode":"windows","windows":[{"days":[1],"from":"25:00","to":"06:00"}]}}`} {
+		for _, w := range []*httptest.ResponseRecorder{x.call("PUT", "/api/settings/optimize", sent), x.call("GET", "/api/settings/optimize", "")} {
+			if w.Code != 200 || !strings.Contains(w.Body.String(), `"schedule":{"mode":"now","windows":[]}`) {
+				t.Errorf("%s: %d %s", sent, w.Code, w.Body)
+			}
+		}
 	}
 }
 
