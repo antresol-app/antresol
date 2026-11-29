@@ -1,17 +1,16 @@
 // «Настройки сервера → Обработка → Сжатие медиатеки»: what the server
 // re-encodes smaller (a video to HEVC and/or a lower height, lossless music
-// to MP3), when, and for how long the original is kept for the undo. Every
-// rule is off until switched on; «Сжимать новые файлы автоматически» takes
-// only the files added after it was turned on, the rest of the library is
-// «Проверить медиатеку» (the estimate, then «Сжать всё»). A change saves at
-// once (/api/settings/optimize, its own endpoint). The schedule's times are
-// the server's: the zone's name comes with the settings. The jobs and their
-// undo are on «История» (pages/manage/OptimizeHistory.tsx).
+// to MP3) and for how long the original is kept for the undo. Every rule is
+// off until switched on; «Сжимать новые файлы автоматически» takes only the
+// files added after it was turned on, the rest of the library is «Проверить
+// медиатеку» (the estimate, then «Сжать всё»). A change saves at once
+// (/api/settings/optimize, its own endpoint). When the files are compressed
+// is the heavy tasks' queue («Тяжёлые задачи», HeavyWindowSettings.tsx). The
+// jobs and their undo are on «История» (pages/manage/OptimizeHistory.tsx).
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { errorText } from '../../api/client'
 import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizeQuality, type OptimizeSettings, type OptimizeView } from '../../api/optimize'
-import { ScheduleWindowsEditor } from '../../components/schedule/ScheduleWindowsEditor'
 import { totalsLine } from '../../components/optimize/format'
 import { CompressSheet, HEIGHTS, MP3S, QUALITIES } from '../../components/optimize/CompressSheet'
 import { useT, type Key } from '../../i18n'
@@ -46,7 +45,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
     getOptimize(ac.signal).then(
       (v) => {
         // an answer that is not the settings (a proxy's page) is no settings
-        if (!v?.settings?.schedule) return setError(t('optimize.loadFailed'))
+        if (!v?.settings?.video) return setError(t('optimize.loadFailed'))
         latest.current = v.settings
         setView(v)
       },
@@ -147,7 +146,6 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
       <ListRow label={t('optimize.auto')} hint={t('optimize.auto.hint')}>
         <Toggle label={t('optimize.auto')} checked={s.auto} onChange={(auto) => change({ auto })} />
       </ListRow>
-      <ScheduleWindowsEditor label={t('optimize.when')} value={s.schedule} onChange={(schedule) => change({ schedule })} timeZone={[view.timeZone, view.utcOffset].filter(Boolean).join(', ')} />
       <ListRow stack label={t('optimize.keep')}>
         <Select
           label={t('optimize.keep')}

@@ -1,6 +1,7 @@
 // API contracts shared by the whole web app. Field names mirror the Go JSON tags.
 
 import type { AnnotationColor } from '../reader/highlights'
+import type { TaskQueue } from './heavy'
 
 export type AvatarId = `grad-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}` | (string & {})
 
@@ -928,13 +929,13 @@ export interface VocleanStatus {
   queued: number
   failed: number
   notEligible: number
-  /** «Обработать всю медиатеку»: the backlog runs even while something plays */
+  /** «Обработать всю медиатеку»: the old files whenever nobody watches, not only in the heavy tasks' window */
   backfill: boolean
 }
 
 /** A background worker's progress (bgtask.Progress), «Задачи». */
 export interface TaskProgress {
-  /** trickplay, segments, loudness, transcripts (an unknown one is shown by its id) */
+  /** trickplay, segments, loudness, transcripts, optimize, vofit (an unknown one is shown by its id) */
   id: string
   /** a pass is under way (it may wait for playback to be quiet) */
   running: boolean
@@ -950,12 +951,16 @@ export interface TaskProgress {
   nowPercent?: number
   /** when the last pass ended */
   lastRun?: string
+  /** what it waits for in the heavy tasks' queue (absent: it has no job there) */
+  queue?: TaskQueue
 }
 
 /** GET /api/admin/tasks: what runs in the background, in one place. */
 export interface TasksView {
   scan?: LibraryStatus
   voclean?: VocleanStatus
+  /** the cleaned voice-overs' TaskProgress.queue */
+  vocleanQueue?: TaskQueue
   workers: TaskProgress[]
 }
 

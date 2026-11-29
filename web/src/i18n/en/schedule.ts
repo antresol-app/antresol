@@ -3,8 +3,10 @@ import type { EnOf } from '../types'
 import type ru from '../ru/schedule'
 
 export default {
-  'schedule.now': 'Right Away',
-  'schedule.windows': 'On a Schedule',
+  'schedule.now': 'When Nobody Is Watching',
+  'schedule.windows': 'Only at Set Hours',
+  'schedule.now.short': 'When Idle',
+  'schedule.windows.short': 'Set Hours',
   'schedule.window': 'Window {n}',
   'schedule.window.days': 'Days of the week',
   'schedule.window.from': 'From',

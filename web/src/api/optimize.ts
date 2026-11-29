@@ -5,14 +5,6 @@ import { qs, request } from './client'
 export type OptimizeQuality = 'high' | 'balanced' | 'compact'
 export type OptimizeMP3 = '320' | 'v0' | '256'
 
-/** A time of day on some weekdays (0 is Sunday) in which the worker may encode; `to` at or before `from` runs overnight. */
-export interface OptimizeWindow {
-  days: number[]
-  /** "HH:MM", in the server's time zone */
-  from: string
-  to: string
-}
-
 export interface OptimizeSettings {
   video: { maxHeight: number; hevc: boolean; quality: OptimizeQuality }
   music: { lossless: boolean; mp3: OptimizeMP3 }
@@ -22,7 +14,6 @@ export interface OptimizeSettings {
   minSavingPct: number
   keepDays: number
   freeFloorPct: number
-  schedule: { mode: 'now' | 'windows'; windows: OptimizeWindow[] }
 }
 
 export interface OptimizeTotals {
@@ -42,10 +33,6 @@ export type OptimizeEncoder = 'qsv' | 'vaapi' | 'software'
 export interface OptimizeView {
   settings: OptimizeSettings
   encoder: OptimizeEncoder
-  /** the zone the schedule's times are in (the server process's): its IANA name, "" when the server knows none */
-  timeZone: string
-  /** that zone's offset from UTC now, "UTC+1" or "UTC+5:30" */
-  utcOffset: string
   totals: OptimizeTotals
 }
 
@@ -68,7 +55,6 @@ export interface OptimizeParams {
 export interface OptimizeRequest {
   scope: OptimizeScope
   params?: OptimizeParams
-  now?: boolean
 }
 
 export interface OptimizeEstimate {

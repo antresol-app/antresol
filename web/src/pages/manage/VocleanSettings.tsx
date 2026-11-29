@@ -1,7 +1,8 @@
 // «Настройки сервера → Обработка → Очищенные озвучки» (what the server makes
-// of the files, not what the library holds): «Обработать всю медиатеку» (the backlog runs even while something
-// plays, at the lowest priority) and «Перепроверить неподходящие» (the not
-// eligible and given-up tracks measured again). How many are cleaned,
+// of the files, not what the library holds): «Обработать всю медиатеку» (the
+// old files whenever nobody watches, not only in the heavy tasks' window) and
+// «Перепроверить неподходящие» (the not eligible and given-up tracks measured
+// again). How many are cleaned,
 // waiting, failed or not eligible is in «Задачи» with the other background
 // work (pages/manage/Tasks.tsx); a row leads there. Its own endpoint
 // (/api/admin/voclean), not the settings object.

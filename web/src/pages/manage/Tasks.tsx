@@ -1,19 +1,22 @@
 // «Управление → Задачи» (admin): what the server does in the background, in
 // one place — the library scan, the cleaned voice-overs, the scrub preview
 // frames, the search for intros and credits, the loudness of the music, the
-// audiobooks' transcripts —
-// each with how much is done, whether it runs now (or why it stands still)
-// and when it last ran. Updated while the page is open. The settings of
-// each stay where they belong (a row opens them: «Медиатека», «Обработка»);
-// this page only shows progress. One endpoint (/api/admin/tasks).
-import { useEffect, useState } from 'react'
+// audiobooks' transcripts, the compression, the fit of found voice-overs —
+// each with how much is done, whether it runs now (or what it waits for) and
+// when it last ran. Updated while the page is open. A heavy task waiting in
+// the queue has «Запустить сейчас», one hurried that way «Вернуть в
+// расписание». The settings of each stay where they belong (a row opens
+// them: «Медиатека», «Обработка»). Progress comes from /api/admin/tasks.
+import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText, getTasks } from '../../api/client'
+import { returnTask, runTaskNow, type TaskQueue } from '../../api/heavy'
 import type { LibraryStatus, TaskProgress, TasksView, VocleanStatus } from '../../api/types'
-import { formatPercent, t as tr, useT, type Key } from '../../i18n'
+import { formatPercent, locale, t as tr, useT, type Key } from '../../i18n'
 import { ago } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
+import { Button } from '../../ui/Button'
 import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from '../../ui/SettingsIcon'
@@ -32,22 +35,45 @@ const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: Settings
   loudness: { label: 'tasks.loudness', glyph: 'note', tint: 'pink', to: '' },
   optimize: { label: 'tasks.optimize', glyph: 'box', tint: 'green', to: '/manage/optimize' },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
+  vofit: { label: 'tasks.vofit', glyph: 'sliders', tint: 'purple', to: '' },
 }
 
 const percent = (done: number, total: number) => (total > 0 ? formatPercent(Math.floor((done / total) * 100)) : '')
 
-/** A worker's line: «Готово 120 из 3400 · идёт сейчас», with what it is on and what failed. */
+/** What a heavy task does in the queue («ждёт окна, начнёт в 01:00»); '' when it has no job there. */
+function queueText(q: TaskQueue | undefined, t: T): string {
+  switch (q?.state) {
+    case 'running':
+      return t('tasks.running')
+    case 'queued':
+      return t('tasks.queue.queued')
+    case 'playback':
+      return t('tasks.queue.playback')
+    case 'window':
+      if (!q.startsAt) return t('tasks.queue.windowAny')
+      if (q.startsDay === undefined) return t('tasks.queue.window', { at: q.startsAt })
+      return t('tasks.queue.windowDay', { day: t(`tasks.day.${q.startsDay}` as Key), at: q.startsAt })
+    default:
+      return ''
+  }
+}
+
+/** A worker's line: «Готово 120 из 3400 · идёт сейчас», with what it is on and what failed.
+ * What the queue says of it stands in place of the worker's own state. */
 export function workerLine(p: TaskProgress, t: T): string {
   const parts: string[] = []
   if (p.total > 0) parts.push(t('tasks.done', { done: p.done, total: p.total }))
   else if (p.lastRun) parts.push(t('tasks.nothing'))
-  if (p.state) parts.push(t(`tasks.state.${p.state}`))
+  const queued = queueText(p.queue, t)
+  if (queued) parts.push(queued)
+  else if (p.state) parts.push(t(`tasks.state.${p.state}`))
   else if (p.running) parts.push(t('tasks.running'))
   if (p.now) parts.push(t('tasks.now', { name: p.now, percent: formatPercent(p.nowPercent ?? 0) }))
   if (!p.running && p.lastRun) parts.push(t('tasks.lastRun', { ago: ago(p.lastRun) }))
   if (parts.length === 0) parts.push(t('tasks.notYet'))
   if (p.error) parts.push(t('tasks.error', { error: p.error }))
-  return parts.join(' · ')
+  const line = parts.join(' · ')
+  return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
 }
 
 /** The scan's line: running, waiting, or the last one's counts and when. */
@@ -63,9 +89,15 @@ export function scanLine(s: LibraryStatus, t: T): string {
 }
 
 /** The cleaned voice-overs' line (their own counts: done, queued, failed, not eligible). */
-export function vocleanLine(v: VocleanStatus, t: T): string {
+export function vocleanLine(v: VocleanStatus, t: T, queue?: TaskQueue): string {
   const counts = t('settings.voclean.counts', { done: v.done, queued: v.queued, failed: v.failed, notEligible: v.notEligible })
-  return v.backfill ? `${counts} · ${t('tasks.voclean.backfill')}` : counts
+  return [counts, v.backfill ? t('tasks.voclean.backfill') : '', queueText(queue, t)].filter(Boolean).join(' · ')
+}
+
+/** The button a heavy task's row has: back to the schedule when hurried, «Запустить сейчас» while it waits, else none. */
+function queueAction(q: TaskQueue | undefined): 'return' | 'runNow' | null {
+  if (q?.urgent) return 'return'
+  return q?.state === 'queued' || q?.state === 'window' || q?.state === 'playback' ? 'runNow' : null
 }
 
 export function Tasks() {
@@ -73,30 +105,82 @@ export function Tasks() {
   const navigate = useNavigate()
   const [view, setView] = useState<TasksView | null>(null)
   const [error, setError] = useState('')
+  // why the last press did nothing; it stays until the next press (a read that works is no reason to hide it)
+  const [problem, setProblem] = useState('')
+  // the task whose button was pressed: busy until the read that follows the press
+  const [busy, setBusy] = useState('')
+  const answered = useRef(false)
+  // a press starts the polling over, so that its effect is read at once and a read already out is dropped
+  const [presses, setPresses] = useState(0)
+  const ids = useId()
 
   useEffect(() => {
     document.title = `${tr('manage.section.tasks')} — ${APP_NAME}`
   }, [])
+  const free = () => {
+    if (!answered.current) return
+    answered.current = false
+    setBusy('')
+  }
   usePolling(
     (signal) =>
       getTasks(signal).then(
         (v) => {
+          if (signal.aborted) return
           setView(v)
           setError('')
+          free()
         },
-        (e: unknown) => !signal.aborted && setError(errorText(e, tr('tasks.loadFailed'))),
+        (e: unknown) => {
+          if (signal.aborted) return
+          setError(errorText(e, tr('tasks.loadFailed')))
+          free()
+        },
       ),
     TASKS_POLL_MS,
+    { key: presses },
   )
 
-  const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, value: string, to: string) =>
-    to ? (
+  const press = async (id: string, action: 'return' | 'runNow') => {
+    setBusy(id)
+    setProblem('')
+    try {
+      await (action === 'return' ? returnTask(id) : runTaskNow(id))
+    } catch (e) {
+      setProblem(errorText(e, t('tasks.actionFailed')))
+    }
+    answered.current = true
+    setPresses((n) => n + 1)
+  }
+
+  const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, value: string, to: string, queue?: TaskQueue) => {
+    const action = queueAction(queue)
+    if (action) {
+      const labelId = `${ids}-${key}`
+      return (
+        <ListRow
+          key={key}
+          id={labelId}
+          leading={<SettingsIcon glyph={glyph} tint={tint} />}
+          label={label}
+          hint={line}
+          value={value}
+          disclosure={to ? { label: t('tasks.open', { name: label }), onOpen: () => navigate(to) } : null}
+        >
+          <Button size="small" variant="secondary" loading={busy === key} disabled={busy !== ''} aria-describedby={labelId} onClick={() => void press(key, action)}>
+            {t(`tasks.${action}`)}
+          </Button>
+        </ListRow>
+      )
+    }
+    return to ? (
       <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} value={value} onOpen={() => navigate(to)} />
     ) : (
       <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line}>
         {value && <span className={m.rowHint}>{value}</span>}
       </ListRow>
     )
+  }
 
   return (
     <section aria-labelledby="tasks-title">
@@ -106,6 +190,7 @@ export function Tasks() {
         </h2>
       </header>
       {error && <Notice tone="destructive">{error}</Notice>}
+      {problem && <Notice tone="destructive">{problem}</Notice>}
       {!view && !error && (
         <div className={m.spinnerRow} role="status">
           <Spinner track className={m.spinner} /> {t('tasks.loading')}
@@ -120,13 +205,14 @@ export function Tasks() {
               t('settings.voclean.group'),
               'speaker',
               'purple',
-              vocleanLine(view.voclean, t),
+              vocleanLine(view.voclean, t, view.vocleanQueue),
               percent(view.voclean.done, view.voclean.done + view.voclean.queued),
               '/manage/settings/processing',
+              view.vocleanQueue,
             )}
           {view.workers.map((w) => {
             const known = WORKERS[w.id]
-            return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), percent(w.done, w.total), known?.to ?? '')
+            return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), percent(w.done, w.total), known?.to ?? '', w.queue)
           })}
         </GroupedSection>
       )}

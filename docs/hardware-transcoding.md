@@ -61,9 +61,13 @@ The same page holds everything the server does to your files in the background:
 
 - **Scrubbing Previews**: the pictures above the timeline when you seek. **Space for previews** is
   how much disk they may take (5–50 GB); when it runs out, old ones make room for new ones.
-- **Cleaned Voice-Overs**: the original speech is subtracted from the Russian voice-over. New files
-  and next episodes are processed by themselves; **Process the Whole Library** takes the old ones
-  too, at the lowest priority, so playback does not slow down.
+- **Cleaned Voice-Overs**: the original speech is subtracted from the Russian voice-over. New files,
+  what is being watched and the next episodes always come first. The older files are processed too,
+  when **Heavy Tasks** lets the old library run; with **Process the Whole Library** on, at any time
+  nobody is watching. While someone is watching, only what is being watched and the next episodes
+  are cleaned.
 
-How much is already done is on the **Background Tasks** page
+Previews, cleaned voice-overs and compression take turns with the other heavy tasks in one queue, at
+the lowest priority. **Settings → Server → Heavy Tasks** says when the old library is processed. How
+much is already done and what each task is waiting for is on the **Background Tasks** page
 ([Health and updates](updates.html#what-the-server-does-in-the-background)).

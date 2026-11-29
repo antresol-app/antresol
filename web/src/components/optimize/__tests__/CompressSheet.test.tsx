@@ -1,6 +1,6 @@
 // «Сжать…»: the sheet asks the estimate for what it is about, again after a
 // change of the choice, says what is left out and why, and queues with the
-// choice (and «now» when asked).
+// choice; when the files are compressed is the queue's (no «now»).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -30,14 +30,14 @@ describe('CompressSheet', () => {
     expect(calls[0]!.body).toEqual({ scope: { fileIds: [5, 6] }, params: { kind: 'video', maxHeight: 0, hevc: true, quality: 'balanced', mp3: '' } })
   })
 
-  it('posts the scope, the choice and «now» when it queues', async () => {
+  it('posts the scope and the choice when it queues', async () => {
     const { calls, onQueued, onClose } = mount()
     await screen.findByText('2 файла · 4,0 ГБ → ≈2,0 ГБ')
     await userEvent.click(screen.getByRole('button', { name: 'Ограничить разрешение: Не ограничивать' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: '1080p' }))
     await userEvent.click(screen.getByRole('button', { name: 'Качество: Сбалансированное' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Компактное' }))
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Начать сейчас, не дожидаясь окна' }))
+    expect(screen.queryByRole('checkbox', { name: /Начать сейчас/ })).toBeNull()
     // the estimate is asked again after the choice changed
     await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/estimate')).length).toBeGreaterThanOrEqual(3))
     await userEvent.click(screen.getByRole('button', { name: 'Сжать' }))
@@ -46,7 +46,6 @@ describe('CompressSheet', () => {
     expect(calls.find((c) => c.path === '/api/admin/optimize/jobs')!.body).toEqual({
       scope: { fileIds: [5, 6] },
       params: { kind: 'video', maxHeight: 1080, hevc: true, quality: 'compact', mp3: '' },
-      now: true,
     })
   })
 

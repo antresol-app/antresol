@@ -1,7 +1,9 @@
 // The schedule windows editor (components/schedule/ScheduleWindowsEditor.tsx): when a background job may run.
 export default {
-  'schedule.now': 'Сразу',
-  'schedule.windows': 'По расписанию',
+  'schedule.now': 'Когда никто не смотрит',
+  'schedule.windows': 'Только в заданные часы',
+  'schedule.now.short': 'Когда не смотрят',
+  'schedule.windows.short': 'По часам',
   'schedule.window': 'Окно {n}',
   'schedule.window.days': 'Дни недели',
   'schedule.window.from': 'От',

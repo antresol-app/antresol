@@ -26,6 +26,7 @@ import { useT } from '../../i18n'
 import { ShikimoriAdmin } from '../../components/accounts/ShikimoriAdmin'
 import { AISettingsSection, aiEditable, aiHasList } from './AISettings'
 import { ExternalServicesSection } from './ExternalServicesSettings'
+import { HeavyWindowSection } from './HeavyWindowSettings'
 import { PublicAddressSection } from './PublicAddressSettings'
 import { StorageSection } from './StorageSettings'
 import { TelegramSection } from './TelegramSettings'
@@ -48,11 +49,11 @@ export function withLanguages(v: Values, languages: LangCode[]): Partial<Values>
 }
 
 /** The screens of «Настройки сервера», in their order in «Управление» (Manage.tsx: MANAGE_SECTIONS). */
-export type SettingsGroup = 'library' | 'watching' | 'processing' | 'music' | 'subtitles' | 'kindle' | 'ai' | 'accounts' | 'address' | 'external'
+export type SettingsGroup = 'library' | 'watching' | 'heavy' | 'processing' | 'music' | 'subtitles' | 'kindle' | 'ai' | 'accounts' | 'address' | 'external'
 
 interface GroupInfo {
   id: SettingsGroup
-  label: 'settings.group.library' | 'settings.watching' | 'settings.group.processing' | 'common.music' | 'common.subtitles' | 'settings.mailGroup' | 'settings.group.ai' | 'acct.section' | 'settings.group.address' | 'ext.title'
+  label: 'settings.group.library' | 'settings.watching' | 'settings.group.heavy' | 'settings.group.processing' | 'common.music' | 'common.subtitles' | 'settings.mailGroup' | 'settings.group.ai' | 'acct.section' | 'settings.group.address' | 'ext.title'
 }
 
 /** The groups of the page. */
@@ -60,6 +61,7 @@ export function settingsGroups(): GroupInfo[] {
   return [
     { id: 'library', label: 'settings.group.library' },
     { id: 'watching', label: 'settings.watching' },
+    { id: 'heavy', label: 'settings.group.heavy' },
     { id: 'processing', label: 'settings.group.processing' },
     { id: 'music', label: 'common.music' },
     { id: 'subtitles', label: 'common.subtitles' },
@@ -327,6 +329,8 @@ export function Settings() {
         </GroupedSection>
       )}
       {at('kindle') && <TelegramSection />}
+
+      {at('heavy') && <HeavyWindowSection />}
 
       {at('processing') && <TranscodingSection title={t('settings.group.transcoding')} />}
 

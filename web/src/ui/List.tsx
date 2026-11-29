@@ -18,11 +18,17 @@
 // `dimmed`, as the models list is while «ИИ-помощник» is off).
 // ListRow `statusTone="warning"`: the live line under the hint is a warning
 // (a setting that is on but has nothing to work with).
+// ListRow `value`, `disclosure`: a link row's figure and chevron on a row
+// that has a control of its own — the chevron is a button, in a link row's
+// place (`disclosure={null}`: its place stays empty, so figures and controls
+// stand in one column); on phones they stay beside the text and the control
+// goes under it.
 // ListSelectRow: a row that chooses (a source, a device, a playlist to add
 // to): the link row's button with the choice's check at the trailing edge.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
+import { IconButton } from './IconButton'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from './SettingsIcon'
 import styles from './List.module.css'
 
@@ -72,12 +78,19 @@ export interface ListRowProps {
   wide?: boolean
   /** The control gives way to the text (a pop-up with a long choice). */
   shrink?: boolean
+  /** A figure at the trailing edge, after the control, as a link row's value («3 %»). */
+  value?: ReactNode
+  /** The row also opens a screen: a chevron button after the control, where a link row has its chevron.
+   * null: this row opens none, but its neighbours do — the chevron's place stays empty. */
+  disclosure?: { label: string; onOpen: () => void } | null
   className?: string
 }
 
-export function ListRow({ label, hint, status, statusTone, leading, children, id, stack, wide, shrink, className }: ListRowProps) {
+export function ListRow({ label, hint, status, statusTone, leading, children, id, stack, wide, shrink, value, disclosure, className }: ListRowProps) {
+  const hasValue = value != null && value !== ''
+  const trail = hasValue || disclosure !== undefined
   return (
-    <li className={[styles.row, stack ? styles.stack : '', wide ? styles.wide : '', shrink ? styles.shrink : '', className].filter(Boolean).join(' ')}>
+    <li className={[styles.row, stack ? styles.stack : '', wide ? styles.wide : '', shrink ? styles.shrink : '', trail ? styles.trailed : '', className].filter(Boolean).join(' ')}>
       {leading && <div className={styles.leading}>{leading}</div>}
       <div className={styles.text}>
         <div className={styles.label} id={id}>
@@ -91,6 +104,13 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
         )}
       </div>
       {children != null && children !== false && <div className={styles.control}>{children}</div>}
+      {trail && (
+        <div className={styles.trail}>
+          {hasValue && <span className={styles.value}>{value}</span>}
+          {disclosure && <IconButton className={styles.disclosure} icon="chevronRight" size="xs" variant="plain" label={disclosure.label} onClick={disclosure.onOpen} />}
+          {disclosure === null && <span className={styles.noDisclosure} aria-hidden />}
+        </div>
+      )}
     </li>
   )
 }

@@ -1,8 +1,8 @@
 // «Сжатие медиатеки» in «Обработка»: every rule starts off, a change is saved
-// to /api/settings/optimize at once, the schedule's windows are edited in the
-// server's time zone, «Проверить медиатеку» opens the estimate.
+// to /api/settings/optimize at once, «Проверить медиатеку» opens the estimate.
+// When it runs is the heavy tasks' setting, not this section's.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { OptimizeSettings } from '../../../api/optimize'
@@ -90,29 +90,11 @@ describe('«Сжатие медиатеки»: settings', () => {
     await waitFor(() => expect(puts(calls)[0]?.auto).toBe(true))
   })
 
-  it('the schedule is saved with the server time zone shown', async () => {
-    const calls = mount()
-    await userEvent.click(await screen.findByRole('radio', { name: 'По расписанию' }))
-    expect(await screen.findByText('Время сервера (Europe/Berlin, UTC+1)')).toBeInTheDocument()
-    await waitFor(() => expect(puts(calls)[0]!.schedule).toEqual({ mode: 'windows', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '06:00' }] }))
-    fireEvent.change(within(screen.getByRole('group', { name: 'Окно 1' })).getByLabelText('До'), { target: { value: '05:00' } })
-    await waitFor(() => expect(puts(calls).at(-1)!.schedule.windows[0]!.to).toBe('05:00'))
-  })
-
-  it('a fresh install sends no list of windows: «По расписанию» still opens', async () => {
-    const fresh = defaults()
-    ;(fresh.schedule as { windows: unknown }).windows = null
-    const calls = mount(fresh)
-    await userEvent.click(await screen.findByRole('radio', { name: 'По расписанию' }))
-    expect(await screen.findByText('Время сервера (Europe/Berlin, UTC+1)')).toBeInTheDocument()
-    await waitFor(() => expect(puts(calls)[0]!.schedule.windows).toHaveLength(1))
-  })
-
-  it('names the offset alone when the server knows no zone name', async () => {
-    const s = defaults()
-    s.schedule = { mode: 'windows', windows: [{ days: [1], from: '01:00', to: '06:00' }] }
-    mount(s, { timeZone: '', utcOffset: 'UTC+3' })
-    expect(await screen.findByText('Время сервера (UTC+3)')).toBeInTheDocument()
+  it('has no schedule of its own', async () => {
+    mount()
+    expect(await screen.findByText('Ограничить разрешение')).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByText('Когда сжимать')).toBeNull()
   })
 
   it('says what was freed and when the kept originals go', async () => {
@@ -128,7 +110,7 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(within(sheet).getByText('Пропущено: Уже соответствует настройкам — 2')).toBeInTheDocument()
     expect(calls.find((c) => c.path === '/api/admin/optimize/estimate')!.body).toEqual({ scope: { library: true } })
     await userEvent.click(within(sheet).getByRole('button', { name: 'Сжать всё' }))
-    await waitFor(() => expect(calls.find((c) => c.path === '/api/admin/optimize/jobs')?.body).toEqual({ scope: { library: true }, now: false }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/admin/optimize/jobs')?.body).toEqual({ scope: { library: true } }))
     await userEvent.click(screen.getByRole('button', { name: 'История' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
   })

@@ -346,6 +346,18 @@ export function Gallery() {
       </Section>
 
       <Section title="GroupedSection · ListRow" note="The System Settings list. Every control sits on the trailing edge of its row; stack/wide put it under the text.">
+        <GroupedSection title="ListRow value · disclosure" footer="A row with a control of its own that also has a figure and opens a screen: both where a link row draws them; null keeps the chevron's place. On phones the control goes under the text.">
+          <ListRow label="Кадры для перемотки" hint="Готово 1204 из 3400 · ждёт очереди" value="35 %" disclosure={{ label: 'Настройки: Кадры для перемотки', onOpen: () => {} }}>
+            <Button size="small" variant="secondary">
+              Запустить сейчас
+            </Button>
+          </ListRow>
+          <ListRow label="Подгонка озвучки" hint="Готово 12 из 12 · ждёт очереди" value="100 %" disclosure={null}>
+            <Button size="small" variant="secondary">
+              Запустить сейчас
+            </Button>
+          </ListRow>
+        </GroupedSection>
         <GroupedSection title="Новые фильмы и сериалы" footer="A footnote under the group.">
           <ListRow label="Качество видео" hint="Лучшее, что Antresol будет искать." stack>
             <SegmentedControl

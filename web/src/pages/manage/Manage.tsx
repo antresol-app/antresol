@@ -6,7 +6,7 @@
 // Медиатека (its settings, Файлы, Импорт, Переезд), Воспроизведение (the
 // playback settings, the channels), Загрузки и источники (the addons' tiles
 // that name that group), Расширения (an addon's tile with no group), Система
-// (Состояние, Задачи, Обработка, Статистика, Расширения, ИИ, Kindle, Аккаунты и синхронизация) — with the section on the
+// (Состояние, Задачи, Тяжёлые задачи, Обработка, Статистика, Расширения, ИИ, Kindle, Аккаунты и синхронизация) — with the section on the
 // right (the channels' pages, pages/tv, are drawn in it too). The screens of the server's settings (/manage/settings/<group>) are
 // rows of their groups, a phone's row with its current choice («1080p»). On
 // phones the list is its own screen and each section has a back button.
@@ -49,9 +49,10 @@ const ADDON_GROUPS: readonly string[] = ['family', 'library', 'playback', 'downl
 // Медиатека is what is in the library and where it lies; Воспроизведение
 // how it is watched (quality, languages, voice-overs, the channels);
 // Система the server itself: «Состояние» (is everything working, versions
-// and updates), «Задачи» (what runs in the background, in one place) and
-// «Обработка» (what the server makes of the files: transcoding, preview
-// frames, cleaned voice-overs).
+// and updates), «Задачи» (what runs in the background, in one place),
+// «Тяжёлые задачи» (when the old library is processed) and «Обработка» (what
+// the server makes of the files: transcoding, preview frames, cleaned
+// voice-overs).
 export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; tint: SettingsTint; group: ManageGroup; ifRequests?: boolean; ifAddons?: boolean }[] = [
   { to: 'profiles', label: 'manage.section.profiles', glyph: 'people', tint: 'blue', group: 'family' },
   { to: 'requests', label: 'manage.section.requests', glyph: 'bubble', tint: 'orange', group: 'family', ifRequests: true },
@@ -65,6 +66,7 @@ export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; ti
   { to: 'channels', label: 'manage.section.channels', glyph: 'tv', tint: 'blue', group: 'playback' },
   { to: 'health', label: 'manage.section.health', glyph: 'pulse', tint: 'green', group: 'server' },
   { to: 'tasks', label: 'manage.section.tasks', glyph: 'updates', tint: 'orange', group: 'server' },
+  { to: 'settings/heavy', label: 'settings.group.heavy', glyph: 'sliders', tint: 'indigo', group: 'server' },
   { to: 'settings/processing', label: 'settings.group.processing', glyph: 'cpu', tint: 'gray', group: 'server' },
   { to: 'stats', label: 'manage.section.stats', glyph: 'chart', tint: 'indigo', group: 'server' },
   { to: 'addons', label: 'addons.title', glyph: 'puzzle', tint: 'green', group: 'server', ifAddons: true },

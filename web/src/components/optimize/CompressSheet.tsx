@@ -5,7 +5,7 @@
 // scope holds: video (resolution, HEVC, quality) or music (the MP3 bitrate);
 // a pick of both kinds sets the video's, and the music follows the server's
 // settings. The library pass has no choice of its own: the settings' rules
-// apply. A queue is "ahead of the schedule" only when asked («Начать сейчас»).
+// apply. When the queued files are compressed is the heavy tasks' queue.
 import { useEffect, useState } from 'react'
 import { errorText } from '../../api/client'
 import {
@@ -62,7 +62,6 @@ export function CompressSheet({ scope, kinds = [], title, count = 1, onClose, on
   const [hevc, setHevc] = useState(true)
   const [quality, setQuality] = useState<OptimizeQuality>('balanced')
   const [mp3, setMp3] = useState<OptimizeMP3>('320')
-  const [now, setNow] = useState(false)
   const [est, setEst] = useState<OptimizeEstimate | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -91,7 +90,7 @@ export function CompressSheet({ scope, kinds = [], title, count = 1, onClose, on
   const go = async () => {
     setBusy(true)
     try {
-      const r = await enqueueOptimize({ scope, params, now })
+      const r = await enqueueOptimize({ scope, params })
       onQueued(r.queued)
       onClose()
     } catch (e) {
@@ -163,7 +162,6 @@ export function CompressSheet({ scope, kinds = [], title, count = 1, onClose, on
           )}
           {skipped && <p className={styles.hint}>{t('optimize.sheet.skipped', { list: skipped })}</p>}
         </div>
-        <Checkbox label={t('optimize.sheet.now')} checked={now} onChange={setNow} />
       </div>
     </Sheet>
   )

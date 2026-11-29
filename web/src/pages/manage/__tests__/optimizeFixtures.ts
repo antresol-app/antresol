@@ -14,14 +14,11 @@ export const defaults = (): OptimizeSettings => ({
   minSavingPct: 15,
   keepDays: 7,
   freeFloorPct: 10,
-  schedule: { mode: 'now', windows: [] },
 })
 
 export const view = (patch: Partial<OptimizeView> = {}): OptimizeView => ({
   settings: defaults(),
   encoder: 'qsv',
-  timeZone: 'Europe/Berlin',
-  utcOffset: 'UTC+1',
   totals: { freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0 },
   ...patch,
 })

@@ -1,0 +1,117 @@
+// «Настройки сервера → Тяжёлые задачи»: when the old library is processed —
+// whenever nobody watches (the default) or only in set hours, in the server's
+// time zone. A change is saved to /api/settings/heavy at once; a failed save
+// says so and shows what the server holds.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { HeavySettings } from '../../../api/heavy'
+import type { Settings as Values } from '../../../api/types'
+import { HeavyWindowSection } from '../HeavyWindowSettings'
+import { MANAGE_SECTIONS } from '../Manage'
+import { json, stubFetch, type Call } from './optimizeFixtures'
+import { renderSettings } from './settingsHarness'
+
+afterEach(() => vi.unstubAllGlobals())
+
+const NIGHT = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }
+const settings = (patch: Partial<HeavySettings> = {}): HeavySettings => ({
+  schedule: { mode: 'now', windows: [] },
+  timeZone: 'Europe/Dublin',
+  utcOffset: 'UTC+0',
+  ...patch,
+})
+
+/** The server: it keeps what is saved, unless `refuse` says the save fails. */
+function mount(initial = settings(), refuse = false) {
+  let held = initial
+  const calls = stubFetch((c) => {
+    if (c.path !== '/api/settings/heavy') return undefined
+    if (c.method === 'GET') return json(held)
+    if (refuse) return json({ error: 'schedule: window 1 has no days' }, 400)
+    held = { ...held, ...(c.body as Pick<HeavySettings, 'schedule'>) }
+    return json(held)
+  })
+  render(<HeavyWindowSection />)
+  return calls
+}
+
+const puts = (calls: Call[]) => calls.filter((c) => c.method === 'PUT').map((c) => c.body)
+const radio = (name: string) => screen.getByRole('radio', { name })
+
+describe('«Тяжёлые задачи»: the window', () => {
+  it('is off at first: «Когда никто не смотрит», and what runs at any time anyway', async () => {
+    mount()
+    expect(await screen.findByRole('radiogroup', { name: 'Тяжёлые задачи старой медиатеки' })).toBeInTheDocument()
+    expect(radio('Когда никто не смотрит')).toBeChecked()
+    expect(radio('Только в заданные часы')).not.toBeChecked()
+    expect(screen.getByText('Новые файлы и ваши запросы обрабатываются в любое время, пока никто не смотрит.')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: /^Окно/ })).toBeNull()
+    expect(screen.queryByText(/Время сервера/)).toBeNull()
+  })
+
+  it('«Только в заданные часы» saves the night window and shows the server zone', async () => {
+    const calls = mount()
+    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    await waitFor(() => expect(puts(calls)).toEqual([{ schedule: { mode: 'windows', windows: [NIGHT] } }]))
+    expect(screen.getByText('Время сервера (Europe/Dublin, UTC+0)')).toBeInTheDocument()
+    const first = screen.getByRole('group', { name: 'Окно 1' })
+    expect(within(first).getByLabelText('От')).toHaveValue('01:00')
+    expect(within(first).getByLabelText('До')).toHaveValue('07:00')
+    fireEvent.change(within(first).getByLabelText('До'), { target: { value: '08:30' } })
+    await waitFor(() => expect(puts(calls).at(-1)).toEqual({ schedule: { mode: 'windows', windows: [{ ...NIGHT, to: '08:30' }] } }))
+  })
+
+  it('names the offset alone when the server knows no zone name', async () => {
+    mount(settings({ schedule: { mode: 'windows', windows: [NIGHT] }, timeZone: '', utcOffset: 'UTC+3' }))
+    expect(await screen.findByText('Время сервера (UTC+3)')).toBeInTheDocument()
+    expect(radio('Только в заданные часы')).toBeChecked()
+  })
+
+  it('a failed save says so and reads the setting again', async () => {
+    const calls = mount(settings(), true)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    // what the server holds is what the row shows
+    await waitFor(() => expect(radio('Когда никто не смотрит')).toBeChecked())
+    expect(screen.getByRole('alert')).toHaveTextContent('schedule: window 1 has no days')
+    expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2)
+  })
+
+  it('a save that never reaches the server says it could not', async () => {
+    let gets = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') return new Response('', { status: 502 })
+        gets++
+        return json(settings())
+      }),
+    )
+    render(<HeavyWindowSection />)
+    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    await waitFor(() => expect(gets).toBe(2))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+  })
+
+  it('a failed load says so', async () => {
+    stubFetch(() => json({}))
+    render(<HeavyWindowSection />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить настройку')
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+  })
+})
+
+describe('«Тяжёлые задачи»: the screen', () => {
+  it('is a row of «Система» right after «Задачи»', () => {
+    const tasks = MANAGE_SECTIONS.findIndex((s) => s.to === 'tasks')
+    expect(MANAGE_SECTIONS[tasks + 1]).toEqual({ to: 'settings/heavy', label: 'settings.group.heavy', glyph: 'sliders', tint: 'indigo', group: 'server' })
+  })
+
+  it('is one of «Настройки сервера»', async () => {
+    const values: Values = { quality: 1080, voice: 'dub', remoteQuality: '1080', remoteMusic: 'high', autoSubtitles: true, subtitleLangs: ['ru', 'en'], subtitlesAvailable: false }
+    stubFetch((c) => (c.path === '/api/settings' ? json(values) : c.path === '/api/settings/heavy' ? json(settings()) : undefined))
+    renderSettings('heavy')
+    expect(await screen.findByRole('heading', { name: 'Тяжёлые задачи', level: 2 })).toBeInTheDocument()
+    expect(await screen.findByRole('radio', { name: 'Когда никто не смотрит' })).toBeChecked()
+  })
+})

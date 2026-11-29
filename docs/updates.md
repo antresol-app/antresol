@@ -52,14 +52,37 @@ Under **Versions and Updates**, tap the row of an extension with a newer version
 ## What the server does in the background
 
 **Settings → Server → Background Tasks** shows the progress of the background work: the library
-scan, cleaned voice-overs, scrubbing previews, intro and credits detection, music loudness. For
-each task you see how much is done, whether it runs now and when it last ran. The page refreshes
+scan, cleaned voice-overs, scrubbing previews, intro and credits detection, music loudness,
+audiobook transcripts, library compression, voice-over alignment. For each task you see how much
+is done, whether it runs now or what it is waiting for, and when it last ran. The page refreshes
 by itself.
 
 ![Background Tasks](images/guide/en/tasks.png)
 
-Background tasks run at the lowest priority and wait while something is playing. They are set up
-where they belong: in **Library** and **Processing**.
+All of these but the scan are heavy tasks: they read or re-encode whole files. They share one
+queue and run at the lowest priority, one job at a time, new files before the old library and the
+newest first. They wait while someone is watching, and for a few seconds while the web app loads a
+page.
+
+- What is needed right now does not wait: previews and cleaned or aligned voice-overs of what is
+  playing, and of the next episode, are made at once, on a single processor thread while someone is
+  watching.
+- New files (added less than 48 hours ago) and what a person has just asked for are processed at
+  any time nobody is watching. A new file does not wait behind an old one: the old one pauses and
+  goes on afterwards.
+- Everything else is the old library; a request for the whole library counts as old work too.
+
+**Settings → Server → Heavy Tasks** says when the old library is processed: **When Nobody Is
+Watching** (the default) or **Only at Set Hours**, on the days and at the times you choose, in the
+server's time zone. When the hours end, nothing more of the old library starts: a compression under
+way is interrupted and starts again in the next window, the other tasks finish what they are on.
+
+A task that is waiting has **Run Now**: it goes ahead of the queue and of the hours until it has
+finished its current round or you press **Back to Schedule**. Compression still pauses while someone
+is watching. A restart of the server forgets **Run Now**.
+
+What each task does is set up where it belongs: in **Library**, **Processing** and **AI
+Assistant**.
 
 ## Go back
 

@@ -1,11 +1,11 @@
-// When a background job may run: «Сразу» or «По расписанию», and in the
-// second case the windows — weekdays and a from/to time of day — in the
-// server's time zone (`timeZone` is the zone's name the API gives). Two rows
-// of a GroupedSection: the choice (named by `label`) and the windows. The
-// value is controlled; every edit is reported whole. A window with no day
+// When a background job may run: «Когда никто не смотрит» or «Только в
+// заданные часы», and in the second case the windows — weekdays and a from/to
+// time of day — in the server's time zone (`zone`, as the API names it). Two
+// rows of a GroupedSection: the choice (named by `label`) and the windows.
+// The value is controlled; every edit is reported whole. A window with no day
 // would never run, so its last day stays; the only window cannot be removed
-// (switching to «Сразу» is how a schedule is given up); switching to windows
-// with none makes the first. `to` at or before `from` runs overnight.
+// (switching back is how a schedule is given up); switching to windows with
+// none makes the first. `to` at or before `from` runs overnight.
 import { locale, useT } from '../../i18n'
 import { Button } from '../../ui/Button'
 import { Chips } from '../../ui/Chips'
@@ -27,15 +27,23 @@ export interface ScheduleValue {
   windows: ScheduleWindow[]
 }
 
+/** The zone the server's times of day are in, as its settings endpoints name it. */
+export interface ServerZone {
+  /** the IANA name; "" when the server knows none */
+  timeZone: string
+  /** the offset from UTC now, "UTC+1" or "UTC+5:30" */
+  utcOffset: string
+}
+
 /** The weekdays as a week starts here: Monday first, Sunday (0) last. */
 const WEEK = [1, 2, 3, 4, 5, 6, 0]
 /** A window added by hand: every night, the quiet hours. */
-const NEW_WINDOW: ScheduleWindow = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '06:00' }
+const NEW_WINDOW: ScheduleWindow = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }
 
 /** «пн», «Mon»: a weekday's short name in the interface language. */
 const dayName = (d: number) => new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(new Date(2024, 0, 7 + d))
 
-export function ScheduleWindowsEditor({ label, value, onChange, timeZone }: { label: string; value: ScheduleValue; onChange: (v: ScheduleValue) => void; timeZone: string }) {
+export function ScheduleWindowsEditor({ label, value, onChange, zone }: { label: string; value: ScheduleValue; onChange: (v: ScheduleValue) => void; zone: ServerZone }) {
   const t = useT()
   const { mode } = value
   // a server that has no windows yet may send null instead of a list
@@ -49,15 +57,16 @@ export function ScheduleWindowsEditor({ label, value, onChange, timeZone }: { la
         <SegmentedControl
           label={label}
           segments={[
-            { value: 'now', label: t('schedule.now') },
-            { value: 'windows', label: t('schedule.windows') },
+            // a phone has no room for the two sentences side by side
+            { value: 'now', label: t('schedule.now'), short: t('schedule.now.short') },
+            { value: 'windows', label: t('schedule.windows'), short: t('schedule.windows.short') },
           ]}
           value={mode}
           onChange={(m) => onChange({ mode: m, windows: m === 'windows' && windows.length === 0 ? [NEW_WINDOW] : windows })}
         />
       </ListRow>
       {mode === 'windows' && (
-        <ListRow wide label={t('schedule.window.zone', { timeZone })}>
+        <ListRow wide label={t('schedule.window.zone', { timeZone: [zone.timeZone, zone.utcOffset].filter(Boolean).join(', ') })}>
           <div className={styles.windows}>
             {windows.map((w, i) => (
               <div key={i} className={styles.window} role="group" aria-label={t('schedule.window', { n: i + 1 })}>
