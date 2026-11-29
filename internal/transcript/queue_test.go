@@ -466,7 +466,7 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer turn.Release()
-	if turn.Class() != heavy.Viewer {
+	if turn.Class() != heavy.Hurried {
 		t.Fatalf("class %d", turn.Class())
 	}
 	got, err := (&Worker{FFmpeg: ff}).cut(turn, src, 0, 5_000)

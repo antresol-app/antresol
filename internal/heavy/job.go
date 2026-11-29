@@ -25,9 +25,13 @@ type Class int
 
 const (
 	// Viewer: a viewer needs it now (previews and voice-overs of the playing
-	// title or the episode after it, «Run Now»). It starts at once and goes on
-	// while someone watches, with one thread then (Turn.OneThread).
+	// title or the episode after it). It starts at once and goes on while
+	// someone watches, with one thread then (Turn.OneThread).
 	Viewer Class = iota + 1
+	// Hurried: the task is under «Run Now». Any time, while someone watches
+	// too (with one thread then), but one such job at a time, in the order the
+	// tasks were pressed, and none beside a Viewer one.
+	Hurried
 	// Fresh: new files and requests. Any time nobody watches.
 	Fresh
 	// Backlog: the old library. Only in the window, nobody watching.
@@ -65,16 +69,17 @@ type Job struct {
 	Asked time.Time
 	Bulk  bool // part of a whole-library request: backlog however new
 	// Yields: the job stands still while someone watches even as class Viewer
-	// (the one video encoder: compression).
+	// or Hurried (the one video encoder: compression).
 	Yields bool
 	// Need: a backlog job starts only if this much of the window is left
 	// (0: any).
 	Need time.Duration
 	// Changed is polled while the job waits; true ends Acquire with ErrAgain.
 	Changed func() bool
-	// Urgent is asked while the job's turn is held: the task has viewer's work
-	// other than this job. True sets this one aside (ErrPreempted). It reports
-	// only work the worker would really bid next.
+	// Urgent is asked while the job's turn is held, and also while it runs as
+	// Hurried: the task has viewer's work other than this job. True sets this
+	// one aside (ErrPreempted). It reports only work the worker would really
+	// bid next.
 	Urgent func(ctx context.Context) bool
 }
 
@@ -83,9 +88,10 @@ var (
 	// them again and bids anew.
 	ErrAgain = errors.New("heavy: the work changed while it waited")
 	// ErrPreempted is the cause of a turn's context when the job is set aside:
-	// for the task's own viewer's work, or because it is the viewer's work, its
-	// ffmpeg may run with all threads and someone is now watching: it starts
-	// again with one. Not a failure: the job is a candidate again.
+	// for the task's own viewer's work, or because it is the viewer's work or
+	// under «Run Now», its ffmpeg may run with all threads and it would go on
+	// beside playback: it starts again with one. Not a failure: the job is a
+	// candidate again.
 	ErrPreempted = errors.New("heavy: set aside for the viewer's work")
 )
 
@@ -125,10 +131,10 @@ type Turn interface {
 	// Class is the job's class now: it may change while held.
 	Class() Class
 	// OneThread reports that a command started now must use one thread: the
-	// job is the viewer's and someone is watching. A worker asks it right
-	// before it starts a command. After a false the command may use all
-	// threads, and a job that is the viewer's while someone is then playing
-	// something is set aside, to start again with one.
+	// job is the viewer's or under «Run Now», and someone is watching. A
+	// worker asks it right before it starts a command. After a false the
+	// command may use all threads, and such a job that would go on while
+	// someone is then playing something is set aside, to start again with one.
 	OneThread() bool
 	// Hold reports that the work must stand still now.
 	Hold() bool
@@ -149,8 +155,8 @@ func (j Job) stamp() time.Time {
 	return j.Added
 }
 
-// ownClass is the class of a job by its own facts, as of now: nobody is
-// watching it and nobody pressed «Run Now».
+// ownClass is the class of a job by its own facts, as of now: it is not of
+// what plays and nobody pressed «Run Now».
 func (j Job) ownClass(now time.Time) Class {
 	switch {
 	case j.Bulk:
@@ -159,11 +165,6 @@ func (j Job) ownClass(now time.Time) Class {
 		return Fresh
 	}
 	return Backlog
-}
-
-// ranksBefore: the lower class first, inside a class the newest.
-func ranksBefore(a Class, aStamp time.Time, b Class, bStamp time.Time) bool {
-	return Place{a, aStamp}.compare(Place{b, bStamp}) < 0
 }
 
 // Sort puts list in the queue's order, the class ascending and then the newest
@@ -244,8 +245,8 @@ func Changed(kick <-chan struct{}, every time.Duration) func() bool {
 
 // Run runs an ffmpeg command of the turn's job: held stopped while the turn
 // says so, killed once it has run longer than limit (0: no limit), and with
-// one thread when the job runs beside a viewer (Turn.OneThread). The command
-// is made with turn.Context and is already at low priority
+// one thread when the job runs beside someone watching (Turn.OneThread). The
+// command is made with turn.Context and is already at low priority
 // (media.LowPriority).
 func Run(t Turn, cmd *exec.Cmd, every, limit time.Duration) error {
 	if t.OneThread() {

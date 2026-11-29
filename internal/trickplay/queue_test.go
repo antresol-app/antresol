@@ -304,6 +304,64 @@ func TestWorkerBudgetStillAppliesUnderRunNow(t *testing.T) {
 	}
 }
 
+// «Run Now» waiting in line behind another task's does not keep the previews of
+// what starts playing waiting.
+func TestRunNowInLineStillMakesWhatPlaysAtOnce(t *testing.T) {
+	fx := newWorkerFixture(t)
+	sched := quickScheduler()
+	sched.Players = &heavy.Players{OnChange: fx.w.Kick} // as the server wires it
+	endFirst := sched.Pass(heavy.Loudness)
+	sched.RunNow(heavy.Loudness)
+	first, err := sched.Acquire(context.Background(), heavy.Job{Task: heavy.Loudness})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched.Pass(heavy.Trickplay)
+	sched.RunNow(heavy.Trickplay)
+	fx.w.Queue = sched
+	done := fx.start(t)
+	queued := func() bool { return sched.State(heavy.Trickplay).State == "queued" }
+	waitFor(t, "the previews to wait in line", queued)
+	sched.Players.Touch(fx.item(t, "Old"))
+	waitFor(t, "the playing title's previews", func() bool { return fx.made("Old") && queued() })
+	if got := fx.order(); !eq(got, []string{"Old"}) {
+		t.Fatalf("beside the first «Run Now», read %v", got)
+	}
+	first.Release()
+	endFirst()
+	ended(t, done)
+	if got := fx.order(); !eq(got, []string{"Old", "Watching", "Newest"}) {
+		t.Fatalf("read %v", got)
+	}
+}
+
+// A file «Run Now» is making is set aside for the previews of what starts
+// playing, and made again afterwards.
+func TestRunNowSetsAFileAsideForWhatPlays(t *testing.T) {
+	fx := newWorkerFixture(t)
+	sched := quickScheduler()
+	sched.Players = &heavy.Players{}
+	playing, frame := fx.item(t, "Old"), fx.w.Frame
+	var once sync.Once
+	fx.w.Frame = func(ctx context.Context, path string, at float64, w, h int) ([]byte, error) {
+		if path == fx.paths["Watching"] {
+			once.Do(func() { sched.Players.Touch(playing) })
+		}
+		time.Sleep(2 * time.Millisecond) // longer than UrgentEvery
+		return frame(ctx, path, at, w, h)
+	}
+	sched.Pass(heavy.Trickplay) // «Run Now» is pressed while a pass is under way
+	sched.RunNow(heavy.Trickplay)
+	fx.w.Queue = sched
+	ended(t, fx.start(t))
+	if got := fx.order(); !eq(got, []string{"Watching", "Old", "Watching", "Newest"}) {
+		t.Fatalf("read %v", got)
+	}
+	if got := fx.left(t); len(got) != 0 {
+		t.Fatalf("left %v", got)
+	}
+}
+
 // What plays makes room for itself, as what was asked for does.
 func TestWorkerBudgetSparesWhatPlays(t *testing.T) {
 	fx := newWorkerFixture(t)

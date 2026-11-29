@@ -23,7 +23,7 @@ export interface TaskQueue {
 
 export const getHeavy = (signal?: AbortSignal) => request<HeavySettings>('GET', '/api/settings/heavy', undefined, signal)
 export const saveHeavy = (schedule: ScheduleValue) => request<HeavySettings>('PUT', '/api/settings/heavy', { schedule })
-/** «Run Now»: the task's work goes before everything until returned or its pass ends. */
+/** «Run Now»: the task's work goes before the rest of the queue until returned or its pass ends; tasks run now take turns in the order pressed. */
 export const runTaskNow = (id: string) => request<void>('POST', `/api/admin/tasks/${encodeURIComponent(id)}/run`)
 /** «Back to Schedule». */
 export const returnTask = (id: string) => request<void>('DELETE', `/api/admin/tasks/${encodeURIComponent(id)}/run`)

@@ -79,8 +79,12 @@ way is interrupted and starts again in the next window, the other tasks finish w
 
 A task that is waiting has **Run Now**: it goes ahead of the queue and of the hours until it has
 finished its current round or you press **Back to Schedule**. The other tasks wait for it, and
-while nobody is watching it uses the whole processor. Compression still pauses while someone is
-watching. A restart of the server forgets **Run Now**.
+while nobody is watching it uses the whole processor. Press it on several tasks and they go one at a
+time, in the order you pressed: the next one starts when the one before finishes its round or goes
+back to the schedule, or while that one has nothing to work on for a moment. What is needed right
+now still starts at once, and a task you started this way pauses for it. Compression still pauses
+while someone is watching, and the tasks pressed after it wait too. A restart of the server forgets
+**Run Now**.
 
 What each task does is set up where it belongs: in **Library**, **Processing** and **AI
 Assistant**.

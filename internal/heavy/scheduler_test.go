@@ -198,7 +198,7 @@ func TestRank(t *testing.T) {
 	}
 	defer s.Pass(Optimize)()
 	s.RunNow(Optimize)
-	if got, _ := s.Rank(Job{Task: Optimize, Added: oldAt, Bulk: true}); got != Viewer {
+	if got, _ := s.Rank(Job{Task: Optimize, Added: oldAt, Bulk: true}); got != Hurried {
 		t.Errorf("run now beats the whole library: class %d", got)
 	}
 	if got, _ := s.Rank(Job{Task: Loudness, Added: oldAt}); got != Backlog {
@@ -207,6 +207,11 @@ func TestRank(t *testing.T) {
 	s.Return(Optimize)
 	if got, _ := s.Rank(Job{Task: Optimize, Added: oldAt, Bulk: true}); got != Backlog {
 		t.Errorf("after Return: class %d", got)
+	}
+	defer s.Pass(Trickplay)()
+	s.RunNow(Trickplay)
+	if got, _ := s.Rank(Job{Task: Trickplay, Item: 7, Added: oldAt}); got != Viewer {
+		t.Errorf("the playing title under run now: class %d", got)
 	}
 	if _, stamp := s.Rank(Job{Task: Loudness, Added: oldAt, Asked: newAt}); !stamp.Equal(newAt) {
 		t.Errorf("stamp %v, want the later of added and asked %v", stamp, newAt)
@@ -470,7 +475,7 @@ func TestRunNowAndReturn(t *testing.T) {
 	o.waits("by day")
 	b.runNow(Loudness)
 	turn := o.granted()
-	if turn.Class() != Viewer || turn.Expired() {
+	if turn.Class() != Hurried || turn.Expired() {
 		t.Fatalf("run now: class %d expired %v", turn.Class(), turn.Expired())
 	}
 	b.s.Return(Loudness)
@@ -579,7 +584,7 @@ func TestYieldingViewerStandsWhileWatched(t *testing.T) {
 	}
 	b.busy.set(false)
 	turn := o.granted()
-	if turn.Class() != Viewer || turn.Hold() {
+	if turn.Class() != Hurried || turn.Hold() {
 		t.Fatalf("class %d held %v", turn.Class(), turn.Hold())
 	}
 	b.bid(fresh(Loudness, time.Minute)).waits("beside compression run now")
@@ -639,10 +644,11 @@ func TestPreemptsOwnHeldTurn(t *testing.T) {
 	}
 
 	// the viewer's own job is never asked
-	b.runNow(Optimize)
+	b.s.Players = &Players{}
+	b.s.Players.Touch(7)
 	b.busy.set(false)
 	before := asked.Load()
-	v := b.take(Job{Task: Optimize, Yields: true, Urgent: j.Urgent})
+	v := b.take(Job{Task: Trickplay, Item: 7, Yields: true, Urgent: j.Urgent})
 	b.busy.set(true)
 	if !v.Hold() || asked.Load() != before || v.Context().Err() != nil {
 		t.Fatalf("viewer: asked %d more, %v", asked.Load()-before, v.Context().Err())
@@ -971,10 +977,14 @@ func TestDowngradedFreshTakesSlotFromBacklog(t *testing.T) {
 // have ffmpeg at all its threads: while someone watches it is set aside, to
 // start again as the viewer's with one.
 func TestQueuedJobTurnedViewerStartsAgain(t *testing.T) {
-	for name, becomes := range map[string]func(*bench){
-		"its title starts playing": func(b *bench) { b.s.Players.Touch(7) },
-		"run now":                  func(b *bench) { b.runNow(Trickplay) },
+	for name, c := range map[string]struct {
+		becomes func(*bench)
+		class   Class
+	}{
+		"its title starts playing": {func(b *bench) { b.s.Players.Touch(7) }, Viewer},
+		"run now":                  {func(b *bench) { b.runNow(Trickplay) }, Hurried},
 	} {
+		becomes := c.becomes
 		for _, held := range []bool{true, false} {
 			for age, job := range map[string]func(string, time.Duration) Job{"new": fresh, "old": old} {
 				what := map[bool]string{true: "held", false: "running"}[held]
@@ -1006,7 +1016,7 @@ func TestQueuedJobTurnedViewerStartsAgain(t *testing.T) {
 					}
 					turn.Release()
 					again := b.take(j) // at once, while watched
-					if again.Class() != Viewer || again.Hold() || again.Context().Err() != nil {
+					if again.Class() != c.class || again.Hold() || again.Context().Err() != nil {
 						t.Fatalf("the new turn: class %d, %v", again.Class(), context.Cause(again.Context()))
 					}
 				})
@@ -1059,7 +1069,7 @@ func TestRunNowUsesAllThreadsUntilSomeoneWatches(t *testing.T) {
 	b.runNow(Trickplay)
 	j := old(Trickplay, time.Hour)
 	turn := b.take(j)
-	if turn.OneThread() || turn.Class() != Viewer {
+	if turn.OneThread() || turn.Class() != Hurried {
 		t.Fatalf("nobody watches: one thread, class %d", turn.Class())
 	}
 	b.busy.set(true) // a page loads
@@ -1206,8 +1216,14 @@ func TestNoDeadlockUnderLoad(t *testing.T) {
 			switch tick % 50 {
 			case 0:
 				s.RunNow(Vofit)
+			case 10:
+				s.RunNow(Loudness)
+			case 20:
+				s.RunNow(Optimize)
 			case 25:
 				s.Return(Vofit)
+			case 40:
+				s.Return(Loudness)
 			}
 			s.State(Tasks[tick%len(Tasks)])
 			v := s.look()

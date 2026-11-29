@@ -19,8 +19,9 @@ import (
 type HeavyQueue interface {
 	// State is what a task does now.
 	State(task string) heavy.State
-	// RunNow puts a task's work before everything until Return or the end of
-	// its pass.
+	// RunNow puts a task's work before the new and old work of the queue until
+	// Return or the end of its pass; tasks hurried so go one at a time, in the
+	// order of the calls.
 	RunNow(task string)
 	Return(task string)
 	// Window is when the old library may be processed.
