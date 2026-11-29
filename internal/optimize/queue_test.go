@@ -16,6 +16,7 @@ import (
 	"github.com/antresol-app/antresol/internal/bgtask"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/heavy/heavytest"
+	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
@@ -153,10 +154,11 @@ func (x *wfx) age(fileID int64, age time.Duration) {
 	x.exec(`UPDATE files SET added_at=? WHERE id=?`, fmtTime(x.clock().Add(-age)), fileID)
 }
 
-// hang makes the encode one that only a stop ends. It reports no media time,
-// so no speed is measured from it, however slow this machine is.
+// hang makes the encode one that only a stop ends. It gets nowhere (no frame,
+// no byte, no media time), so no speed is measured from it, however slow this
+// machine is.
 func (x *wfx) hang() {
-	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds()})
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds(), "moves": []string{"out_time_us"}})
 	x.fakeFile("encode.json", string(b))
 }
 
@@ -1084,6 +1086,8 @@ func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
 	t.Run("killed too often", func(t *testing.T) {
 		// no progress at all, so nothing is measured; the third kill ends it
 		x, _, fileID, j := setup(t, 0, maxWindowKills-1)
+		b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "moves": []string{"out_time_us"}})
+		x.fakeFile("encode.json", string(b))
 		_, done := kill(x)
 		ended(t, done)
 		got := x.job(j.ID)
@@ -1094,4 +1098,96 @@ func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
 			t.Errorf("skip %q", r)
 		}
 	})
+}
+
+// nightKill starts a pass over one old film of 8 s (estimated at 1 s) whose
+// encode goes on frame by frame while its media time says still, and closes the
+// window during it. kills are counted against the job already.
+func nightKill(t *testing.T, rate float64, still string, kills int) (*wfx, *watched, *heavy.Scheduler, Job, context.CancelFunc, <-chan struct{}) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
+	x.probe.DurationMs = 8000
+	x.probe.Video.FrameRate = rate
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "moves": []string{"frame", "total_size"}, "stillTime": still})
+	x.fakeFile("encode.json", string(b))
+	_, _, j := x.film("pass")
+	if kills > 0 {
+		x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, kills, j.ID)
+	}
+	stop, done := x.start()
+	x.encoding(1, 12) // 1.2 s of running: more than the second it needs
+	x.setNow(at(4, 0).Add(time.Second))
+	return x, q, s, j, stop, done
+}
+
+// stillTimes: a media time that stands still from the start, and none at all.
+var stillTimes = map[string]string{"the time stands still": "60", "no time": "N/A"}
+
+// A killed encode whose media time says nothing is measured by its frames: 60
+// µs of film in a second would be hours of encoding, and the file given up.
+func TestWorkerWindowKillMeasuredByFrames(t *testing.T) {
+	for name, still := range stillTimes {
+		t.Run(name, func(t *testing.T) {
+			x, q, s, j, stop, done := nightKill(t, 25, still, 0)
+			x.waitState(s, "window")
+			got := x.requeued(j.ID)
+			// 8 s of film at 25 frames a second, a frame every tenth of a second
+			// or slower: 20 s or more
+			if got.Kills != 1 || got.EncodeMs < 15_000 || got.EncodeMs > time.Hour.Milliseconds() {
+				t.Fatalf("kills %d, encode %d ms; log %s", got.Kills, got.EncodeMs, x.log)
+			}
+			stop()
+			ended(t, done)
+			released(t, q)
+		})
+	}
+}
+
+// Where nothing says how far it came, nothing is learned and no kill counted:
+// the file is not given up on a guess.
+func TestWorkerWindowKillOfUnknownProgress(t *testing.T) {
+	for name, still := range stillTimes {
+		t.Run(name, func(t *testing.T) {
+			x, q, s, j, stop, done := nightKill(t, 0, still, maxWindowKills-1)
+			x.waitState(s, "window")
+			got := x.requeued(j.ID)
+			if got.Kills != maxWindowKills-1 || got.EncodeMs != 0 {
+				t.Fatalf("kills %d, encode %d ms; log %s", got.Kills, got.EncodeMs, x.log)
+			}
+			stop()
+			ended(t, done)
+			released(t, q)
+		})
+	}
+}
+
+// The probe of the source before the encode is bounded like those of the
+// check: it runs in the job's turn. One that answers only once the limit has
+// passed has failed too: its look at the HDR metadata may be what hung.
+func TestWorkerHungProbeOfTheSourceFails(t *testing.T) {
+	for name, answers := range map[string]bool{"it fails": false, "it answers late": true} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(nil)
+			x.w.stall = 500 * time.Millisecond
+			_, q := x.scheduler(at(12, 0))
+			x.w.Probe = func(ctx context.Context, path string) (media.ProbeResult, error) {
+				<-ctx.Done()
+				if answers {
+					return x.probe, nil
+				}
+				return media.ProbeResult{}, ctx.Err()
+			}
+			id, src, j := x.film("manual")
+			_, done := x.start()
+			ended(t, done)
+			got := x.job(j.ID)
+			if got.State != StateFailed || got.Reason != reasonProbe || !strings.Contains(got.Error, "time limit") || x.encodes() != 0 {
+				t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+			}
+			x.untouched(id, src, j.ID)
+			released(t, q)
+		})
+	}
 }

@@ -2,6 +2,7 @@ package media
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -428,6 +429,23 @@ func TestParseProbeDataStreamsAndMovText(t *testing.T) {
 
 // ffprobe's field_order tells interlaced video from progressive; unknown and
 // a missing field both read as progressive.
+// The frame rate is the stream's average, frames a second; unknown stays 0.
+func TestParseProbeFrameRate(t *testing.T) {
+	for in, want := range map[string]float64{
+		`"25/1"`: 25, `"24000/1001"`: 24000.0 / 1001, `"0/0"`: 0, `"25/0"`: 0, `"-25/1"`: 0, `"x"`: 0, `""`: 0,
+	} {
+		js := `{"format":{"format_name":"matroska,webm","duration":"60"},"streams":[
+			{"index":0,"codec_type":"video","codec_name":"hevc","avg_frame_rate":` + in + `,"r_frame_rate":"1000/1"}]}`
+		r, err := parseProbe([]byte(js), "/x/a.mkv")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Video == nil || math.Abs(r.Video.FrameRate-want) > 1e-9 {
+			t.Errorf("%s: %+v, want %v", in, r.Video, want)
+		}
+	}
+}
+
 func TestParseProbeFieldOrder(t *testing.T) {
 	for _, c := range []struct {
 		order      string

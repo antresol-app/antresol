@@ -51,8 +51,8 @@ type Worker struct {
 	Progress  bgtask.Tracker
 
 	// poll is how often playback is looked at, stall how long an ffmpeg may
-	// run without progress, or an ffprobe of the check at all, before it is
-	// taken for hung (tests shorten them).
+	// run without progress, or an ffprobe at all, before it is taken for hung
+	// (tests shorten them).
 	poll, stall time.Duration
 
 	once sync.Once
@@ -69,9 +69,8 @@ type Worker struct {
 const idleEvery = 10 * time.Minute
 
 // stallAfter: an ffmpeg of a job that ran this long (held stopped aside)
-// without getting anywhere, and an ffprobe of the result check that ran this
-// long, are hung. Each holds the queue's one slot, so it is killed and the job
-// failed.
+// without getting anywhere, and an ffprobe of the job that ran this long, are
+// hung. Each holds the queue's one slot, so it is killed and the job failed.
 const stallAfter = 10 * time.Minute
 
 var (
@@ -556,7 +555,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		return jobEnded
 	}
 	src := cand.Path
-	pr, err := w.Probe(jobCtx, src)
+	pr, err := w.probeSource(jobCtx, src)
 	if out, ok := stopped(""); ok {
 		return out
 	}
@@ -671,8 +670,9 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	return jobEnded
 }
 
-// encodeRun is what an encode did: the media time it encoded and the time
-// it ran (not held stopped).
+// encodeRun is what an encode did: the media time it encoded
+// (reachedUnknown: further than anything says) and the time it ran (not held
+// stopped).
 type encodeRun struct {
 	mediaUs int64
 	ran     time.Duration
@@ -681,13 +681,19 @@ type encodeRun struct {
 // windowKilled deals with an encode the window's end killed, started when at
 // least need of the window was left. One that ran for less than need was held
 // stopped for part of that time: it says nothing of the file and just waits
-// for another window. Any other is recorded: how long the whole encode would
-// take at the speed it ran, and one more kill. An encode that would be longer
-// than the longest window, or that was killed maxWindowKills times, is
-// skipped; any other waits for a window it fits.
+// for another window. So does one that got further than anything says: a speed
+// or a kill would be held against the file on a guess. Any other is recorded:
+// how long the whole encode would take at the speed it ran, and one more kill.
+// An encode that would be longer than the longest window, or that was killed
+// maxWindowKills times, is skipped; any other waits for a window it fits.
 func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need time.Duration) {
 	if need > 0 && ran.ran < need {
 		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
+		w.requeue(ctx, j)
+		return
+	}
+	if ran.mediaUs == reachedUnknown {
+		w.Log.Info("optimize: the window closed on an encode of unknown progress, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second))
 		w.requeue(ctx, j)
 		return
 	}
@@ -714,11 +720,13 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision) (encodeRun, error) {
 	var args []string
 	var err error
+	var frameRate float64 // of the video encoded, 0 for music
 	if j.Params.Kind == "audio" {
 		a := pr.Audio[0]
 		args, err = media.OptimizeAudioArgs(src, tmp, a.SampleRate, a.Channels, j.Params.MP3)
 	} else {
 		v := *pr.Video
+		frameRate = v.FrameRate
 		outH := 0 // the size stays
 		if d.OutHeight < v.Height {
 			outH = d.OutHeight
@@ -750,7 +758,8 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 			return cmd.Process.Kill()
 		}
 	}
-	prog := &progressWriter{durUs: pr.DurationMs * 1000, set: func(pct int) { w.Progress.SetNow(j.Title, pct) }}
+	prog := &progressWriter{durUs: pr.DurationMs * 1000, rate: frameRate,
+		set: func(pct int) { w.Progress.SetNow(j.Title, pct) }}
 	cmd.Stdout = prog
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
@@ -785,7 +794,7 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	if !paused {
 		run.ran += time.Since(last)
 	}
-	run.mediaUs = prog.doneUs.Load()
+	run.mediaUs = prog.reached.Load()
 	if cause := context.Cause(ctx); ctx.Err() != nil {
 		if errors.Is(cause, errStalled) {
 			cause = fmt.Errorf("ffmpeg: %w for %v: %s", cause, w.stall, stderr.String())
@@ -818,6 +827,19 @@ func (s streamFacts) tenBit() bool {
 type fileFacts struct {
 	dur     float64
 	streams []streamFacts // by ffprobe index
+}
+
+// probeSource is Probe of the job's source, with the limit of the check's
+// probes. One that took that long has failed even if it answered: its look at
+// the HDR metadata, whose failure it passes over, may be what hung.
+func (w *Worker) probeSource(ctx context.Context, path string) (media.ProbeResult, error) {
+	limited, cancel := context.WithTimeoutCause(ctx, w.stall, errProbeStalled)
+	defer cancel()
+	pr, err := w.Probe(limited, path)
+	if context.Cause(limited) == errProbeStalled {
+		err = fmt.Errorf("ffprobe %s: %w (%v)", filepath.Base(path), errProbeStalled, w.stall)
+	}
+	return pr, err
 }
 
 // probeOutput runs one ffprobe of the check at the lowest priority. One that

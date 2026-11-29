@@ -28,7 +28,9 @@ import (
 //	frames-src.json, frames-part.json  ffprobe -show_frames (default: a frame without side data)
 //	<one of those four>.sleep          how long that ffprobe takes, ms
 //	encode.json                        {"size": bytes, "sleepMs": ms, "fail": bool, "durUs": µs,
-//	                                   "moves": the progress figures that change (default: all)}
+//	                                   "moves": the progress figures that change (default: all),
+//	                                   "stillTime": what out_time_us says when it does not
+//	                                   (default 1000000; the others say 0)}
 //	decode-err                         what a decode check prints on stderr
 //	decode-sleep                       how long a decode check takes, ms
 //	step                               how far the encode is (written by the fake)
@@ -81,26 +83,30 @@ func TestOptimizeHelperProcess(t *testing.T) {
 			os.Exit(0)
 		}
 		var enc struct {
-			Size    int64    `json:"size"`
-			SleepMs int      `json:"sleepMs"`
-			Fail    bool     `json:"fail"`
-			DurUs   int64    `json:"durUs"`
-			Moves   []string `json:"moves"`
+			Size      int64    `json:"size"`
+			SleepMs   int      `json:"sleepMs"`
+			Fail      bool     `json:"fail"`
+			DurUs     int64    `json:"durUs"`
+			Moves     []string `json:"moves"`
+			StillTime string   `json:"stillTime"`
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "encode.json"))
 		json.Unmarshal(b, &enc)
+		if enc.StillTime == "" {
+			enc.StillTime = "1000000"
+		}
 		steps := max(4, enc.SleepMs/100)
 		for i := 1; i <= steps; i++ {
 			time.Sleep(time.Duration(enc.SleepMs/steps) * time.Millisecond)
 			// a figure that does not move says the same every time
-			figure := func(name string, now, still int64) int64 {
+			figure := func(name string, now int64, still string) string {
 				if enc.Moves == nil || slices.Contains(enc.Moves, name) {
-					return now
+					return strconv.FormatInt(now, 10)
 				}
 				return still
 			}
-			fmt.Printf("frame=%d\ntotal_size=%d\nout_time_us=%d\nprogress=continue\n", figure("frame", int64(i), 7),
-				figure("total_size", int64(i)*1000, 1024), figure("out_time_us", enc.DurUs*int64(i)/int64(steps), 1_000_000))
+			fmt.Printf("frame=%s\ntotal_size=%s\nout_time_us=%s\nprogress=continue\n", figure("frame", int64(i), "0"),
+				figure("total_size", int64(i)*1000, "0"), figure("out_time_us", enc.DurUs*int64(i)/int64(steps), enc.StillTime))
 			os.WriteFile(filepath.Join(dir, "step"), []byte(strconv.Itoa(i)), 0o644)
 		}
 		if enc.Fail {
@@ -843,9 +849,79 @@ func TestProgressWriter(t *testing.T) {
 	var got []int
 	p := &progressWriter{durUs: 7200_000_000, set: func(pct int) { got = append(got, pct) }}
 	p.Write([]byte("frame=1\nout_time_us=36000"))
-	p.Write([]byte("00000\nout_time_us=N/A\nprogress=continue\nout_time_us=7200000000\n"))
+	p.Write([]byte("00000\nprogress=continue\nframe=2\nout_time_us=7200000000\nprogress=end\n"))
 	if len(got) != 2 || got[0] != 50 || got[1] != 100 {
 		t.Fatalf("%v", got)
+	}
+}
+
+// How far an encode has come is its media time while that goes on; where the
+// time stands still or says nothing while the encode goes on (ffmpeg 7.1
+// behind a sparse subtitle track), the frames at the source's rate; and
+// without a rate, not known. The percentage says the same.
+func TestProgressWriterReached(t *testing.T) {
+	type step struct {
+		frame, size, time string
+		reached           int64 // µs; -1: further, but not known how far
+		pct               int   // -1: nothing new is said
+	}
+	// a film of 100 s
+	for name, c := range map[string]struct {
+		rate  float64
+		steps []step
+	}{
+		"the time goes on": {25, []step{
+			{"0", "N/A", "N/A", 0, -1},
+			{"250", "1000", "10000000", 10_000_000, 10},
+			{"500", "2000", "19900000", 19_900_000, 19},
+		}},
+		"the time stands still": {25, []step{
+			{"250", "1000", "2000000", 2_000_000, 2},
+			{"1250", "2000", "2000000", 50_000_000, 50},
+			{"1250", "2000", "2000000", 50_000_000, 50}, // nothing moves: as before
+			{"1300", "3000", "52000000", 52_000_000, 52},
+		}},
+		"no time at all": {25, []step{
+			{"250", "N/A", "N/A", 10_000_000, 10},
+			{"500", "1000", "0", 20_000_000, 20},
+		}},
+		"no more than the film": {25, []step{{"9000", "1000", "N/A", 100_000_000, 100}}},
+		"the time stands still, no rate": {0, []step{
+			{"250", "1000", "2000000", 2_000_000, 2},
+			{"1250", "2000", "2000000", -1, -1},
+			{"1250", "2000", "2000000", -1, -1},
+			{"1300", "3000", "52000000", 52_000_000, 52},
+		}},
+		"no time, no rate": {0, []step{{"250", "1000", "N/A", -1, -1}}},
+		// the frames counted are a cover picture's, copied: one, for good
+		"the time stands still behind a cover": {25, []step{
+			{"1", "1000", "2000000", 2_000_000, 2},
+			{"1", "900000", "2000000", -1, -1},
+		}},
+		"music": {0, []step{
+			{"", "1000", "40000000", 40_000_000, 40},
+			{"", "2000", "60000000", 60_000_000, 60},
+		}},
+		"nothing happens": {25, []step{
+			{"0", "0", "0", 0, -1},
+			{"0", "0", "0", 0, -1},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pct := -1
+			p := &progressWriter{durUs: 100_000_000, rate: c.rate, set: func(n int) { pct = n }}
+			for i, s := range c.steps {
+				report := "total_size=" + s.size + "\nout_time_us=" + s.time + "\nprogress=continue\n"
+				if s.frame != "" {
+					report = "frame=" + s.frame + "\n" + report
+				}
+				pct = -1
+				p.Write([]byte(report))
+				if got := p.reached.Load(); got != s.reached || pct != s.pct {
+					t.Fatalf("report %d: reached %d (%d %%), want %d (%d %%)", i, got, pct, s.reached, s.pct)
+				}
+			}
+		})
 	}
 }
 

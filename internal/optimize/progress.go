@@ -7,21 +7,37 @@ import (
 	"sync/atomic"
 )
 
-// progressWriter reads ffmpeg's -progress output (key=value lines on
-// stdout) and reports how far the encode is, in percent of durUs, the
-// source's duration in microseconds, through set. doneUs is the media time
-// encoded so far: with the time ffmpeg ran, it gives the real speed. moves
-// counts the changes of the figures that show the encode getting anywhere
-// (progressKeys): any one of them may stand still in a healthy encode, as
-// the time of ffmpeg 7.1 does while it waits for a sparse subtitle track.
+// progressWriter reads ffmpeg's -progress output (key=value lines on stdout,
+// each report ended by "progress=") and tells how far the encode is: reached,
+// the media time encoded so far in microseconds, and through set the same in
+// percent of durUs, the source's duration.
+//
+// reached is the time ffmpeg reports while that goes on. ffmpeg 7.1's can
+// stand still while it waits for a sparse subtitle track, and it may say
+// nothing at all: where the encode gets further and the time does not, the
+// frames encoded, at rate (the source's frames a second), say how far. Without
+// a rate, or a frame count (a copied cover picture's stays at one), it is
+// reachedUnknown. With the time the encode ran, reached gives its real speed.
+//
+// moves counts the changes of the figures that show the encode getting
+// anywhere (progressKeys).
 type progressWriter struct {
-	durUs  int64
-	set    func(pct int)
-	line   []byte
-	doneUs atomic.Int64
-	moves  atomic.Int64
-	last   [len(progressKeys)]string // what each said last
+	durUs   int64
+	rate    float64 // 0: not known
+	set     func(pct int)
+	line    []byte
+	reached atomic.Int64
+	moves   atomic.Int64
+	last    [len(progressKeys)]string // what each said last
+	// as of the last report: the figures, and whether the time lags behind
+	// the encode
+	frames, size, timeUs int64
+	lagging              bool
 }
+
+// reachedUnknown: the encode got further than its media time says, and nothing
+// says how far.
+const reachedUnknown = -1
 
 // progressKeys: the frames encoded, the bytes written, the media time.
 var progressKeys = [...]string{"frame", "total_size", "out_time_us"}
@@ -51,27 +67,53 @@ func (p *progressWriter) handle(line []byte) {
 	if !ok {
 		return
 	}
-	i := slices.Index(progressKeys[:], string(key))
-	if i < 0 {
+	if string(key) == "progress" {
+		p.report()
 		return
 	}
-	if p.last[i] != string(v) {
+	i := slices.Index(progressKeys[:], string(key))
+	if i >= 0 && p.last[i] != string(v) {
 		p.last[i] = string(v)
 		p.moves.Add(1)
 	}
-	if string(key) != "out_time_us" {
-		return
+}
+
+// report takes in the figures of a report that has ended.
+func (p *progressWriter) report() {
+	// "N/A" before the first packet is written, and none at all for the
+	// frames of music
+	figure := func(i int) int64 {
+		n, err := strconv.ParseInt(p.last[i], 10, 64)
+		if err != nil {
+			return 0
+		}
+		return max(n, 0)
 	}
-	// "N/A" before the first frame is written
-	us, err := strconv.ParseInt(string(v), 10, 64)
-	if err != nil || us < 0 {
-		return
+	frames, size, timeUs := figure(0), figure(1), figure(2)
+	switch {
+	case timeUs != p.timeUs:
+		p.lagging = false
+	case frames > p.frames || p.size > 0 && size > p.size: // the first bytes are the header
+		p.lagging = true
 	}
-	p.doneUs.Store(us)
-	if p.durUs <= 0 || p.set == nil {
-		return
+	p.frames, p.size, p.timeUs = frames, size, timeUs
+
+	var reached int64
+	switch {
+	case timeUs > 0 && !p.lagging:
+		reached = timeUs
+	case frames > 1 && p.rate > 0:
+		reached = int64(float64(frames) / p.rate * 1e6)
+		if p.durUs > 0 {
+			reached = min(reached, p.durUs)
+		}
+	case frames > 1 || p.lagging:
+		reached = reachedUnknown
 	}
-	p.set(int(min(us*100/p.durUs, 100)))
+	p.reached.Store(reached)
+	if reached > 0 && p.durUs > 0 && p.set != nil {
+		p.set(int(min(reached*100/p.durUs, 100)))
+	}
 }
 
 // tailBuffer keeps the last bytes written to it: the end of ffmpeg's error
