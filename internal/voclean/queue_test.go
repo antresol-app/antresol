@@ -253,6 +253,7 @@ func TestWorkerOrderByClass(t *testing.T) {
 	sched.Busy, sched.Players = busy.Load, players
 	fx.w.Queue = sched
 	players.Touch(e1)
+	waitFor(t, "the next episode", func() bool { return len(players.Items()) == 2 })
 	done := fx.start(t)
 	fx.waitState(t, sched, "playback", 4)
 	if got, want := fx.takeCalls(), []string{"measure e1/1", "clean e1/1", "measure e2/1", "clean e2/1"}; !reflect.DeepEqual(got, want) {

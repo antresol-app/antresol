@@ -515,6 +515,7 @@ func run() error {
 		vocWorker.Kick()
 		fitWorker.Kick()
 	})
+	defer players.Close() // its look-ups end before the database closes
 	queue.Watching = watching
 	segWorker.Queue, trickWorker.Queue, loudWorker.Queue, vocWorker.Queue = queue, queue, queue, queue
 	fitWorker.Queue, transcripts.Queue, optWorker.Queue = queue, queue, queue

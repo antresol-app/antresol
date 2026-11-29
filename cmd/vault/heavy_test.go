@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,8 +47,10 @@ func TestNewHeavyMovesWindowsAndHearsPlayers(t *testing.T) {
 		episodes = append(episodes, id)
 	}
 
-	busy, started := true, 0
-	queue, players := newHeavy(ctx, d, func() bool { return busy }, prog, func() { started++ })
+	busy := true
+	var started atomic.Int32
+	queue, players := newHeavy(ctx, d, func() bool { return busy }, prog, func() { started.Add(1) })
+	t.Cleanup(players.Close) // before the database closes
 
 	if got := queue.Window(); !reflect.DeepEqual(got, night) {
 		t.Fatalf("window in force %+v, want the optimizer's %+v", got, night)
@@ -72,8 +75,12 @@ func TestNewHeavyMovesWindowsAndHearsPlayers(t *testing.T) {
 	if err := prog.PlayedAt(ctx, admin.ID, episodes[0], 1000, 100_000, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if started != 1 {
-		t.Fatalf("a title newly playing was heard %d times", started)
+	// told in the background, once the next episode is known
+	for deadline := time.Now().Add(10 * time.Second); started.Load() == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	if n := started.Load(); n != 1 {
+		t.Fatalf("a title newly playing was heard %d times", n)
 	}
 	if got := queue.Playing(); !slices.Equal(got, episodes) {
 		t.Fatalf("playing %v, want the episode and the next one %v", got, episodes)

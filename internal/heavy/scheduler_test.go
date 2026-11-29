@@ -170,6 +170,7 @@ func TestRank(t *testing.T) {
 	c := &clock{t: local(2, 12, 0)}
 	players := &Players{Now: c.now, Next: func(context.Context, int64) (int64, bool, error) { return 8, true, nil }}
 	players.Touch(7)
+	players.looks.Wait()
 	s := &Scheduler{Players: players, Now: c.now}
 	now := c.now()
 	newAt, oldAt := now.Add(-47*time.Hour), now.Add(-49*time.Hour)
