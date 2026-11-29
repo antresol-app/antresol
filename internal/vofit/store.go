@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/db"
 )
 
 // Stored is a track's stored fit (external_audio_fit).
@@ -21,6 +23,9 @@ type Stored struct {
 	Current bool
 	// GaveUp: a failed fit retried no more (maxFails).
 	GaveUp bool
+	// UpdatedAt: when the row was last written: asked for (pending), fitted
+	// or failed (zero: unknown).
+	UpdatedAt time.Time
 }
 
 // Offered: the players list the track — only fitted, for the files as
@@ -62,7 +67,7 @@ func current(state string, trackSize, trackMtime, fileSize, fileMtime, nowSize, 
 // fitted again, the track hidden meanwhile.
 func ForFile(ctx context.Context, d *sql.DB, fileID int64) (map[string]Stored, error) {
 	rows, err := d.QueryContext(ctx, `SELECT x.path, x.state, x.offset_ms, x.tempo, x.track_size, x.track_mtime, x.file_size, x.file_mtime, f.size, f.mtime,
-		  x.state=? AND x.retry_at IS NULL
+		  x.state=? AND x.retry_at IS NULL, x.updated_at
 		FROM external_audio_fit x JOIN files f ON f.id=x.file_id WHERE x.file_id=?`, StateFailed, fileID)
 	if err != nil {
 		return nil, err
@@ -72,20 +77,34 @@ func ForFile(ctx context.Context, d *sql.DB, fileID int64) (map[string]Stored, e
 	for rows.Next() {
 		f := Stored{FileID: fileID}
 		var ts, tm, fs, fm, ns, nm int64
-		if err := rows.Scan(&f.Path, &f.State, &f.OffsetMs, &f.Tempo, &ts, &tm, &fs, &fm, &ns, &nm, &f.GaveUp); err != nil {
+		var at string
+		if err := rows.Scan(&f.Path, &f.State, &f.OffsetMs, &f.Tempo, &ts, &tm, &fs, &fm, &ns, &nm, &f.GaveUp, &at); err != nil {
 			return nil, err
 		}
+		f.UpdatedAt = rowTime(at)
 		f.Current = current(f.State, ts, tm, fs, fm, ns, nm, f.Path)
 		out[f.Path] = f
 	}
 	return out, rows.Err()
 }
 
+// rowTime reads a row's updated_at (zero: not a time).
+func rowTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
+}
+
 // Fitted returns the tracks fitted (StateOK) by library file, those made
-// of the track and the video as they are now.
-func Fitted(ctx context.Context, d *sql.DB) (map[int64][]Stored, error) {
-	rows, err := d.QueryContext(ctx, `SELECT x.path, x.file_id, x.state, x.offset_ms, x.tempo, x.track_size, x.track_mtime, x.file_size, x.file_mtime, f.size, f.mtime
-		FROM external_audio_fit x JOIN files f ON f.id=x.file_id WHERE x.state=? ORDER BY x.path`, StateOK)
+// of the track and the video as they are now: of the files of items only,
+// when any are given.
+func Fitted(ctx context.Context, d *sql.DB, items ...int64) (map[int64][]Stored, error) {
+	only, args := "", []any{StateOK}
+	if len(items) > 0 {
+		only = ` AND f.item_id IN ` + db.In(len(items))
+		args = append(args, db.Args(items)...)
+	}
+	rows, err := d.QueryContext(ctx, `SELECT x.path, x.file_id, x.state, x.offset_ms, x.tempo, x.track_size, x.track_mtime, x.file_size, x.file_mtime, f.size, f.mtime, x.updated_at
+		FROM external_audio_fit x JOIN files f ON f.id=x.file_id WHERE x.state=?`+only+` ORDER BY x.path`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,9 +113,11 @@ func Fitted(ctx context.Context, d *sql.DB) (map[int64][]Stored, error) {
 	for rows.Next() {
 		var f Stored
 		var ts, tm, fs, fm, ns, nm int64
-		if err := rows.Scan(&f.Path, &f.FileID, &f.State, &f.OffsetMs, &f.Tempo, &ts, &tm, &fs, &fm, &ns, &nm); err != nil {
+		var at string
+		if err := rows.Scan(&f.Path, &f.FileID, &f.State, &f.OffsetMs, &f.Tempo, &ts, &tm, &fs, &fm, &ns, &nm, &at); err != nil {
 			return nil, err
 		}
+		f.UpdatedAt = rowTime(at)
 		if f.Current = current(f.State, ts, tm, fs, fm, ns, nm, f.Path); f.Current {
 			out[f.FileID] = append(out[f.FileID], f)
 		}

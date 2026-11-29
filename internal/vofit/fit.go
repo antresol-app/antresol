@@ -86,8 +86,10 @@ type Input struct {
 	DurationMs int64
 	// Track is the external audio file (its first audio stream).
 	Track string
-	// Busy (nil: never) holds ffmpeg stopped while playback needs the disk.
+	// Busy (nil: never) holds ffmpeg stopped while it says someone watches.
 	Busy func() bool
+	// OneThread: ffmpeg uses one thread: the fit runs beside a viewer.
+	OneThread bool
 }
 
 // Window is one measured window: where it starts on the video (ms), the
@@ -133,7 +135,7 @@ func Fit(ctx context.Context, ffmpeg string, in Input) (Result, error) {
 	silent := 0
 	for i, a := range at {
 		starts[i] = max(min(int64(a*float64(in.DurationMs)), in.DurationMs-win), 0)
-		pcm, err := decode(ctx, ffmpeg, videoArgs(in.Video, in.OrigIndex, starts[i], win), in.Busy)
+		pcm, err := decode(ctx, ffmpeg, videoArgs(in.Video, in.OrigIndex, starts[i], win), in)
 		if err != nil {
 			return Result{}, err
 		}
@@ -202,7 +204,7 @@ func measure(ctx context.Context, ffmpeg string, in Input, video []float64, star
 	w := Window{AtMs: startMs}
 	lo := max(startMs-searchMs, 0)                        // video time the track read starts at
 	length := startMs - lo + int64(len(video)) + searchMs // ms of output
-	pcm, err := decode(ctx, ffmpeg, trackArgs(in.Track, float64(lo)*tempo, float64(length)*tempo, tempo), in.Busy)
+	pcm, err := decode(ctx, ffmpeg, trackArgs(in.Track, float64(lo)*tempo, float64(length)*tempo, tempo), in)
 	if err != nil {
 		return w, err
 	}
@@ -243,14 +245,18 @@ func trackArgs(path string, startMs, durMs, tempo float64) []string {
 func msArg(ms float64) string { return strconv.FormatFloat(ms/1000, 'f', 3, 64) }
 
 // decode runs ffmpeg with the input args and returns mono PCM at pcmRate,
-// at the lowest priority, held while busy.
-func decode(ctx context.Context, ffmpeg string, input []string, busy func() bool) ([]float32, error) {
+// at the lowest priority, held while in.Busy says so.
+func decode(ctx context.Context, ffmpeg string, input []string, in Input) ([]float32, error) {
 	args := append([]string{"-hide_banner", "-nostats", "-nostdin", "-loglevel", "error"}, input...)
 	args = append(args, "-ac", "1", "-ar", strconv.Itoa(pcmRate), "-f", "f32le", "pipe:1")
 	cmd := exec.CommandContext(ctx, ffmpeg, args...)
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	media.LowPriority(cmd)
+	if in.OneThread {
+		media.SingleThread(cmd)
+	}
+	busy := in.Busy
 	if busy == nil {
 		busy = func() bool { return false }
 	}

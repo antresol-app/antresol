@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,14 +18,16 @@ import (
 )
 
 type wfix struct {
-	t     *testing.T
-	d     *sql.DB
-	w     *Worker
-	dir   string
-	fits  []string // tracks measured, by name
-	busy  bool
-	fail  error
-	state map[string]Result // by track name (default: ok, +200 ms)
+	t    *testing.T
+	d    *sql.DB
+	w    *Worker
+	dir  string
+	mu   sync.Mutex
+	fits []string // tracks measured, by name
+	// oneThread: the tracks measured with one thread (beside a viewer)
+	oneThread map[string]bool
+	fail      error
+	state     map[string]Result // by track name (default: ok, +200 ms)
 }
 
 func newWFix(t *testing.T) *wfix {
@@ -34,11 +37,14 @@ func newWFix(t *testing.T) *wfix {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	fx := &wfix{t: t, d: d, dir: t.TempDir(), state: map[string]Result{}}
-	fx.w = &Worker{DB: d, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Busy: func() bool { return fx.busy },
+	fx := &wfix{t: t, d: d, dir: t.TempDir(), oneThread: map[string]bool{}, state: map[string]Result{}}
+	fx.w = &Worker{DB: d, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Fit: func(_ context.Context, in Input) (Result, error) {
 			name := filepath.Base(in.Track)
+			fx.mu.Lock()
 			fx.fits = append(fx.fits, fmt.Sprintf("%s/%d", name, in.OrigIndex))
+			fx.oneThread[name] = in.OneThread
+			fx.mu.Unlock()
 			if fx.fail != nil {
 				return Result{}, fx.fail
 			}
@@ -98,18 +104,20 @@ func (fx *wfix) fit(path string) (Stored, bool) {
 }
 
 // queue puts a stage-B track beside the video (the file and its pending
-// row, the title's original language lang).
+// row, the title's original language lang). The rows are asked for at one
+// time, so they are fitted in the order of their paths.
 func (fx *wfix) queue(id int64, video, tag, lang string) string {
 	fx.t.Helper()
 	p := fx.track(video, tag)
 	if err := Queue(context.Background(), fx.d, p, id, lang); err != nil {
 		fx.t.Fatal(err)
 	}
+	fx.exec(`UPDATE external_audio_fit SET updated_at='2026-11-01T00:00:00Z' WHERE path=?`, p)
 	return p
 }
 
 // A track placed by «Найти озвучку…» is pending (not offered) until its
-// fit; it is fitted even while something plays.
+// fit.
 func TestWorkerFitsPending(t *testing.T) {
 	fx := newWFix(t)
 	id, v := fx.video("Film")
@@ -120,7 +128,6 @@ func TestWorkerFitsPending(t *testing.T) {
 	if f, ok := fx.fit(p); !ok || f.Offered() {
 		t.Fatalf("queued %+v %v", f, ok)
 	}
-	fx.busy = true
 	fx.pass() // the link is not made yet: nothing to measure, soon again
 	if len(fx.fits) != 0 || !fx.w.again {
 		t.Fatalf("fits %v again %v", fx.fits, fx.w.again)
@@ -213,8 +220,7 @@ func TestWorkerOriginalLanguageOnly(t *testing.T) {
 }
 
 // A fit made of another video or track than now counts as none: the
-// track is not offered (Lookup and ForFile say so) and is fitted again at
-// once, even while something plays.
+// track is not offered (Lookup and ForFile say so) and is fitted again.
 func TestWorkerRefitsStale(t *testing.T) {
 	fx := newWFix(t)
 	id, v := fx.video("Film")
@@ -232,10 +238,10 @@ func TestWorkerRefitsStale(t *testing.T) {
 	if m, _ := ForFile(context.Background(), fx.d, id); m[p].Offered() {
 		t.Fatalf("stale listed %+v", m)
 	}
-	fx.busy, fx.fits = true, nil
+	fx.fits = nil
 	fx.pass()
 	if len(fx.fits) != 1 {
-		t.Fatalf("not refitted while busy: %v", fx.fits)
+		t.Fatalf("not refitted: %v", fx.fits)
 	}
 	if f, _ := fx.fit(p); !f.Offered() || !f.Current {
 		t.Fatalf("refitted %+v", f)

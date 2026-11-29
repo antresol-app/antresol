@@ -2,35 +2,8 @@ package voclean
 
 import (
 	"context"
-	"reflect"
 	"testing"
-	"time"
 )
-
-// «Обработать всю медиатеку»: the backlog runs while something plays,
-// like a fresh file (its read does not yield to playback either).
-func TestWorkerBackfillRunsDuringPlayback(t *testing.T) {
-	fx := newWFix(t)
-	fx.w.Busy = func() bool { return true }
-	on := false
-	fx.w.Backfill = func(context.Context) bool { return on }
-	fx.file("old", fx.itemAt("movie", 0, "Old", fx.now.Add(-72*time.Hour), 0, 0), probeOf(lfEng, "eng:"))
-	fx.pass()
-	if c := fx.takeCalls(); len(c) != 0 || !fx.w.heldForPlayback {
-		t.Fatalf("backfill off: %v, held %v", c, fx.w.heldForPlayback)
-	}
-	if st, err := fx.w.Status(context.Background()); err != nil || st.Queued != 1 {
-		t.Fatalf("%+v %v", st, err)
-	}
-	on = true
-	fx.pass()
-	if c := fx.takeCalls(); !reflect.DeepEqual(c, []string{"measure old/1", "clean old/1"}) {
-		t.Fatalf("backfill on: %v", c)
-	}
-	if fx.gated["old"] || fx.w.heldForPlayback {
-		t.Fatalf("backfill gated: %v, held %v", fx.gated, fx.w.heldForPlayback)
-	}
-}
 
 // Status counts by state; Recheck queues the not eligible and the given
 // up tracks again (and only those).

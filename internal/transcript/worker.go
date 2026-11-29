@@ -11,11 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -50,8 +52,8 @@ const (
 
 	startDelay = 5 * time.Minute
 	idleEvery  = time.Hour
-	// busyRetry: a pass that stopped for playback runs again this soon.
-	busyRetry = time.Minute
+	// rebid: a pass that waits for a turn reads the books again this often
+	rebid = 10 * time.Minute
 	// missingKeep: the transcript of a book missing this long (an unmounted
 	// disk comes back sooner) is removed.
 	missingKeep = 7 * 24 * time.Hour
@@ -61,11 +63,8 @@ const (
 // (the server sets it on the model).
 const ChapterTimeout = 5 * time.Minute
 
-var (
-	errBusy = errors.New("transcript: held for playback")
-	// errHeld: the speech service is left alone for a while.
-	errHeld = errors.New("transcript: the service is held")
-)
+// errHeld: the speech service is left alone for a while.
+var errHeld = errors.New("transcript: the service is held")
 
 // hold leaves a service alone until a time.
 type hold struct {
@@ -86,13 +85,15 @@ func (h *hold) backoff(now time.Time, first, most time.Duration, reason string) 
 }
 
 // Worker makes the transcripts and automatic chapters of the library's
-// audiobooks in the background: the books being listened to first, then
-// the newest; a piece of about ten minutes at a time, each kept as soon as
-// it is done, so that a restart redoes none. It stops while playback needs
-// the disk, waits as long as a rate limit asks, backs off from a service
-// that fails, and retries a book that failed after an hour, doubling to a
-// week. A transcript is made once for a book's files and removed when they
-// change or the book goes.
+// audiobooks in the background: a piece of about ten minutes at a time,
+// each kept as soon as it is done, so that a restart redoes none, and each
+// in a turn of the queue (Queue): the books being listened to and the new
+// ones first, then the old library, the newest first. While the turn says so
+// nothing is read and no request goes out (one already sent finishes). It
+// waits as long as a rate limit asks, backs off from a service that fails,
+// and retries a book that failed after an hour, doubling to a week. A
+// transcript is made once for a book's files and removed when they change or
+// the book goes.
 type Worker struct {
 	DB     *sql.DB
 	FFmpeg string
@@ -104,8 +105,11 @@ type Worker struct {
 	LLM func(ctx context.Context) Asker
 	// HTTP asks the speech service (nil: the default client).
 	HTTP *http.Client
-	// Busy: playback needs the media disk (nil: never).
+	// Busy: someone watches (nil: never). Only a worker without a Queue asks.
 	Busy func() bool
+	// Queue gives each piece, and each book's chapters, its turn (nil:
+	// heavy.Free(Busy), no queue).
+	Queue heavy.Gate
 	// Disk: false while the media disk is away (nil: always there).
 	Disk func() bool
 	Log  *slog.Logger
@@ -131,8 +135,6 @@ type Worker struct {
 	untimed bool
 	// strikes: the service's errors in a row on a book (speech, text)
 	strikes, llmStrikes map[int64]int
-	// yielded: the last pass stopped for playback
-	yielded bool
 }
 
 func (w *Worker) init() {
@@ -156,8 +158,14 @@ func (w *Worker) log() *slog.Logger {
 	return slog.Default()
 }
 
-func (w *Worker) busy() bool   { return w.Busy != nil && w.Busy() }
 func (w *Worker) diskOK() bool { return w.Disk == nil || w.Disk() }
+
+func (w *Worker) gate() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
 
 // Kick asks for a pass soon (a scan added books); never blocks.
 func (w *Worker) Kick() {
@@ -193,7 +201,7 @@ func (w *Worker) Reconfigured(ctx context.Context) error {
 
 // Run passes over the books until ctx is done: StartDelay after the start
 // (a Kick before then waits for it too), after each Kick and every Idle
-// (sooner when a service's wait ends or playback stopped a pass).
+// (sooner when a service's wait ends).
 func (w *Worker) Run(ctx context.Context) {
 	w.init()
 	wait := w.StartDelay
@@ -231,9 +239,6 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) wait() time.Duration {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.yielded {
-		return busyRetry
-	}
 	d := w.Idle
 	if d <= 0 {
 		d = idleEvery
@@ -275,12 +280,18 @@ func errNoService() *Error {
 
 // askServices asks the services in order: the first that answers wins; the
 // service that failed is left to its cool-down and the next is asked. The
-// audio's own fault ends it at once. cfg is the service that answered.
-func (w *Worker) askServices(ctx context.Context, sp Speech, a Audio) (res Result, cfg Config, err error) {
+// audio's own fault ends it at once. before (nil: none) is waited for ahead
+// of every request; its error ends it. cfg is the service that answered.
+func (w *Worker) askServices(ctx context.Context, sp Speech, a Audio, before func(context.Context) error) (res Result, cfg Config, err error) {
 	var last error = errNoService()
 	for _, m := range sp.Members {
 		if sp.Skip != nil && sp.Skip(m.ID) {
 			continue
+		}
+		if before != nil {
+			if err := before(ctx); err != nil {
+				return Result{}, m.Config, err
+			}
 		}
 		start := time.Now()
 		res, err = (&Client{Config: m.Config, HTTP: w.HTTP}).Transcribe(ctx, a)
@@ -339,6 +350,14 @@ type book struct {
 	// realTitles: the files' own chapter titles say something
 	realTitles bool
 	row        *row
+	// added is when the newest file came into the library, listened when
+	// someone last listened without finishing (zero: nobody)
+	added, listened time.Time
+}
+
+// job is what a piece of the book, or its chapters, asks the queue.
+func (b *book) job(now time.Time) heavy.Job {
+	return heavy.Job{Task: heavy.Transcripts, Item: b.id, Added: b.added, Asked: heavy.Recent(b.listened, now)}
 }
 
 func (b *book) ready() bool {
@@ -355,19 +374,69 @@ func (b *book) chaptersDue(now string) bool {
 	return b.wantsChapters() && (b.row.chaptersFails == 0 || b.row.chaptersRetry.Valid && b.row.chaptersRetry.String <= now)
 }
 
-// Pass drops what is stale, then makes the transcripts and chapters due.
+// pass is one Pass as it goes.
+type pass struct {
+	q heavy.Gate
+	// changed ends a wait: the books are read again
+	changed func() bool
+	// begun: Progress counts a pass; speech and text: what was on
+	begun, speech, text bool
+}
+
+// Pass drops what is stale, then makes the transcripts and chapters due, a
+// piece or a book's chapters at a time, each in its turn of the queue, the
+// books in the queue's order. A Kick, every rebid and the end of a
+// service's wait start the books over: what is new goes in its place.
 func (w *Worker) Pass(ctx context.Context) error {
 	w.init()
-	w.mu.Lock()
-	w.yielded = false
-	w.mu.Unlock()
 	if w.DB == nil {
 		return nil
 	}
+	q := w.gate()
+	defer q.Pass(heavy.Transcripts)()
 	if !w.diskOK() {
 		w.Progress.SetState(bgtask.StateOffline)
 		return nil
 	}
+	p := &pass{q: q, changed: w.changes()}
+	defer func() {
+		if p.begun {
+			w.report(context.WithoutCancel(ctx), p.speech, p.text)
+			w.Progress.End(w.now())
+		}
+	}()
+	for {
+		if err := w.round(ctx, p); !errors.Is(err, heavy.ErrAgain) {
+			return err
+		}
+	}
+}
+
+// changes is a pass's Job.Changed: a Kick, every rebid, and the end of a
+// service's wait (what it held back takes its place again).
+func (w *Worker) changes() func() bool {
+	timed := heavy.Changed(w.kick, rebid)
+	var until time.Time // when the first wait seen ends
+	return func() bool {
+		now := w.now()
+		if !until.IsZero() && !now.Before(until) {
+			until = time.Time{}
+			return true
+		}
+		w.mu.Lock()
+		for _, h := range []hold{w.sttHold, w.llmHold} {
+			if h.active(now) && (until.IsZero() || h.until.Before(until)) {
+				until = h.until
+			}
+		}
+		w.mu.Unlock()
+		return timed()
+	}
+}
+
+// round reads the books and does what is due of them, in the queue's order.
+// heavy.ErrAgain: read them again.
+func (w *Worker) round(ctx context.Context, p *pass) error {
 	if err := w.collect(ctx); err != nil {
 		return err
 	}
@@ -377,6 +446,8 @@ func (w *Worker) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	now := w.now()
+	sort.SliceStable(books, func(i, j int) bool { return heavy.Before(p.q, books[i].job(now), books[j].job(now)) })
 	finished := func(b *book) bool { return b.ready() && (llm == nil || !b.wantsChapters()) }
 	done, waiting := 0, false
 	for _, b := range books {
@@ -386,15 +457,16 @@ func (w *Worker) Pass(ctx context.Context) error {
 		waiting = waiting || llm != nil && b.wantsChapters()
 	}
 	if !on && !waiting {
+		if p.begun {
+			p.begun = false
+			w.Progress.End(w.now())
+		}
 		w.Progress.SetError("")
 		w.Progress.SetState(bgtask.StateOff)
 		return nil
 	}
 	w.Progress.Begin(done, len(books))
-	defer func() {
-		w.report(context.WithoutCancel(ctx), on, llm != nil)
-		w.Progress.End(w.now())
-	}()
+	p.begun, p.speech, p.text = true, on, llm != nil
 	for _, b := range books {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -408,13 +480,8 @@ func (w *Worker) Pass(ctx context.Context) error {
 		}
 		was := finished(b)
 		if on && !b.ready() && b.transcriptDue(stamp(w.now())) && !w.held(&w.sttHold) {
-			err := w.transcribe(ctx, b)
+			err := w.transcribe(ctx, p, b)
 			switch {
-			case errors.Is(err, errBusy):
-				w.mu.Lock()
-				w.yielded = true
-				w.mu.Unlock()
-				return nil
 			case errors.Is(err, errHeld):
 			case errors.Is(err, exec.ErrNotFound):
 				w.log().Warn("transcript: no ffmpeg, no transcripts", "err", err)
@@ -424,11 +491,8 @@ func (w *Worker) Pass(ctx context.Context) error {
 			}
 		}
 		if llm != nil && b.chaptersDue(stamp(w.now())) && !w.held(&w.llmHold) {
-			// asked again for every book: a long pass follows the settings
-			if m := w.model(ctx); m != nil {
-				if err := w.chapters(ctx, m, b); err != nil {
-					return err
-				}
+			if err := w.summarize(ctx, p, b); err != nil {
+				return err
 			}
 		}
 		if !was && finished(b) {
@@ -436,6 +500,20 @@ func (w *Worker) Pass(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// turnFor waits for the turn of a unit of the book's work. heavy.ErrAgain:
+// the books are to be read again.
+func (w *Worker) turnFor(ctx context.Context, p *pass, b *book) (heavy.Turn, error) {
+	if p.changed() {
+		return nil, heavy.ErrAgain
+	}
+	// said while it waits, perhaps for the night
+	w.report(ctx, p.speech, p.text)
+	w.Progress.SetNow("", 0)
+	job := b.job(w.now())
+	job.Changed = p.changed
+	return p.q.Acquire(ctx, job)
 }
 
 // model is the text model to ask now (nil: none).
@@ -462,6 +540,7 @@ func (w *Worker) report(ctx context.Context, speechOn, textOn bool) {
 		w.Progress.SetError(reason)
 		return
 	}
+	w.Progress.SetState("")
 	var title, why string
 	err := w.DB.QueryRowContext(ctx, `SELECT i.title, CASE WHEN t.state='failed' THEN t.error ELSE t.chapters_error END
 		FROM transcripts t JOIN items i ON i.id=t.item_id
@@ -554,8 +633,9 @@ func (w *Worker) files(ctx context.Context) (map[int64][]library.File, error) {
 	return out, rows.Err()
 }
 
-// books lists the visible audiobooks in the order they are worked on: those
-// being listened to (latest first), then the newest.
+// books lists the visible audiobooks: those being listened to first (latest
+// first), then the newest. A pass puts them in the queue's order, and equals
+// keep this one.
 func (w *Worker) books(ctx context.Context) ([]*book, error) {
 	files, err := w.files(ctx)
 	if err != nil {
@@ -599,7 +679,8 @@ func (w *Worker) books(ctx context.Context) ([]*book, error) {
 		return nil, err
 	}
 	rows, err := w.DB.QueryContext(ctx, `SELECT i.id, i.title, COALESCE(i.meta_json,''),
-		COALESCE((SELECT MAX(p.updated_at) FROM progress p WHERE p.item_id=i.id AND p.finished=0),'') AS listened
+		COALESCE((SELECT MAX(p.updated_at) FROM progress p WHERE p.item_id=i.id AND p.position_ms>0 AND p.finished=0),'') AS listened,
+		COALESCE((SELECT MAX(COALESCE(f.added_at, i.added_at)) FROM files f WHERE f.item_id=i.id AND f.missing_since IS NULL),'')
 		FROM items i WHERE i.kind='audiobook' AND i.missing_since IS NULL
 		ORDER BY listened DESC, i.added_at DESC, i.id DESC`)
 	if err != nil {
@@ -608,11 +689,14 @@ func (w *Worker) books(ctx context.Context) ([]*book, error) {
 	defer rows.Close()
 	var out []*book
 	for rows.Next() {
-		var meta, listened string
+		var meta, listened, added string
 		b := &book{}
-		if err := rows.Scan(&b.id, &b.title, &meta, &listened); err != nil {
+		if err := rows.Scan(&b.id, &b.title, &meta, &listened, &added); err != nil {
 			return nil, err
 		}
+		// none, or not a time: zero
+		b.listened, _ = time.Parse(time.RFC3339, listened)
+		b.added, _ = time.Parse(time.RFC3339, added)
 		var m struct {
 			FilesOrder []int64 `json:"files_order"`
 		}
@@ -659,10 +743,11 @@ func (w *Worker) covered(ctx context.Context, item, file int64) (int64, error) {
 	return at, rows.Err()
 }
 
-// transcribe makes the pieces a book lacks, one after another: errBusy
-// when playback needs the disk, errHeld when the service is to be left
-// alone. A book's own failure is stored, not returned.
-func (w *Worker) transcribe(ctx context.Context, b *book) error {
+// transcribe makes the pieces a book lacks, one after another, each in its
+// turn; a piece set aside for the viewer's work is made again. errHeld when
+// the service is to be left alone. A book's own failure is stored, not
+// returned.
+func (w *Worker) transcribe(ctx context.Context, p *pass, b *book) error {
 	if b.row == nil {
 		if _, err := w.DB.ExecContext(ctx, `INSERT INTO transcripts(item_id, signature, state, updated_at) VALUES(?,?,?,?)
 			ON CONFLICT(item_id) DO NOTHING`, b.id, b.sig, StatePending, stamp(w.now())); err != nil {
@@ -686,65 +771,28 @@ func (w *Worker) transcribe(ctx context.Context, b *book) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if w.busy() {
-				return errBusy
-			}
-			// read at every piece: a change of the settings takes effect now
-			sp, on := w.speech(ctx)
-			if !on {
+			// nothing to wait for: the feature off, or the file not on disk
+			// (an unmounted drive): left for later
+			if _, on := w.speech(ctx); !on {
 				return nil
 			}
-			size := int64(pieceMs)
-			w.mu.Lock()
-			if b.row.pieceMs > 0 {
-				size = b.row.pieceMs
-			} else if w.untimed {
-				size = shortPieceMs
-			}
-			w.mu.Unlock()
-			end := at + size
-			if f.DurationMs-end < min(tailMs, size/2) {
-				end = f.DurationMs
-			}
 			if _, err := os.Stat(f.path); err != nil {
-				return nil // not on disk (an unmounted drive): left for later
+				return nil
 			}
-			w.Progress.SetNow(b.title, int((before+at)*100/total))
-			data, err := w.cut(ctx, f.path, at, end-at)
+			turn, err := w.turnFor(ctx, p, b)
 			if err != nil {
-				if ctx.Err() != nil || errors.Is(err, exec.ErrNotFound) {
-					return err
-				}
-				if !w.diskOK() {
-					return nil // the disk went away under the read
-				}
-				return w.failed(ctx, b, err, true)
+				return err
 			}
-			res := Result{Timed: true}
-			var cfg Config
-			if len(data) >= emptyPiece {
-				res, cfg, err = w.askServices(ctx, sp, Audio{Data: data, Name: "piece.mp3", MIME: "audio/mp3", DurationMs: end - at})
-				if err != nil {
-					again, err := w.refused(ctx, b, size, err)
-					if again {
-						continue
-					}
-					return err
-				}
+			stop, err := w.piece(turn, b, f, at, int((before+at)*100/total))
+			setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+			turn.Release()
+			if err != nil && ctx.Err() != nil {
+				return ctx.Err()
 			}
-			if !res.Timed && end-at > shortPieceMs*3/2 {
-				// no times of its own: short pieces, whose times will do
-				if cfg.Provider != ProviderGemini { // a Whisper model never gives them
-					w.mu.Lock()
-					w.untimed = true
-					w.mu.Unlock()
-				}
-				if err := w.shorten(ctx, b); err != nil {
-					return err
-				}
-				continue
+			if err != nil && setAside {
+				continue // no failure: the same piece again
 			}
-			if err := w.savePiece(ctx, b, f.ID, at, end, res); err != nil {
+			if stop || err != nil {
 				return err
 			}
 		}
@@ -753,7 +801,69 @@ func (w *Worker) transcribe(ctx context.Context, b *book) error {
 	return w.complete(ctx, b)
 }
 
-func (w *Worker) cut(ctx context.Context, path string, startMs, durMs int64) ([]byte, error) {
+// piece makes the piece of the file f that starts at at, in its turn,
+// percent of the book done before it. stop: the book is left for now (the
+// feature off, the file or the disk away, a failure of the book stored).
+func (w *Worker) piece(turn heavy.Turn, b *book, f bookFile, at int64, percent int) (stop bool, err error) {
+	ctx := turn.Context()
+	if err := turn.Wait(ctx); err != nil {
+		return false, err
+	}
+	// the wait may have lasted all night: the settings and the file are
+	// looked at again (at every piece: a change takes effect now)
+	sp, on := w.speech(ctx)
+	if !on {
+		return true, nil
+	}
+	if _, err := os.Stat(f.path); err != nil {
+		return true, nil
+	}
+	size := int64(pieceMs)
+	w.mu.Lock()
+	if b.row.pieceMs > 0 {
+		size = b.row.pieceMs
+	} else if w.untimed {
+		size = shortPieceMs
+	}
+	w.mu.Unlock()
+	end := at + size
+	if f.DurationMs-end < min(tailMs, size/2) {
+		end = f.DurationMs
+	}
+	w.Progress.SetNow(b.title, percent)
+	data, err := w.cut(turn, f.path, at, end-at)
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, exec.ErrNotFound) {
+			return false, err
+		}
+		if !w.diskOK() {
+			return true, nil // the disk went away under the read
+		}
+		return true, w.failed(ctx, b, err, true)
+	}
+	res := Result{Timed: true}
+	var cfg Config
+	if len(data) >= emptyPiece {
+		res, cfg, err = w.askServices(ctx, sp, Audio{Data: data, Name: "piece.mp3", MIME: "audio/mp3", DurationMs: end - at}, turn.Wait)
+		if err != nil {
+			again, err := w.refused(ctx, b, size, err)
+			return !again, err
+		}
+	}
+	if !res.Timed && end-at > shortPieceMs*3/2 {
+		// no times of its own: short pieces, whose times will do
+		if cfg.Provider != ProviderGemini { // a Whisper model never gives them
+			w.mu.Lock()
+			w.untimed = true
+			w.mu.Unlock()
+		}
+		return false, w.shorten(ctx, b)
+	}
+	return false, w.savePiece(ctx, b, f.ID, at, end, res)
+}
+
+func (w *Worker) cut(turn heavy.Turn, path string, startMs, durMs int64) ([]byte, error) {
+	ctx := turn.Context()
 	if w.Cut != nil {
 		return w.Cut(ctx, path, startMs, durMs)
 	}
@@ -761,7 +871,9 @@ func (w *Worker) cut(ctx context.Context, path string, startMs, durMs int64) ([]
 	if ff == "" {
 		ff = "ffmpeg"
 	}
-	return cutPiece(ctx, ff, path, startMs, durMs, w.Busy)
+	return cutPiece(ctx, ff, path, startMs, durMs, func(cmd *exec.Cmd) error {
+		return heavy.Run(turn, cmd, yieldEvery, cutLimit)
+	})
 }
 
 // shorten cuts the rest of a book short.
@@ -884,8 +996,47 @@ func (w *Worker) complete(ctx context.Context, b *book) error {
 	return nil
 }
 
+// summarize makes a ready book's chapters in its turn; set aside for the
+// viewer's work, they are made again.
+func (w *Worker) summarize(ctx context.Context, p *pass, b *book) error {
+	for {
+		turn, err := w.turnFor(ctx, p, b)
+		if err != nil {
+			return err
+		}
+		// asked again for every book: a long pass follows the settings
+		if m := w.model(turn.Context()); m != nil {
+			err = w.chapters(turn.Context(), heldAsker{m, turn.Wait}, b)
+		}
+		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+		turn.Release()
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && setAside {
+			continue
+		}
+		return err
+	}
+}
+
+// heldAsker waits before every question to the model.
+type heldAsker struct {
+	llm    Asker
+	before func(context.Context) error
+}
+
+// AskSchema implements Asker.
+func (a heldAsker) AskSchema(ctx context.Context, system, user string, schema map[string]any) (string, error) {
+	if err := a.before(ctx); err != nil {
+		return "", err
+	}
+	return a.llm.AskSchema(ctx, system, user, schema)
+}
+
 // chapters splits a ready transcript into chapters. A failure is stored or
-// holds the model; only the database's errors are returned.
+// holds the model; only the database's errors, and the context's, are
+// returned.
 func (w *Worker) chapters(ctx context.Context, llm Asker, b *book) error {
 	segs, err := Segments(ctx, w.DB, b.id)
 	if err != nil {

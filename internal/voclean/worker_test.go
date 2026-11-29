@@ -35,8 +35,9 @@ type wfix struct {
 	// onClean runs inside the fake cleaning (a download arriving, the
 	// disk filling up meanwhile)
 	onClean func()
-	// gated records, per "name", whether its read yielded to playback
-	gated map[string]bool
+	// oneThread records, per "name", whether it was cleaned with one thread
+	// (beside a viewer)
+	oneThread map[string]bool
 }
 
 // probeOf: a video file's probe, its audio tracks given as lang:title
@@ -63,8 +64,10 @@ func newWFix(t *testing.T) *wfix {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
-	fx := &wfix{t: t, d: d, now: time.Date(2026, 11, 3, 12, 0, 0, 0, time.UTC), files: map[string]int64{},
-		notEligible: map[string]bool{}, cleanErr: map[string]error{}, gated: map[string]bool{}}
+	// the clock is the real one stood still: a worker without a queue judges a
+	// file's age by the wall clock
+	fx := &wfix{t: t, d: d, now: time.Now().UTC().Truncate(time.Second), files: map[string]int64{},
+		notEligible: map[string]bool{}, cleanErr: map[string]error{}, oneThread: map[string]bool{}}
 	fx.exec(`INSERT INTO users(id, name, avatar) VALUES(1,'u','a'),(2,'v','a')`)
 	fx.w = &Worker{DB: d, DataDir: t.TempDir(), Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:     func() time.Time { return fx.now },
@@ -90,7 +93,9 @@ func newWFix(t *testing.T) *wfix {
 			for i, j := range jobs {
 				k := fx.key(in.Path, j.Vo.Index)
 				fx.record("clean " + k)
-				fx.gated[strings.Split(k, "/")[0]] = in.Busy != nil
+				fx.mu.Lock()
+				fx.oneThread[strings.Split(k, "/")[0]] = in.OneThread
+				fx.mu.Unlock()
 				errs[i] = fx.cleanErr[k]
 			}
 			if fx.onClean != nil {
@@ -139,19 +144,20 @@ func (fx *wfix) key(path string, idx int) string {
 	return fmt.Sprintf("%s/%d", path, idx)
 }
 
-// item adds an item (kind, parent, added day) and returns its id.
+// item adds an item (kind, parent, added day: the 1st is four weeks ago) and
+// returns its id.
 func (fx *wfix) item(kind string, parent int64, title string, day int, season, episode int) int64 {
 	var p any
 	if parent != 0 {
 		p = parent
 	}
 	r := fx.exec(`INSERT INTO items(kind, parent_id, title, added_at, season_no, episode_no) VALUES(?,?,?,?,?,?)`,
-		kind, p, title, time.Date(2026, 10, day, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), season, episode)
+		kind, p, title, fx.now.AddDate(0, 0, day-29).Format(time.RFC3339), season, episode)
 	id, _ := r.LastInsertId()
 	return id
 }
 
-// file adds a file on disk of an item with the probe.
+// file adds a file on disk of an item with the probe, as old as the item.
 func (fx *wfix) file(name string, item int64, probe string) int64 {
 	p := filepath.Join(fx.t.TempDir(), name+".mkv")
 	if err := os.WriteFile(p, []byte("video"), 0o644); err != nil {
@@ -160,6 +166,7 @@ func (fx *wfix) file(name string, item int64, probe string) int64 {
 	r := fx.exec(`INSERT INTO files(item_id, path, size, mtime, duration_ms, probe_json) VALUES(?,?,?,?,?,?)`,
 		item, p, 1000, 1700000000, 3_600_000, probe)
 	id, _ := r.LastInsertId()
+	fx.exec(`UPDATE files SET added_at=(SELECT added_at FROM items WHERE id=?) WHERE id=?`, item, id)
 	fx.files[name] = id
 	return id
 }
@@ -203,7 +210,7 @@ func TestWorkerOrder(t *testing.T) {
 	fx.file("english", fx.item("movie", 0, "English", 8, 0, 0), probeOf("eng:"))        // nothing to clean
 	fx.file("dub", fx.item("movie", 0, "Russian only", 8, 0, 0), probeOf("rus:Дубляж")) // no original
 	// user 1 finished E1: «Продолжить» shows E2
-	fx.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(1,?,3600000,3600000,1,'2026-11-01T00:00:00.000000000Z')`, e1)
+	fx.progress(1, e1, true, fx.now.Add(-time.Hour))
 	fx.pass()
 	got := fx.takeCalls()
 	// E2 («Продолжить») and the episode after it, then the newest first
@@ -233,7 +240,7 @@ func TestWorkerInProgressAndNextEpisodeFirst(t *testing.T) {
 	fx.file("e2", e2, probeOf(lfEng, "eng:"))
 	fx.file("newest", newest, probeOf(lfEng, "eng:"))
 	// user 2 is in the middle of E1: E1, then the episode after it
-	fx.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(2,?,60000,3600000,0,'2026-11-01T00:00:00.000000000Z')`, e1)
+	fx.progress(2, e1, false, fx.now.Add(-time.Hour))
 	fx.pass()
 	got := fx.takeCalls()
 	want := []string{"measure e1/1", "clean e1/1", "measure e2/1", "clean e2/1", "measure newest/1", "clean newest/1"}
@@ -449,6 +456,16 @@ func TestWorkerUnwritableDataDir(t *testing.T) {
 	}
 }
 
+// progress records where a user is in an item: half way, or finished.
+func (fx *wfix) progress(user, item int64, finished bool, at time.Time) {
+	pos, fin := 60_000, 0
+	if finished {
+		pos, fin = 3_600_000, 1
+	}
+	fx.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(?,?,?,3600000,?,?)`,
+		user, item, pos, fin, at.UTC().Format("2006-01-02T15:04:05.000000000Z"))
+}
+
 // itemAt adds an item added at a given time.
 func (fx *wfix) itemAt(kind string, parent int64, title string, at time.Time, season, episode int) int64 {
 	id := fx.item(kind, parent, title, 1, season, episode)
@@ -492,38 +509,6 @@ func TestWorkerOriginalInAnotherLanguage(t *testing.T) {
 	fx.pass()
 	if want := map[int]int{2: 1}; !reflect.DeepEqual(origs, want) {
 		t.Fatalf("originals %v, want %v", origs, want)
-	}
-}
-
-// M1: files older than 48 h that nobody is about to watch wait for quiet
-// and yield to playback; fresh downloads and next episodes run anyway.
-func TestWorkerPlaybackGate(t *testing.T) {
-	fx := newWFix(t)
-	busy := true
-	fx.w.Busy = func() bool { return busy }
-	fx.file("fresh", fx.itemAt("movie", 0, "Fresh", fx.now.Add(-time.Hour), 0, 0), probeOf(lfEng, "eng:"))
-	fx.file("old", fx.itemAt("movie", 0, "Old", fx.now.Add(-72*time.Hour), 0, 0), probeOf(lfEng, "eng:"))
-	show := fx.itemAt("series", 0, "S", fx.now.Add(-90*24*time.Hour), 0, 0)
-	s1 := fx.itemAt("season", show, "S1", fx.now.Add(-90*24*time.Hour), 1, 0)
-	e1 := fx.itemAt("episode", s1, "E1", fx.now.Add(-90*24*time.Hour), 1, 1)
-	e2 := fx.itemAt("episode", s1, "E2", fx.now.Add(-90*24*time.Hour), 1, 2)
-	fx.file("e1", e1, probeOf("eng:"))
-	fx.file("e2", e2, probeOf(lfEng, "eng:"))
-	fx.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(1,?,3600000,3600000,1,'2026-11-01T00:00:00.000000000Z')`, e1)
-	fx.pass()
-	if c, want := fx.takeCalls(), []string{"measure e2/1", "clean e2/1", "measure fresh/1", "clean fresh/1"}; !reflect.DeepEqual(c, want) {
-		t.Fatalf("while playing: %v, want %v", c, want)
-	}
-	if fx.gated["e2"] || fx.gated["fresh"] {
-		t.Fatalf("next episode / fresh download gated: %v", fx.gated)
-	}
-	busy = false
-	fx.pass()
-	if c := fx.takeCalls(); !reflect.DeepEqual(c, []string{"measure old/1", "clean old/1"}) {
-		t.Fatalf("quiet: %v", c)
-	}
-	if !fx.gated["old"] {
-		t.Fatal("the backlog file's read does not yield to playback")
 	}
 }
 

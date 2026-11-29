@@ -92,11 +92,13 @@ type pcmStream struct {
 	err    error // set before blocks closes
 }
 
-// startDecoder decodes srcs of path from startMs for durMs (0: to the
-// end), at the lowest priority, reading only a local file of a video
-// container. busy (nil: never) holds ffmpeg stopped while playback needs
-// the disk; it is killed once it has run longer than limit (0: none).
-func startDecoder(ctx context.Context, ffmpeg, path string, ext []ExternalTrack, srcs []source, startMs, durMs int64, busy func() bool, limit time.Duration) (*decoder, error) {
+// startDecoder decodes srcs of in from startMs for durMs (0: to the end),
+// at the lowest priority, reading only a local file of a video container.
+// in.Busy (nil: never) holds ffmpeg stopped while it says so; it is killed
+// once it has run longer than in.Limit (0: none). With in.OneThread it
+// uses one thread (media.SingleThread, which limits the last output; the
+// others are plain PCM).
+func startDecoder(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64) (*decoder, error) {
 	args := []string{"-hide_banner", "-nostats", "-nostdin", "-loglevel", "error",
 		"-protocol_whitelist", "file", "-format_whitelist", formatWhitelist}
 	window := func() {
@@ -108,10 +110,10 @@ func startDecoder(ctx context.Context, ffmpeg, path string, ext []ExternalTrack,
 		}
 	}
 	window()
-	args = append(args, "-i", "file:"+path)
+	args = append(args, "-i", "file:"+in.Path)
 	// an external track: shifted onto the file's timeline by its fit (the
 	// players' -itsoffset), read with the audio demuxers only
-	for _, e := range ext {
+	for _, e := range in.External {
 		if math.Abs(e.OffsetMs) >= 0.5 {
 			args = append(args, "-itsoffset", strconv.FormatFloat(math.Round(e.OffsetMs)/1000, 'f', -1, 64))
 		}
@@ -145,6 +147,9 @@ func startDecoder(ctx context.Context, ffmpeg, path string, ext []ExternalTrack,
 	cmd.Stderr = d.stderr
 	cmd.ExtraFiles = writers
 	media.LowPriority(cmd)
+	if in.OneThread {
+		media.SingleThread(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		closeAll()
 		return nil, err
@@ -158,7 +163,7 @@ func startDecoder(ctx context.Context, ffmpeg, path string, ext []ExternalTrack,
 		d.outs = append(d.outs, st)
 		go st.pump(readers[k], d.quit)
 	}
-	go d.yield(busy, limit)
+	go d.yield(in.Busy, in.Limit)
 	return d, nil
 }
 

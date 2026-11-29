@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -19,7 +20,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/extaudio"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/progress"
 	"github.com/antresol-app/antresol/internal/release"
@@ -38,12 +41,8 @@ const (
 	// read of a file (a 2-hour film takes minutes at the lowest priority).
 	jobLimit   = 3 * time.Hour
 	startDelay = 5 * time.Minute
-	// freshFor: a file added this recently is cleaned even while
-	// something plays (an episode played right after its download).
-	freshFor = 48 * time.Hour
-	// busyRetry: a pass that left backlog files for playback to end runs
-	// again this soon.
-	busyRetry = time.Minute
+	// rebid: a file that waits for its turn reads the queue again this often
+	rebid = 10 * time.Minute
 )
 
 // fileName: DataDir/audio/<file id>-<voice-over stream index>.mka (and its
@@ -63,19 +62,27 @@ func outName(fileID int64, idx int) string {
 // the tracks' fault, nothing counted.
 var errDiskFull = errors.New("voclean: disk full")
 
+// errUnprobed: an external voice-over the last queue read could not probe.
+var errUnprobed = errors.New("voclean: not probed")
+
+// prober reads an external voice-over's audio stream.
+type prober func(ctx context.Context, path string) (media.AudioStream, error)
+
 // Worker makes the cleaned voice-overs of the library in the background,
-// a file at a time (the queue looked at again after each, so a new
-// download goes ahead of the backlog): first the files of what a profile
-// is watching (its «Продолжить» entry, the episode after it), then the
-// newest. Every Russian voice-over (or a track named after a known
+// a file at a time, each in a turn of the queue (Queue; the list looked at
+// again after each, so a new download goes ahead of the old library): the
+// files of what plays first, then what was asked for (a title a profile is
+// watching, its «Продолжить» entry and the episode after it, or a voice-over
+// just found) and the new files, then the old library, the newest first.
+// Every Russian voice-over (or a track named after a known
 // studio) laid over the file's original (English first, else another
 // language; of its layout, or a stereo one over a 5.1 or 7.1 original) is cleaned,
 // the household's favourite studios first, all of a file's from one read.
-// The ffmpeg children run at the lowest CPU and I/O priority; files
-// added within 48 h and next episodes run even while something plays,
-// older ones wait until nothing does and yield the disk to playback (unless
-// Backfill, «Обработать всю медиатеку», is on: then they run like fresh ones). A
-// failure is retried after an hour, doubling to a week, and given up on
+// The ffmpeg children run at the lowest CPU and I/O priority and are held
+// stopped while the turn says so; only the playing title's go on while
+// someone watches, with one thread. With Backfill, «Обработать всю
+// медиатеку», on the old files count as asked for: they run whenever nobody
+// watches, not only in the queue's window. A failure is retried after an hour, doubling to a week, and given up on
 // after maxFails; a track that is not eligible is never measured again
 // while its file stays the same.
 type Worker struct {
@@ -88,11 +95,12 @@ type Worker struct {
 	// Disk: false while the disk is full or the media disk is away (nil:
 	// always fine); a pass then does nothing.
 	Disk func() bool
-	// Busy: playback needs the media disk (nil: never).
+	// Busy: someone watches (nil: never). Only a worker without a Queue asks.
 	Busy func() bool
-	// Backfill is «Обработать всю медиатеку»: the backlog runs like the
-	// fresh files, even while something plays (still at the lowest
-	// priority); nil or false: it waits until nothing plays.
+	// Queue gives each file its turn (nil: heavy.Free(Busy), no queue).
+	Queue heavy.Gate
+	// Backfill is «Обработать всю медиатеку»: the old files are asked for;
+	// nil or false: they are the old library.
 	Backfill func(ctx context.Context) bool
 	Log      *slog.Logger
 	Now      func() time.Time
@@ -106,11 +114,12 @@ type Worker struct {
 	// ProbeTrack overrides the probe of an external voice-over (tests).
 	ProbeTrack func(ctx context.Context, path string) (media.AudioStream, error)
 
-	once sync.Once
-	kick chan struct{}
-	// heldForPlayback: the last pass left backlog files until playback ends
-	heldForPlayback bool
-	queues          int // queue reads (tests)
+	once   sync.Once
+	kick   chan struct{}
+	queues int // queue reads (tests)
+	// unprobed: the external voice-overs the last queue read could not
+	// probe (Urgent, which probes nothing, leaves them out)
+	unprobed sync.Map
 	// due: the tracks the last queue read found due (Status)
 	due atomic.Int64
 	// dueKnown: due was read at least once
@@ -135,7 +144,12 @@ func (w *Worker) log() *slog.Logger {
 
 func (w *Worker) diskOK() bool { return w.Disk == nil || w.Disk() }
 
-func (w *Worker) busy() bool { return w.Busy != nil && w.Busy() }
+func (w *Worker) gate() heavy.Gate {
+	if w.Queue != nil {
+		return w.Queue
+	}
+	return heavy.Free(w.Busy)
+}
 
 func (w *Worker) dir() string { return filepath.Join(w.DataDir, "audio") }
 
@@ -153,7 +167,7 @@ func (w *Worker) Kick() {
 
 // Run passes over the library until ctx is done: StartDelay after the
 // start (a Kick before then waits for it too), after each Kick and every
-// Idle (a minute while backlog files wait for playback to end).
+// Idle.
 func (w *Worker) Run(ctx context.Context) {
 	w.init()
 	idle := w.Idle
@@ -188,9 +202,6 @@ func (w *Worker) Run(ctx context.Context) {
 			w.log().Warn("voclean: pass", "err", err)
 		}
 		wait = idle
-		if w.heldForPlayback {
-			wait = busyRetry
-		}
 	}
 }
 
@@ -211,21 +222,43 @@ type job struct {
 	path           string
 	size, mtime    int64
 	durationMs     int64
-	// fresh: added within freshFor, or about to be watched: runs even
-	// while something plays
-	fresh  bool
-	tracks []track
-	order  int // the queue's order before the watched ones go first
+	// added is when the file came into the library; asked when its
+	// voice-overs were asked for: its title watched or its voice-over found
+	// in the last two days, or «Обработать всю медиатеку» (zero: nobody)
+	added, asked time.Time
+	tracks       []track
+	order        int // the queue's order as the rows came
+}
+
+// job is what the file's cleaning asks the queue.
+func (j job) job() heavy.Job {
+	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked}
+}
+
+// key names the work, so a pass does it once: the file and its tracks due, in
+// whatever order (Urgent does not ask for the favourite studios). A file with
+// other work since (a voice-over found, a new download) is tried again.
+func (j job) key() string {
+	tracks := make([]int, len(j.tracks))
+	for i, t := range j.tracks {
+		tracks[i] = t.Vo.Index
+	}
+	slices.Sort(tracks)
+	return fmt.Sprint(j.fileID, j.size, j.mtime, tracks)
 }
 
 // Pass removes what is stale (files gone, replaced or missing for a week)
-// and cleans every track due, a file at a time, looking at the queue again
-// after each file. Backlog files are left while something plays
-// (heldForPlayback: Run comes back in a minute).
+// and cleans every track due, a file at a time and in its turn of the queue,
+// looking at the queue again after each file and when the work changed
+// during a wait (a Kick, every rebid).
 func (w *Worker) Pass(ctx context.Context) error {
 	w.init()
-	w.heldForPlayback = false
-	if w.DB == nil || !w.diskOK() {
+	if w.DB == nil {
+		return nil
+	}
+	q := w.gate()
+	defer q.Pass(heavy.Voclean)()
+	if !w.diskOK() {
 		return nil
 	}
 	if err := os.MkdirAll(w.dir(), 0o755); err != nil {
@@ -241,7 +274,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 		WHERE state='done' AND json_extract(measure_json, '$.frontGain') IS NULL`); err != nil {
 		return err
 	}
-	tried := map[int64]bool{}
+	tried := map[string]bool{}
 	done := 0
 	defer func() {
 		if done > 0 {
@@ -249,9 +282,9 @@ func (w *Worker) Pass(ctx context.Context) error {
 		}
 	}()
 	// the queue is walked from pos; files not on disk move pos on without
-	// reading it again (only a file run can change it)
+	// reading it again
 	var jobs []job
-	pos, held, stale := 0, false, true
+	pos, stale := 0, true
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -261,33 +294,63 @@ func (w *Worker) Pass(ctx context.Context) error {
 		}
 		if stale {
 			var err error
-			if jobs, err = w.queue(ctx); err != nil {
+			if jobs, err = w.queue(ctx, q); err != nil {
 				return err
 			}
-			pos, held, stale = 0, false, false
+			pos, stale = 0, false
 		}
 		var next *job
 		for ; pos < len(jobs) && next == nil; pos++ {
-			j := &jobs[pos]
-			switch {
-			case tried[j.fileID]:
-			case !j.fresh && w.busy():
-				held = true
-			default:
-				next = j
+			if !tried[jobs[pos].key()] {
+				next = &jobs[pos]
 			}
 		}
 		if next == nil {
-			w.heldForPlayback = held
 			return nil
 		}
-		tried[next.fileID] = true
 		if _, err := os.Stat(next.path); err != nil {
+			tried[next.key()] = true
 			continue // not on disk (an unmounted drive): left for later
 		}
+		bid := next.job()
+		bid.Changed = heavy.Changed(w.kick, rebid)
+		// a copy: Urgent is asked from the decoder's goroutine too
+		bid.Urgent = w.urgent(q, next.fileID, maps.Clone(tried))
+		turn, err := q.Acquire(ctx, bid)
+		if errors.Is(err, heavy.ErrAgain) {
+			// a wait may last days: what went stale meanwhile goes too
+			if err := w.collect(ctx); err != nil {
+				return err
+			}
+			stale = true
+			continue
+		}
+		if err != nil {
+			return err
+		}
 		stale = true
-		n, err := w.runFile(ctx, *next)
+		// the wait may have lasted all night: the disk and the file are
+		// looked at again
+		if _, gone := os.Stat(next.path); gone != nil || !w.diskOK() {
+			turn.Release()
+			continue
+		}
+		n, err := w.runFile(turn, *next)
+		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
+		turn.Release()
 		done += n
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && setAside {
+			// no failure: what it half made goes, and the file is a
+			// candidate again
+			if err := w.collect(ctx); err != nil {
+				return err
+			}
+			continue
+		}
+		tried[next.key()] = true
 		if errors.Is(err, errDiskFull) {
 			return nil
 		}
@@ -297,9 +360,46 @@ func (w *Worker) Pass(ctx context.Context) error {
 	}
 }
 
-// runFile measures and cleans a file's tracks due, from one read each:
-// the number of cleaned tracks made.
-func (w *Worker) runFile(ctx context.Context, j job) (int, error) {
+// urgent is the job's Urgent while the file current is cleaned: a file of a
+// title that plays waits for the worker, one the pass would bid next (a
+// track due, on disk, not tried). It is asked while the read is held, from
+// the decoder's goroutine too: it reads the database and the disk, starts no
+// process and writes nothing of the Worker's.
+func (w *Worker) urgent(q heavy.Gate, current int64, tried map[string]bool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		playing := q.Playing()
+		if len(playing) == 0 || !w.diskOK() {
+			return false
+		}
+		// a voice-over's streams do not decide whether it is cleaned: only
+		// that it can be probed
+		probed := func(_ context.Context, path string) (media.AudioStream, error) {
+			if _, bad := w.unprobed.Load(path); bad {
+				return media.AudioStream{}, errUnprobed
+			}
+			return media.AudioStream{}, nil
+		}
+		jobs, err := w.jobs(ctx, playing, nil, probed)
+		if err != nil {
+			return false
+		}
+		return slices.ContainsFunc(jobs, func(j job) bool {
+			if j.fileID == current || tried[j.key()] {
+				return false
+			}
+			_, err := os.Stat(j.path)
+			return err == nil
+		})
+	}
+}
+
+// runFile measures and cleans a file's tracks due, from one read each, in
+// its turn: the number of cleaned tracks made.
+func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
+	ctx := turn.Context()
+	if err := turn.Wait(ctx); err != nil {
+		return 0, err
+	}
 	// the external voice-overs are the read's further inputs
 	var ext []ExternalTrack
 	inputs := map[string]int{}
@@ -325,14 +425,12 @@ func (w *Worker) runFile(ctx context.Context, j job) (int, error) {
 			return 0, err
 		}
 	}
-	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext}
-	if !j.fresh {
-		in.Busy = w.Busy // the backlog yields the disk to playback
-	}
+	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext, Busy: turn.Hold}
 	pairs := make([]Pair, len(j.tracks))
 	for i, t := range j.tracks {
 		pairs[i] = t.Pair
 	}
+	in.OneThread = turn.Class() == heavy.Viewer
 	ms, err := w.eligible(ctx, in, pairs)
 	if err == nil && len(ms) != len(pairs) {
 		err = fmt.Errorf("voclean: %d measures for %d tracks", len(ms), len(pairs))
@@ -364,6 +462,7 @@ func (w *Worker) runFile(ctx context.Context, j job) (int, error) {
 		return 0, nil
 	}
 	start := time.Now()
+	in.OneThread = turn.Class() == heavy.Viewer
 	errs := w.clean(ctx, in, jobs)
 	if n := len(errs); n != len(jobs) {
 		errs = make([]error, len(jobs))
@@ -592,8 +691,9 @@ func (w *Worker) collect(ctx context.Context) error {
 	return nil
 }
 
-// queue lists the files with tracks due, in the order they are cleaned.
-func (w *Worker) queue(ctx context.Context) ([]job, error) {
+// queue lists the files with tracks due, in the order they are cleaned: the
+// queue's (q), and between equals what is being watched, then the newest.
+func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 	w.queues++
 	var studios []string
 	if w.Studios != nil {
@@ -603,12 +703,75 @@ func (w *Worker) queue(ctx context.Context) ([]job, error) {
 		}
 		studios = s
 	}
+	jobs, err := w.jobs(ctx, nil, studios, func(ctx context.Context, path string) (media.AudioStream, error) {
+		a, err := w.probeTrack(ctx, path)
+		if err != nil {
+			w.unprobed.Store(path, true)
+			w.log().Warn("voclean: probe external voice-over", "track", path, "err", err)
+		} else {
+			w.unprobed.Delete(path)
+		}
+		return a, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	watched, err := w.watching(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := w.now()
+	backfill := w.Backfill != nil && w.Backfill(ctx)
+	dueTracks := 0
+	for i := range jobs {
+		j := &jobs[i]
+		// asked is the later of the two requests, each while it is recent
+		if at := heavy.Recent(watched[j.itemID].at, now); at.After(j.asked) {
+			j.asked = at
+		}
+		if backfill && j.asked.IsZero() {
+			// asked for with the whole library: dated as the file, it keeps
+			// its place by age among the new work
+			j.asked = j.added
+			if j.asked.IsZero() {
+				j.asked = time.Unix(0, 0)
+			}
+		}
+		dueTracks += len(j.tracks)
+	}
+	w.due.Store(int64(dueTracks))
+	w.dueKnown.Store(true)
+	rank := func(item int64) int {
+		if r, ok := watched[item]; ok {
+			return r.rank
+		}
+		return len(watched)
+	}
+	sort.SliceStable(jobs, func(a, b int) bool { return rank(jobs[a].itemID) < rank(jobs[b].itemID) })
+	sort.SliceStable(jobs, func(a, b int) bool { return heavy.Before(q, jobs[a].job(), jobs[b].job()) })
+	return jobs, nil
+}
+
+// jobs lists the files with tracks due, the newest first, of the files of
+// items only when any are given; a job is asked for when one of its external
+// voice-overs was fitted recently. probe reads an external voice-over's
+// stream. It changes nothing of the Worker's.
+func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, probe prober) ([]job, error) {
+	only, args := "", []any{}
+	if len(items) > 0 {
+		only = ` AND f.item_id IN ` + db.In(len(items))
+		args = db.Args(items)
+	}
 	type rowState struct {
 		state string
 		retry sql.NullString
 	}
 	states := map[[2]int64]rowState{}
-	srows, err := w.DB.QueryContext(ctx, `SELECT file_id, vo_index, state, retry_at FROM cleaned_audio`)
+	q := `SELECT file_id, vo_index, state, retry_at FROM cleaned_audio`
+	if only != "" {
+		q += ` WHERE file_id IN (SELECT f.id FROM files f WHERE 1=1` + only + `)`
+	}
+	srows, err := w.DB.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -637,20 +800,20 @@ func (w *Worker) queue(ctx context.Context) ([]job, error) {
 		return false // done, not eligible
 	}
 
-	rows, err := w.DB.QueryContext(ctx, `SELECT f.id, f.item_id, f.path, f.size, f.mtime, COALESCE(f.duration_ms,0), f.probe_json, i.added_at
+	// the external voice-overs fitted to their videos (stage B)
+	fits, err := vofit.Fitted(ctx, w.DB, items...)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := w.DB.QueryContext(ctx, `SELECT f.id, f.item_id, f.path, f.size, f.mtime, COALESCE(f.duration_ms,0), f.probe_json, COALESCE(f.added_at, i.added_at, '')
 		FROM files f JOIN items i ON i.id=f.item_id
 		WHERE i.kind IN ('movie','episode') AND f.probe_json IS NOT NULL AND f.probe_json<>''
-		  AND f.missing_since IS NULL AND i.missing_since IS NULL
-		ORDER BY i.added_at DESC, f.id`)
+		  AND f.missing_since IS NULL AND i.missing_since IS NULL`+only+`
+		ORDER BY i.added_at DESC, f.id`, args...)
 	if err != nil {
 		return nil, err
 	}
-	// the external voice-overs fitted to their videos (stage B)
-	fits, err := vofit.Fitted(ctx, w.DB)
-	if err != nil {
-		rows.Close()
-		return nil, err
-	}
+	defer rows.Close()
 	type fileProbe struct {
 		j job
 		p media.ProbeResult
@@ -660,16 +823,13 @@ func (w *Worker) queue(ctx context.Context) ([]job, error) {
 	for rows.Next() {
 		var j job
 		j.order = len(jobs) + len(withExt)
-		var probe, added string
-		if err := rows.Scan(&j.fileID, &j.itemID, &j.path, &j.size, &j.mtime, &j.durationMs, &probe, &added); err != nil {
-			rows.Close()
+		var probeJSON, added string
+		if err := rows.Scan(&j.fileID, &j.itemID, &j.path, &j.size, &j.mtime, &j.durationMs, &probeJSON, &added); err != nil {
 			return nil, err
 		}
-		if at, err := time.Parse(time.RFC3339, added); err == nil && w.now().Sub(at) < freshFor {
-			j.fresh = true
-		}
+		j.added, _ = time.Parse(time.RFC3339, added) // none: old
 		var p media.ProbeResult
-		if json.Unmarshal([]byte(probe), &p) != nil || p.Video == nil {
+		if json.Unmarshal([]byte(probeJSON), &p) != nil || p.Video == nil {
 			continue
 		}
 		if j.durationMs <= 0 {
@@ -694,10 +854,14 @@ func (w *Worker) queue(ctx context.Context) ([]job, error) {
 	}
 	for _, fp := range withExt {
 		j := fp.j
-		audio, ext := w.externalStreams(ctx, j, fp.p.Audio, fits[j.fileID], due)
+		audio, ext := w.externalStreams(ctx, j, fp.p.Audio, fits[j.fileID], due, probe)
 		for _, t := range voiceOvers(audio, studios) {
 			if t.Vo.Index < 0 {
-				t.extPath, t.extOffset = ext[t.Vo.Index].Path, ext[t.Vo.Index].OffsetMs
+				fit := ext[t.Vo.Index]
+				t.extPath, t.extOffset = fit.Path, fit.OffsetMs
+				if at := heavy.Recent(fit.UpdatedAt, w.now()); at.After(j.asked) {
+					j.asked = at
+				}
 			} else if !due(j.fileID, t.Vo.Index) {
 				continue
 			}
@@ -709,33 +873,19 @@ func (w *Worker) queue(ctx context.Context) ([]job, error) {
 	}
 	// the newest first, as the rows came
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].order < jobs[b].order })
-	first, err := w.watching(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rank := func(item int64) int {
-		if r, ok := first[item]; ok {
-			return r
-		}
-		return len(first)
-	}
-	backfill := w.Backfill != nil && w.Backfill(ctx)
-	dueTracks := 0
-	for i := range jobs {
-		if _, ok := first[jobs[i].itemID]; ok || backfill {
-			jobs[i].fresh = true // about to be watched, or the whole library asked for
-		}
-		dueTracks += len(jobs[i].tracks)
-	}
-	w.due.Store(int64(dueTracks))
-	w.dueKnown.Store(true)
-	sort.SliceStable(jobs, func(a, b int) bool { return rank(jobs[a].itemID) < rank(jobs[b].itemID) })
 	return jobs, nil
 }
 
-// watching ranks the items to clean first: every profile's «Продолжить»
-// entries (latest first), each followed by the episode after it.
-func (w *Worker) watching(ctx context.Context) (map[int64]int, error) {
+// watch is an item someone is about to watch: its place in the order, and
+// when they watched.
+type watch struct {
+	rank int
+	at   time.Time
+}
+
+// watching are the items being watched: every profile's «Продолжить» entries
+// (latest first), each followed by the episode after it.
+func (w *Worker) watching(ctx context.Context) (map[int64]watch, error) {
 	urows, err := w.DB.QueryContext(ctx, `SELECT id FROM users ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -763,50 +913,26 @@ func (w *Worker) watching(ctx context.Context) (map[int64]int, error) {
 		entries = append(entries, e...)
 	}
 	sort.SliceStable(entries, func(a, b int) bool { return entries[a].UpdatedAt.After(entries[b].UpdatedAt) })
-	out := map[int64]int{}
-	add := func(id int64) {
+	out := map[int64]watch{}
+	add := func(id int64, at time.Time) {
 		if _, ok := out[id]; !ok {
-			out[id] = len(out)
+			out[id] = watch{len(out), at}
 		}
 	}
 	for _, e := range entries {
-		add(e.ItemID)
+		add(e.ItemID, e.UpdatedAt)
 		if e.SeriesID == 0 {
 			continue
 		}
-		next, ok, err := w.nextEpisode(ctx, e.ItemID)
+		next, ok, err := store.EpisodeAfter(ctx, e.ItemID)
 		if err != nil {
 			return nil, err
 		}
 		if ok {
-			add(next)
+			add(next, e.UpdatedAt)
 		}
 	}
 	return out, nil
-}
-
-// nextEpisode: the episode after id in its series (season and episode
-// order, specials last).
-func (w *Worker) nextEpisode(ctx context.Context, id int64) (int64, bool, error) {
-	var series sql.NullInt64
-	var season, ep int64
-	err := w.DB.QueryRowContext(ctx, `SELECT s.parent_id, COALESCE(e.season_no,0), COALESCE(e.episode_no,0)
-		FROM items e JOIN items s ON s.id=e.parent_id WHERE e.id=? AND e.kind='episode'`, id).Scan(&series, &season, &ep)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !series.Valid) {
-		return 0, false, nil
-	}
-	if err != nil {
-		return 0, false, err
-	}
-	var next int64
-	err = w.DB.QueryRowContext(ctx, `SELECT e.id FROM items e JOIN items s ON s.id=e.parent_id
-		WHERE s.parent_id=? AND e.kind='episode' AND e.missing_since IS NULL AND COALESCE(e.season_no,0)>0
-		  AND (COALESCE(e.season_no,0) > ? OR (COALESCE(e.season_no,0)=? AND COALESCE(e.episode_no,0) > ?))
-		ORDER BY e.season_no, e.episode_no, e.id LIMIT 1`, series.Int64, season, season, ep).Scan(&next)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, nil
-	}
-	return next, err == nil, err
 }
 
 // externalStreams adds to a file's streams its fitted external
@@ -815,8 +941,8 @@ func (w *Worker) nextEpisode(ctx context.Context, id int64) (int64, bool, error)
 // subtraction): each as a stream of index ExternalIndex of its path, with
 // the language and studio its name gives (extaudio) and its probe's
 // codec and layout; only Russian ones or untagged ones named after a studio. ext
-// maps those indexes to their fits.
-func (w *Worker) externalStreams(ctx context.Context, j job, audio []media.AudioStream, fits []vofit.Stored, due func(int64, int) bool) ([]media.AudioStream, map[int]vofit.Stored) {
+// maps those indexes to their fits. One probe cannot read is left out.
+func (w *Worker) externalStreams(ctx context.Context, j job, audio []media.AudioStream, fits []vofit.Stored, due func(int64, int) bool, probe prober) ([]media.AudioStream, map[int]vofit.Stored) {
 	out := slices.Clone(audio)
 	ext := map[int]vofit.Stored{}
 	var found []extaudio.Track
@@ -843,9 +969,8 @@ func (w *Worker) externalStreams(ctx context.Context, j job, audio []media.Audio
 		if !langIs(t.Lang, "ru", "rus") && !(langIs(t.Lang, "", "und") && t.Studio != "") {
 			continue
 		}
-		a, err := w.probeTrack(ctx, f.Path)
+		a, err := probe(ctx, f.Path)
 		if err != nil {
-			w.log().Warn("voclean: probe external voice-over", "track", f.Path, "err", err)
 			continue
 		}
 		a.Index, a.Lang, a.Title, a.Default = idx, t.Lang, t.Title, false

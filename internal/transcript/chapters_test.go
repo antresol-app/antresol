@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -13,11 +14,21 @@ type fakeLLM struct {
 	answers []string
 	reply   func(user string) string
 	err     error
+	mu      sync.Mutex // guards asked, for a pass that runs beside the test
 	asked   []string
 	system  []string
 }
 
+// count is how often the model has been asked.
+func (f *fakeLLM) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.asked)
+}
+
 func (f *fakeLLM) AskSchema(_ context.Context, system, user string, schema map[string]any) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.asked, f.system = append(f.asked, user), append(f.system, system)
 	if schema["type"] != "object" || schema["additionalProperties"] != false {
 		return "", errors.New("a schema every provider accepts is needed")

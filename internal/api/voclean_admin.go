@@ -26,7 +26,8 @@ type VocleanAdmin interface {
 }
 
 // LoadVocleanBackfill is «Обработать всю медиатеку» (voclean.Worker.Backfill):
-// off when unset or unreadable.
+// on, the old files are cleaned whenever nobody watches; off, when unset or
+// unreadable, only in the window of the heavy tasks.
 func LoadVocleanBackfill(ctx context.Context, conn *sql.DB) bool {
 	v, _, err := db.GetSetting(ctx, conn, vocleanBackfillKey)
 	if err != nil && ctx.Err() == nil {

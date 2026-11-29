@@ -22,8 +22,10 @@ const (
 // cutPiece reads durMs of a file from startMs as a 16 kHz mono MP3 of
 // 32 kb/s (ten minutes are 2.4 MB, far under every service's upload
 // limit; every service takes MP3). ffmpeg runs at the lowest CPU and I/O
-// priority and is held stopped while busy says playback needs the disk.
-func cutPiece(ctx context.Context, ffmpeg, path string, startMs, durMs int64, busy func() bool) ([]byte, error) {
+// priority, through run (nil: at once), which holds it while someone
+// watches and bounds it (cutLimit). The output is the command's last
+// argument (media.SingleThread).
+func cutPiece(ctx context.Context, ffmpeg, path string, startMs, durMs int64, run media.Runner) ([]byte, error) {
 	secs := func(ms int64) string { return strconv.FormatFloat(float64(ms)/1000, 'f', 3, 64) }
 	cmd := exec.CommandContext(ctx, ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "error",
 		"-ss", secs(startMs), "-t", secs(durMs), "-i", "file:"+path,
@@ -33,10 +35,10 @@ func cutPiece(ctx context.Context, ffmpeg, path string, startMs, durMs int64, bu
 	var out, errs bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errs
 	media.LowPriority(cmd)
-	if busy == nil {
-		busy = func() bool { return false }
+	if run == nil {
+		run = (*exec.Cmd).Run
 	}
-	if err := media.RunYieldingLimit(cmd, busy, yieldEvery, cutLimit); err != nil {
+	if err := run(cmd); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}

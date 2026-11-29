@@ -136,7 +136,7 @@ func (r *rig) pass(w *Worker) {
 
 // book adds an audiobook of files with the given durations; its chapter
 // titles are the files' names unless titles are given. Later books are
-// newer.
+// newer; all are old.
 func (r *rig) book(name string, titles []string, durations ...int64) (int64, []int64) {
 	r.t.Helper()
 	ctx := context.Background()
@@ -163,7 +163,9 @@ func (r *rig) book(name string, titles []string, durations ...int64) (int64, []i
 		r.t.Fatal(err)
 	}
 	r.added++
-	r.exec(`UPDATE items SET added_at=? WHERE id=?`, time.Date(2026, 1, r.added, 0, 0, 0, 0, time.UTC).Format(time.RFC3339), id)
+	at := time.Date(2026, 1, r.added, 0, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	r.exec(`UPDATE items SET added_at=? WHERE id=?`, at, id)
+	r.exec(`UPDATE files SET added_at=? WHERE item_id=?`, at, id)
 	var ids []int64
 	for i, f := range files {
 		var fid int64
@@ -403,41 +405,22 @@ func TestWorkerWithoutSegmentTimes(t *testing.T) {
 	}
 }
 
-// While something plays nothing is read; a play that starts mid-book stops
-// the pass after the piece under way.
-func TestWorkerStepsAsideForPlayback(t *testing.T) {
-	r := newRig(t)
-	id, _ := r.book("a", nil, 25*minute)
-	playing := true
-	r.busy = func() bool { return playing }
-	w := r.worker()
-	r.pass(w)
-	wantAsked(t, r.stt.take())
-	if d := w.wait(); d != busyRetry {
-		t.Errorf("next pass in %v", d)
-	}
-	playing = false
-	r.stt.set(func(string) (int, string, []string) { playing = true; return 0, "", nil })
-	r.pass(w)
-	wantAsked(t, r.stt.take(), "a1@0+600")
-	playing = false
-	r.stt.set(nil)
-	r.pass(w)
-	wantAsked(t, r.stt.take(), "a1@600+600", "a1@1200+300")
-	if s, _ := r.stored(id); s.State != StateReady {
-		t.Fatalf("%+v", s)
-	}
-}
-
-// The book someone is listening to goes first.
+// The book someone listened to in the last two days goes first.
 func TestWorkerListenedBookFirst(t *testing.T) {
 	r := newRig(t)
 	old, _ := r.book("old", nil, minute)
 	r.book("new", nil, minute)
 	r.exec(`INSERT INTO users(id, name, avatar) VALUES (7, 'u', 'a')`)
-	r.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES (7, ?, 5, 10, 0, '2026-04-01T00:00:00Z')`, old)
+	r.listened(old, r.now.Add(-time.Hour))
 	r.pass(r.worker())
 	wantAsked(t, r.stt.take(), "old1@0+60", "new1@0+60")
+}
+
+// listened records that user 7 listened to a book up to somewhere at a time.
+func (r *rig) listened(item int64, at time.Time) {
+	r.exec(`INSERT OR IGNORE INTO users(id, name, avatar) VALUES (7, 'u', 'a')`)
+	r.exec(`INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES (7, ?, 5, 10, 0, ?)`,
+		item, at.UTC().Format("2006-01-02T15:04:05.000000000Z"))
 }
 
 // A book with a file whose length is unknown waits for the probe.
@@ -692,7 +675,7 @@ func TestAskServicesFallsBack(t *testing.T) {
 	a := Audio{Data: []byte("x"), Name: "p.mp3", MIME: "audio/mp3", DurationMs: 1000}
 	down, bad401, fine := serve("down", 503, `{"error":{"message":"overloaded"}}`), serve("bad401", 401, `{"error":{"message":"bad key"}}`), serve("fine", 200, ok)
 
-	res, cfg, err := w.askServices(context.Background(), sp(down, bad401, fine), a)
+	res, cfg, err := w.askServices(context.Background(), sp(down, bad401, fine), a, nil)
 	if err != nil || cfg.Model != "fine" || len(res.Segments) != 1 || strings.Join(asked, ",") != "down,bad401,fine" {
 		t.Fatalf("%v %+v %v %v", err, cfg, res, asked)
 	}
@@ -700,30 +683,30 @@ func TestAskServicesFallsBack(t *testing.T) {
 		t.Fatalf("reported %v", reported)
 	}
 	// the head that answers is the only one asked
-	if _, cfg, err = w.askServices(context.Background(), sp(fine, down), a); err != nil || cfg.Model != "fine" || strings.Join(asked, ",") != "fine" {
+	if _, cfg, err = w.askServices(context.Background(), sp(fine, down), a, nil); err != nil || cfg.Model != "fine" || strings.Join(asked, ",") != "fine" {
 		t.Fatalf("%v %+v %v", err, cfg, asked)
 	}
 	// a service in its cool-down is not asked
 	skipped["down"] = true
-	if _, _, err = w.askServices(context.Background(), sp(down, fine), a); err != nil || strings.Join(asked, ",") != "fine" || len(reported) != 1 {
+	if _, _, err = w.askServices(context.Background(), sp(down, fine), a, nil); err != nil || strings.Join(asked, ",") != "fine" || len(reported) != 1 {
 		t.Fatalf("%v %v %v", err, asked, reported)
 	}
 	// every one failing: the last one's words; all sitting out: a provider's trouble, nobody asked
 	skipped["down"] = false
-	_, _, err = w.askServices(context.Background(), sp(down, bad401), a)
+	_, _, err = w.askServices(context.Background(), sp(down, bad401), a, nil)
 	var e *Error
 	if !errors.As(err, &e) || e.Status != 401 || strings.Join(asked, ",") != "down,bad401" {
 		t.Fatalf("%v %v", err, asked)
 	}
 	skipped["down"], skipped["bad401"] = true, true
-	_, _, err = w.askServices(context.Background(), sp(down, bad401), a)
+	_, _, err = w.askServices(context.Background(), sp(down, bad401), a, nil)
 	if !errors.As(err, &e) || e.Kind != KindProvider || len(asked) != 0 {
 		t.Fatalf("%v %v", err, asked)
 	}
 	// the audio's fault (a refused piece) ends it: another service would say the same
 	skipped["down"], skipped["bad401"] = false, false
 	refused := serve("refused", 413, `{"error":{"message":"file too large"}}`)
-	_, _, err = w.askServices(context.Background(), sp(refused, fine), a)
+	_, _, err = w.askServices(context.Background(), sp(refused, fine), a, nil)
 	if !errors.As(err, &e) || e.Kind != KindInput || strings.Join(asked, ",") != "refused" || len(reported) != 0 {
 		t.Fatalf("%v %v %v", err, asked, reported)
 	}

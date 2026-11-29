@@ -57,7 +57,8 @@ type Job struct {
 // the others; a failed read (ErrBadlyInterleaved among others) fails them
 // all. The cleaned tracks start where the file's timeline does
 // (StartOffsetMs). The ffmpeg children run at the lowest CPU and I/O
-// priority; in.Busy holds the read while playback needs the disk.
+// priority, each with one thread when in.OneThread says so; in.Busy holds
+// the read while someone watches.
 func Clean(ctx context.Context, ffmpeg string, in Input, jobs []Job) []error {
 	return clean(ctx, ffmpeg, in, jobs, encodeCodec)
 }
@@ -122,7 +123,7 @@ func clean(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(
 			title = "Очищено"
 		}
 		var err error
-		if c.enc, err = startEncoder(ctx, ffmpeg, c.ch, codec(c.ch), j.Vo.Lang, title, c.tmp); err != nil {
+		if c.enc, err = startEncoder(ctx, ffmpeg, c.ch, codec(c.ch), j.Vo.Lang, title, c.tmp, in.OneThread); err != nil {
 			c.fail(err)
 		}
 		cjs, at = append(cjs, c), append(at, i)
@@ -157,7 +158,7 @@ func clean(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(
 	for k, c := range cjs {
 		c.vk, c.ok = pos[k][0], pos[k][1]
 	}
-	dec, err := startDecoder(ctx, ffmpeg, in.Path, in.External, srcs, 0, 0, in.Busy, in.Limit)
+	dec, err := startDecoder(ctx, ffmpeg, in, srcs, 0, 0)
 	if err != nil {
 		failAll(err)
 		return errs
@@ -357,7 +358,7 @@ type encoder struct {
 	waited bool
 }
 
-func startEncoder(ctx context.Context, ffmpeg string, ch int, codec []string, lang, title, out string) (*encoder, error) {
+func startEncoder(ctx context.Context, ffmpeg string, ch int, codec []string, lang, title, out string, oneThread bool) (*encoder, error) {
 	layout := "5.1(side)"
 	switch ch {
 	case 8:
@@ -376,6 +377,9 @@ func startEncoder(ctx context.Context, ffmpeg string, ch int, codec []string, la
 	e := &encoder{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}}
 	cmd.Stderr = e.stderr
 	media.LowPriority(cmd)
+	if oneThread {
+		media.SingleThread(cmd) // the output is the last argument
+	}
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

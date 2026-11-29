@@ -87,9 +87,12 @@ func ExternalIndex(path string) int {
 type Input struct {
 	Path       string
 	DurationMs int64
-	// Busy (nil: never): ffmpeg is held stopped while it says playback
-	// needs the disk.
+	// Busy (nil: never): ffmpeg is held stopped while it says someone
+	// watches.
 	Busy func() bool
+	// OneThread: every ffmpeg uses one thread: the work runs beside a
+	// viewer.
+	OneThread bool
 	// Limit: ffmpeg is killed once it has run (not been held) this long;
 	// 0: no limit.
 	Limit time.Duration
@@ -433,7 +436,7 @@ func measureWindow(ctx context.Context, ffmpeg string, in Input, pairs []Pair, a
 // sum of each one's first front channels (FL FR, or FL FR FC: one 60 s
 // mono buffer per stream: bounded).
 func downmixes(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64, front int) ([][]float32, error) {
-	d, err := startDecoder(ctx, ffmpeg, in.Path, in.External, srcs, startMs, durMs, in.Busy, in.Limit)
+	d, err := startDecoder(ctx, ffmpeg, in, srcs, startMs, durMs)
 	if err != nil {
 		return nil, err
 	}
@@ -597,7 +600,7 @@ func downmixLR(f []float32) (l, r float64) {
 // dialogue sums of the centres.
 func residuals(ctx context.Context, ffmpeg string, in Input, pairs []Pair, act, lags []int, startMs, durMs int64) ([][3]float64, []float64, []dialogue, error) {
 	srcs, pos := streamsOf(pairs, act)
-	d, err := startDecoder(ctx, ffmpeg, in.Path, in.External, srcs, startMs, durMs, in.Busy, in.Limit)
+	d, err := startDecoder(ctx, ffmpeg, in, srcs, startMs, durMs)
 	if err != nil {
 		return nil, nil, nil, err
 	}
