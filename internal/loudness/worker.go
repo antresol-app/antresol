@@ -213,16 +213,17 @@ func (w *Worker) candidates(ctx context.Context) ([]candidate, error) {
 	return out, rows.Err()
 }
 
-// due reads the tags still to be read, works out the gain of every album
-// whose tracks are all known, and lists the tracks to measure in the queue's
-// order (q).
-func (w *Worker) due(ctx context.Context, q heavy.Gate) ([]candidate, error) {
+// refresh reads the tags still to be read and works out the gain of every
+// album whose tracks are all known.
+func (w *Worker) refresh(ctx context.Context) error {
 	if err := w.rereadTags(ctx); err != nil {
-		return nil, err
+		return err
 	}
-	if err := w.RefreshAlbums(ctx, 0); err != nil {
-		return nil, err
-	}
+	return w.RefreshAlbums(ctx, 0)
+}
+
+// due lists the tracks to measure in the queue's order (q).
+func (w *Worker) due(ctx context.Context, q heavy.Gate) ([]candidate, error) {
 	list, err := w.candidates(ctx)
 	if err != nil {
 		return nil, err
@@ -234,7 +235,8 @@ func (w *Worker) due(ctx context.Context, q heavy.Gate) ([]candidate, error) {
 // Pass works out the gain of every album whose tracks are all known, then
 // measures every track still without a loudness, each in its turn of the
 // queue, its album's gain again after each. A scan meanwhile (Kick), and
-// every rebid, start the list over: what is new goes in its place.
+// every rebid, start the list over: what is new goes in its place. After a
+// Kick the tags and the albums are looked at again too.
 func (w *Worker) Pass(ctx context.Context) error {
 	w.init()
 	if w.DB == nil {
@@ -242,7 +244,21 @@ func (w *Worker) Pass(ctx context.Context) error {
 	}
 	q := w.queue()
 	defer q.Pass(heavy.Loudness)()
-	changed := heavy.Changed(w.kick, rebid)
+	// kicked: a Kick came since the tags and the albums were looked at
+	kicked := false
+	timed := heavy.Changed(nil, rebid)
+	changed := func() bool {
+		select {
+		case <-w.kick:
+			kicked = true
+			return true
+		default:
+			return timed()
+		}
+	}
+	if err := w.refresh(ctx); err != nil {
+		return err
+	}
 	list, err := w.due(ctx, q)
 	if err != nil {
 		return err
@@ -257,6 +273,12 @@ func (w *Worker) Pass(ctx context.Context) error {
 			return err
 		}
 		if again {
+			if kicked {
+				kicked = false
+				if err := w.refresh(ctx); err != nil {
+					return err
+				}
+			}
 			if list, err = w.due(ctx, q); err != nil {
 				return err
 			}

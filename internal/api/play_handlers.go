@@ -167,10 +167,16 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 		out["burnedSubtitle"] = burned
 	}
 	out["segments"] = h.segmentsOf(r.Context(), f, it, p.DurationMs)
-	// its scrub previews next, if not made yet
-	if h.Trickplay != nil && (it.Kind == library.KindMovie || it.Kind == library.KindEpisode) {
-		if _, ok := h.Trickplay.Index(f.Path, f.Size, f.Mtime); !ok {
-			h.Trickplay.Want(f.ID)
+	if it.Kind == library.KindMovie || it.Kind == library.KindEpisode {
+		// it plays now: the heavy tasks' work for it goes first
+		if h.Playing != nil {
+			h.Playing.Touch(it.ID)
+		}
+		// its scrub previews next, if not made yet
+		if h.Trickplay != nil {
+			if _, ok := h.Trickplay.Index(f.Path, f.Size, f.Mtime); !ok {
+				h.Trickplay.Want(f.ID)
+			}
 		}
 	}
 	h.prefetchSubs(f, p, max(in.StartSec, 0))

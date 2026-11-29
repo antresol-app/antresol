@@ -20,15 +20,21 @@ import (
 //     goes on, before any other old job, once no new work wants the slot.
 //   - A released slot stays Settle with its task, for the task's next job,
 //     unless a job that ranks before the released one wants it.
-//   - A job that becomes a Viewer one while someone watches, after it may
-//     have started ffmpeg with all threads, is set aside to start again with
-//     one (a job that yields stands still instead).
+//   - A job that becomes a Viewer one while someone is playing something,
+//     after it may have started ffmpeg with all threads, is set aside to
+//     start again with one (a job that yields stands still instead).
 //
 // The zero value with no Busy and no Players is ready to use.
 type Scheduler struct {
-	Busy    func() bool      // someone is watching (nil: never)
-	Players *Players         // what plays now (nil: nothing)
-	Now     func() time.Time // nil: time.Now
+	// Busy: the work stands still, someone watches or browses (nil: never).
+	Busy func() bool
+	// Watching: someone is playing something, page loads aside (nil: Busy).
+	// Only playback sets a job aside or reads as «playback»: «Run Now» is
+	// pressed on a page whose own loading is Busy, and a job it promotes
+	// must not lose what it has done to that.
+	Watching func() bool
+	Players  *Players         // what plays now (nil: nothing)
+	Now      func() time.Time // nil: time.Now
 	// Poll is how often a waiting or held job looks again (0: 500 ms),
 	// Settle how long a released slot stays with its task (0: 10 s),
 	// UrgentEvery how often a held job's Urgent is asked at most (0: 10 s).
@@ -83,11 +89,12 @@ type reservation struct {
 }
 
 // view is the world outside the queue at one moment. It is taken without the
-// lock, so that Busy and Players are never called under it.
+// lock, so that Busy, Watching and Players are never called under it.
 type view struct {
-	now     time.Time
-	busy    bool
-	playing []int64
+	now      time.Time
+	busy     bool
+	watching bool
+	playing  []int64
 }
 
 func (s *Scheduler) now() time.Time {
@@ -98,7 +105,12 @@ func (s *Scheduler) now() time.Time {
 }
 
 func (s *Scheduler) look() view {
-	return view{now: s.now(), busy: s.Busy != nil && s.Busy(), playing: s.Playing()}
+	v := view{now: s.now(), busy: s.Busy != nil && s.Busy(), playing: s.Playing()}
+	v.watching = v.busy
+	if s.Watching != nil {
+		v.watching = s.Watching()
+	}
+	return v
 }
 
 func orDefault(d, def time.Duration) time.Duration {
@@ -397,9 +409,11 @@ func (s *Scheduler) grant(ctx context.Context, b *bid) *turn {
 	return t
 }
 
-// State is what the task does now. It changes nothing.
+// State is what the task does now. It changes nothing. A page load's short
+// pause is not told: «Tasks» is itself such a page.
 func (s *Scheduler) State(task string) State {
 	v := s.look()
+	v.busy = v.watching
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := State{Urgent: s.runNow[task]}
@@ -471,9 +485,9 @@ func (t *turn) Expired() bool {
 // Hold implements Turn. A job that may go on without the slot takes it here.
 // While a job that is not the viewer's is held, its Urgent is asked now and
 // then, and true sets the job aside. So is, at once, a job that may run with
-// all threads and has become the viewer's while someone watches: it does not
-// go on beside playback, and the viewer's file does not wait for it. A turn
-// that ended is not held: its process must run to die.
+// all threads and has become the viewer's while someone is playing something:
+// it does not go on beside playback, and the viewer's file does not wait for
+// it. A turn that ended is not held: its process must run to die.
 func (t *turn) Hold() bool {
 	s := t.s
 	v := s.look()
@@ -483,7 +497,7 @@ func (t *turn) Hold() bool {
 		return false
 	}
 	viewer := s.classOf(t, v) == Viewer
-	if viewer && v.busy && t.allThreads && !t.job.Yields {
+	if viewer && v.watching && t.allThreads && !t.job.Yields {
 		s.mu.Unlock()
 		t.cancel(ErrPreempted)
 		return false

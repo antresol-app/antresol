@@ -323,3 +323,74 @@ func TestFFmpegInAViewersTurn(t *testing.T) {
 		t.Fatal("not measured")
 	}
 }
+
+// againQueue ends one bid with heavy.ErrAgain for each step, after running
+// it, as a bid whose time to look again has come; then it grants.
+type againQueue struct {
+	heavy.Gate
+	steps []func()
+}
+
+func (q *againQueue) Acquire(ctx context.Context, j heavy.Job) (heavy.Turn, error) {
+	if len(q.steps) > 0 {
+		step := q.steps[0]
+		q.steps = q.steps[1:]
+		step()
+		return nil, heavy.ErrAgain
+	}
+	return q.Gate.Acquire(ctx, j)
+}
+
+// A pass that waits reads its tracks again every so often, but the tags and
+// the albums' gains only once, and after a Kick.
+func TestRebidReadsTagsOnlyAfterAKick(t *testing.T) {
+	f := newFix(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := f.db.Exec(query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE tracks SET rg_scanned=0 WHERE item_id=?`, f.tracks[0])
+	var reads int
+	var m measured
+	w := &Worker{DB: f.db, Measure: m.measure, ReadTags: func(string, bool) (library.ReplayGain, error) {
+		reads++
+		return library.ReplayGain{TrackGain: fp(-6), TrackPeak: fp(0.9)}, nil
+	}}
+	const stale = -99.0
+	albumGain := func() float64 {
+		if g := f.gain(t, 0).AlbumGain; g != nil {
+			return *g
+		}
+		return 0
+	}
+	q := &againQueue{Gate: heavy.Free(nil)}
+	q.steps = []func(){
+		func() { // the pass looked at the tags and the albums; they go stale
+			if reads != 1 {
+				t.Errorf("tags read %d times at the start", reads)
+			}
+			exec(`UPDATE tracks SET rg_scanned=0 WHERE item_id=?`, f.tracks[0])
+			exec(`UPDATE tracks SET loud_album_gain=?`, stale)
+		},
+		func() { // the list was read again: nothing else
+			if reads != 1 || albumGain() != stale {
+				t.Errorf("a rebid read the tags (%d reads) or the albums (gain %v)", reads, albumGain())
+			}
+			w.Kick()
+		},
+		func() { // after the scan's Kick both are looked at again
+			if reads != 2 || albumGain() == stale {
+				t.Errorf("after a Kick: %d reads, album gain %v", reads, albumGain())
+			}
+		},
+	}
+	w.Queue = q
+	if err := w.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(q.steps) != 0 || len(m.list()) != 2 {
+		t.Fatalf("%d steps left, measured %v", len(q.steps), m.list())
+	}
+}

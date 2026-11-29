@@ -10,6 +10,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -29,19 +30,23 @@ type NetTarget struct {
 	URL  string
 }
 
-// taskItem is a worker's row of GET /api/admin/tasks.
+// taskItem is a worker's row of GET /api/admin/tasks; Queue is what it waits
+// for in the heavy tasks' queue (absent: it has no job there).
 type taskItem struct {
 	ID string `json:"id"`
 	bgtask.Progress
+	Queue heavy.State `json:"queue,omitzero"`
 }
 
 // tasksView is GET /api/admin/tasks: what runs in the background, in one
 // place (the settings of each stay on their own screens). Scan and
-// voclean are absent when the server has none.
+// voclean are absent when the server has none; VocleanQueue is the cleaned
+// voice-overs' taskItem.Queue.
 type tasksView struct {
-	Scan    *library.JobStatus `json:"scan,omitempty"`
-	Voclean *vocleanView       `json:"voclean,omitempty"`
-	Workers []taskItem         `json:"workers"`
+	Scan         *library.JobStatus `json:"scan,omitempty"`
+	Voclean      *vocleanView       `json:"voclean,omitempty"`
+	VocleanQueue heavy.State        `json:"vocleanQueue,omitzero"`
+	Workers      []taskItem         `json:"workers"`
 }
 
 // netResult is one row of GET /api/admin/health/network.
@@ -66,6 +71,12 @@ func mountTasks(r chi.Router, deps Deps) {
 	if client == nil {
 		client = &http.Client{Timeout: netTimeout}
 	}
+	queued := func(task string) heavy.State {
+		if deps.Heavy == nil {
+			return heavy.State{}
+		}
+		return deps.Heavy.State(task)
+	}
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAdmin)
 		r.Get("/api/admin/tasks", func(w http.ResponseWriter, r *http.Request) {
@@ -82,10 +93,11 @@ func mountTasks(r chi.Router, deps Deps) {
 					return
 				}
 				out.Voclean = &view
+				out.VocleanQueue = queued(heavy.Voclean)
 			}
 			for _, t := range deps.Background {
 				if t.Progress != nil {
-					out.Workers = append(out.Workers, taskItem{ID: t.ID, Progress: t.Progress()})
+					out.Workers = append(out.Workers, taskItem{ID: t.ID, Progress: t.Progress(), Queue: queued(t.ID)})
 				}
 			}
 			w.Header().Set("Cache-Control", "no-store")

@@ -214,6 +214,13 @@ type Deps struct {
 	// Background are the workers «Задачи» shows the progress of
 	// (/api/admin/tasks), besides the scan (Jobs) and Voclean.
 	Background []BackgroundTask
+	// Heavy is the queue of the heavy background tasks: its window
+	// (/api/settings/heavy), «Run Now» (/api/admin/tasks/{id}/run) and what
+	// each task waits for on «Задачи»; nil: none of these.
+	Heavy HeavyQueue
+	// Playing is told of every play of a film or an episode: its previews
+	// and voice-overs are wanted now; nil: nobody is told.
+	Playing interface{ Touch(itemID int64) }
 	// NetTargets are the services «Состояние» checks the server reaches
 	// (/api/admin/health/network); NetClient asks them (nil: a plain
 	// client with netTimeout).
@@ -595,6 +602,7 @@ func mountServerRoutes(r chi.Router, deps Deps, guard *auth.Guard) {
 			mountStorage(r, deps)
 			mountVoclean(r, deps)
 			mountTasks(r, deps)
+			mountHeavy(r, deps)
 			mountSelfCheck(r, deps)
 		})
 	}

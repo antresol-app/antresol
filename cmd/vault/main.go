@@ -405,29 +405,29 @@ func run() error {
 	}
 	// recap, intro and credits of the library's videos: chapters, the
 	// online databases (while «Внешние сервисы» has them on) and the
-	// server's own analysis, a season at a time in the background,
-	// yielding the disk to playback
+	// server's own analysis, a season at a time in the background
 	var segOnline *segments.Online
 	if cfg.SegmentsOnline {
 		segOnline = segments.NewOnline(version.UserAgent)
 		segOnline.Gate = external.Gate(extsvc.Segments)
 	}
 	// reads of the media disk (stream and HLS segment reads, downloads,
-	// an HLS ffmpeg running) hold the analysis: it reads only after 2 min
-	// of quiet; heartbeats and progress saves of a paused player do not
+	// an HLS ffmpeg running) are someone watching, until 2 min of quiet;
+	// heartbeats and progress saves of a paused player are not
 	playback := &media.Activity{}
+	watching := func() bool {
+		return hls.Reading(segments.PlaybackIdle) || playback.Reading(segments.PlaybackIdle)
+	}
 	// and the web app's page loads, for a few seconds (browseQuiet): the
-	// background readers below pause (SIGSTOP) while someone browses
+	// heavy tasks below pause (SIGSTOP) while someone watches or browses
 	browsing := &media.Activity{}
 	segWorker := &segments.Worker{Store: segments.Store{DB: database}, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe,
 		Online: segOnline, Log: slog.Default(), CacheDir: filepath.Join(cfg.DataDir, "segments"),
-		Busy: func() bool {
-			return hls.Reading(segments.PlaybackIdle) || playback.Reading(segments.PlaybackIdle) || browsing.Reading(browseQuiet)
-		}}
+		Busy: func() bool { return watching() || browsing.Reading(browseQuiet) }}
 	// the media optimizer: re-encodes library files smaller, one at a time at
-	// the lowest priority, paused while someone plays; an addon's hold on a
-	// path keeps it out (the holds load below, so the lookup reads them at
-	// the call; without addons nothing is held)
+	// the lowest priority, in its turn of the heavy tasks' queue (below); an
+	// addon's hold on a path keeps it out (the holds load below, so the
+	// lookup reads them at the call; without addons nothing is held)
 	optWorker := &optimize.Worker{Accel: accel, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, Busy: segWorker.Busy,
 		Log: slog.Default().With("component", "optimize")}
 	optSvc := &optimize.Service{DB: database, Store: optimize.Store{DB: database}, Scanner: jobs.Scanner,
@@ -441,11 +441,10 @@ func run() error {
 		Abort: optWorker.Abort, Kick: optWorker.Kick, Log: slog.Default().With("component", "optimize")}
 	optWorker.Svc = optSvc
 	// scrub previews of the library's videos (DataDir/trickplay), a file at
-	// a time behind the same quiet as the analysis, at the lowest priority;
-	// «Превью при перемотке» (on by default) turns them off and deletes them,
-	// «Место для превью» bounds them; a file without a keyframe index
-	// (Matroska without Cues) is read in one pass, the index cached beside
-	// the remux's
+	// a time, at the lowest priority; «Превью при перемотке» (on by default)
+	// turns them off and deletes them, «Место для превью» bounds them; a file
+	// without a keyframe index (Matroska without Cues) is read in one pass,
+	// the index cached beside the remux's
 	keyIndexes := media.KeyIndexCache{Dir: filepath.Join(cfg.TranscodeDir, "keyindex")}
 	trickWorker = &trickplay.Worker{DB: database, Dir: filepath.Join(cfg.DataDir, "trickplay"), FFmpeg: cfg.FFmpeg,
 		Log: slog.Default(), Busy: segWorker.Busy,
@@ -464,18 +463,17 @@ func run() error {
 			return s.Trickplay, s.TrickplayBudgetBytes()
 		}}
 	// «Выравнивание громкости»: the loudness of the tracks without
-	// ReplayGain tags, a track at a time behind the same quiet, at the
-	// lowest priority; album gains from all of an album's tracks
+	// ReplayGain tags, a track at a time, at the lowest priority; album gains
+	// from all of an album's tracks
 	loudWorker := &loudness.Worker{DB: database, FFmpeg: cfg.FFmpeg, Log: slog.Default(), Busy: segWorker.Busy}
 	// «Очищено»: voice-overs with the original speech subtracted
 	// (DataDir/audio), a file at a time, what is being watched first; at
-	// the lowest priority; fresh downloads and next episodes even while
-	// something plays, the backlog behind the same quiet as the analysis
-	// (unless the admin's «Обработать всю медиатеку» is on);
-	// held while the media disk is away or DataDir's disk is short of room
+	// the lowest priority; held while the media disk is away or DataDir's
+	// disk is short of room
 	vocWorker := &voclean.Worker{DB: database, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, DataDir: cfg.DataDir, Log: slog.Default(),
 		Studios: releaseprefs.Store{DB: database}.Studios, Busy: segWorker.Busy,
-		// «Обработать всю медиатеку»: the backlog too even while something plays
+		// «Обработать всю медиатеку»: the old files whenever nobody watches,
+		// not only in the queue's window
 		Backfill: func(ctx context.Context) bool { return api.LoadVocleanBackfill(ctx, database) },
 		Disk: func() bool {
 			if f := jobs.Scanner.StorageOffline; f != nil && f() != "" {
@@ -484,8 +482,8 @@ func run() error {
 			return spaceFor(cfg.DataDir)
 		}}
 	// the fit of the voice-overs «Найти озвучку…» placed beside their videos
-	// (vofit), even while something plays, at the lowest priority; a
-	// release's own tracks (stage A) are never measured
+	// (vofit), at the lowest priority; a release's own tracks (stage A) are
+	// never measured
 	fitWorker := &vofit.Worker{DB: database, FFmpeg: cfg.FFmpeg, Log: slog.Default(), Busy: segWorker.Busy,
 		Fitted: vocWorker.Kick} // a fitted voice-over is cleaned like the file's own
 	// in every build, whenever there is a database and ffmpeg: addons
@@ -493,7 +491,7 @@ func run() error {
 	runFit := fitRuns(database, cfg.FFmpeg)
 	// the audiobooks' transcripts («Распознавание речи») and automatic
 	// chapters (the AI helper's medium model), a piece at a time in the
-	// background, behind the same quiet as the analysis
+	// background
 	// the AI helper's model of a feature, asked when a task needs it (chans is
 	// made below; a feature switched off on its page has none)
 	modelFor := func(ctx context.Context, f channels.Feature, t channels.Tier) *channels.LLM {
@@ -506,6 +504,20 @@ func run() error {
 			f := jobs.Scanner.StorageOffline
 			return f == nil || f() == ""
 		}}
+	// the one queue of the heavy tasks above: each unit of their work waits
+	// for its turn in it and stands still while Busy, the old library keeps
+	// to its window, and what plays goes first. Here, before any worker runs
+	// and before the API serves (newHeavy)
+	queue, players := newHeavy(ctx, database, segWorker.Busy, progStore, func() {
+		// a title newly playing: its previews and voice-overs are wanted
+		// now, not when their workers next look
+		trickWorker.Kick()
+		vocWorker.Kick()
+		fitWorker.Kick()
+	})
+	queue.Watching = watching
+	segWorker.Queue, trickWorker.Queue, loudWorker.Queue, vocWorker.Queue = queue, queue, queue, queue
+	fitWorker.Queue, transcripts.Queue, optWorker.Queue = queue, queue, queue
 	// «ТВ-каналы»: one live encoder per watched channel, beside the HLS
 	// sessions on the media disk; schedules kept 48 h ahead
 	var live *channels.Live
@@ -620,6 +632,8 @@ func run() error {
 		Voclean:      vocWorker,
 		Transcripts:  transcripts,
 		Optimize:     optSvc,
+		Heavy:        queue,
+		Playing:      players,
 		// «Задачи»: the background workers' progress
 		Background: []api.BackgroundTask{
 			{ID: "trickplay", Progress: trickWorker.Progress.Snapshot},
@@ -792,6 +806,7 @@ func run() error {
 	deps.MediaImport = mediaImport
 	if runFit {
 		deps.VoiceOverFit = fitWorker // /voiceover/fit queues tracks and kicks it
+		deps.Background = append(deps.Background, api.BackgroundTask{ID: "vofit", Progress: fitWorker.Progress.Snapshot})
 	}
 	// the albums an import lacks: an addon's (import.services, imports)
 	// while one is on, else the library alone; set once, before Run

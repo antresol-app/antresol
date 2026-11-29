@@ -2,8 +2,10 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,6 +13,8 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -55,6 +59,65 @@ func TestTasks(t *testing.T) {
 	_, body = getAdmin(t, Deps{}, "/api/admin/tasks", true)
 	if string(body) != "{\"workers\":[]}\n" {
 		t.Fatalf("none: %s", body)
+	}
+}
+
+// GET /api/admin/tasks says what each heavy task waits for: on its worker's
+// row, the cleaned voice-overs' beside theirs; a task with no job in the
+// queue has no field.
+func TestTasksQueueStates(t *testing.T) {
+	conn, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	var tr bgtask.Tracker
+	thursday := 4
+	q := &fakeHeavy{states: map[string]heavy.State{
+		heavy.Trickplay: {State: "window", StartsAt: "01:00"},
+		heavy.Voclean:   {State: "window", StartsAt: "02:00", StartsDay: &thursday},
+		heavy.Vofit:     {Urgent: true},
+	}}
+	deps := Deps{DB: conn, Voclean: &fakeVoclean{}, Heavy: q, Background: []BackgroundTask{
+		{ID: heavy.Trickplay, Progress: tr.Snapshot}, {ID: heavy.Loudness, Progress: tr.Snapshot}, {ID: heavy.Vofit, Progress: tr.Snapshot}}}
+	read := func() (workers map[string]string, voclean string, present bool) {
+		t.Helper()
+		code, body := getAdmin(t, deps, "/api/admin/tasks", true)
+		var out struct {
+			VocleanQueue json.RawMessage              `json:"vocleanQueue"`
+			Workers      []map[string]json.RawMessage `json:"workers"`
+		}
+		if code != 200 || json.Unmarshal(body, &out) != nil {
+			t.Fatalf("%d %s", code, body)
+		}
+		workers = map[string]string{}
+		for _, w := range out.Workers {
+			var id string
+			if err := json.Unmarshal(w["id"], &id); err != nil {
+				t.Fatal(err, string(body))
+			}
+			if _, ok := w["running"]; !ok {
+				t.Fatalf("no progress: %s", body)
+			}
+			workers[id] = string(w["queue"])
+		}
+		return workers, string(out.VocleanQueue), out.VocleanQueue != nil
+	}
+	workers, voclean, _ := read()
+	want := map[string]string{
+		"trickplay": `{"state":"window","startsAt":"01:00"}`,
+		"loudness":  "",
+		"vofit":     `{"urgent":true}`,
+	}
+	if !maps.Equal(workers, want) {
+		t.Fatalf("workers %v, want %v", workers, want)
+	}
+	if voclean != `{"state":"window","startsAt":"02:00","startsDay":4}` {
+		t.Fatalf("voclean %s", voclean)
+	}
+	delete(q.states, heavy.Voclean)
+	if _, voclean, present := read(); present {
+		t.Fatalf("an idle voclean has a queue: %s", voclean)
 	}
 }
 

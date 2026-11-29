@@ -4,14 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/subtitles"
+	"github.com/antresol-app/antresol/internal/trickplay"
 )
 
 func TestStreamRange(t *testing.T) {
@@ -119,6 +123,65 @@ func (e *libEnv) writeNextTo(fileID int64, name string, b []byte) {
 	}
 	if err := os.WriteFile(filepath.Join(filepath.Dir(fl.Path), name), b, 0o644); err != nil {
 		e.t.Fatal(err)
+	}
+}
+
+// touched records the items a play said are playing.
+type touched []int64
+
+func (t *touched) Touch(itemID int64) { *t = append(*t, itemID) }
+
+// previewsAfterTouch is a Trickplay that notes what was playing when each
+// file's previews were asked for.
+type previewsAfterTouch struct {
+	*fakeTrickplay
+	playing *touched
+	then    []int
+}
+
+func (p *previewsAfterTouch) Want(id int64) {
+	p.then = append(p.then, len(*p.playing))
+	p.fakeTrickplay.Want(id)
+}
+
+// A play of a film or an episode says what plays now, before its previews are
+// asked for; a play of anything else does not.
+func TestPlayTouchesPlaying(t *testing.T) {
+	var playing touched
+	tp := &previewsAfterTouch{fakeTrickplay: &fakeTrickplay{Worker: &trickplay.Worker{Dir: t.TempDir()}}, playing: &playing}
+	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
+		d.Playing, d.Trickplay = &playing, tp
+		// an audiobook's own file is looked at as a track beside it
+		d.Probe = func(context.Context, string) (media.ProbeResult, error) {
+			return media.ProbeResult{}, errors.New("no probe")
+		}
+	})
+	play := func(file int64, probe string) {
+		t.Helper()
+		e.probeJSON(file, probe)
+		if w := e.do("POST", "/api/play/"+itoa(file), directCaps, e.admin); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+	}
+	movie, movieFile := e.movie("Брат", "16+", "0123456789")
+	play(movieFile, directProbe)
+	_, episodes := e.series("Тьма", "16+", 1)
+	files, err := e.repo.FilesOf(context.Background(), episodes[0])
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	play(files[0].ID, directProbe)
+	if want := []int64{movie, episodes[0]}; !slices.Equal(playing, want) {
+		t.Fatalf("playing %v, want %v", playing, want)
+	}
+	if !slices.Equal(tp.then, []int{1, 2}) {
+		t.Fatalf("previews asked for with %v touched, want each after its own", tp.then)
+	}
+
+	_, parts := e.audiobook("Дюна", 1)
+	play(parts[0], `{"Container":"mp4","DurationMs":5000,"Audio":[{"Index":1,"Codec":"aac","Default":true}]}`)
+	if len(playing) != 2 {
+		t.Fatalf("an audiobook's file was touched: %v", playing)
 	}
 }
 

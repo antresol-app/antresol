@@ -416,6 +416,57 @@ func TestRunNowAndReturn(t *testing.T) {
 	b.bid(j).waits("after the pass, by day")
 }
 
+// «Run Now» is pressed on a page whose own loading holds the background work
+// (Busy) though nobody plays anything (Watching): the job goes on with what it
+// has done. Playback sets it aside, to start again with one thread.
+func TestRunNowWhileBrowsingKeepsTheJob(t *testing.T) {
+	b := newBench(t)
+	var watching flag
+	b.s.Watching = watching.get
+	turn := b.take(fresh(Trickplay, time.Hour))
+	b.busy.set(true) // a page loads
+	if !turn.Hold() {
+		t.Fatal("not held while a page loads")
+	}
+	b.s.RunNow(Trickplay)
+	if turn.Hold() {
+		t.Fatal("«Run Now» is held by its own page")
+	}
+	if cause := context.Cause(turn.Context()); cause != nil {
+		t.Fatalf("set aside for a page load: %v", cause)
+	}
+	watching.set(true) // someone plays
+	turn.Hold()
+	if cause := context.Cause(turn.Context()); !errors.Is(cause, ErrPreempted) {
+		t.Fatalf("beside playback with all threads: %v", cause)
+	}
+}
+
+// A page load holds the work for a moment but is nobody watching, and «Tasks»
+// does not say someone is.
+func TestStatesWhileBrowsing(t *testing.T) {
+	b := newBench(t)
+	var watching flag
+	b.s.Watching = watching.get
+	turn := b.take(fresh(Segments, time.Minute))
+	b.bid(fresh(Voclean, time.Hour))
+	check := func(task, want string) {
+		t.Helper()
+		if got := b.s.State(task); got.State != want {
+			t.Fatalf("%s: state %+v, want %q", task, got, want)
+		}
+	}
+	b.busy.set(true)
+	if !turn.Hold() {
+		t.Fatal("not held while a page loads")
+	}
+	check(Segments, "running")
+	check(Voclean, "queued")
+	watching.set(true)
+	check(Segments, "playback")
+	check(Voclean, "playback")
+}
+
 func TestYieldingViewerStandsWhileWatched(t *testing.T) {
 	b := newBench(t)
 	b.s.RunNow(Optimize)
