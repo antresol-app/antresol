@@ -173,6 +173,20 @@ func (x *wfx) stopped(id int64) {
 	waitFor(x.t, "the encode to be stopped", func() bool { return x.job(id).State != StateRunning })
 }
 
+// stick makes the encode a hung one: it goes on reporting, and not one of its
+// figures changes.
+func (x *wfx) stick() {
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds(), "moves": []string{}})
+	x.fakeFile("encode.json", string(b))
+}
+
+// moving makes the encode one that takes long and then succeeds, of whose
+// progress figures only the moves change (nil: all).
+func (x *wfx) moving(long time.Duration, moves []string) {
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": long.Milliseconds(), "durUs": x.probe.DurationMs * 1000, "moves": moves})
+	x.fakeFile("encode.json", string(b))
+}
+
 // step is how far the fake encode has come (0: not started).
 func (x *wfx) step() int {
 	b, _ := os.ReadFile(x.fakePath("step"))
@@ -419,7 +433,7 @@ func TestWorkerStalledEncodeFails(t *testing.T) {
 	x.settings(nil)
 	x.w.stall = 500 * time.Millisecond
 	_, q := x.scheduler(at(12, 0))
-	x.hang()
+	x.stick()
 	id, src, j := x.film("manual")
 	_, done := x.start()
 	ended(t, done)
@@ -442,7 +456,7 @@ func TestWorkerHeldEncodeIsNotStalled(t *testing.T) {
 	var held atomic.Bool
 	held.Store(true)
 	q := x.queue(&heavytest.Gate{HoldFunc: held.Load})
-	x.hang()
+	x.stick()
 	_, _, j := x.film("manual")
 	_, done := x.start()
 	x.waitJob(j.ID, StateRunning)
@@ -458,20 +472,31 @@ func TestWorkerHeldEncodeIsNotStalled(t *testing.T) {
 	released(t, q)
 }
 
-// An encode that keeps moving runs as long as it needs, far past the limit.
+// An encode that gets anywhere runs as long as it needs, far past the limit,
+// whichever of ffmpeg's figures shows it: with a sparse subtitle track ffmpeg
+// 7.1 leaves out_time_us where it is while the video goes on.
 func TestWorkerSlowEncodeIsNotStalled(t *testing.T) {
-	x := newWfx(t)
-	x.settings(nil)
-	x.w.stall = 2 * time.Second
-	_, q := x.scheduler(at(12, 0))
-	x.encode(gib, 5*time.Second, false)
-	_, _, j := x.film("manual")
-	_, done := x.start()
-	ended(t, done)
-	if got := x.job(j.ID); got.State != StateDone {
-		t.Fatalf("job %+v; log %s", got, x.log)
+	for name, moves := range map[string][]string{
+		"every figure":     nil,
+		"the frames alone": {"frame"},
+		"the size alone":   {"total_size"},
+		"the time alone":   {"out_time_us"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(nil)
+			x.w.stall = 2 * time.Second
+			_, q := x.scheduler(at(12, 0))
+			x.moving(4*time.Second, moves)
+			_, _, j := x.film("manual")
+			_, done := x.start()
+			ended(t, done)
+			if got := x.job(j.ID); got.State != StateDone {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			released(t, q)
+		})
 	}
-	released(t, q)
 }
 
 // A decode check of the result that hangs is stopped too.
@@ -490,6 +515,33 @@ func TestWorkerHungDecodeCheckFails(t *testing.T) {
 	}
 	x.untouched(id, src, j.ID)
 	released(t, q)
+}
+
+// So is an ffprobe of the result check that hangs, whichever of them it is.
+func TestWorkerHungProbeOfTheResultFails(t *testing.T) {
+	for name, c := range map[string]struct{ hangs, reason string }{
+		"of the source":          {"probe-src.json", reasonVerify},
+		"of the result":          {"probe-part.json", reasonVerify},
+		"of the first HDR frame": {"frames-part.json", reasonHDRLost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(nil)
+			x.w.stall = 3 * time.Second
+			_, q := x.scheduler(at(12, 0))
+			x.hdr()
+			x.fakeFile(c.hangs+".sleep", "600000")
+			id, src, j := x.film("manual")
+			_, done := x.start()
+			ended(t, done)
+			got := x.job(j.ID)
+			if got.State != StateFailed || got.Reason != c.reason || !strings.Contains(got.Error, "time limit") {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			x.untouched(id, src, j.ID)
+			released(t, q)
+		})
+	}
 }
 
 // A closed window leaves the queue alone; the job runs once it opens.

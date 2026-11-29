@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,7 +26,9 @@ import (
 //
 //	probe-src.json, probe-part.json    ffprobe -show_streams of the source / the encode
 //	frames-src.json, frames-part.json  ffprobe -show_frames (default: a frame without side data)
-//	encode.json                        {"size": bytes, "sleepMs": ms, "fail": bool, "durUs": µs}
+//	<one of those four>.sleep          how long that ffprobe takes, ms
+//	encode.json                        {"size": bytes, "sleepMs": ms, "fail": bool, "durUs": µs,
+//	                                   "moves": the progress figures that change (default: all)}
 //	decode-err                         what a decode check prints on stderr
 //	decode-sleep                       how long a decode check takes, ms
 //	step                               how far the encode is (written by the fake)
@@ -57,6 +60,10 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		if strings.Contains(strings.Join(rest, " "), "-show_frames") {
 			file = "frames-" + which + ".json"
 		}
+		ms, _ := os.ReadFile(filepath.Join(dir, file+".sleep"))
+		if n, _ := strconv.Atoi(string(ms)); n > 0 {
+			time.Sleep(time.Duration(n) * time.Millisecond)
+		}
 		b, err := os.ReadFile(filepath.Join(dir, file))
 		if err != nil {
 			b = []byte(`{"streams":[{}],"frames":[{}]}`)
@@ -74,17 +81,26 @@ func TestOptimizeHelperProcess(t *testing.T) {
 			os.Exit(0)
 		}
 		var enc struct {
-			Size    int64 `json:"size"`
-			SleepMs int   `json:"sleepMs"`
-			Fail    bool  `json:"fail"`
-			DurUs   int64 `json:"durUs"`
+			Size    int64    `json:"size"`
+			SleepMs int      `json:"sleepMs"`
+			Fail    bool     `json:"fail"`
+			DurUs   int64    `json:"durUs"`
+			Moves   []string `json:"moves"`
 		}
 		b, _ := os.ReadFile(filepath.Join(dir, "encode.json"))
 		json.Unmarshal(b, &enc)
 		steps := max(4, enc.SleepMs/100)
 		for i := 1; i <= steps; i++ {
 			time.Sleep(time.Duration(enc.SleepMs/steps) * time.Millisecond)
-			fmt.Printf("frame=%d\nout_time_us=%d\nprogress=continue\n", i, enc.DurUs*int64(i)/int64(steps))
+			// a figure that does not move says the same every time
+			figure := func(name string, now, still int64) int64 {
+				if enc.Moves == nil || slices.Contains(enc.Moves, name) {
+					return now
+				}
+				return still
+			}
+			fmt.Printf("frame=%d\ntotal_size=%d\nout_time_us=%d\nprogress=continue\n", figure("frame", int64(i), 7),
+				figure("total_size", int64(i)*1000, 1024), figure("out_time_us", enc.DurUs*int64(i)/int64(steps), 1_000_000))
 			os.WriteFile(filepath.Join(dir, "step"), []byte(strconv.Itoa(i)), 0o644)
 		}
 		if enc.Fail {
@@ -603,10 +619,9 @@ func TestWorkerHDRLostFails(t *testing.T) {
 	x.untouched(fileID, src, j.ID)
 }
 
-// HDR kept but the mastering metadata dropped is a loss too.
-func TestWorkerHDRMasteringLostFails(t *testing.T) {
-	x := newWfx(t)
-	x.settings(nil)
+// hdr makes the film an HDR10 one with mastering metadata, whose encode's
+// container says nothing of that metadata: the first frame is asked.
+func (x *wfx) hdr() {
 	yes := true
 	x.probe.Video = &media.VideoStream{Index: 0, Codec: "h264", Width: 3840, Height: 2160, BitDepth: 10, PixFmt: "yuv420p10le",
 		HDR: true, ColorTransfer: "smpte2084", HDRMastering: &yes}
@@ -619,6 +634,13 @@ func TestWorkerHDRMasteringLostFails(t *testing.T) {
 		{"index":0,"codec_type":"video","codec_name":"hevc","height":2160,"color_transfer":"smpte2084","color_primaries":"bt2020","pix_fmt":"yuv420p10le"},
 		{"index":1,"codec_type":"audio","codec_name":"aac","tags":{"language":"rus"}},
 		{"index":2,"codec_type":"subtitle","codec_name":"subrip","tags":{"language":"eng"}}]}`)
+}
+
+// HDR kept but the mastering metadata dropped is a loss too.
+func TestWorkerHDRMasteringLostFails(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.hdr()
 	_, _, j := x.film("pass")
 	x.cycle()
 	if got := x.job(j.ID); got.State != StateFailed || got.Reason != "hdr_lost" {
@@ -824,6 +846,31 @@ func TestProgressWriter(t *testing.T) {
 	p.Write([]byte("00000\nout_time_us=N/A\nprogress=continue\nout_time_us=7200000000\n"))
 	if len(got) != 2 || got[0] != 50 || got[1] != 100 {
 		t.Fatalf("%v", got)
+	}
+}
+
+// An encode gets somewhere whenever its frame count, its size or its time
+// changes; nothing else ffmpeg reports says so (its speed falls while it
+// hangs).
+func TestProgressWriterMoves(t *testing.T) {
+	p := &progressWriter{}
+	for _, c := range []struct {
+		report string
+		moved  bool
+	}{
+		{"frame=0\ntotal_size=N/A\nout_time_us=N/A\n", true},
+		{"frame=0\ntotal_size=N/A\nout_time_us=N/A\nspeed=0.5x\n", false},
+		{"frame=1\ntotal_size=N/A\nout_time_us=N/A\n", true},
+		{"frame=1\ntotal_size=48\nout_time_us=N/A\n", true},
+		{"frame=1\ntotal_size=48\nout_time_us=40000\n", true},
+		{"frame=1\nfps=0.1\nbitrate=1k\ntotal_size=48\nout_time_us=40000\ndup_frames=3\nspeed=0.1x\nprogress=continue\n", false},
+		{"frame=1\r\ntotal_size=48\r\nout_time_us=40000\r\n", false},
+	} {
+		before := p.moves.Load()
+		p.Write([]byte(c.report))
+		if got := p.moves.Load() != before; got != c.moved {
+			t.Errorf("%q: moved %v, want %v", c.report, got, c.moved)
+		}
 	}
 }
 

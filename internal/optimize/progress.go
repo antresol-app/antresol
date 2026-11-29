@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"sync/atomic"
 )
@@ -9,13 +10,21 @@ import (
 // progressWriter reads ffmpeg's -progress output (key=value lines on
 // stdout) and reports how far the encode is, in percent of durUs, the
 // source's duration in microseconds, through set. doneUs is the media time
-// encoded so far: with the time ffmpeg ran, it gives the real speed.
+// encoded so far: with the time ffmpeg ran, it gives the real speed. moves
+// counts the changes of the figures that show the encode getting anywhere
+// (progressKeys): any one of them may stand still in a healthy encode, as
+// the time of ffmpeg 7.1 does while it waits for a sparse subtitle track.
 type progressWriter struct {
 	durUs  int64
 	set    func(pct int)
 	line   []byte
 	doneUs atomic.Int64
+	moves  atomic.Int64
+	last   [len(progressKeys)]string // what each said last
 }
+
+// progressKeys: the frames encoded, the bytes written, the media time.
+var progressKeys = [...]string{"frame", "total_size", "out_time_us"}
 
 // maxProgressLine bounds a line that never ends: ffmpeg's are short, and
 // anything longer is not a progress line.
@@ -38,8 +47,19 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 }
 
 func (p *progressWriter) handle(line []byte) {
-	v, ok := bytes.CutPrefix(bytes.TrimSpace(line), []byte("out_time_us="))
+	key, v, ok := bytes.Cut(bytes.TrimSpace(line), []byte("="))
 	if !ok {
+		return
+	}
+	i := slices.Index(progressKeys[:], string(key))
+	if i < 0 {
+		return
+	}
+	if p.last[i] != string(v) {
+		p.last[i] = string(v)
+		p.moves.Add(1)
+	}
+	if string(key) != "out_time_us" {
 		return
 	}
 	// "N/A" before the first frame is written

@@ -51,7 +51,8 @@ type Worker struct {
 	Progress  bgtask.Tracker
 
 	// poll is how often playback is looked at, stall how long an ffmpeg may
-	// run without progress before it is taken for hung (tests shorten them).
+	// run without progress, or an ffprobe of the check at all, before it is
+	// taken for hung (tests shorten them).
 	poll, stall time.Duration
 
 	once sync.Once
@@ -68,14 +69,16 @@ type Worker struct {
 const idleEvery = 10 * time.Minute
 
 // stallAfter: an ffmpeg of a job that ran this long (held stopped aside)
-// without getting anywhere is hung. It holds the queue's one slot, so it is
-// killed and the job failed.
+// without getting anywhere, and an ffprobe of the result check that ran this
+// long, are hung. Each holds the queue's one slot, so it is killed and the job
+// failed.
 const stallAfter = 10 * time.Minute
 
 var (
 	errAborted      = errors.New("optimize: job cancelled")
 	errWindowClosed = errors.New("optimize: schedule window closed")
 	errStalled      = errors.New("the encode made no progress")
+	errProbeStalled = errors.New("ran past its time limit")
 )
 
 // The reasons the worker sets, besides Decide's and the Checker's.
@@ -706,7 +709,8 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 // encode runs ffmpeg from src into tmp: at the lowest priority, held
 // stopped while the turn says so, killed (errWindowClosed) once the turn's
 // window is closed, held or not, and killed (errStalled) once it ran for
-// w.stall without encoding any further. The progress goes to the tracker.
+// w.stall without getting any further (progressWriter.moves). The progress
+// goes to the tracker.
 func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision) (encodeRun, error) {
 	var args []string
 	var err error
@@ -756,9 +760,8 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	// asked on every tick, and what it said holds until the next one
 	var run encodeRun
 	last, paused := start, false
-	// how far the encode had come when last seen to move, and after how much
-	// running
-	var reached int64
+	// the moves of the encode seen, and after how much running the last one was
+	var moves int64
 	var movedAt time.Duration
 	held := func() bool {
 		if turn.Expired() {
@@ -768,8 +771,8 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		if !paused {
 			run.ran += now.Sub(last)
 		}
-		if us := prog.doneUs.Load(); us != reached {
-			reached, movedAt = us, run.ran
+		if n := prog.moves.Load(); n != moves {
+			moves, movedAt = n, run.ran
 		} else if run.ran-movedAt >= w.stall {
 			stop(errStalled)
 		}
@@ -817,6 +820,20 @@ type fileFacts struct {
 	streams []streamFacts // by ffprobe index
 }
 
+// probeOutput runs one ffprobe of the check at the lowest priority. One that
+// runs for w.stall is killed.
+func (w *Worker) probeOutput(ctx context.Context, args []string) ([]byte, error) {
+	limited, cancel := context.WithTimeoutCause(ctx, w.stall, errProbeStalled)
+	defer cancel()
+	cmd := w.Command(limited, w.FFprobe, args...)
+	media.LowPriority(cmd)
+	b, err := cmd.Output()
+	if err != nil && context.Cause(limited) == errProbeStalled {
+		err = fmt.Errorf("%w (%v): %v", errProbeStalled, w.stall, err)
+	}
+	return b, err
+}
+
 // inspect probes path for the check.
 func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 	opts, in, err := media.InputArgs(path)
@@ -824,9 +841,7 @@ func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 		return fileFacts{}, err
 	}
 	args := append(append([]string{"-v", "error"}, opts...), "-print_format", "json", "-show_format", "-show_streams", in)
-	cmd := w.Command(ctx, w.FFprobe, args...)
-	media.LowPriority(cmd)
-	b, err := cmd.Output()
+	b, err := w.probeOutput(ctx, args)
 	if err != nil {
 		return fileFacts{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
 	}
@@ -896,9 +911,7 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 	}
 	args := append(append([]string{"-v", "error"}, opts...), "-select_streams", "V:0", "-read_intervals", "%+#1",
 		"-print_format", "json", "-show_streams", "-show_frames", in)
-	cmd := w.Command(ctx, w.FFprobe, args...)
-	media.LowPriority(cmd)
-	b, err := cmd.Output()
+	b, err := w.probeOutput(ctx, args)
 	if err != nil {
 		return false, err
 	}
