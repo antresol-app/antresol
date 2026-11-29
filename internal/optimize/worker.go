@@ -51,8 +51,9 @@ type Worker struct {
 	Probe     func(ctx context.Context, path string) (media.ProbeResult, error)
 	Progress  bgtask.Tracker
 
-	// poll is how often playback is looked at (tests shorten it).
-	poll time.Duration
+	// poll is how often playback is looked at, stall how long an ffmpeg may
+	// run without progress before it is taken for hung (tests shorten them).
+	poll, stall time.Duration
 
 	once sync.Once
 	kick chan struct{}
@@ -67,9 +68,15 @@ type Worker struct {
 // while a job waits for its turn: the auto mode's new files, the purge.
 const idleEvery = 10 * time.Minute
 
+// stallAfter: an ffmpeg of a job that ran this long (held stopped aside)
+// without getting anywhere is hung. It holds the queue's one slot, so it is
+// killed and the job failed.
+const stallAfter = 10 * time.Minute
+
 var (
 	errAborted      = errors.New("optimize: job cancelled")
 	errWindowClosed = errors.New("optimize: schedule window closed")
+	errStalled      = errors.New("the encode made no progress")
 )
 
 // The reasons the worker sets, besides Decide's and the Checker's.
@@ -120,6 +127,9 @@ func (w *Worker) init() {
 		}
 		if w.poll == 0 {
 			w.poll = time.Second
+		}
+		if w.stall == 0 {
+			w.stall = stallAfter
 		}
 	})
 }
@@ -345,7 +355,9 @@ func (p Pending) ask() heavy.Job {
 // order (new work before old, the newest first, then the greater saving) if
 // it is new work; else, of the old work, the first whose encode fits what is
 // left of the window, else the first, which waits for a window in the queue.
-// An old job longer than any window could never run: it is skipped.
+// While the window is shut the first old job is that one: the others are not
+// looked at. An old job longer than any window could never run: it is skipped
+// when it is looked at.
 func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (Job, heavy.Job, bool, error) {
 	list, err := w.Svc.Store.Queued(ctx)
 	if err != nil {
@@ -371,7 +383,7 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 			w.skip(ctx, p.Job, reasonTooShort, true)
 			continue
 		}
-		if window.Mode != "windows" || window.Open(now) && bid.Need <= left {
+		if window.Mode != "windows" || !window.Open(now) || bid.Need <= left {
 			return p.Job, bid, true, nil
 		}
 		if first == nil {
@@ -694,7 +706,8 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 
 // encode runs ffmpeg from src into tmp: at the lowest priority, held
 // stopped while the turn says so, killed (errWindowClosed) once the turn's
-// window is closed, held or not. The progress goes to the tracker.
+// window is closed, held or not, and killed (errStalled) once it ran for
+// w.stall without encoding any further. The progress goes to the tracker.
 func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision) (encodeRun, error) {
 	var args []string
 	var err error
@@ -744,6 +757,10 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	// asked on every tick, and what it said holds until the next one
 	var run encodeRun
 	last, paused := start, false
+	// how far the encode had come when last seen to move, and after how much
+	// running
+	var reached int64
+	var movedAt time.Duration
 	held := func() bool {
 		if turn.Expired() {
 			stop(errWindowClosed)
@@ -751,6 +768,11 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		now := time.Now()
 		if !paused {
 			run.ran += now.Sub(last)
+		}
+		if us := prog.doneUs.Load(); us != reached {
+			reached, movedAt = us, run.ran
+		} else if run.ran-movedAt >= w.stall {
+			stop(errStalled)
 		}
 		last, paused = now, turn.Hold()
 		return paused
@@ -763,6 +785,9 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	}
 	run.mediaUs = prog.doneUs.Load()
 	if cause := context.Cause(ctx); ctx.Err() != nil {
+		if errors.Is(cause, errStalled) {
+			cause = fmt.Errorf("ffmpeg: %w for %v: %s", cause, w.stall, stderr.String())
+		}
 		return run, cause
 	}
 	if err != nil {
@@ -1061,7 +1086,7 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 }
 
 // decodeCheck decodes two seconds of path from at (seconds): an error
-// message is a broken file.
+// message is a broken file, and so is a decode that runs for w.stall.
 func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string, at float64) error {
 	opts, in, err := media.InputArgs(path)
 	if err != nil {
@@ -1073,7 +1098,7 @@ func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string,
 	media.LowPriority(cmd)
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
-	if err := media.RunYielding(cmd, hold, w.poll); err != nil {
+	if err := media.RunYieldingLimit(cmd, hold, w.poll, w.stall); err != nil {
 		return fmt.Errorf("%v: %s", err, stderr.String())
 	}
 	if s := stderr.String(); s != "" {

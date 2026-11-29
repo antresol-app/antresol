@@ -385,6 +385,113 @@ func TestWorkerWindowTooShort(t *testing.T) {
 	}
 }
 
+// While the window is shut only the first old job is looked at: the rest of
+// the queue is not estimated every time the worker comes by.
+func TestWorkerShutWindowLooksAtTheFirstJobOnly(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "01:10"))
+	x.probe.DurationMs = (10 * time.Minute).Milliseconds() // the fresh probe of the first
+	_, first := x.add("first.mp4", "pass", 72*time.Hour, 10*time.Minute, false)
+	// older, and two hours long: no window holds it, which only its estimate
+	// tells
+	_, later := x.add("later.mp4", "pass", 96*time.Hour, 2*time.Hour, false)
+	stop, done := x.start()
+	x.waitState(s, "window")
+	for _, id := range []int64{first.ID, later.ID} {
+		if got := x.job(id); got.State != StateQueued {
+			t.Fatalf("job %+v", got)
+		}
+	}
+	// the window opens: now it is looked at
+	x.setNow(at(1, 0).AddDate(0, 0, 1))
+	x.waitJob(first.ID, StateDone)
+	x.waitJob(later.ID, StateSkipped)
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// An encode that makes no progress for as long as only a hung one does is
+// killed and failed like any broken encode, and the slot is free again.
+func TestWorkerStalledEncodeFails(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.w.stall = 500 * time.Millisecond
+	_, q := x.scheduler(at(12, 0))
+	x.hang()
+	id, src, j := x.film("manual")
+	_, done := x.start()
+	ended(t, done)
+	got := x.job(j.ID)
+	if got.State != StateFailed || got.Reason != reasonFFmpeg || !strings.Contains(got.Error, "no progress") {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	if r := x.skipReason(id); r != reasonFailed {
+		t.Errorf("skip %q", r)
+	}
+	x.untouched(id, src, j.ID)
+	released(t, q)
+}
+
+// The time an encode is held stopped is not time without progress.
+func TestWorkerHeldEncodeIsNotStalled(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.w.stall = time.Second
+	var held atomic.Bool
+	held.Store(true)
+	q := x.queue(&heavytest.Gate{HoldFunc: held.Load})
+	x.hang()
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	x.waitJob(j.ID, StateRunning)
+	time.Sleep(2 * x.w.stall)
+	if got := x.job(j.ID); got.State != StateRunning {
+		t.Fatalf("held, yet %+v; log %s", got, x.log)
+	}
+	held.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateFailed || got.Reason != reasonFFmpeg {
+		t.Fatalf("going on without progress: %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// An encode that keeps moving runs as long as it needs, far past the limit.
+func TestWorkerSlowEncodeIsNotStalled(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.w.stall = 2 * time.Second
+	_, q := x.scheduler(at(12, 0))
+	x.encode(gib, 5*time.Second, false)
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// A decode check of the result that hangs is stopped too.
+func TestWorkerHungDecodeCheckFails(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.w.stall = 3 * time.Second
+	_, q := x.scheduler(at(12, 0))
+	x.fakeFile("decode-sleep", "600000")
+	id, src, j := x.film("manual")
+	_, done := x.start()
+	ended(t, done)
+	got := x.job(j.ID)
+	if got.State != StateFailed || got.Reason != reasonVerify || !strings.Contains(got.Error, "time limit") {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	x.untouched(id, src, j.ID)
+	released(t, q)
+}
+
 // A closed window leaves the queue alone; the job runs once it opens.
 func TestWorkerWindowClosedWaits(t *testing.T) {
 	x := newWfx(t)
