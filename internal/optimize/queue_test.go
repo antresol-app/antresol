@@ -160,6 +160,19 @@ func (x *wfx) hang() {
 	x.fakeFile("encode.json", string(b))
 }
 
+// crawl makes the encode one that only a stop ends and that does next to
+// nothing: a speed taken from it would say it never fits a window.
+func (x *wfx) crawl() {
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds(), "durUs": 6000})
+	x.fakeFile("encode.json", string(b))
+}
+
+// stopped waits until the job's encode is over.
+func (x *wfx) stopped(id int64) {
+	x.t.Helper()
+	waitFor(x.t, "the encode to be stopped", func() bool { return x.job(id).State != StateRunning })
+}
+
 // step is how far the fake encode has come (0: not started).
 func (x *wfx) step() int {
 	b, _ := os.ReadFile(x.fakePath("step"))
@@ -314,10 +327,12 @@ func TestWorkerWindowCloseRequeues(t *testing.T) {
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
+	// estimated at 1 s, and still not done after 1.2 s of running
+	x.probe.DurationMs = 8000
 	x.hang()
 	_, _, j := x.film("pass")
 	stop, done := x.start()
-	x.encoding(1, 2)
+	x.encoding(1, 12)
 	x.setNow(at(4, 0).Add(time.Second))
 	x.waitState(s, "window")
 	got := x.requeued(j.ID)
@@ -619,24 +634,68 @@ func TestWorkerHeldForNewWork(t *testing.T) {
 	released(t, q)
 }
 
-// The window's end stops an encode that stands for playback too.
+// The window's end stops an encode that stands for playback too. It did not
+// run as long as it needs, so neither a kill nor a speed is held against the
+// file.
 func TestWorkerWindowEndsWhilePaused(t *testing.T) {
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
-	x.hang()
+	x.crawl()
 	_, _, j := x.film("pass")
 	stop, done := x.start()
 	x.encoding(1, 2)
 	x.busy.Store(true)
 	x.stands()
 	x.setNow(at(4, 0).Add(time.Second))
-	x.waitState(s, "window")
-	if got := x.requeued(j.ID); got.Kills != 1 {
-		t.Errorf("kills %d", got.Kills)
+	x.stopped(j.ID)
+	if got := x.requeued(j.ID); got.Kills != 0 || got.EncodeMs != 0 {
+		t.Errorf("counted against the file: kills %d, encode %d ms", got.Kills, got.EncodeMs)
 	}
+	x.waitState(s, "window")
 	stop()
 	ended(t, done)
+	released(t, q)
+}
+
+// New work of another task holds an old encode for the rest of window after
+// window: however often the end kills it, the file stays queued and is done
+// in a night it has to itself.
+func TestWorkerHeldWholeWindowsStaysQueued(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
+	x.crawl()
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	for night := range maxWindowKills {
+		x.encoding(night+1, 2)
+		ctx, cancel := context.WithTimeout(context.Background(), patience)
+		other, err := s.Acquire(ctx, heavy.Job{Task: heavy.Loudness, Added: x.clock()})
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.stands()
+		x.setNow(at(4, 0).AddDate(0, 0, night).Add(time.Second))
+		x.stopped(j.ID)
+		if got := x.requeued(j.ID); got.Kills != 0 || got.EncodeMs != 0 {
+			t.Fatalf("night %d: kills %d, encode %d ms", night+1, got.Kills, got.EncodeMs)
+		}
+		x.waitState(s, "window")
+		other.Release()
+		if night == maxWindowKills-1 {
+			x.encode(gib, 0, false)
+		}
+		if err := os.Remove(x.fakePath("step")); err != nil {
+			t.Fatal(err)
+		}
+		x.setNow(at(1, 0).AddDate(0, 0, night+1))
+	}
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone || x.encodes() != maxWindowKills+1 {
+		t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+	}
 	released(t, q)
 }
 
@@ -822,7 +881,7 @@ func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
 	// kill starts the pass and closes the window during the encode
 	kill := func(x *wfx) (stop context.CancelFunc, done <-chan struct{}) {
 		stop, done = x.start()
-		x.encoding(1, 10)
+		x.encoding(1, 12) // 1.2 s of running: more than the second it needs
 		x.setNow(at(4, 0).Add(time.Second))
 		return stop, done
 	}

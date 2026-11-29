@@ -88,8 +88,9 @@ const (
 	reasonCancelled   = "cancelled"        // the skip row of a cancelled job
 )
 
-// maxWindowKills: an encode the window's end killed this often is not
-// tried again; it would take every night's window and never finish.
+// maxWindowKills: an encode that ran as long as it was thought to need and
+// that the window's end killed this often is not tried again; it would take
+// every night's window and never finish.
 const maxWindowKills = 3
 
 // tempMarker is in the name of every temp file of an encode:
@@ -557,9 +558,10 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	// old work: the window's end stops its encode
 	backlog := turn.Class() == heavy.Backlog
+	var need time.Duration // of a window, for old work
 	if backlog {
 		// a speed measured on this file beats the estimate
-		need := d.EncodeTime
+		need = d.EncodeTime
 		if j.EncodeMs > 0 {
 			need = time.Duration(j.EncodeMs) * time.Millisecond
 		}
@@ -605,7 +607,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 		if errors.Is(err, errWindowClosed) {
 			if backlog {
-				w.windowKilled(ctx, j, pr, ran)
+				w.windowKilled(ctx, j, pr, ran, need)
 			} else {
 				// «Back to Schedule» outside the window: the window's end
 				// did not stop it, so nothing is counted against the file
@@ -662,11 +664,19 @@ type encodeRun struct {
 	ran     time.Duration
 }
 
-// windowKilled records an encode the window's end killed: how long the whole
-// encode would take at the speed it ran, and one more kill. An encode that
-// would be longer than the longest window, or that was killed
-// maxWindowKills times, is skipped; any other waits for a window it fits.
-func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun) {
+// windowKilled deals with an encode the window's end killed, started when at
+// least need of the window was left. One that ran for less than need was held
+// stopped for part of that time: it says nothing of the file and just waits
+// for another window. Any other is recorded: how long the whole encode would
+// take at the speed it ran, and one more kill. An encode that would be longer
+// than the longest window, or that was killed maxWindowKills times, is
+// skipped; any other waits for a window it fits.
+func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need time.Duration) {
+	if need > 0 && ran.ran < need {
+		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
+		w.requeue(ctx, j)
+		return
+	}
 	j.Kills++
 	if ran.mediaUs > 0 && ran.ran > 0 && pr.DurationMs > 0 {
 		ms := int64(float64(pr.DurationMs) * float64(ran.ran.Microseconds()) / float64(ran.mediaUs))
