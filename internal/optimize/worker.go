@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -364,7 +363,7 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 		return Job{}, heavy.Job{}, false, err
 	}
 	list = slices.DeleteFunc(list, func(p Pending) bool { return later[p.ID] })
-	sort.SliceStable(list, func(a, b int) bool { return heavy.Before(q, list[a].ask(), list[b].ask()) })
+	places := heavy.Sort(q, list, Pending.ask)
 	window, now := q.Window(), w.Now()
 	longest := window.Longest()
 	left := time.Duration(0)
@@ -373,9 +372,9 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 	}
 	var first *Job // the first old job, when none fits
 	var firstBid heavy.Job
-	for _, p := range list {
+	for i, p := range list {
 		bid := p.ask()
-		if class, _ := q.Rank(bid); class != heavy.Backlog {
+		if places[i].Class != heavy.Backlog {
 			return p.Job, bid, true, nil // new work is at the head of the list
 		}
 		bid.Need = w.need(ctx, p.Job)

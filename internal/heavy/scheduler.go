@@ -199,13 +199,23 @@ func (s *Scheduler) Playing() []int64 {
 	return s.Players.Items()
 }
 
-// Rank implements Gate. It does not ask Busy: workers sort whole libraries
-// with it.
+// Rank implements Gate.
 func (s *Scheduler) Rank(j Job) (Class, time.Time) {
+	p := s.Ranks([]Job{j})[0]
+	return p.Class, p.Stamp
+}
+
+// Ranks implements Gate. It does not ask Busy: workers sort whole libraries
+// with it.
+func (s *Scheduler) Ranks(jobs []Job) []Place {
 	v := view{now: s.now(), playing: s.Playing()}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.classLocked(j, v, v.now), j.stamp()
+	out := make([]Place, len(jobs))
+	for i, j := range jobs {
+		out[i] = Place{s.classLocked(j, v, v.now), j.stamp()}
+	}
+	return out
 }
 
 // plays: the job makes previews or voice-overs of what plays now, or of the

@@ -216,8 +216,76 @@ func TestRank(t *testing.T) {
 	a := Job{Task: Loudness, Added: newAt}
 	b := Job{Task: Segments, Added: now.Add(-time.Hour)}
 	z := Job{Task: Segments, Added: oldAt}
-	if !Before(s, b, a) || Before(s, a, b) || !Before(s, a, z) || Before(s, z, a) || Before(s, a, a) {
-		t.Error("Before: class ascending, then the newest first")
+	list := []Job{z, a, b}
+	Sort(s, list, func(j Job) Job { return j })
+	if got := []string{list[0].Task + list[0].Added.String(), list[1].Task + list[1].Added.String(), list[2].Task + list[2].Added.String()}; !slices.Equal(got,
+		[]string{b.Task + b.Added.String(), a.Task + a.Added.String(), z.Task + z.Added.String()}) {
+		t.Errorf("Sort: class ascending, then the newest first: %v", got)
+	}
+}
+
+// Putting many jobs in order looks at what plays once and asks each element
+// for its job once; equals keep their places.
+func TestSortLooksOnce(t *testing.T) {
+	at := local(2, 12, 0)
+	var looks atomic.Int32
+	players := &Players{Now: func() time.Time { looks.Add(1); return at }}
+	players.Touch(7)
+	s := &Scheduler{Players: players, Now: func() time.Time { return at }}
+	type file struct {
+		name string
+		jobs []Job
+	}
+	one := func(name string, item int64, ago time.Duration) file {
+		return file{name, []Job{{Task: Trickplay, Item: item, Added: at.Add(-ago)}}}
+	}
+	list := []file{
+		one("old", 1, 100*time.Hour), one("older", 2, 200*time.Hour), one("new", 3, 2*time.Hour),
+		one("twin a", 4, 5*time.Hour), one("playing", 7, 300*time.Hour), one("twin b", 5, 5*time.Hour),
+		one("newest", 6, time.Hour),
+	}
+	names := func(list []file) (out []string) {
+		for _, f := range list {
+			out = append(out, f.name)
+		}
+		return out
+	}
+	asked := 0
+	looks.Store(0)
+	Sort(s, list, func(f file) Job { asked++; return f.jobs[0] })
+	want := []string{"playing", "newest", "new", "twin a", "twin b", "old", "older"}
+	if got := names(list); !slices.Equal(got, want) {
+		t.Errorf("order %v, want %v", got, want)
+	}
+	if n := looks.Load(); n != 1 || asked != len(list) {
+		t.Errorf("%d looks at what plays, %d jobs asked for %d elements", n, asked, len(list))
+	}
+
+	// an element of several jobs stands where the best of them does
+	both := func(name string, a, b file) file { return file{name, []Job{a.jobs[0], b.jobs[0]}} }
+	groups := []file{
+		both("old and new", one("", 1, 100*time.Hour), one("", 3, 2*time.Hour)),
+		both("older and playing", one("", 2, 200*time.Hour), one("", 7, 300*time.Hour)),
+		both("newest twice", one("", 6, time.Hour), one("", 6, time.Hour)),
+	}
+	looks.Store(0)
+	best := SortBest(s, groups, func(f file) []Job { return f.jobs })
+	if got, want := names(groups), []string{"older and playing", "newest twice", "old and new"}; !slices.Equal(got, want) {
+		t.Errorf("groups %v, want %v", got, want)
+	}
+	if len(best) != 3 || best[0].Item != 7 || best[1].Item != 6 || best[2].Item != 3 {
+		t.Errorf("best %+v", best)
+	}
+	if n := looks.Load(); n != 1 {
+		t.Errorf("%d looks at what plays", n)
+	}
+
+	// without a queue the jobs' own facts order them
+	ago := func(d time.Duration) time.Duration { return at.Sub(time.Now().Add(-d)) }
+	plain := []file{one("old", 1, ago(100*time.Hour)), one("new", 7, ago(time.Hour))}
+	Sort(Free(nil), plain, func(f file) Job { return f.jobs[0] })
+	if got := names(plain); !slices.Equal(got, []string{"new", "old"}) {
+		t.Errorf("without a queue %v", got)
 	}
 }
 

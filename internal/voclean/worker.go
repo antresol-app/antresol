@@ -748,7 +748,7 @@ func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 		return len(watched)
 	}
 	sort.SliceStable(jobs, func(a, b int) bool { return rank(jobs[a].itemID) < rank(jobs[b].itemID) })
-	sort.SliceStable(jobs, func(a, b int) bool { return heavy.Before(q, jobs[a].job(), jobs[b].job()) })
+	heavy.Sort(q, jobs, job.job)
 	return jobs, nil
 }
 

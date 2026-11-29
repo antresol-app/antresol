@@ -9,9 +9,11 @@
 package heavy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/media"
@@ -87,12 +89,26 @@ var (
 	ErrPreempted = errors.New("heavy: set aside for the viewer's work")
 )
 
+// Place is where a job stands in the queue's order.
+type Place struct {
+	Class Class
+	Stamp time.Time // the later of the job's Added and Asked
+}
+
+// compare orders two places: the lower class first, inside a class the newest.
+func (p Place) compare(o Place) int {
+	return cmp.Or(cmp.Compare(p.Class, o.Class), o.Stamp.Compare(p.Stamp))
+}
+
 // Gate hands out turns. *Scheduler is the server's; Free is none.
 type Gate interface {
 	// Acquire blocks until the job may start.
 	Acquire(ctx context.Context, j Job) (Turn, error)
 	// Rank is the job's class now and its stamp, the later of Added and Asked.
 	Rank(j Job) (Class, time.Time)
+	// Ranks is Rank of many jobs, all from one look at the clock and at what
+	// plays (Sort).
+	Ranks(jobs []Job) []Place
 	// Playing are the items playing now and the episodes after them.
 	Playing() []int64
 	// Window is when the backlog may run.
@@ -147,18 +163,56 @@ func (j Job) ownClass(now time.Time) Class {
 
 // ranksBefore: the lower class first, inside a class the newest.
 func ranksBefore(a Class, aStamp time.Time, b Class, bStamp time.Time) bool {
-	if a != b {
-		return a < b
-	}
-	return aStamp.After(bStamp)
+	return Place{a, aStamp}.compare(Place{b, bStamp}) < 0
 }
 
-// Before reports that job a goes before job b: workers order their
-// candidates with it and bid the first one.
-func Before(g Gate, a, b Job) bool {
-	ac, as := g.Rank(a)
-	bc, bs := g.Rank(b)
-	return ranksBefore(ac, as, bc, bs)
+// Sort puts list in the queue's order, the class ascending and then the newest
+// first; equals keep their places. Workers order their candidates with it and
+// bid the first one. job is what an element asks the queue: it is asked once
+// for each, and all are ranked at once (whole libraries are sorted). The
+// places are those of the elements in their new order.
+func Sort[T any](g Gate, list []T, job func(T) Job) []Place {
+	places, _ := sortByBest(g, list, func(v T) []Job { return []Job{job(v)} })
+	return places
+}
+
+// SortBest is Sort for elements of several jobs each (at least one): an
+// element stands where the best of its jobs does. It returns those jobs, in
+// the list's new order.
+func SortBest[T any](g Gate, list []T, jobs func(T) []Job) []Job {
+	_, best := sortByBest(g, list, jobs)
+	return best
+}
+
+func sortByBest[T any](g Gate, list []T, jobs func(T) []Job) ([]Place, []Job) {
+	var all []Job
+	ends := make([]int, len(list)) // where each element's jobs end in all
+	for i, v := range list {
+		all = append(all, jobs(v)...)
+		ends[i] = len(all)
+	}
+	ranks := g.Ranks(all)
+	type ranked struct {
+		v    T
+		best int // in all
+	}
+	order := make([]ranked, len(list))
+	from := 0
+	for i, v := range list {
+		best := from
+		for k := from + 1; k < ends[i]; k++ {
+			if ranks[k].compare(ranks[best]) < 0 {
+				best = k
+			}
+		}
+		order[i], from = ranked{v, best}, ends[i]
+	}
+	slices.SortStableFunc(order, func(a, b ranked) int { return ranks[a.best].compare(ranks[b.best]) })
+	places, best := make([]Place, len(order)), make([]Job, len(order))
+	for i, r := range order {
+		list[i], places[i], best[i] = r.v, ranks[r.best], all[r.best]
+	}
+	return places, best
 }
 
 // Recent is at while it is within FreshFor of now, else zero.
@@ -218,6 +272,14 @@ func (f free) Acquire(ctx context.Context, j Job) (Turn, error) {
 
 func (free) Rank(j Job) (Class, time.Time) { return j.ownClass(time.Now()), j.stamp() }
 func (free) Playing() []int64              { return nil }
+func (free) Ranks(jobs []Job) []Place {
+	now := time.Now()
+	out := make([]Place, len(jobs))
+	for i, j := range jobs {
+		out[i] = Place{j.ownClass(now), j.stamp()}
+	}
+	return out
+}
 func (free) Window() schedule.Schedule {
 	return schedule.Schedule{Mode: "now", Windows: []schedule.Window{}}
 }

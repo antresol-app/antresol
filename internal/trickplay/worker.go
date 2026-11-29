@@ -281,7 +281,7 @@ func (w *Worker) candidates(ctx context.Context, q heavy.Gate) ([]candidate, err
 	}
 	w.mu.Unlock()
 	out := w.eligible(all)
-	sort.SliceStable(out, func(i, j int) bool { return heavy.Before(q, out[i].job(), out[j].job()) })
+	heavy.Sort(q, out, candidate.job)
 	return out, nil
 }
 

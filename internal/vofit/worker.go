@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -196,7 +195,7 @@ func (w *Worker) list(ctx context.Context, q heavy.Gate) ([]job, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(jobs, func(a, b int) bool { return heavy.Before(q, jobs[a].job(), jobs[b].job()) })
+	heavy.Sort(q, jobs, job.job)
 	return jobs, nil
 }
 

@@ -75,6 +75,15 @@ func (g *Gate) Rank(j heavy.Job) (heavy.Class, time.Time) {
 	return class, stamp
 }
 
+// Ranks implements heavy.Gate.
+func (g *Gate) Ranks(jobs []heavy.Job) []heavy.Place {
+	out := make([]heavy.Place, len(jobs))
+	for i, j := range jobs {
+		out[i].Class, out[i].Stamp = g.Rank(j)
+	}
+	return out
+}
+
 // Playing implements heavy.Gate.
 func (g *Gate) Playing() []int64 { return slices.Clone(g.Items) }
 

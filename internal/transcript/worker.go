@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -447,7 +446,7 @@ func (w *Worker) round(ctx context.Context, p *pass) error {
 		return err
 	}
 	now := w.now()
-	sort.SliceStable(books, func(i, j int) bool { return heavy.Before(p.q, books[i].job(now), books[j].job(now)) })
+	heavy.Sort(p.q, books, func(b *book) heavy.Job { return b.job(now) })
 	finished := func(b *book) bool { return b.ready() && (llm == nil || !b.wantsChapters()) }
 	done, waiting := 0, false
 	for _, b := range books {

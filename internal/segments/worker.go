@@ -483,9 +483,10 @@ func (w *Worker) pass(ctx context.Context, full bool) error {
 
 // toAnalyse is a season or film whose analysis is to run.
 type toAnalyse struct {
-	all     []file    // its files, for Changed
-	present []file    // those on disk
-	bid     heavy.Job // what its reads ask the queue
+	all     []file // its files, for Changed
+	present []file // those on disk
+	jobs    []heavy.Job
+	bid     heavy.Job // what its reads ask the queue: the best of jobs
 	pending int       // its files with something due, for Progress
 }
 
@@ -543,7 +544,6 @@ func (w *Worker) round(ctx context.Context, full bool) error {
 		}
 		return list[i].newest > list[j].newest
 	})
-	q := w.queue()
 	var waiting []toAnalyse
 	for _, t := range list {
 		if err := ctx.Err(); err != nil {
@@ -578,8 +578,8 @@ func (w *Worker) round(ctx context.Context, full bool) error {
 			continue
 		}
 		// counted now, unless its analysis is still to come
-		if bid, ok := w.bidFor(q, present, dues); ok && err == nil {
-			waiting = append(waiting, toAnalyse{all: fs, present: present, bid: bid, pending: pending(fs)})
+		if jobs := w.analyses(present, dues); len(jobs) > 0 && err == nil {
+			waiting = append(waiting, toAnalyse{all: fs, present: present, jobs: jobs, pending: pending(fs)})
 		} else {
 			w.Progress.Add(pending(fs))
 		}
@@ -587,7 +587,9 @@ func (w *Worker) round(ctx context.Context, full bool) error {
 	if !full {
 		return nil
 	}
-	sort.SliceStable(waiting, func(i, j int) bool { return heavy.Before(q, waiting[i].bid, waiting[j].bid) })
+	for i, bid := range heavy.SortBest(w.queue(), waiting, func(t toAnalyse) []heavy.Job { return t.jobs }) {
+		waiting[i].bid = bid
+	}
 	for i, s := range waiting {
 		if i > 0 {
 			select {
@@ -615,25 +617,19 @@ func (w *Worker) round(ctx context.Context, full bool) error {
 	return nil
 }
 
-// bidFor is what the analysis of a season asks the queue: the facts of its
-// best file due (false: none is due), so that a new episode takes the reads of
-// its whole season along.
-func (w *Worker) bidFor(q heavy.Gate, present []file, dues map[int64]due) (best heavy.Job, found bool) {
+// analyses are the jobs of the files of a season or film whose analysis is
+// due. The season is bid as the best of them, so that a new episode takes the
+// reads of its whole season along.
+func (w *Worker) analyses(present []file, dues map[int64]due) (jobs []heavy.Job) {
 	now := w.now()
 	w.mu.Lock()
-	var jobs []heavy.Job
+	defer w.mu.Unlock()
 	for _, f := range present {
 		if dues[f.ID].analysis {
 			jobs = append(jobs, heavy.Job{Task: heavy.Segments, Item: f.Item, Added: f.Added, Asked: heavy.Recent(w.asked[f.ID], now)})
 		}
 	}
-	w.mu.Unlock()
-	for _, j := range jobs {
-		if !found || heavy.Before(q, j, best) {
-			best, found = j, true
-		}
-	}
-	return best, found
+	return jobs
 }
 
 // step runs one phase of a season or film and tells Changed of the files

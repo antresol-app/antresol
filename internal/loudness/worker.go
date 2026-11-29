@@ -13,7 +13,6 @@ import (
 	"math"
 	"os"
 	"os/exec"
-	"sort"
 	"sync"
 	"time"
 
@@ -228,7 +227,7 @@ func (w *Worker) due(ctx context.Context, q heavy.Gate) ([]candidate, error) {
 	if err != nil {
 		return nil, err
 	}
-	sort.SliceStable(list, func(i, j int) bool { return heavy.Before(q, list[i].job(), list[j].job()) })
+	heavy.Sort(q, list, candidate.job)
 	return list, nil
 }
 
