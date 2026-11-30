@@ -102,6 +102,14 @@ type planned struct {
 // rule on is left out unless somebody picks it (manual) or p names its
 // kind. The skip counts cover both the safety rules and Decide's.
 func (s *Service) plan(ctx context.Context, sc Scope, p *Params, manual bool) ([]planned, map[string]int, error) {
+	return s.planWith(ctx, sc, p, manual, false)
+}
+
+// planWith is plan, which can also look again at the files judged before
+// (recheck): they go through Decide like the others and the caller sees
+// the stamp they were judged at. A hand pick does so anyway; recheck does
+// it without taking the looser rules of one.
+func (s *Service) planWith(ctx context.Context, sc Scope, p *Params, manual, recheck bool) ([]planned, map[string]int, error) {
 	st, err := Load(ctx, s.DB)
 	if err != nil {
 		return nil, nil, err
@@ -112,7 +120,7 @@ func (s *Service) plan(ctx context.Context, sc Scope, p *Params, manual bool) ([
 		}
 		return ParamsFor(st, kind)
 	}
-	sc.Manual = manual
+	sc.Manual = manual || recheck
 	cands, skipped, err := s.Checker.Candidates(ctx, sc, paramsOf)
 	if err != nil {
 		return nil, nil, err

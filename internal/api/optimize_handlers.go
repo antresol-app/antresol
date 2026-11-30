@@ -34,6 +34,7 @@ func mountOptimize(r chi.Router, deps Deps) {
 		r.Get("/api/settings/optimize", o.getSettings)
 		r.Put("/api/settings/optimize", o.putSettings)
 		r.Post("/api/admin/optimize/estimate", o.estimate)
+		r.Get("/api/admin/optimize/suggestions", o.suggestions)
 		r.Post("/api/admin/optimize/jobs", o.enqueue)
 		r.Get("/api/admin/optimize/jobs", o.list)
 		r.Post("/api/admin/optimize/jobs/{id}/revert", o.revert)
@@ -207,6 +208,18 @@ func (o *optimizeAPI) estimate(w http.ResponseWriter, r *http.Request) {
 		est.Skipped = map[string]int{}
 	}
 	writeJSON(w, http.StatusOK, est)
+}
+
+// suggestions answers what the optimizer's rules would take from the library
+// now (its files by saving, and the others counted by reason), from the
+// cached probes: no ffprobe runs.
+func (o *optimizeAPI) suggestions(w http.ResponseWriter, r *http.Request) {
+	sg, err := o.svc.Suggest(r.Context())
+	if err != nil {
+		internalErr(w, r, "optimize suggestions", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sg)
 }
 
 func (o *optimizeAPI) enqueue(w http.ResponseWriter, r *http.Request) {

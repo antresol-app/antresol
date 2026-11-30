@@ -123,6 +123,7 @@ func TestOptimizeAdminOnly(t *testing.T) {
 		{"GET", "/api/settings/optimize", ""},
 		{"PUT", "/api/settings/optimize", `{}`},
 		{"POST", "/api/admin/optimize/estimate", `{"scope":{"library":true}}`},
+		{"GET", "/api/admin/optimize/suggestions", ""},
 		{"POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`},
 		{"GET", "/api/admin/optimize/jobs", ""},
 		{"POST", "/api/admin/optimize/jobs/1/revert", ""},
@@ -273,6 +274,37 @@ func TestOptimizeEstimateAndEnqueue(t *testing.T) {
 				t.Errorf("%s %s: %d", p, bad, w.Code)
 			}
 		}
+	}
+}
+
+func TestOptimizeSuggestions(t *testing.T) {
+	x := newOptimizeEnv(t)
+	a, _ := x.video("a.mkv", optGiB)
+	x.video("b.mkv", 2*optGiB)
+	// every rule is off: the list is an offer (HEVC under the settings' quality)
+	sg := optJSON[optimize.Suggestions](t, x.call("GET", "/api/admin/optimize/suggestions", ""), 200)
+	if !sg.Preview || sg.VideoRule || len(sg.Files) != 2 || sg.Files[0].Title != "b.mkv" || sg.Bytes != 3*optGiB || sg.EstBytes <= 0 || sg.EstBytes >= sg.Bytes {
+		t.Fatalf("rule off: %+v", sg)
+	}
+	if f := sg.Files[1]; f.FileID != a || f.Codec != "h264" || f.Quality != "balanced" || f.OutHeight != 1080 {
+		t.Errorf("file %+v", f)
+	}
+	// with the rule on it is the library pass's own list; what it names can be queued as it is
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"compact"}}`)
+	sg = optJSON[optimize.Suggestions](t, x.call("GET", "/api/admin/optimize/suggestions", ""), 200)
+	if sg.Preview || !sg.VideoRule || len(sg.Files) != 2 || sg.Files[0].Quality != "compact" {
+		t.Fatalf("rule on: %+v", sg)
+	}
+	q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"fileIds":[`+itoa(sg.Files[0].FileID)+`]}}`), 200)
+	if q.Queued != 1 {
+		t.Fatalf("queued %+v", q)
+	}
+	if sg = optJSON[optimize.Suggestions](t, x.call("GET", "/api/admin/optimize/suggestions", ""), 200); len(sg.Files) != 1 || sg.Skipped["queued"] != 1 {
+		t.Errorf("after queueing: %+v", sg)
+	}
+	// the lists are lists, never null
+	if raw := x.call("GET", "/api/admin/optimize/suggestions", "").Body.String(); strings.Contains(raw, ":null") {
+		t.Errorf("null in %s", raw)
 	}
 }
 
