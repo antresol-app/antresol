@@ -14,6 +14,12 @@ describe('Manage sections', () => {
     expect(new Set(glyphs).size).toBe(glyphs.length)
   })
 
+  it('lead to «Предложения для сжатия» from the library group, next to «Файлы»', () => {
+    const library = MANAGE_SECTIONS.filter((s) => s.group === 'library').map((s) => s.to)
+    expect(library).toContain('optimize/suggestions')
+    expect(library.indexOf('optimize/suggestions')).toBe(library.indexOf('files') + 1)
+  })
+
   it("draw an addon's line icon as the tile glyph of its meaning, anything else as the puzzle piece", () => {
     expect(settingsGlyph('arrowDownCircle')).toBe('arrowDownCircle')
     expect(settingsGlyph('download')).toBe('arrowDownCircle')

@@ -1,0 +1,68 @@
+/* «Предложения для сжатия»: the toolbar over the list and the numbers at the end of a row. */
+/* the total at the top: what the whole list would free, then what it is made of */
+.total {
+  margin-bottom: var(--s-4);
+}
+.totalSaving {
+  font: var(--t-title-3);
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+}
+.totalLine {
+  margin-top: var(--s-1);
+  font: var(--t-subhead);
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2h) var(--s-4);
+  margin-bottom: var(--s-3);
+}
+.picked {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: var(--t-subhead);
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.barActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2h) var(--s-3);
+}
+/* the sizes of a file: what it is → what it would be, and what that saves */
+.nums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--s-0);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.after {
+  font: var(--t-subhead);
+  color: var(--label);
+}
+.saving {
+  font: var(--t-footnote);
+  color: var(--success);
+}
+.count {
+  font: var(--t-subhead);
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
+.notice {
+  margin-bottom: var(--s-4);
+}
+.sectionGap {
+  margin-top: var(--s-8);
+}
+.more {
+  margin-top: var(--s-3);
+}

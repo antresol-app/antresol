@@ -178,6 +178,9 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
           <Button size="small" variant="secondary" onClick={() => setChecking(true)}>
             {t('optimize.check')}
           </Button>
+          <Button size="small" variant="secondary" onClick={() => navigate('/manage/optimize/suggestions')}>
+            {t('optimize.suggest')}
+          </Button>
           <Button size="small" variant="secondary" onClick={() => navigate('/manage/optimize')}>
             {t('optimize.history')}
           </Button>

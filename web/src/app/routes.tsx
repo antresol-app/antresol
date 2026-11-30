@@ -92,7 +92,7 @@ const FilesRoute = () => (
 // «Управление» (admins): one chunk with the library's sections.
 // A section inside «Управление» (same chunk) draws at once once «Управление» is in (lazyChunk).
 const manage = chunk(() => import('../pages/manage'))
-const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'Tasks' | 'OptimizeHistory') => {
+const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'Tasks' | 'OptimizeHistory' | 'OptimizeSuggestions') => {
   const C = lazyFrom(manage, (m) => m[name])
   return (
     <ChunkBoundary>
@@ -345,6 +345,7 @@ export const routes: RouteObject[] = [
                   { path: 'health', element: section('Health') },
                   { path: 'tasks', element: section('Tasks') },
                   { path: 'optimize', element: section('OptimizeHistory') },
+                  { path: 'optimize/suggestions', element: section('OptimizeSuggestions') },
                   // «Обновления» became part of «Состояние»
                   { path: 'updates', element: <Navigate to="/manage/health" replace /> },
                 ],

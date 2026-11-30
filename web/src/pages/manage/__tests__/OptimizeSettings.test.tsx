@@ -115,6 +115,12 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
   })
 
+  it('«Предложения» opens the suggestions', async () => {
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: 'Предложения' }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize/suggestions')
+  })
+
   it('a failed load says so', async () => {
     stubFetch(() => json({ error: 'нет' }, 500))
     render(

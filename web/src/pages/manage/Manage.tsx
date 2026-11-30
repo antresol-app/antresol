@@ -3,7 +3,7 @@
 // clear split — «Мои настройки» (the admin's own profile: pages/
 // ProfileSettings.tsx, drawn in this frame) and «Сервер», what applies to the
 // whole server in groups as iOS Settings has them: Семья (Профили, Запросы),
-// Медиатека (its settings, Файлы, Импорт, Переезд), Воспроизведение (the
+// Медиатека (its settings, Файлы, Предложения для сжатия, Импорт, Переезд), Воспроизведение (the
 // playback settings, the channels), Загрузки и источники (the addons' tiles
 // that name that group), Расширения (an addon's tile with no group), Система
 // (Состояние, Задачи, Тяжёлые задачи, Обработка, Статистика, Расширения, ИИ, Kindle, Аккаунты и синхронизация) — with the section on the
@@ -58,6 +58,7 @@ export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; ti
   { to: 'requests', label: 'manage.section.requests', glyph: 'bubble', tint: 'orange', group: 'family', ifRequests: true },
   { to: 'settings/library', label: 'settings.group.library', glyph: 'stack', tint: 'indigo', group: 'library' },
   { to: 'files', label: 'common.files', glyph: 'folder', tint: 'teal', group: 'library' },
+  { to: 'optimize/suggestions', label: 'optimize.suggest.title', glyph: 'collapse', tint: 'green', group: 'library' },
   { to: 'import', label: 'manage.section.import', glyph: 'trayDown', tint: 'green', group: 'library' },
   { to: 'migrate', label: 'manage.section.migrate', glyph: 'box', tint: 'orange', group: 'library' },
   { to: 'settings/watching', label: 'settings.watching', glyph: 'playRect', tint: 'red', group: 'playback' },

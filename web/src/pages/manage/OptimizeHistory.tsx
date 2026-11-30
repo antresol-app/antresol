@@ -7,6 +7,7 @@
 // once, so it asks). Read again while the page is open (the queue moves).
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import {
@@ -56,6 +57,7 @@ export function jobLine(j: OptimizeJob, t: T): string {
 
 export function OptimizeHistory() {
   const t = useT()
+  const navigate = useNavigate()
   const [limit, setLimit] = useState(PAGE)
   const [data, setData] = useState<OptimizeJobs | null>(null)
   const [error, setError] = useState('')
@@ -122,6 +124,9 @@ export function OptimizeHistory() {
           {t('optimize.history.title')}
         </h2>
         <div className={m.headerActions}>
+          <Button variant="secondary" onClick={() => navigate('/manage/optimize/suggestions')}>
+            {t('optimize.suggest.title')}
+          </Button>
           <Button variant="secondary" icon="trash" disabled={!data || busy !== 0} onClick={() => setConfirm(true)}>
             {t('optimize.history.deleteOriginals')}
           </Button>

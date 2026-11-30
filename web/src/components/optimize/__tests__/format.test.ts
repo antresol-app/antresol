@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OptimizeTotals } from '../../../api/optimize'
 import { t } from '../../../i18n'
-import { totalsLine } from '../format'
+import { bitrateText, codecName, skipGroups, totalsLine } from '../format'
 
 const GB = 2 ** 30
 const totals = (patch: Partial<OptimizeTotals>): OptimizeTotals => ({ freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0, ...patch })
@@ -27,5 +27,34 @@ describe('totalsLine', () => {
 
   it('nothing at all', () => {
     expect(line({})).toBe('Пока ничего не сжато')
+  })
+})
+
+describe('skipGroups', () => {
+  it('puts the codes in the groups a person can act on, others last, empty ones out', () => {
+    const groups = skipGroups({ addon: 2, hardlink: 5, conforms: 9, dolby_vision: 1, interlaced: 2, missing: 1, zzz: 3, not_worth: 0 })
+    expect(groups.map((g) => [g.id, g.count])).toEqual([['held', 7], ['efficient', 9], ['unsupported', 3], ['other', 4]])
+    expect(groups[0]?.codes).toEqual([['addon', 2], ['hardlink', 5]])
+    expect(groups[3]?.codes).toEqual([['missing', 1], ['zzz', 3]])
+  })
+
+  it('has no groups for nothing left out', () => {
+    expect(skipGroups({})).toEqual([])
+  })
+})
+
+describe('codecName and bitrateText', () => {
+  it('names codecs as people write them', () => {
+    expect(codecName('h264')).toBe('H.264')
+    expect(codecName('mpeg2video')).toBe('MPEG-2')
+    expect(codecName('pcm_s16le')).toBe('PCM')
+    expect(codecName('someth')).toBe('SOMETH')
+    expect(codecName('')).toBe('')
+  })
+
+  it('writes a bit rate in Mbit/s or kbit/s, nothing for an unknown one', () => {
+    expect(bitrateText(11_300_000, t)).toBe('11,3 Мбит/с')
+    expect(bitrateText(900_000, t)).toBe('900 кбит/с')
+    expect(bitrateText(0, t)).toBe('')
   })
 })

@@ -28,3 +28,62 @@ export function actionError(e: unknown, t: TFunction): string {
   if (e instanceof ApiError && (OPTIMIZE_CONFLICTS as readonly string[]).includes(e.message)) return t(`optimize.error.${e.message}` as Key)
   return errorText(e, t('optimize.history.actionFailed'))
 }
+
+const CODEC_NAMES: Record<string, string> = {
+  h264: 'H.264',
+  hevc: 'HEVC',
+  av1: 'AV1',
+  vp9: 'VP9',
+  vp8: 'VP8',
+  mpeg2video: 'MPEG-2',
+  mpeg4: 'MPEG-4',
+  msmpeg4v3: 'MPEG-4',
+  vc1: 'VC-1',
+  wmv3: 'WMV',
+  flac: 'FLAC',
+  alac: 'ALAC',
+  wavpack: 'WavPack',
+  ape: 'APE',
+}
+
+/** A codec as people write it: «H.264»; one this app does not know is shown in capitals. */
+export function codecName(codec: string): string {
+  if (!codec) return ''
+  if (CODEC_NAMES[codec]) return CODEC_NAMES[codec]
+  return codec.startsWith('pcm_') ? 'PCM' : codec.toUpperCase()
+}
+
+/** A bit rate: «11,3 Мбит/с», «900 кбит/с»; '' when unknown. */
+export function bitrateText(bps: number, t: TFunction): string {
+  if (!(bps > 0)) return ''
+  if (bps >= 1e6) return t('optimize.suggest.mbps', { n: (bps / 1e6).toLocaleString(locale(), { maximumFractionDigits: 1 }) })
+  return t('optimize.suggest.kbps', { n: Math.round(bps / 1e3).toLocaleString(locale()) })
+}
+
+/** What the files that are not offered are told apart by: the codes of the server's skip reasons in a few groups a person can act on. */
+export const SKIP_GROUPS = [
+  { id: 'held', codes: ['addon', 'linked', 'held', 'hardlink'] },
+  { id: 'efficient', codes: ['conforms'] },
+  { id: 'notWorth', codes: ['not_worth'] },
+  { id: 'unsupported', codes: ['dolby_vision', 'interlaced'] },
+  { id: 'unprobed', codes: ['no_probe'] },
+] as const
+
+export type SkipGroupId = (typeof SKIP_GROUPS)[number]['id'] | 'other'
+
+export interface SkipGroup {
+  id: SkipGroupId
+  count: number
+  /** the codes of the group that have files, with their counts */
+  codes: [string, number][]
+}
+
+/** The skipped counts in groups, in the order of SKIP_GROUPS; every other code (also one this app does not know yet) goes to «other», last. Empty groups are left out. */
+export function skipGroups(skipped: Record<string, number>): SkipGroup[] {
+  const known = new Set<string>(SKIP_GROUPS.flatMap((g) => g.codes))
+  const pick = (codes: readonly string[]): [string, number][] => codes.filter((c) => (skipped[c] ?? 0) > 0).map((c): [string, number] => [c, skipped[c] ?? 0])
+  const groups: SkipGroup[] = SKIP_GROUPS.map((g) => ({ id: g.id, codes: pick(g.codes) }) as SkipGroup)
+  groups.push({ id: 'other', codes: pick(Object.keys(skipped).filter((c) => !known.has(c)).sort()), count: 0 })
+  for (const g of groups) g.count = g.codes.reduce((n, [, c]) => n + c, 0)
+  return groups.filter((g) => g.count > 0)
+}

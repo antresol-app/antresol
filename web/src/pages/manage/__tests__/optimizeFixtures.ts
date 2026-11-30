@@ -1,6 +1,6 @@
 // What GET /api/settings/optimize and the jobs answer, for the optimizer's screens' tests.
 import { vi } from 'vitest'
-import type { OptimizeJob, OptimizeSettings, OptimizeView } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeSettings, OptimizeSuggestion, OptimizeSuggestions, OptimizeView } from '../../../api/optimize'
 
 export const GB = 2 ** 30
 
@@ -48,3 +48,13 @@ export function stubFetch(answer: (c: Call) => Response | undefined) {
   )
   return calls
 }
+
+export const suggestion = (patch: Partial<OptimizeSuggestion> = {}): OptimizeSuggestion => ({
+  fileId: 5, title: 'Дюна', show: '', season: 0, episode: 0, kind: 'video', size: 8 * GB, durationMs: 7_200_000, codec: 'h264', width: 1920, height: 1080,
+  bitrate: 11_300_000, outHeight: 1080, outBitrate: 6_100_000, quality: 'balanced', estBytes: 4 * GB, ...patch,
+})
+
+export const suggestions = (patch: Partial<OptimizeSuggestions> = {}): OptimizeSuggestions => ({
+  files: [suggestion()], skipped: {}, bytes: 8 * GB, estBytes: 4 * GB, videoRule: true, musicRule: true, preview: false,
+  videoParams: { kind: 'video', maxHeight: 0, hevc: true, quality: 'balanced', mp3: '' }, minSavingPct: 15, ...patch,
+})

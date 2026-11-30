@@ -65,6 +65,46 @@ export interface OptimizeEstimate {
   skipped: Record<string, number>
 }
 
+/** A library file the optimizer's rules would take (GET /api/admin/optimize/suggestions): what it is and what it would become. */
+export interface OptimizeSuggestion {
+  fileId: number
+  title: string
+  /** the show of an episode, '' for a movie or a track */
+  show: string
+  season: number
+  episode: number
+  kind: 'video' | 'audio'
+  size: number
+  durationMs: number
+  /** ffprobe's codec name: "h264", "flac" */
+  codec: string
+  width: number
+  height: number
+  /** the picture's (video) or the sound's (audio) bit/s, 0 when the probe has none */
+  bitrate: number
+  outHeight: number
+  /** the video's bit/s after, 0 for music */
+  outBitrate: number
+  /** the preset: the video quality, or the MP3 choice */
+  quality: string
+  estBytes: number
+}
+
+export interface OptimizeSuggestions {
+  /** the biggest saving first */
+  files: OptimizeSuggestion[]
+  /** the files left out by reason code (optimize.skip.<code>) */
+  skipped: Record<string, number>
+  bytes: number
+  estBytes: number
+  videoRule: boolean
+  musicRule: boolean
+  /** the video rule is off: the list is what re-encoding to HEVC would give, queued by hand with `videoParams` */
+  preview: boolean
+  videoParams: OptimizeParams
+  minSavingPct: number
+}
+
 export type OptimizeJobState = 'queued' | 'running' | 'swapping' | 'done' | 'failed' | 'skipped' | 'reverted' | 'cancelled'
 
 export interface OptimizeJob {
@@ -96,6 +136,7 @@ export const OPTIMIZE_CONFLICTS = ['original_gone', 'not_latest', 'not_cancellab
 export const getOptimize = (signal?: AbortSignal) => request<OptimizeView>('GET', '/api/settings/optimize', undefined, signal)
 export const saveOptimize = (s: OptimizeSettings) => request<OptimizeSettings>('PUT', '/api/settings/optimize', s)
 export const estimateOptimize = (r: OptimizeRequest, signal?: AbortSignal) => request<OptimizeEstimate>('POST', '/api/admin/optimize/estimate', r, signal)
+export const getOptimizeSuggestions = (signal?: AbortSignal) => request<OptimizeSuggestions>('GET', '/api/admin/optimize/suggestions', undefined, signal)
 export const enqueueOptimize = (r: OptimizeRequest) => request<{ queued: number }>('POST', '/api/admin/optimize/jobs', r)
 export const listOptimizeJobs = (q: { state?: string; fileIds?: number[]; limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
   request<OptimizeJobs>('GET', `/api/admin/optimize/jobs${qs({ state: q.state, fileIds: q.fileIds?.join(','), limit: q.limit, offset: q.offset })}`, undefined, signal)
