@@ -58,7 +58,7 @@ RUN set -eu; intel=; \
     fi; \
     apt-get update \
  && apt-get install -y --no-install-recommends \
-      ffmpeg mesa-va-drivers $intel vainfo ca-certificates tzdata curl \
+      ffmpeg mesa-va-drivers $intel vainfo ca-certificates tzdata curl tini \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 1000 vault \
  && useradd -u 1000 -g vault -G video -m -d /home/vault -s /usr/sbin/nologin vault \
@@ -97,4 +97,10 @@ setpriv --reuid=vault --regid=vault --groups="$groups" true 2>/dev/null || {
 exec setpriv --reuid=vault --regid=vault --groups="$groups" --inh-caps=-all /usr/local/bin/vault "$@"
 EOF
 EXPOSE 8420
-ENTRYPOINT ["/usr/local/bin/antresol-entrypoint"]
+# tini is the container's process 1: the kernel hands it every orphan of the
+# container (a helper left behind by an addon that crashed, a command run
+# through `docker exec` and cut short) and it waits for them, so none stays
+# a zombie. The server, which waits only for the children it started, runs
+# under it; tini passes SIGTERM and SIGINT to it (the entrypoint ends in
+# exec, so the signal reaches the server itself).
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/antresol-entrypoint"]
