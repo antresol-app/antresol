@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -353,6 +354,96 @@ func TestPushBadgeSeenTopic(t *testing.T) {
 	}
 	if n := e.badgeOf(e.admin); n != 0 {
 		t.Fatalf("badge %d after the requests page, want 0", n)
+	}
+}
+
+// An app sets only its push topics: PUT /api/me/push/topics changes the ones
+// it lists and touches nothing else (not the address, not the letters' topics,
+// not the quiet hours), and answers what GET /api/me/notify has as push.
+func TestPushTopicsOnly(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	if w := e.do("PUT", "/api/me/notify", `{"email":"a@example.com","episodes":true,"available":true,"quietHours":false}`, e.admin); w.Code != 200 {
+		t.Fatalf("mail settings: %d %s", w.Code, w.Body)
+	}
+	before := decodeJSON[notifyOut](t, e.do("GET", "/api/me/notify", "", e.admin).Body.Bytes())
+	m, _ := e.movie("Брат", "16+", "0123456789abcdef")
+	if ok, err := svc.Enqueue(context.Background(), notify.Event{UserID: 1, Topic: notify.Available, Key: "av:1", ItemID: m, Data: notify.Data{Title: "T"}}); err != nil || !ok {
+		t.Fatalf("enqueue: %v %v", ok, err)
+	}
+	waiting := func() int {
+		return rowsOf(t, e.db, `SELECT COUNT(*) FROM notify_events WHERE user_id=1 AND push_on=1 AND push_sent_at IS NULL`)
+	}
+	if waiting() != 1 {
+		t.Fatalf("%d events wait for push, want 1", waiting())
+	}
+	body := `{"topics":[{"topic":"available","on":false},{"topic":"server_health","on":true},{"topic":"nonsense","on":true},{"topic":"addon:nothing:here","on":true}]}`
+	w := e.do("PUT", "/api/me/push/topics", body, nil, bearer(tok)...)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("save push topics: %d %s %v", w.Code, w.Body, w.Header())
+	}
+	got := decodeJSON[notify.PushPrefs](t, w.Body.Bytes())
+	on := map[string]bool{}
+	for _, pt := range got.Topics {
+		on[pt.Topic] = pt.On
+		if pt.Title == "" {
+			t.Errorf("topic %s has no title", pt.Topic)
+		}
+	}
+	if v, ok := on["available"]; !ok || v {
+		t.Errorf("available: listed %v, on %v; want off", ok, v)
+	}
+	if v := on["server_health"]; !v {
+		t.Error("server_health is not on")
+	}
+	if !on["episodes"] || !on["request_pending"] {
+		t.Errorf("topics not listed in the save changed: %v", on)
+	}
+	if _, ok := on["nonsense"]; ok {
+		t.Error("an unknown topic is listed")
+	}
+	if len(got.Devices) != 1 {
+		t.Errorf("%d devices in the answer, want 1", len(got.Devices))
+	}
+	// the letters' side is as it was
+	after := decodeJSON[notifyOut](t, e.do("GET", "/api/me/notify", "", e.admin).Body.Bytes())
+	if after.Email != "a@example.com" || !after.Episodes || !after.Available || after.QuietHours != before.QuietHours || after.EmailOn != before.EmailOn ||
+		after.Requests != before.Requests {
+		t.Fatalf("mail settings changed: before %+v, after %+v", before.Prefs, after.Prefs)
+	}
+	if !slices.Equal(after.Topics, before.Topics) {
+		t.Fatalf("topics offered changed: %v -> %v", before.Topics, after.Topics)
+	}
+	// and the answer is what GET /api/me/notify names push
+	if a, b := w.Body.String(), mustJSON(t, after.Push); strings.TrimSpace(a) != b {
+		t.Fatalf("answer %s\nGET push %s", a, b)
+	}
+	// what waited for the topic turned off is let go
+	if waiting() != 0 {
+		t.Fatalf("%d events still wait for push after the topic was turned off", waiting())
+	}
+	// no topics: nothing changes; unreadable: 400
+	if w := e.do("PUT", "/api/me/push/topics", `{"topics":[]}`, e.admin); w.Code != 200 {
+		t.Fatalf("no topics: %d %s", w.Code, w.Body)
+	}
+	for name, b := range map[string]string{"not json": `topics`, "empty": ``} {
+		if w := e.do("PUT", "/api/me/push/topics", b, e.admin); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	// a kid's are its admin's to set, as the letters' are
+	kidID, _ := e.profile(`{"name":"Вася","isKid":true}`)
+	kidTok := e.app(kidID, "kid-phone")
+	if w := e.do("PUT", "/api/me/push/topics", body, nil, bearer(kidTok)...); w.Code != http.StatusForbidden {
+		t.Fatalf("a kid's own save: %d %s", w.Code, w.Body)
+	}
+	if n := rowsOf(t, e.db, `SELECT COUNT(*) FROM notify_push_prefs WHERE user_id=?`, kidID); n != 0 {
+		t.Fatalf("the refused save wrote %d rows", n)
+	}
+	// signed out
+	if w := e.do("PUT", "/api/me/push/topics", body, nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d %s", w.Code, w.Body)
 	}
 }
 

@@ -191,6 +191,30 @@ func (s *Service) setPushTopics(ctx context.Context, uid int64, old Prefs, in []
 	return nil
 }
 
+// SetPush saves the push choices in for u and leaves everything else of the
+// profile as it is (SetPrefs replaces the whole object, the letters' side
+// included): the topics in in that u may turn on are changed, no other.
+// What waited for a topic turned off is let go. It answers the profile's
+// push settings.
+func (s *Service) SetPush(ctx context.Context, u auth.User, in []PushTopic) (PushPrefs, error) {
+	old, err := s.Prefs(ctx, u.ID)
+	if err != nil {
+		return PushPrefs{}, err
+	}
+	if err := s.setPushTopics(ctx, u.ID, old, in, s.TopicsFor(ctx, u)); err != nil {
+		return PushPrefs{}, err
+	}
+	p, err := s.Prefs(ctx, u.ID)
+	if err != nil {
+		return PushPrefs{}, err
+	}
+	if err := s.dropOff(ctx, u.ID, p); err != nil {
+		return PushPrefs{}, err
+	}
+	p.Push.Topics = s.PushTopics(ctx, u, p, p.Language())
+	return p.Push, nil
+}
+
 // pushGone tidies after devices were removed from the profiles uids: one
 // left without a device is done with what waited for push (dropOff).
 func (s *Service) pushGone(ctx context.Context, uids []int64) error {

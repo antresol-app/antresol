@@ -26,6 +26,13 @@ import (
 //   - DELETE /api/me/push/device: this session's device is let go (204, also
 //     when it has none); DELETE /api/me/push/devices/{kid}: one of the
 //     profile's devices by its kid (204; another profile's: 404).
+//   - PUT /api/me/push/topics {topics: [{topic, on}]}: the profile's push
+//     topics alone, for an app that knows nothing of the letters: the topics
+//     it lists are changed (those the profile may turn on), no other, and the
+//     address, the letters' topics and the quiet hours are left as they are
+//     (PUT /api/me/notify replaces the whole object). Answers the push
+//     object of GET /api/me/notify ({devices, topics}). A kid's are its
+//     admin's to set (403), as the letters' are.
 //   - GET /api/me/push/config: {enabled, poll}: enabled is a relay that
 //     carries messages to the phones; poll is always true, an app without
 //     Google's services fetches its messages with /api/me/push/feed.
@@ -43,6 +50,7 @@ func mountPush(r chi.Router, h *lib) {
 	r.Post("/api/me/push/device", h.pushRegister)
 	r.Delete("/api/me/push/device", h.pushUnregister)
 	r.Delete("/api/me/push/devices/{kid}", h.pushUnregisterKid)
+	r.Put("/api/me/push/topics", h.kidLockedNotify(h.savePushTopics))
 	r.Get("/api/me/push/config", h.pushConfig)
 	r.Get("/api/me/push/feed", h.pushFeed)
 	r.Get("/api/me/badge", h.badge)
@@ -135,6 +143,27 @@ func (h *lib) pushUnregisterKid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *lib) savePushTopics(w http.ResponseWriter, r *http.Request, uid int64) {
+	var in struct {
+		Topics []notify.PushTopic `json:"topics"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	u, err := h.Users.Get(r.Context(), uid)
+	if err != nil {
+		storeErr(w, r, err)
+		return
+	}
+	p, err := h.Notify.SetPush(r.Context(), u, in.Topics)
+	if err != nil {
+		internalErr(w, r, "save push topics", err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (h *lib) pushConfig(w http.ResponseWriter, r *http.Request) {

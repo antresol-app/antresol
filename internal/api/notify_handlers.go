@@ -41,7 +41,8 @@ import (
 //     only asks (mail scanners open links), POST (its form, or a mail
 //     app's one-click List-Unsubscribe-Post) turns the topic off.
 //   - push, the third channel: the apps' routes are in push_handlers.go
-//     (mountPush); its topics are chosen through PUT /api/me/notify (push).
+//     (mountPush); its topics are chosen through PUT /api/me/notify (push),
+//     or alone through PUT /api/me/push/topics.
 func mountNotify(r chi.Router, h *lib) {
 	mountPush(r, h)
 	r.Get("/api/me/notify", h.myNotify)
