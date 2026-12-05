@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { followSubtitles } from '../subtitleFollow'
+import { CAPS_HEADER, followSubtitles } from '../subtitleFollow'
 import { SUB_MAX_FAILURES, subBackoffMs, subRetryable, type Cue } from '../timeline'
 
 const vtt = (text: string) => `WEBVTT\n\n00:00.000 --> 00:30.000\n${text}\n`
@@ -112,5 +112,18 @@ describe('followSubtitles', () => {
     })
     expect(asked).toBe(1)
     expect(shown).toEqual([1])
+  })
+
+  it('says it asks again for partial answers (X-Vault-Caps: subs-partial)', async () => {
+    const inits: RequestInit[] = []
+    await followSubtitles('https://x/s.vtt', new AbortController().signal, () => {}, {
+      fetch: (async (_url: unknown, init: RequestInit) => {
+        inits.push(init)
+        return whole('a')
+      }) as unknown as typeof fetch,
+    })
+    expect(inits).toHaveLength(1)
+    expect(new Headers(inits[0]!.headers).get(CAPS_HEADER)).toBe('subs-partial')
+    expect(CAPS_HEADER).toBe('X-Vault-Caps')
   })
 })

@@ -1,5 +1,8 @@
 import { isPartialSub, parseVtt, SUB_MAX_FAILURES, subBackoffMs, subRetryable, subRetryMs, type Cue } from './timeline'
 
+/** Tells the server this client asks again for a partial answer: it may then answer with the cues so far without holding the request. */
+export const CAPS_HEADER = 'X-Vault-Caps'
+
 /** What the follow loop needs from outside (the tests give their own). */
 export interface FollowDeps {
   fetch?: typeof fetch
@@ -42,7 +45,7 @@ export async function followSubtitles(url: string, signal: AbortSignal, onCues: 
   for (;;) {
     let pause: number | null
     try {
-      const r = await ask(url, { credentials: 'same-origin', signal })
+      const r = await ask(url, { credentials: 'same-origin', signal, headers: { [CAPS_HEADER]: 'subs-partial' } })
       if (r.status === 503) {
         failures = 0
         pause = subRetryMs(r)
