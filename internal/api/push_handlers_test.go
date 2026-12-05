@@ -1,0 +1,442 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/base64"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/notify"
+)
+
+// nopRelay is a relay that takes everything.
+type nopRelay struct{}
+
+func (nopRelay) Send(context.Context, notify.RelayMsg) error { return nil }
+
+func newPushEnv(t *testing.T) (*libEnv, *notify.Service) {
+	t.Helper()
+	var svc *notify.Service
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
+		d.DB = db
+		svc = &notify.Service{DB: db, Users: d.Users, Secret: []byte("s")}
+		d.Notify = svc
+	})
+	return e, svc
+}
+
+// app signs the profile in on an app (a native session) and returns its
+// token, ready for bearer().
+func (e *libEnv) app(uid int64, device string) string {
+	e.t.Helper()
+	pass := ""
+	if uid == 1 {
+		pass = adminPass
+	}
+	return e.deviceLogin(uid, pass, device)
+}
+
+func pushKeyB64(n byte) string { return base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{n}, 32)) }
+
+func pushBody(platform, token, key, lang string) string {
+	return `{"platform":"` + platform + `","token":"` + token + `","key":"` + key + `","lang":"` + lang + `"}`
+}
+
+// register has the app with token tok register a push device and returns its kid.
+func (e *libEnv) register(tok, body string) string {
+	e.t.Helper()
+	w := e.do("POST", "/api/me/push/device", body, nil, bearer(tok)...)
+	if w.Code != 200 {
+		e.t.Fatalf("register: %d %s", w.Code, w.Body)
+	}
+	return decodeJSON[struct{ Kid string }](e.t, w.Body.Bytes()).Kid
+}
+
+func (e *libEnv) devicesOf(svc *notify.Service, uid int64) []notify.PushDevice {
+	e.t.Helper()
+	got, err := svc.PushDevices(context.Background(), uid)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return got
+}
+
+func TestPushRegisterDevice(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	w := e.do("POST", "/api/me/push/device", pushBody("apns", "tok-1", pushKeyB64(1), " en "), nil, bearer(tok)...)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("register: %d %s %v", w.Code, w.Body, w.Header())
+	}
+	kid := decodeJSON[struct{ Kid string }](t, w.Body.Bytes()).Kid
+	if !regexp.MustCompile(`^[0-9a-f]{32}$`).MatchString(kid) {
+		t.Fatalf("kid %q", kid)
+	}
+	got := e.devicesOf(svc, 1)
+	if len(got) != 1 {
+		t.Fatalf("%d devices, want 1: %+v", len(got), got)
+	}
+	d := got[0]
+	if d.Kid != kid || d.Platform != "apns" || d.Token != "tok-1" || d.Lang != "en" || !bytes.Equal(d.Key, bytes.Repeat([]byte{1}, 32)) ||
+		d.SessionToken != auth.TokenHash(tok) {
+		t.Fatalf("device %+v", d)
+	}
+	// the same session registers again: one device, a new kid, the language
+	// the app speaks that the server does not is left to the profile's
+	kid2 := e.register(tok, pushBody("apns-sandbox", "tok-2", pushKeyB64(2), "de"))
+	got = e.devicesOf(svc, 1)
+	if len(got) != 1 || got[0].Kid != kid2 || kid2 == kid || got[0].Platform != "apns-sandbox" || got[0].Lang != "" {
+		t.Fatalf("after a second registration: %+v", got)
+	}
+	// a poll device needs no token
+	tok2 := e.app(1, "phone-0002")
+	e.register(tok2, pushBody("poll", "", pushKeyB64(3), "ru"))
+	if got := e.devicesOf(svc, 1); len(got) != 2 || got[1].Platform != "poll" || got[1].Lang != "ru" {
+		t.Fatalf("with a poll device: %+v", got)
+	}
+}
+
+func TestPushRegisterNeedsAnApp(t *testing.T) {
+	e, svc := newPushEnv(t)
+	// a browser's session
+	w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), e.admin)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error"`) {
+		t.Fatalf("web: %d %s", w.Code, w.Body)
+	}
+	// an API key has no session at all
+	key := e.newKey(e.admin, auth.ScopeAct)
+	if w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), nil, bearer(key)...); w.Code != http.StatusBadRequest {
+		t.Fatalf("api key: %d %s", w.Code, w.Body)
+	}
+	// no session
+	if w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d %s", w.Code, w.Body)
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 0 {
+		t.Fatalf("devices after refusals: %+v", got)
+	}
+}
+
+func TestPushRegisterRejects(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	for name, body := range map[string]string{
+		"short key":   pushBody("apns", "tok", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 31)), "ru"),
+		"long key":    pushBody("apns", "tok", base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 33)), "ru"),
+		"not base64":  pushBody("apns", "tok", "!!!not base64!!!", "ru"),
+		"no key":      `{"platform":"apns","token":"tok"}`,
+		"platform":    pushBody("wns", "tok", pushKeyB64(1), "ru"),
+		"no platform": pushBody("", "tok", pushKeyB64(1), "ru"),
+		"no token":    pushBody("fcm", "", pushKeyB64(1), "ru"),
+		"long token":  pushBody("fcm", strings.Repeat("a", 5000), pushKeyB64(1), "ru"),
+		"not json":    `push me`,
+		"empty":       ``,
+	} {
+		w := e.do("POST", "/api/me/push/device", body, nil, bearer(tok)...)
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error"`) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 0 {
+		t.Fatalf("devices after refusals: %+v", got)
+	}
+	// the message is in the caller's language
+	w := e.do("POST", "/api/me/push/device", pushBody("apns", "tok", "AAAA", "ru"), nil, append(bearer(tok), "Accept-Language", "en")...)
+	if w.Code != http.StatusBadRequest || strings.ContainsAny(w.Body.String(), "абвгдеж") {
+		t.Fatalf("english message: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPushKidRegistersADevice(t *testing.T) {
+	e, svc := newPushEnv(t)
+	kidID, _ := e.profile(`{"name":"Вася","isKid":true}`)
+	tok := e.app(kidID, "kid-phone")
+	kid := e.register(tok, pushBody("fcm", "tok-kid", pushKeyB64(4), "ru"))
+	got := e.devicesOf(svc, kidID)
+	if len(got) != 1 || got[0].Kid != kid {
+		t.Fatalf("kid's devices %+v", got)
+	}
+	// and may take it away again
+	if w := e.do("DELETE", "/api/me/push/device", "", nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("kid delete: %d %s", w.Code, w.Body)
+	}
+	if got := e.devicesOf(svc, kidID); len(got) != 0 {
+		t.Fatalf("kid's devices after delete %+v", got)
+	}
+}
+
+func TestPushUnregisterOwnDevice(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	other := e.app(1, "phone-0002")
+	e.register(tok, pushBody("fcm", "tok-a", pushKeyB64(1), "ru"))
+	keep := e.register(other, pushBody("fcm", "tok-b", pushKeyB64(2), "ru"))
+	if w := e.do("DELETE", "/api/me/push/device", "", nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 1 || got[0].Kid != keep {
+		t.Fatalf("devices %+v, want only the other app's", got)
+	}
+	// nothing registered: still fine
+	if w := e.do("DELETE", "/api/me/push/device", "", nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("delete again: %d %s", w.Code, w.Body)
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 1 {
+		t.Fatalf("devices after a second delete %+v", got)
+	}
+}
+
+func TestPushUnregisterByKid(t *testing.T) {
+	e, svc := newPushEnv(t)
+	momID, _ := e.profile(`{"name":"Мама"}`)
+	mine := e.app(1, "phone-0001")
+	mineToo := e.app(1, "phone-0002")
+	moms := e.app(momID, "phone-0003")
+	kidMine := e.register(mine, pushBody("fcm", "tok-a", pushKeyB64(1), "ru"))
+	kidToo := e.register(mineToo, pushBody("fcm", "tok-b", pushKeyB64(2), "ru"))
+	kidMom := e.register(moms, pushBody("fcm", "tok-c", pushKeyB64(3), "ru"))
+
+	// another profile's device, and one nobody has: 404, nothing removed
+	for _, kid := range []string{kidMom, "0123456789abcdef0123456789abcdef", "x"} {
+		if w := e.do("DELETE", "/api/me/push/devices/"+kid, "", nil, bearer(mine)...); w.Code != http.StatusNotFound {
+			t.Errorf("delete %s: %d %s", kid, w.Code, w.Body)
+		}
+	}
+	if got := e.devicesOf(svc, momID); len(got) != 1 || got[0].Kid != kidMom {
+		t.Fatalf("mom's device %+v", got)
+	}
+	// another app of the profile (from a browser too: it manages them)
+	if w := e.do("DELETE", "/api/me/push/devices/"+kidToo, "", e.admin); w.Code != http.StatusNoContent {
+		t.Fatalf("delete own other: %d %s", w.Code, w.Body)
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 1 || got[0].Kid != kidMine {
+		t.Fatalf("devices %+v", got)
+	}
+	if w := e.do("DELETE", "/api/me/push/devices/"+kidToo, "", e.admin); w.Code != http.StatusNotFound {
+		t.Fatalf("delete twice: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPushConfig(t *testing.T) {
+	e, svc := newPushEnv(t)
+	w := e.do("GET", "/api/me/push/config", "", e.admin)
+	if got := decodeJSON[map[string]bool](t, w.Body.Bytes()); w.Code != 200 || len(got) != 2 || got["enabled"] || !got["poll"] {
+		t.Fatalf("no relay: %d %s", w.Code, w.Body)
+	}
+	svc.Relay = nopRelay{}
+	w = e.do("GET", "/api/me/push/config", "", e.admin)
+	if got := decodeJSON[map[string]bool](t, w.Body.Bytes()); w.Code != 200 || len(got) != 2 || !got["enabled"] || !got["poll"] {
+		t.Fatalf("with a relay: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/me/push/config", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", w.Code)
+	}
+}
+
+type pushBadge struct {
+	Count int `json:"count"`
+}
+
+func (e *libEnv) badgeOf(c *http.Cookie) int {
+	e.t.Helper()
+	w := e.do("GET", "/api/me/badge", "", c)
+	if w.Code != 200 {
+		e.t.Fatalf("badge: %d %s", w.Code, w.Body)
+	}
+	return decodeJSON[pushBadge](e.t, w.Body.Bytes()).Count
+}
+
+func TestPushBadgeAndSeen(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	a, _ := e.movie("Брат", "16+", "0123456789abcdef")
+	b, _ := e.movie("Брат 2", "16+", "0123456789abcdef")
+	c, _ := e.movie("Сестра", "16+", "0123456789abcdef")
+	if n := e.badgeOf(e.admin); n != 0 {
+		t.Fatalf("badge %d, want 0", n)
+	}
+	for i, id := range []int64{a, b, c} {
+		ok, err := svc.Enqueue(context.Background(), notify.Event{UserID: 1, Topic: notify.Episodes, Key: "ep:" + strconv.Itoa(i),
+			ItemID: id, Data: notify.Data{Title: "T"}})
+		if err != nil || !ok {
+			t.Fatalf("enqueue: %v %v", ok, err)
+		}
+	}
+	if n := e.badgeOf(e.admin); n != 3 {
+		t.Fatalf("badge %d, want 3", n)
+	}
+	w := e.do("GET", "/api/me/badge", "", nil, bearer(tok)...)
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || decodeJSON[pushBadge](t, w.Body.Bytes()).Count != 3 {
+		t.Fatalf("badge by an app: %d %s %v", w.Code, w.Body, w.Header())
+	}
+	// an item: the player's report, as the app sends it
+	if w := e.do("POST", "/api/me/badge/seen", `{"itemId":`+itoa(a)+`}`, nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("seen item: %d %s", w.Code, w.Body)
+	}
+	if n := e.badgeOf(e.admin); n != 2 {
+		t.Fatalf("badge %d after an item, want 2", n)
+	}
+	// a group: the notification opened
+	if w := e.do("POST", "/api/me/badge/seen", `{"group":"i`+itoa(b)+`"}`, nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("seen group: %d %s", w.Code, w.Body)
+	}
+	if n := e.badgeOf(e.admin); n != 1 {
+		t.Fatalf("badge %d after a group, want 1", n)
+	}
+	// a group nobody has is no error
+	if w := e.do("POST", "/api/me/badge/seen", `{"group":"g999999"}`, e.admin); w.Code != http.StatusNoContent {
+		t.Fatalf("seen unknown group: %d %s", w.Code, w.Body)
+	}
+	for name, body := range map[string]string{
+		"neither":      `{}`,
+		"both":         `{"itemId":` + itoa(c) + `,"group":"i` + itoa(c) + `"}`,
+		"zero item":    `{"itemId":0}`,
+		"negative":     `{"itemId":-4}`,
+		"empty group":  `{"group":""}`,
+		"blank group":  `{"group":"  "}`,
+		"not json":     `seen`,
+		"empty body":   ``,
+		"item as text": `{"itemId":"x"}`,
+	} {
+		if w := e.do("POST", "/api/me/badge/seen", body, e.admin); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if n := e.badgeOf(e.admin); n != 1 {
+		t.Fatalf("badge %d after refusals, want 1", n)
+	}
+}
+
+type pushFeedOut struct {
+	Items []struct {
+		ID        int64              `json:"id"`
+		Message   notify.PushMessage `json:"message"`
+		CreatedAt string             `json:"createdAt"`
+	} `json:"items"`
+	Badge int `json:"badge"`
+}
+
+func (e *libEnv) outbox(uid int64, title string) int64 {
+	e.t.Helper()
+	res, err := e.db.Exec(`INSERT INTO push_outbox(user_id, json, created_at) VALUES(?,?,?)`, uid,
+		`{"title":"`+title+`","body":"b","link":"/","group":"g1","category":"","requestId":0,"threadId":"t","poster":""}`, 1700000000)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+func (e *libEnv) feed(path string, tok string) (int, pushFeedOut) {
+	e.t.Helper()
+	w := e.do("GET", path, "", nil, bearer(tok)...)
+	if w.Code != 200 {
+		return w.Code, pushFeedOut{}
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		e.t.Fatalf("feed cache header %v", w.Header())
+	}
+	return w.Code, decodeJSON[pushFeedOut](e.t, w.Body.Bytes())
+}
+
+func TestPushFeed(t *testing.T) {
+	e, _ := newPushEnv(t)
+	momID, _ := e.profile(`{"name":"Мама"}`)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	id1 := e.outbox(1, "one")
+	e.outbox(momID, "mom's")
+	id2 := e.outbox(1, "two")
+	id3 := e.outbox(1, "three")
+
+	code, got := e.feed("/api/me/push/feed", tok)
+	if code != 200 || len(got.Items) != 3 || got.Items[0].ID != id1 || got.Items[1].ID != id2 || got.Items[2].ID != id3 {
+		t.Fatalf("feed: %d %+v", code, got)
+	}
+	m := got.Items[0].Message
+	if m.Title != "one" || m.Body != "b" || m.Link != "/" || m.Group != "g1" || m.ThreadID != "t" || got.Items[0].CreatedAt != "2023-11-14T22:13:20Z" {
+		t.Fatalf("first item %+v", got.Items[0])
+	}
+	// after: what came later, oldest first
+	code, got = e.feed("/api/me/push/feed?after="+itoa(id1), tok)
+	if code != 200 || len(got.Items) != 2 || got.Items[0].ID != id2 || got.Items[1].ID != id3 {
+		t.Fatalf("after %d: %d %+v", id1, code, got)
+	}
+	if _, got = e.feed("/api/me/push/feed?after="+itoa(id3), tok); len(got.Items) != 0 {
+		t.Fatalf("after the last: %+v", got)
+	}
+	// the answer's items are a list even when empty
+	w := e.do("GET", "/api/me/push/feed?after="+itoa(id3), "", nil, bearer(tok)...)
+	if !strings.Contains(w.Body.String(), `"items":[]`) || !strings.Contains(w.Body.String(), `"badge":0`) {
+		t.Fatalf("empty feed %s", w.Body)
+	}
+	for _, bad := range []string{"abc", "-1", "1.5"} {
+		if w := e.do("GET", "/api/me/push/feed?after="+bad, "", nil, bearer(tok)...); w.Code != http.StatusBadRequest {
+			t.Errorf("after=%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+}
+
+func TestPushFeedHoldsFifty(t *testing.T) {
+	e, _ := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	var ids []int64
+	for i := 0; i < 60; i++ {
+		ids = append(ids, e.outbox(1, "m"+strconv.Itoa(i)))
+	}
+	_, got := e.feed("/api/me/push/feed", tok)
+	if len(got.Items) != 50 || got.Items[0].ID != ids[0] || got.Items[49].ID != ids[49] {
+		t.Fatalf("%d items", len(got.Items))
+	}
+	_, got = e.feed("/api/me/push/feed?after="+itoa(ids[49]), tok)
+	if len(got.Items) != 10 || got.Items[0].ID != ids[50] {
+		t.Fatalf("%d items after the first fifty", len(got.Items))
+	}
+}
+
+func TestPushFeedOnlyForAPollApp(t *testing.T) {
+	e, svc := newPushEnv(t)
+	e.outbox(1, "one")
+	// the session of a browser, and an app with no device
+	if w := e.do("GET", "/api/me/push/feed", "", e.admin); w.Code != 200 || !strings.Contains(w.Body.String(), `"items":[]`) {
+		t.Fatalf("web: %d %s", w.Code, w.Body)
+	}
+	bare := e.app(1, "phone-0001")
+	if code, got := e.feed("/api/me/push/feed", bare); code != 200 || len(got.Items) != 0 {
+		t.Fatalf("app with no device: %d %+v", code, got)
+	}
+	// an app of the same profile reached by a relay: nothing waits for it
+	relayed := e.app(1, "phone-0002")
+	e.register(relayed, pushBody("fcm", "tok", pushKeyB64(1), "ru"))
+	if code, got := e.feed("/api/me/push/feed", relayed); code != 200 || len(got.Items) != 0 {
+		t.Fatalf("relayed app: %d %+v", code, got)
+	}
+	// the poll app of the profile reads what waits; the badge comes either way
+	polled := e.app(1, "phone-0003")
+	e.register(polled, pushBody("poll", "", pushKeyB64(2), "ru"))
+	if code, got := e.feed("/api/me/push/feed", polled); code != 200 || len(got.Items) != 1 {
+		t.Fatalf("poll app: %d %+v", code, got)
+	}
+	// with a badge to tell
+	a, _ := e.movie("Брат", "16+", "0123456789abcdef")
+	if ok, err := svc.Enqueue(context.Background(), notify.Event{UserID: 1, Topic: notify.Episodes, Key: "ep:1", ItemID: a, Data: notify.Data{Title: "T"}}); err != nil || !ok {
+		t.Fatalf("enqueue: %v %v", ok, err)
+	}
+	if _, got := e.feed("/api/me/push/feed", relayed); got.Badge != 1 || len(got.Items) != 0 {
+		t.Fatalf("relayed app's badge: %+v", got)
+	}
+	if _, got := e.feed("/api/me/push/feed", polled); got.Badge != 1 || len(got.Items) != 1 {
+		t.Fatalf("poll app's badge: %+v", got)
+	}
+	if w := e.do("GET", "/api/me/push/feed", "", nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", w.Code)
+	}
+}

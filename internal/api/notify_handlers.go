@@ -40,7 +40,10 @@ import (
 //     the letters' links, no login (a signed token); GET of unsubscribe
 //     only asks (mail scanners open links), POST (its form, or a mail
 //     app's one-click List-Unsubscribe-Post) turns the topic off.
+//   - push, the third channel: the apps' routes are in push_handlers.go
+//     (mountPush); its topics are chosen through PUT /api/me/notify (push).
 func mountNotify(r chi.Router, h *lib) {
+	mountPush(r, h)
 	r.Get("/api/me/notify", h.myNotify)
 	r.Put("/api/me/notify", h.kidLockedNotify(h.saveNotify))
 	r.Post("/api/me/notify/verify", h.kidLockedNotify(h.verifyNotify))
