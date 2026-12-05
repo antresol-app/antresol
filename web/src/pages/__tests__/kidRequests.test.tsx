@@ -120,6 +120,39 @@ describe('«Попросить» (kid)', () => {
     expect(document.querySelector('a[href="/title/movie/18"]')).toBeNull()
   })
 
+  it('opening «Мои запросы» tells the server its topic is seen, once', async () => {
+    const f = stub(kid, (url, init) => {
+      if (url === '/api/me/badge/seen' && init?.method === 'POST') return new Response(null, { status: 204 })
+    })
+    await session.login(3)
+    const { rerender } = render(
+      <MemoryRouter>
+        <MyRequests />
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(posts(f, '/api/me/badge/seen')).toEqual([{ topic: 'requests' }]))
+    rerender(
+      <MemoryRouter>
+        <MyRequests />
+      </MemoryRouter>,
+    )
+    expect(posts(f, '/api/me/badge/seen')).toHaveLength(1)
+  })
+
+  it('«Мои запросы» draws when the server refuses the seen mark', async () => {
+    stub(kid, (url, init) => {
+      if (url === '/api/me/badge/seen' && init?.method === 'POST') return json({ error: 'нет' }, 500)
+      if (url.endsWith('/api/requests/mine')) return json([req({ id: 1, status: 'pending' })])
+    })
+    await session.login(3)
+    render(
+      <MemoryRouter>
+        <MyRequests />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('Ждёт ответа')).toBeInTheDocument()
+  })
+
   it('the profile menu has «Мои запросы»', async () => {
     stub(kid)
     await session.login(3)

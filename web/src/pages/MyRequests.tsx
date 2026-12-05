@@ -1,8 +1,10 @@
 // «Мои запросы» (a kid profile, from the profile menu): what this profile
 // asked for and what the parents answered — «Ждёт ответа», «Одобрено —
 // скоро появится», «Уже в медиатеке» (a link to it), «Родитель отказал» with
-// the reason. Updates live (request.changed, library.updated).
+// the reason. Updates live (request.changed, library.updated). Opening it
+// leaves the answers off the number on the app icon.
 import { useEffect } from 'react'
+import { markTopicSeen } from '../api/client'
 import { APP_NAME } from '../brand'
 import { RequestStatus } from '../components/RequestButton'
 import { Icon } from '../components/Icon'
@@ -22,6 +24,11 @@ export function MyRequests() {
   useEffect(() => {
     document.title = `${t('requests.mine')} — ${APP_NAME}`
   }, [t])
+  // what the page shows is seen: the server is told once per opening, and
+  // what it answers is of no interest to the page
+  useEffect(() => {
+    markTopicSeen('requests').catch(() => {})
+  }, [])
 
   return (
     <div className={m.page}>

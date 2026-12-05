@@ -34,8 +34,11 @@ import (
 //     that id, the oldest first, at most notify.MaxFeed (the app asks again
 //     from the last id); no items for a session without a poll device.
 //   - GET /api/me/badge: {count}, the number on the app icon; POST
-//     /api/me/badge/seen {itemId} (the app played the title) or {group} (the
-//     notification was opened) marks what it tells as seen; 204.
+//     /api/me/badge/seen {itemId} (the app played the title), {group} (the
+//     notification was opened) or {topic} (the page that shows the events of
+//     a topic was opened: «my requests», the downloads; every event of the
+//     caller's in that topic) marks what it tells as seen; exactly one of
+//     the three; 204.
 func mountPush(r chi.Router, h *lib) {
 	r.Post("/api/me/push/device", h.pushRegister)
 	r.Delete("/api/me/push/device", h.pushUnregister)
@@ -192,20 +195,30 @@ func (h *lib) badgeSeen(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		ItemID int64  `json:"itemId"`
 		Group  string `json:"group"`
+		Topic  string `json:"topic"`
 	}
 	if !decode(w, r, &in) {
 		return
 	}
-	group := strings.TrimSpace(in.Group)
-	if in.ItemID < 0 || (in.ItemID == 0) == (group == "") {
-		writeErr(w, r, http.StatusBadRequest, "Укажите одно из двух: itemId или group")
+	group, topic := strings.TrimSpace(in.Group), strings.TrimSpace(in.Topic)
+	given := 0
+	for _, ok := range []bool{in.ItemID != 0, group != "", topic != ""} {
+		if ok {
+			given++
+		}
+	}
+	if in.ItemID < 0 || given != 1 || len(topic) > maxSeenTopic {
+		writeErr(w, r, http.StatusBadRequest, "Укажите одно из трёх: itemId, group или topic")
 		return
 	}
 	var err error
-	if in.ItemID > 0 {
+	switch {
+	case in.ItemID > 0:
 		err = h.Notify.SeenItem(r.Context(), userOf(r).ID, in.ItemID)
-	} else {
+	case group != "":
 		err = h.Notify.SeenGroup(r.Context(), userOf(r).ID, group)
+	default:
+		err = h.Notify.SeenTopic(r.Context(), userOf(r).ID, topic)
 	}
 	if err != nil {
 		internalErr(w, r, "badge seen", err)
@@ -213,3 +226,6 @@ func (h *lib) badgeSeen(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// maxSeenTopic is the longest topic a client may name in badge/seen.
+const maxSeenTopic = 200

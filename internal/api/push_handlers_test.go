@@ -297,6 +297,9 @@ func TestPushBadgeAndSeen(t *testing.T) {
 	for name, body := range map[string]string{
 		"neither":      `{}`,
 		"both":         `{"itemId":` + itoa(c) + `,"group":"i` + itoa(c) + `"}`,
+		"item, topic":  `{"itemId":` + itoa(c) + `,"topic":"episodes"}`,
+		"group, topic": `{"group":"i` + itoa(c) + `","topic":"episodes"}`,
+		"blank topic":  `{"topic":"  "}`,
 		"zero item":    `{"itemId":0}`,
 		"negative":     `{"itemId":-4}`,
 		"empty group":  `{"group":""}`,
@@ -311,6 +314,45 @@ func TestPushBadgeAndSeen(t *testing.T) {
 	}
 	if n := e.badgeOf(e.admin); n != 1 {
 		t.Fatalf("badge %d after refusals, want 1", n)
+	}
+}
+
+// A topic is seen by the page that shows its events: a download or an
+// answered request has no title to open.
+func TestPushBadgeSeenTopic(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	enqueue := func(uid int64, topic, key string) {
+		t.Helper()
+		if ok, err := svc.Enqueue(context.Background(), notify.Event{UserID: uid, Topic: topic, Key: key, Data: notify.Data{Title: "T"}}); err != nil || !ok {
+			t.Fatalf("enqueue %s: %v %v", key, ok, err)
+		}
+	}
+	enqueue(1, notify.FilesMine, "dl:abc")
+	enqueue(1, notify.FilesMine, "dl:def")
+	enqueue(1, notify.Requests, "req:5:approved")
+	if n := e.badgeOf(e.admin); n != 3 {
+		t.Fatalf("badge %d, want 3", n)
+	}
+	if w := e.do("POST", "/api/me/badge/seen", `{"topic":" `+notify.FilesMine+` "}`, nil, bearer(tok)...); w.Code != http.StatusNoContent {
+		t.Fatalf("seen topic: %d %s", w.Code, w.Body)
+	}
+	if n := e.badgeOf(e.admin); n != 1 {
+		t.Fatalf("badge %d after the downloads page, want 1", n)
+	}
+	// a topic nobody has is no error
+	if w := e.do("POST", "/api/me/badge/seen", `{"topic":"addon:nothing:here"}`, e.admin); w.Code != http.StatusNoContent {
+		t.Fatalf("seen unknown topic: %d %s", w.Code, w.Body)
+	}
+	if n := e.badgeOf(e.admin); n != 1 {
+		t.Fatalf("badge %d after an unknown topic, want 1", n)
+	}
+	if w := e.do("POST", "/api/me/badge/seen", `{"topic":"requests"}`, e.admin); w.Code != http.StatusNoContent {
+		t.Fatalf("seen requests: %d %s", w.Code, w.Body)
+	}
+	if n := e.badgeOf(e.admin); n != 0 {
+		t.Fatalf("badge %d after the requests page, want 0", n)
 	}
 }
 

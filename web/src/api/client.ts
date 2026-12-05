@@ -501,6 +501,8 @@ export const unlinkTelegram = (userId?: number) => request<NotifyPrefs>('DELETE'
 export const removePushDevice = (kid: string) => request<void>('DELETE', `/api/me/push/devices/${encodeURIComponent(kid)}`)
 /** An opened title leaves the number on the app icon (the server clears what it tells of). */
 export const markItemSeen = (itemId: number) => request<void>('POST', '/api/me/badge/seen', { itemId })
+/** An opened page of what a topic tells (a kid's «Мои запросы», the downloads asked for) leaves the number on the app icon: the topic's events are seen. */
+export const markTopicSeen = (topic: string) => request<void>('POST', '/api/me/badge/seen', { topic })
 // The server's Telegram bot (admin): a token from @BotFather, checked with getMe and never returned.
 export const getTelegramBot = (signal?: AbortSignal) => request<TelegramBot>('GET', '/api/settings/telegram', undefined, signal)
 export const setTelegramToken = (token: string) => request<TelegramBot>('PUT', '/api/settings/telegram', { token })
