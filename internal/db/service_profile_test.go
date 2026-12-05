@@ -30,9 +30,9 @@ var serviceKept = []string{
 	"account_links", "account_outbox", "account_rates", "api_key_log", "api_keys", "app_tokens", "channel_favorites",
 	"channel_prefs", "channel_removed", "channels", "device_history", "device_pairings", "goodreads_entries", "import_jobs",
 	"import_playlists", "iptv_set_assign", "item_owners", "kid_requests", "kindle_sends", "myshows_entries", "notify_addon_prefs",
-	"notify_events", "notify_prefs", "notify_seen", "notify_telegram_codes", "notify_verify_log", "playback_flags",
-	"playback_prefs", "playlists", "screen_time_bonus", "screen_time_limits", "series_tracks", "sessions", "stars",
-	"subtitle_offsets", "title_choices", "ui_prefs", "user_photos",
+	"notify_events", "notify_prefs", "notify_push_prefs", "notify_seen", "notify_telegram_codes", "notify_verify_log",
+	"playback_flags", "playback_prefs", "playlists", "push_devices", "push_log", "push_outbox", "screen_time_bonus",
+	"screen_time_limits", "series_tracks", "sessions", "stars", "subtitle_offsets", "title_choices", "ui_prefs", "user_photos",
 }
 
 // TestServiceProfileIsSilent: a row a person's profile writes lands, the
