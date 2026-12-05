@@ -245,6 +245,13 @@ export default {
   'comp.notify.tg.linkFailed': 'Не удалось подключить Telegram',
   'comp.notify.tg.adminUnlink': 'Отвязать Telegram',
   'comp.notify.tg.unlinkFailed': 'Не удалось отключить Telegram',
+  // «Уведомления в приложениях»: push на устройства профиля
+  'comp.notify.push.title': 'Уведомления в приложениях',
+  'comp.notify.push.devices': 'Устройства, на которые приходят уведомления',
+  'comp.notify.push.lastSeen': 'был(а) {when}',
+  'comp.notify.push.remove': 'Удалить',
+  'comp.notify.push.removeDevice': 'Удалить устройство: {name}',
+  'comp.notify.push.removeFailed': 'Не удалось удалить устройство',
   'comp.profile.settings': 'Настройки',
   'comp.profile.switch': 'Сменить профиль',
   // «О сервере»: version, licence, the source offer (AGPL §13), the TMDB notice

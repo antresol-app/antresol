@@ -3,7 +3,8 @@
 // profile; a kid gets «Попросить» and nothing of an addon.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import userEvent from '@testing-library/user-event'
+import { Link, MemoryRouter, Route, Routes } from 'react-router'
 import type { ItemDetail as Detail, KidRequest, TitleInfo, User } from '../../api/types'
 import { registerAddon, resetAddonsForTests } from '../../addons/registry'
 import { resetKidRequests } from '../../state/kidRequests'
@@ -192,5 +193,79 @@ describe('the addons\' panels of an item and a title page', () => {
     expect(await screen.findByText('Другая панель')).toBeInTheDocument()
     expect(screen.queryByText('Расширение не смогло показать этот раздел')).toBeNull()
     vi.restoreAllMocks()
+  })
+})
+
+describe('an opened title leaves the app badge', () => {
+  beforeEach(() => {
+    session.reset()
+    resetAddonsForTests()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  const seenCalls = (f: ReturnType<typeof vi.fn>) =>
+    f.mock.calls.filter(([u, init]) => String(u) === '/api/me/badge/seen' && (init as RequestInit | undefined)?.method === 'POST')
+
+  function stubItems(seen: () => Response) {
+    const f = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/login')) return json(adult)
+      if (url === '/api/me/badge/seen') return seen()
+      if (url.includes('/api/items/9')) return json(film)
+      if (url.includes('/api/items/10')) return json({ ...film, id: 10, title: 'Тенет' })
+      if (url.includes('/api/title/movie/42')) return json(title)
+      return json({})
+    })
+    vi.stubGlobal('fetch', f)
+    return f
+  }
+
+  it('tells the server once per item, with the item\'s id', async () => {
+    const f = stubItems(() => new Response(null, { status: 204 }))
+    await session.login(adult.id)
+    const page = renderItem()
+    await screen.findByRole('heading', { name: 'Интерстеллар' })
+    await vi.waitFor(() => expect(seenCalls(f)).toHaveLength(1))
+    expect(JSON.parse(String((seenCalls(f)[0]![1] as RequestInit).body))).toEqual({ itemId: 9 })
+    // and no second one follows
+    await new Promise((r) => setTimeout(r, 20))
+    expect(seenCalls(f)).toHaveLength(1)
+    page.unmount()
+  })
+
+  it('another item is another word', async () => {
+    const f = stubItems(() => new Response(null, { status: 204 }))
+    await session.login(adult.id)
+    render(
+      <MemoryRouter initialEntries={['/item/9']}>
+        <Routes>
+          <Route path="/item/:id" element={<ItemDetail />} />
+        </Routes>
+        <Link to="/item/10">дальше</Link>
+      </MemoryRouter>,
+    )
+    await screen.findByRole('heading', { name: 'Интерстеллар' })
+    await userEvent.click(screen.getByRole('link', { name: 'дальше' }))
+    await screen.findByRole('heading', { name: 'Тенет' })
+    await vi.waitFor(() => expect(seenCalls(f)).toHaveLength(2))
+    expect(seenCalls(f).map(([, init]) => JSON.parse(String((init as RequestInit).body)))).toEqual([{ itemId: 9 }, { itemId: 10 }])
+  })
+
+  it('an error of the call is not shown', async () => {
+    stubItems(() => json({ error: 'boom' }, 500))
+    await session.login(adult.id)
+    renderItem()
+    expect(await screen.findByRole('heading', { name: 'Интерстеллар' })).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('a title that is not in the library has nothing to clear', async () => {
+    const f = stubItems(() => new Response(null, { status: 204 }))
+    await session.login(adult.id)
+    renderTitle()
+    await screen.findByRole('heading', { name: 'Дюна' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(seenCalls(f)).toHaveLength(0)
   })
 })

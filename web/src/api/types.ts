@@ -346,6 +346,28 @@ export interface AddonTopicPref {
   on: boolean
 }
 
+/** An app registered for push (NotifyPrefs.push.devices): its session's name and model, and when the session was last seen. */
+export interface PushDevice {
+  kid: string
+  name: string
+  model: string
+  /** RFC 3339; '' or a zero time when the session is gone from the server's view. */
+  lastSeen: string
+}
+
+/** A profile's push choice for one topic (NotifyPrefs.push.topics): the title is in the request's language. */
+export interface PushTopicPref {
+  topic: string
+  title: string
+  on: boolean
+}
+
+/** The third channel, beside mail and Telegram: the apps of the profile and what they are told of. */
+export interface PushPrefs {
+  devices: PushDevice[]
+  topics: PushTopicPref[]
+}
+
 /** A profile's notification settings (GET /api/me/notify, an admin's /api/users/{id}/notify). */
 export interface NotifyPrefs {
   email: string
@@ -377,6 +399,8 @@ export interface NotifyPrefs {
   /** The profile's chat is linked with the bot; what to call it («@name»). */
   telegramLinked?: boolean
   telegramName?: string
+  /** Push for the apps; absent from an older server. */
+  push?: PushPrefs
 }
 
 /** «Подключить Telegram»: a one-time code and the link that carries it (POST /api/me/notify/telegram/link). */

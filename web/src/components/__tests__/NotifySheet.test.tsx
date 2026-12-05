@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setLanguagePref } from '../../i18n'
 import { session } from '../../state/session'
 import { NotifySheet } from '../NotifySheet'
 
@@ -34,6 +35,7 @@ beforeEach(() => {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       calls.push({ url, method, body })
       if (url.endsWith('/verify')) return new Response(null, { status: 204 })
+      if (url.includes('/api/me/push/devices/')) return url.endsWith('/gone') ? json({ error: 'Устройство не найдено' }, 404) : new Response(null, { status: 204 })
       if (url.endsWith('/confirm')) {
         if (body.code !== '123456') return json({ error: 'Неверный или устаревший код' }, 400)
         state = { ...state, verified: true }
@@ -215,6 +217,110 @@ describe('NotifySheet', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Отвязать Telegram' }))
       await waitFor(() => expect(screen.queryByText('Подключено: @papa')).toBeNull())
       expect(calls.some((c) => c.url === '/api/users/7/notify/telegram' && c.method === 'DELETE')).toBe(true)
+    })
+  })
+  describe('app notifications (push)', () => {
+    const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString()
+    const push = () => ({
+      devices: [
+        { kid: 'k1', name: 'iPhone Ани', model: 'iPhone 17', lastSeen: minutesAgo(5) },
+        { kid: 'k2', name: '', model: 'Pixel 9', lastSeen: '2020-03-12T10:00:00Z' },
+      ],
+      topics: [
+        { topic: 'episodes', title: 'Новые серии', on: true },
+        { topic: 'requests', title: 'Запросы', on: true },
+        { topic: 'server_health', title: 'Здоровье сервера', on: false },
+      ],
+    })
+    const withPush = (p: unknown) => (state = { ...empty, topics: ['episodes', 'available'], push: p } as unknown as typeof empty)
+    const puts = () => calls.filter((c) => c.method === 'PUT')
+
+    it('no section without a device (no push at all, or none registered)', async () => {
+      render(<NotifySheet onClose={() => {}} />)
+      await screen.findByRole('switch', { name: 'Новые серии сериалов, которые я смотрю' })
+      expect(screen.queryByText('Уведомления в приложениях')).toBeNull()
+    })
+
+    it('an empty device list hides the section too', async () => {
+      withPush({ ...push(), devices: [] })
+      render(<NotifySheet onClose={() => {}} />)
+      await screen.findByRole('switch', { name: 'Новые серии сериалов, которые я смотрю' })
+      expect(screen.queryByText('Уведомления в приложениях')).toBeNull()
+      expect(screen.queryByRole('switch', { name: 'Здоровье сервера' })).toBeNull()
+    })
+
+    it('shows the topics as the server says them and the devices with their model and when they were seen', async () => {
+      withPush(push())
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByRole('heading', { name: 'Уведомления в приложениях' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Новые серии' })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('switch', { name: 'Здоровье сервера' })).toHaveAttribute('aria-checked', 'false')
+      expect(screen.getByText('iPhone Ани')).toBeInTheDocument()
+      expect(screen.getByText('iPhone 17 · был(а) 5 мин назад')).toBeInTheDocument()
+      // a device its session has no name for: the app's name; an old sign-in: the date
+      expect(screen.getByText('Pixel 9 · был(а) 12 марта 2020 г.')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: /^Удалить устройство/ })).toHaveLength(2)
+    })
+
+    it('a switch saves the push topic it changed, and only that one', async () => {
+      withPush(push())
+      render(<NotifySheet onClose={() => {}} />)
+      await userEvent.click(await screen.findByRole('switch', { name: 'Здоровье сервера' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Готово' }))
+      await waitFor(() => expect(puts()).toHaveLength(1))
+      expect(puts()[0]!.url).toBe('/api/me/notify')
+      expect((puts()[0]!.body as { push: unknown }).push).toEqual({ topics: [{ topic: 'server_health', on: true }] })
+      // the letters' own topics are not touched by it
+      expect(puts()[0]!.body).toMatchObject({ episodes: false })
+    })
+
+    it('a save of something else does not carry the push topics', async () => {
+      withPush(push())
+      render(<NotifySheet onClose={() => {}} />)
+      await userEvent.click(await screen.findByRole('switch', { name: 'Не присылать ночью (22:00–08:00)' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Готово' }))
+      await waitFor(() => expect(puts()).toHaveLength(1))
+      expect(puts()[0]!.body).not.toHaveProperty('push')
+    })
+
+    it('«Удалить» lets the device go and it leaves the list; the last one takes the section with it', async () => {
+      withPush(push())
+      render(<NotifySheet onClose={() => {}} />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Удалить устройство: iPhone Ани' }))
+      await waitFor(() => expect(screen.queryByText('iPhone Ани')).toBeNull())
+      expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/me/push/devices/k1')).toBe(true)
+      expect(screen.getByText(/Pixel 9/)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: /^Удалить устройство/ }))
+      await waitFor(() => expect(screen.queryByText('Уведомления в приложениях')).toBeNull())
+      expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.url)).toEqual(['/api/me/push/devices/k1', '/api/me/push/devices/k2'])
+    })
+
+    it('says so when the device could not be removed, and keeps it', async () => {
+      withPush({ ...push(), devices: [{ kid: 'gone', name: 'iPad', model: '', lastSeen: minutesAgo(1) }] })
+      render(<NotifySheet onClose={() => {}} />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Удалить устройство: iPad' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Устройство не найдено')
+      expect(screen.getByText('iPad')).toBeInTheDocument()
+    })
+
+    it('a kid’s, opened by an administrator: the topics are saved for the kid, the devices are only shown', async () => {
+      withPush(push())
+      render(<NotifySheet userId={7} name="Вася" onClose={() => {}} />)
+      expect(await screen.findByText('iPhone Ани')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Удалить устройство/ })).toBeNull()
+      await userEvent.click(screen.getByRole('switch', { name: 'Запросы' }))
+      await waitFor(() => expect(puts()).toHaveLength(1))
+      expect(puts()[0]!.url).toBe('/api/users/7/notify')
+      expect((puts()[0]!.body as { push: unknown }).push).toEqual({ topics: [{ topic: 'requests', on: false }] })
+    })
+
+    it('english', async () => {
+      setLanguagePref('en') // the suite hands the next test Russian again
+      withPush({ ...push(), devices: [{ kid: 'k1', name: 'Ann’s iPhone', model: 'iPhone 17', lastSeen: minutesAgo(5) }] })
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByRole('heading', { name: 'App notifications' })).toBeInTheDocument()
+      expect(screen.getByText('iPhone 17 · last seen 5 min ago')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove device: Ann’s iPhone' })).toHaveTextContent('Remove')
     })
   })
 })

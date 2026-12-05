@@ -7,13 +7,21 @@
 // «Звук и субтитры» are. The letters come in the interface language the
 // settings were saved in. A switch saves at once, the address when the field
 // is left (useAutosave); «Готово» only closes.
-import { useEffect, useId, useState } from 'react'
+// «Уведомления в приложениях»: the third channel, push to the apps the profile
+// has signed in to. It is there only while the profile has such a device: its
+// own topics (the server names them) and the devices, each with «Удалить» —
+// the profile's own list only, an administrator opening a kid's sees the
+// devices and sets the topics but lets none go. A save carries the push topics
+// that were changed, so the others keep following the server's defaults.
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PUBLIC_ADDRESS_PATH } from '../pages/manage/PublicAddressSettings'
-import { confirmNotifyCode, getNotifyPrefs, saveNotifyPrefs, sendNotifyVerification, unlinkTelegram, type NotifyPrefsInput, errorText } from '../api/client'
-import type { NotifyPrefs, NotifyTopic } from '../api/types'
+import { confirmNotifyCode, getNotifyPrefs, removePushDevice, saveNotifyPrefs, sendNotifyVerification, unlinkTelegram, type NotifyPrefsInput, errorText } from '../api/client'
+import type { NotifyPrefs, NotifyTopic, PushDevice } from '../api/types'
+import { APP_NAME } from '../brand'
 import { getLanguage, useT, type Key } from '../i18n'
 import { useSession } from '../state/session'
+import { ago } from '../state/format'
 import { Button } from '../ui/Button'
 import { Icon } from './Icon'
 import { NotifyTelegram } from './NotifyTelegram'
@@ -47,7 +55,18 @@ const topicLabel = (topic: NotifyTopic): { label: Key; hint?: Key } | null => {
 
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; prefs: NotifyPrefs }
 
-const inputOf = (p: NotifyPrefs): NotifyPrefsInput => ({
+/** The push topics as the server last said them (topic → on): a save sends the ones that differ. */
+type PushBase = Map<string, boolean>
+const pushBaseOf = (p: NotifyPrefs): PushBase => new Map(p.push?.topics.map((x) => [x.topic, x.on]))
+
+/** «iPhone 17 · был(а) 5 мин назад»: what a device row says besides its name. */
+const deviceHint = (d: PushDevice, when: (s: string) => string) => {
+  // a session the server no longer sees has no time (a zero date): nothing to say
+  const at = Date.parse(d.lastSeen)
+  return [d.model, at > 0 ? when(ago(d.lastSeen)) : ''].filter(Boolean).join(' · ')
+}
+
+const inputOf = (p: NotifyPrefs, pushBase: PushBase): NotifyPrefsInput => ({
   email: p.email.trim(),
   episodes: p.episodes,
   available: p.available,
@@ -57,7 +76,14 @@ const inputOf = (p: NotifyPrefs): NotifyPrefsInput => ({
   emailOn: p.emailOn,
   telegramOn: p.telegramOn,
   addonTopics: p.addonTopics?.map(({ addon, topic, on }) => ({ addon, topic, on })),
+  push: pushChanges(p, pushBase),
 })
+
+/** The push topics turned since the server last answered; none changed: no push in the save. */
+function pushChanges(p: NotifyPrefs, base: PushBase): NotifyPrefsInput['push'] {
+  const topics = (p.push?.topics ?? []).filter((x) => base.get(x.topic) !== x.on).map(({ topic, on }) => ({ topic, on }))
+  return topics.length > 0 ? { topics } : undefined
+}
 
 export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   const t = useT()
@@ -71,11 +97,13 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   const [note, setNote] = useState('')
   const [codeSent, setCodeSent] = useState(false)
   const [code, setCode] = useState('')
+  const pushBase = useRef<PushBase>(new Map())
 
   useEffect(() => {
     const ac = new AbortController()
     getNotifyPrefs(userId, ac.signal).then(
       (prefs) => {
+        pushBase.current = pushBaseOf(prefs)
         setState({ status: 'ready', prefs })
         setSavedEmail(prefs.email)
       },
@@ -90,7 +118,8 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
 
   const autosave = useAutosave<NotifyPrefs>(
     async (p) => {
-      const out = await saveNotifyPrefs(inputOf(p), userId)
+      const out = await saveNotifyPrefs(inputOf(p, pushBase.current), userId)
+      pushBase.current = pushBaseOf(out)
       setSavedEmail(out.email)
       // keep what is being edited; take the server's word on the address
       setState((s) => (s.status === 'ready' ? { status: 'ready', prefs: { ...s.prefs, verified: out.verified, bounced: out.bounced } } : s))
@@ -115,6 +144,30 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
     onClose()
   }
 
+  /** A push topic's switch: shown and saved at once, as the others. */
+  const flipPush = (topic: string, on: boolean) => {
+    const push = prefs?.push
+    if (push) flip({ push: { ...push, topics: push.topics.map((x) => (x.topic === topic ? { ...x, on } : x)) } })
+  }
+
+  /** «Удалить»: the device is let go of (its app stops hearing by push) and leaves the list. */
+  const removeDevice = async (kid: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await removePushDevice(kid)
+      setState((s) =>
+        s.status === 'ready' && s.prefs.push
+          ? { status: 'ready', prefs: { ...s.prefs, push: { ...s.prefs.push, devices: s.prefs.push.devices.filter((d) => d.kid !== kid) } } }
+          : s,
+      )
+    } catch (e) {
+      failed(e, 'comp.notify.push.removeFailed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const adminUnlink = async () => {
     setBusy(true)
     setError('')
@@ -137,7 +190,8 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
       // the letter goes to the saved address: save what was typed first
       let p = prefs
       if (prefs.email.trim() !== savedEmail) {
-        p = await saveNotifyPrefs(inputOf(prefs), userId)
+        p = await saveNotifyPrefs(inputOf(prefs, pushBase.current), userId)
+        pushBase.current = pushBaseOf(p)
         setSavedEmail(p.email)
         change({ email: p.email, verified: p.verified })
       }
@@ -331,6 +385,52 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                 </p>
               )}
             </section>
+            {prefs.push && prefs.push.devices.length > 0 && (
+              <section className={styles.section} aria-labelledby={`${id}-push`}>
+                <h3 className={styles.label} id={`${id}-push`}>
+                  {t('comp.notify.push.title')}
+                </h3>
+                {prefs.push.topics.length > 0 && (
+                  <ul className={styles.list}>
+                    {prefs.push.topics.map((x) => (
+                      <li key={x.topic} className={styles.item}>
+                        <div className={styles.itemText}>
+                          <span aria-hidden>{x.title}</span>
+                        </div>
+                        <Toggle label={x.title} checked={x.on} onChange={(on) => flipPush(x.topic, on)} />
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <p className={styles.hint}>{t('comp.notify.push.devices')}</p>
+                <ul className={styles.list}>
+                  {prefs.push.devices.map((d) => {
+                    const name = d.name || APP_NAME
+                    const hint = deviceHint(d, (when) => t('comp.notify.push.lastSeen', { when }))
+                    return (
+                      <li key={d.kid} className={styles.item}>
+                        <div className={styles.itemText}>
+                          <span>{name}</span>
+                          {hint && <span className={styles.hint}>{hint}</span>}
+                        </div>
+                        {/* the list of /me: an administrator opening a kid's cannot let its devices go */}
+                        {userId === undefined && (
+                          <Button
+                            size="small"
+                            variant="destructive"
+                            disabled={busy}
+                            aria-label={t('comp.notify.push.removeDevice', { name })}
+                            onClick={() => void removeDevice(d.kid)}
+                          >
+                            {t('comp.notify.push.remove')}
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            )}
           </>
         )}
         {error && (

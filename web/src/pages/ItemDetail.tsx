@@ -4,7 +4,7 @@
 import { APP_NAME } from '../brand'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, useEvents, errorText } from '../api/client'
+import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, markItemSeen, useEvents, errorText } from '../api/client'
 import type { Episode, ItemDetail as Detail, MediaFile, SourceChoice, TitleEpisode, TitleInfo, Trailer } from '../api/types'
 import { MarkButton } from '../components/MarkButton'
 import { ItemPanels } from '../components/ItemPanels'
@@ -142,6 +142,16 @@ export function ItemDetail() {
   const [guide, setGuide] = useState<Guide>(undefined)
   const abortRef = useRef<AbortController | null>(null)
   const autoplay = params.get('play') === '1'
+
+  // an opened library title leaves the number on the app icon: the server is
+  // told once per opening (a reload of the page does not tell again), and what
+  // it answers is of no interest to the page
+  const seenId = useRef(0)
+  useEffect(() => {
+    if (isTitle || !(id > 0) || seenId.current === id) return
+    seenId.current = id
+    markItemSeen(id).catch(() => {})
+  }, [id, isTitle])
 
   // «Смотреть» on Главная: straight into the player; closing it returns there.
   useEffect(() => {

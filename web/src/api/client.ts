@@ -485,6 +485,8 @@ const notifyPath = (userId?: number) => (userId === undefined ? '/api/me/notify'
 export type NotifyPrefsInput = Pick<NotifyPrefs, 'email' | 'episodes' | 'available' | 'requests' | 'quietHours' | 'lang' | 'emailOn' | 'telegramOn'> & {
   /** The addon topics to change ([{addon, topic, on}]); the others stay as they are. */
   addonTopics?: { addon: string; topic: string; on: boolean }[]
+  /** The push topics to change ([{topic, on}]); the others stay as they are. */
+  push?: { topics: { topic: string; on: boolean }[] }
 }
 export const getNotifyPrefs = (userId?: number, signal?: AbortSignal) => request<NotifyPrefs>('GET', notifyPath(userId), undefined, signal)
 export const saveNotifyPrefs = (p: NotifyPrefsInput, userId?: number) => request<NotifyPrefs>('PUT', notifyPath(userId), p)
@@ -495,6 +497,10 @@ export const confirmNotifyCode = (code: string, userId?: number) => request<Noti
 export const linkTelegram = () => request<TelegramLink>('POST', '/api/me/notify/telegram/link')
 /** «Отключить»: forgets the profile's chat. */
 export const unlinkTelegram = (userId?: number) => request<NotifyPrefs>('DELETE', `${notifyPath(userId)}/telegram`)
+/** «Удалить» in «Уведомления в приложениях»: the profile's own device by its kid; the app stops hearing by push. */
+export const removePushDevice = (kid: string) => request<void>('DELETE', `/api/me/push/devices/${encodeURIComponent(kid)}`)
+/** An opened title leaves the number on the app icon (the server clears what it tells of). */
+export const markItemSeen = (itemId: number) => request<void>('POST', '/api/me/badge/seen', { itemId })
 // The server's Telegram bot (admin): a token from @BotFather, checked with getMe and never returned.
 export const getTelegramBot = (signal?: AbortSignal) => request<TelegramBot>('GET', '/api/settings/telegram', undefined, signal)
 export const setTelegramToken = (token: string) => request<TelegramBot>('PUT', '/api/settings/telegram', { token })

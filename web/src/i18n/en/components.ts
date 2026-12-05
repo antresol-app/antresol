@@ -246,6 +246,13 @@ export default {
   'comp.notify.tg.linkFailed': 'Couldn’t connect Telegram',
   'comp.notify.tg.adminUnlink': 'Unlink Telegram',
   'comp.notify.tg.unlinkFailed': 'Couldn’t disconnect Telegram',
+  // «App notifications»: push to the profile's devices
+  'comp.notify.push.title': 'App notifications',
+  'comp.notify.push.devices': 'Devices that get them',
+  'comp.notify.push.lastSeen': 'last seen {when}',
+  'comp.notify.push.remove': 'Remove',
+  'comp.notify.push.removeDevice': 'Remove device: {name}',
+  'comp.notify.push.removeFailed': 'Couldn’t remove the device',
   'comp.profile.settings': 'Settings',
   'comp.profile.switch': 'Switch Profile',
   // «О сервере»: version, licence, the source offer (AGPL §13), the TMDB notice
