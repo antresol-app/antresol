@@ -19,7 +19,8 @@ import { useFamily } from '../components/FamilyProgress'
 import { Scrubber } from './Scrubber'
 import { useTrickplay } from './trickplay'
 import { hasPlace, useReturnPoint, type FamilyPlace, type Hold } from './familyMarks'
-import { activeCues, clock, isPartialSub, langKey, parseVtt, subRetryMs, type Cue } from './timeline'
+import { activeCues, clock, langKey, type Cue } from './timeline'
+import { followSubtitles } from './subtitleFollow'
 import { asPrefs, choiceOf, offsetCueTime, pickAudio, pickSubtitle } from './trackPrefs'
 import { clampSubtitleOffset, useSubtitleOffset } from './useSubtitleOffset'
 import look from './SubtitleLook.module.css'
@@ -450,32 +451,8 @@ export function VideoPlayer({
       return
     }
     const ac = new AbortController()
-    let timer: number | undefined
-    let shown = false
-    const later = (r: Response) => {
-      timer = window.setTimeout(get, subRetryMs(r))
-    }
-    const get = () =>
-      fetch(subUrl, { credentials: 'same-origin', signal: ac.signal })
-        .then((r) => {
-          if (r.status === 503) {
-            later(r)
-            return
-          }
-          if (!r.ok) return Promise.reject(new Error(String(r.status)))
-          return r.text().then((vtt) => {
-            shown = true
-            setCues(parseVtt(vtt))
-            if (isPartialSub(r)) later(r)
-          })
-        })
-        // what was shown stays when a later ask fails
-        .catch(() => !ac.signal.aborted && !shown && setCues([]))
-    void get()
-    return () => {
-      ac.abort()
-      window.clearTimeout(timer)
-    }
+    void followSubtitles(subUrl, ac.signal, setCues)
+    return () => ac.abort()
   }, [subUrl])
   // «Субтитры раньше / позже» of this part's file, kept for the profile (library files)
   const [offsetMs, moveOffset] = useSubtitleOffset(fileId, tracks?.offsets[String(fileId)] ?? 0, itemId > 0 && fileId > 0 ? setSubtitleOffset : undefined)

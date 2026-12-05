@@ -263,6 +263,19 @@ export function subRetryMs(r: Pick<Response, 'headers'>): number {
   return Number.isFinite(s) && s > 0 ? Math.min(Math.max(s, 1), 30) * 1000 : 3000
 }
 
+/** Consecutive failed asks (not 503s) after which a subtitle track is let go. */
+export const SUB_MAX_FAILURES = 6
+
+/** Whether an answer with this status may come right on a later ask: server trouble, a timeout, a rate limit; not a missing or forbidden track. */
+export function subRetryable(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429
+}
+
+/** How long to wait after the n-th consecutive failed ask (n from 1): 3, 6, 12, 24, 30 s. */
+export function subBackoffMs(failures: number): number {
+  return Math.min(3000 * 2 ** Math.max(failures - 1, 0), 30000)
+}
+
 /** Cues visible at time t (binary search over sorted cues; overlaps allowed). */
 export function activeCues(cues: Cue[], t: number): Cue[] {
   let lo = 0
