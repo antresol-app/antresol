@@ -763,6 +763,9 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 	switch it.Kind {
 	case library.KindMovie, library.KindEpisode:
 		err = h.Progress.PlayedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
+		if err == nil && (at.IsZero() || time.Since(at) < time.Minute) {
+			h.subsPlaying(it.ID, in.PositionMs) // a report just made: the viewer is there now
+		}
 	case library.KindAudiobook:
 		err = h.Progress.ListenedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
 	case library.KindBook, library.KindComicVolume:

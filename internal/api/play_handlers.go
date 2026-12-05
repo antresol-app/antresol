@@ -179,7 +179,7 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	h.prefetchSubs(f, p, max(in.StartSec, 0))
+	h.prefetchSubs(r.Context(), f, it, p, max(in.StartSec, 0))
 	if d.Mode == "direct" {
 		h.dropReplaced(r, in)
 		out["url"] = "/api/stream/" + strconv.FormatInt(f.ID, 10)
@@ -895,7 +895,9 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 		// proxy timeout does not throw the work away; the client asks again.
 		// a prefetch of the file's tracks may be reading it already: join it
 		if h.subJobs.running(prefetchKey(f.ID)) {
-			_, err := h.subJobs.do(r.Context(), prefetchKey(f.ID), subtitleWait, 45*time.Minute, func(context.Context) (struct{}, error) { return struct{}{}, nil })
+			// a quick pass that ends meanwhile ends the wait too: its cues are news to the client
+			_, err := h.subJobs.doWake(r.Context(), prefetchKey(f.ID), subtitleWait, 45*time.Minute, h.subFollow.wake(f.ID),
+				func(context.Context) (struct{}, error) { return struct{}{}, nil })
 			if err == nil {
 				if _, serr := os.Stat(out); serr == nil {
 					w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
@@ -983,62 +985,44 @@ func prefetchKey(fileID int64) string { return "all:" + strconv.FormatInt(fileID
 //
 // Playback from startSec (a resume) would wait for the pass to read up to
 // there: a short pass from just before startSec goes first (<out>.from),
-// and the partial answer takes its cues past where the full pass is.
-func (h *lib) prefetchSubs(f library.File, p media.ProbeResult, startSec float64) {
+// and the partial answer takes its cues past where the full pass is. While
+// the pass runs, the player's progress reports bring such a short pass to
+// wherever the viewer goes next (subsNear).
+func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item, p media.ProbeResult, startSec float64) {
 	st, err := os.Stat(f.Path)
 	if err != nil {
 		return
 	}
-	type job struct {
-		idx int
-		out string
-	}
-	var todo []job
+	var todo []subTrack
 	for _, s := range p.Subs {
 		if !textSubCodecs[s.Codec] {
 			continue
 		}
 		out := subCachePath(h.DataDir, f.ID, s.Index, f.Path, st)
 		if _, err := os.Stat(out); err != nil {
-			todo = append(todo, job{s.Index, out})
+			todo = append(todo, subTrack{s.Index, out})
 		}
 	}
-	if len(todo) == 0 || h.subJobs.running(prefetchKey(f.ID)) {
+	if len(todo) == 0 {
 		return
 	}
+	if h.subJobs.running(prefetchKey(f.ID)) {
+		// the viewer started again (a seek made through a new session) while the pass runs
+		h.subsNear(f.ID, startSec)
+		return
+	}
+	files, err := h.Library.FilesOf(ctx, it.ID)
+	h.subFollow.add(f.ID, &followedSubs{item: it.ID, single: err == nil && len(files) == 1, tracks: todo})
 	h.subJobs.do(context.Background(), prefetchKey(f.ID), 0, 45*time.Minute, func(ctx context.Context) (struct{}, error) {
+		defer h.subFollow.drop(f.ID)
 		if err := os.MkdirAll(filepath.Join(h.DataDir, "subs"), 0o755); err != nil {
 			return struct{}{}, err
 		}
-		in := embeddedSubArgs(f.Path, todo[0].idx)
-		in = in[:len(in)-2] // without -map
-		pass := func(seek []string, suffix string) error {
-			args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, seek...)
-			args = append(args, in...)
-			for _, j := range todo {
-				args = append(args, "-map", "0:"+strconv.Itoa(j.idx), "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt", j.out+suffix+".tmp")
-			}
-			var stderr bytes.Buffer
-			cmd := exec.CommandContext(ctx, h.ffmpeg(), args...)
-			cmd.Stderr = &stderr
-			if err := runYielding(cmd, h.ioBusy, yieldEvery); err != nil {
-				for _, j := range todo {
-					os.Remove(j.out + suffix + ".tmp")
-				}
-				log.Printf("api: subtitle prefetch %s: %v: %s", f.Path, err, strings.TrimSpace(stderr.String()))
-				return err
-			}
-			for _, j := range todo {
-				os.Rename(j.out+suffix+".tmp", j.out+suffix)
-			}
-			return nil
+		if startSec > 2*subLeadIn {
+			// only the next stretch: the full pass brings the rest
+			h.subsNearPass(ctx, f, startSec, 15*time.Minute)
 		}
-		if from := startSec - subLeadIn; from > subLeadIn {
-			// the original timestamps (from the file's start), as the full pass writes them
-			// only the next quarter hour: the full pass brings the rest
-			pass([]string{"-ss", strconv.FormatFloat(from, 'f', 3, 64), "-t", strconv.Itoa(subFromWindow), "-copyts", "-start_at_zero"}, subFromSuffix)
-		}
-		err := pass(nil, "")
+		err := h.subsPass(ctx, f, todo, nil, "")
 		for _, j := range todo {
 			os.Remove(j.out + subFromSuffix)
 		}
@@ -1046,12 +1030,106 @@ func (h *lib) prefetchSubs(f library.File, p media.ProbeResult, startSec float64
 	})
 }
 
-// subLeadIn is how far before the playback start the quick pass begins.
+// subTrack is a track the pass extracts and the file its WebVTT ends up in.
+type subTrack struct {
+	idx int
+	out string
+}
+
+// subsPass reads f once, with the seek options (none: all of it), and
+// writes each of tracks to its out+suffix, atomically.
+func (h *lib) subsPass(ctx context.Context, f library.File, tracks []subTrack, seek []string, suffix string) error {
+	in := embeddedSubArgs(f.Path, tracks[0].idx)
+	in = in[:len(in)-2] // without -map
+	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, seek...)
+	args = append(args, in...)
+	for _, j := range tracks {
+		args = append(args, "-map", "0:"+strconv.Itoa(j.idx), "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt", j.out+suffix+".tmp")
+	}
+	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, h.ffmpeg(), args...)
+	cmd.Stderr = &stderr
+	if err := runYielding(cmd, h.ioBusy, yieldEvery); err != nil {
+		for _, j := range tracks {
+			os.Remove(j.out + suffix + ".tmp")
+		}
+		log.Printf("api: subtitle pass %s: %v: %s", f.Path, err, strings.TrimSpace(stderr.String()))
+		return err
+	}
+	for _, j := range tracks {
+		os.Rename(j.out+suffix+".tmp", j.out+suffix)
+	}
+	return nil
+}
+
+// subLeadIn is how far before the playback position a quick pass begins.
 const subLeadIn = 30.0
 
-// subFromWindow: the seconds the quick pass reads (it read to the end of the
+// subFromWindow: the seconds a quick pass reads (it read to the end of the
 // file, tens of gigabytes, before the full pass read them again).
-const subFromWindow = 900
+const subFromWindow = 600
+
+// subNearMargin: a quick pass is renewed when the viewer is this close to
+// the end of what it read, so the cues do not run out under them.
+const subNearMargin = 120.0
+
+func nearKey(fileID int64) string { return "near:" + strconv.FormatInt(fileID, 10) }
+
+// subsNearPass runs the quick pass from just before at over the tracks
+// the full pass of f is still extracting (one at a time per file: a second
+// call joins it), waiting up to wait for it.
+func (h *lib) subsNearPass(ctx context.Context, f library.File, at float64, wait time.Duration) error {
+	from := max(at-subLeadIn, 0)
+	_, err := h.subJobs.do(ctx, nearKey(f.ID), wait, 15*time.Minute, func(jctx context.Context) (struct{}, error) {
+		fl, ok := h.subFollow.get(f.ID)
+		if !ok {
+			return struct{}{}, nil
+		}
+		// the original timestamps (from the file's start), as the full pass writes them
+		err := h.subsPass(jctx, f, fl.tracks, []string{"-ss", strconv.FormatFloat(from, 'f', 3, 64), "-t", strconv.Itoa(subFromWindow),
+			"-copyts", "-start_at_zero"}, subFromSuffix)
+		// a pass that failed is not run again for the same stretch at every report
+		h.subFollow.setWindow(f.ID, from, from+subFromWindow)
+		if _, ok := h.subFollow.get(f.ID); !ok {
+			// the full pass ended meanwhile: its cache is whole, this is left over
+			for _, j := range fl.tracks {
+				os.Remove(j.out + subFromSuffix)
+			}
+		}
+		h.subFollow.woke(f.ID)
+		return struct{}{}, err
+	})
+	return err
+}
+
+// subsNear brings the cues around second at of file fileID while the full
+// pass over it runs: unless the full pass has read there, or a quick pass
+// already covers it, a quick pass of its own starts. The viewer jumped
+// (a seek, a resume from another device) and the full pass reads from the
+// start, so without it the track is empty where they are for as long as the
+// pass takes.
+func (h *lib) subsNear(fileID int64, at float64) {
+	fl, ok := h.subFollow.get(fileID)
+	if !ok || at <= 2*subLeadIn || fl.covers(at) || fl.reached(at) {
+		return
+	}
+	f, err := h.Library.FileByID(context.Background(), fileID)
+	if err != nil {
+		return
+	}
+	h.subsNearPass(context.Background(), f, at, 0)
+}
+
+// subsPlaying is a player's progress report: item is at posMs. For a file
+// whose subtitles are being extracted, that is where the cues are wanted.
+func (h *lib) subsPlaying(itemID, posMs int64) {
+	if fileID, ok := h.subFollow.single(itemID); ok {
+		h.subsNear(fileID, float64(posMs)/1000)
+	}
+}
+
+// subFromSuffix names the quick pass's file (<out>.from, its own .tmp while written).
+const subFromSuffix = ".from"
 
 // yieldEvery: how often a subtitle extraction checks whether playback
 // needs the disk (runYielding).
@@ -1062,9 +1140,6 @@ func (h *lib) ioBusy() bool { return h.HLS != nil && h.HLS.IOBusy() }
 // runYielding runs cmd, holding it stopped while playback needs the media
 // disk (media.RunYielding).
 var runYielding = media.RunYielding
-
-// subFromSuffix names the quick pass's file (<out>.from, its own .tmp while written).
-const subFromSuffix = ".from"
 
 // servePartialSub answers with the cues extracted so far for out (the full
 // pass's .tmp, then the quick pass's cues after them), marked partial: the
@@ -1077,7 +1152,7 @@ func servePartialSub(w http.ResponseWriter, out string) bool {
 	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Vault-Partial", "1")
-	w.Header().Set("Retry-After", "10")
+	w.Header().Set("Retry-After", "5")
 	w.Write(body)
 	return true
 }

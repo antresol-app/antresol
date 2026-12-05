@@ -30,6 +30,12 @@ type job[T any] struct {
 // to wait or until ctx ends: errStillWorking means it is still running.
 // timeout bounds f itself.
 func (d *detached[T]) do(ctx context.Context, key string, wait, timeout time.Duration, f func(context.Context) (T, error)) (T, error) {
+	return d.doWake(ctx, key, wait, timeout, nil, f)
+}
+
+// doWake is do that also stops waiting (errStillWorking) when wake is
+// closed: the job goes on.
+func (d *detached[T]) doWake(ctx context.Context, key string, wait, timeout time.Duration, wake <-chan struct{}, f func(context.Context) (T, error)) (T, error) {
 	d.mu.Lock()
 	if d.jobs == nil {
 		d.jobs = map[string]*job[T]{}
@@ -58,6 +64,9 @@ func (d *detached[T]) do(ctx context.Context, key string, wait, timeout time.Dur
 		var zero T
 		return zero, ctx.Err()
 	case <-t.C:
+		var zero T
+		return zero, errStillWorking
+	case <-wake:
 		var zero T
 		return zero, errStillWorking
 	}
