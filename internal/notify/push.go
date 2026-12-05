@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
 )
@@ -208,13 +210,24 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 	for _, d := range devs {
 		reach = reach || d.platform == PushPoll || s.Relay != nil
 	}
+	// the addons' topics now: the events of an addon that is off or gone (or
+	// of a moment its list could not be read) wait, as the letters' do
+	// (takeBatch), left out before the LIMIT so they never hold back the rest
 	audience := map[string]string{}
+	args := []any{uid, now.Unix(), len(addonPrefix), addonPrefix}
 	for _, t := range s.declared(ctx) {
-		audience[AddonTopicKey(t.Addon, t.Topic)] = t.Audience
+		k := AddonTopicKey(t.Addon, t.Topic)
+		audience[k] = t.Audience
+		args = append(args, k)
+	}
+	addonOK := ""
+	if n := len(args) - 4; n > 0 {
+		addonOK = ` OR topic IN ` + db.In(n)
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, topic, key, item_id, group_id, data_json, created_at, COALESCE(push_first_try_at, 0)
 		FROM notify_events WHERE user_id=? AND push_on=1 AND push_sent_at IS NULL AND push_next_at<=?
-		ORDER BY created_at, id LIMIT ?`, uid, now.Unix(), pushPickup)
+		AND (substr(topic, 1, ?)<>?`+addonOK+`)
+		ORDER BY created_at, id LIMIT `+strconv.Itoa(pushPickup), args...)
 	if err != nil {
 		return err
 	}
@@ -308,8 +321,8 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 }
 
 // pushStill reports whether an event of topic is still for the profile:
-// the topic on for push, an addon's topic still declared and the profile
-// in its audience, an admins' topic for an admin, never a service profile.
+// the topic on for push, the profile in an addon topic's audience (audience:
+// the declared topics'; the caller leaves undeclared ones waiting), an admins' topic for an admin, never a service profile.
 // who is the profile now (nil: no user store to ask, nothing checked of it).
 func (s *Service) pushStill(p Prefs, who *auth.User, audience map[string]string, topic string) bool {
 	if !p.PushOn(topic) {
@@ -398,7 +411,7 @@ func renderPlain(lang string, evs []stored, link func(string) string) []entry {
 }
 
 // pushEpisodes: the series is the title, the text how many came and which
-// («Вышло 3 серии: S01E01–E03», «Новая серия: S02E05»).
+// («Новых серий: 3 (S01E01–E03)», «Новая серия: S02E05»).
 func pushEpisodes(lang string, evs []stored) PushMessage {
 	first := evs[0]
 	var eps []se
@@ -437,9 +450,9 @@ func pushEpisodes(lang string, evs []stored) PushMessage {
 	case n <= 1:
 		body = i18n.PluralL(lang, 1, "новая серия", "новые серии", "новых серий")
 	default:
-		body = i18n.TL(lang, "Вышло %s", i18n.PluralL(lang, n, "серия", "серии", "серий"))
+		body = i18n.TL(lang, "Новых серий: %d", n)
 		if label != "" {
-			body += ": " + label
+			body += " (" + label + ")"
 		}
 	}
 	return PushMessage{Title: first.data.Title, Body: body, Link: pathOf(library.KindSeries, first.itemID, first.data), Poster: poster}
@@ -482,6 +495,20 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 	if o.group != "" {
 		collapse = pushCollapseID(uid, o.group)
 	}
+	delivered, polled := false, false
+	// done: once a device took the message its events are sent, whatever
+	// fails after (a shutdown, the database): never sent twice
+	done := func(err error) error {
+		if !delivered {
+			return err
+		}
+		mctx := context.WithoutCancel(ctx)
+		_, derr := s.pushDoneNow(mctx, o.ids)
+		if derr == nil {
+			_, derr = s.DB.ExecContext(mctx, `INSERT INTO push_log(user_id, sent_at) VALUES(?,?)`, uid, now.Unix())
+		}
+		return errors.Join(err, derr)
+	}
 	msgs := map[string]PushMessage{}
 	msgOf := func(dev string) PushMessage {
 		lang := pushLang(dev, p)
@@ -496,8 +523,7 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 		}
 		return m
 	}
-	delivered, polled := false, false
-	var fail error
+	var fail, sealErr error
 	for _, d := range devs {
 		if gone[d.kid] {
 			continue
@@ -509,10 +535,10 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 			polled = true
 			js, err := json.Marshal(msgOf(d.lang))
 			if err != nil {
-				return err
+				return done(err)
 			}
 			if _, err := s.DB.ExecContext(ctx, `INSERT INTO push_outbox(user_id, json, created_at) VALUES(?,?,?)`, uid, string(js), now.Unix()); err != nil {
-				return err
+				return done(err)
 			}
 			delivered = true
 			continue
@@ -522,34 +548,36 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 		}
 		ct, err := Seal(d.key, d.kid, msgOf(d.lang))
 		if err != nil {
-			s.log().Warn("notify: push message not sealed", "err", err)
+			sealErr = err
 			continue
 		}
+		// the relay's thread id is the hashed one too: the group names a
+		// title of the library, which the relay is not to learn
 		err = s.Relay.Send(ctx, RelayMsg{Platform: d.platform, Token: d.token, Kid: d.kid, Ciphertext: ct, Badge: badge,
-			CollapseID: collapse, ThreadID: o.group})
+			CollapseID: collapse, ThreadID: collapse})
 		switch {
 		case err == nil:
 			delivered = true
 			if _, err := s.DB.ExecContext(ctx, `UPDATE push_devices SET badge_sent=?, badge_sent_at=? WHERE kid=?`, badge, now.Unix(), d.kid); err != nil {
-				return err
+				return done(err)
 			}
 		case ctx.Err() != nil || errors.Is(err, context.Canceled):
-			return err
+			return done(err)
 		case errors.Is(err, ErrPushGone):
 			gone[d.kid] = true
 			if err := s.DropPushToken(ctx, d.platform, d.token); err != nil {
-				return err
+				return done(err)
 			}
 		default:
 			fail = err
 		}
 	}
 	if delivered {
-		if _, err := s.pushDoneNow(ctx, o.ids); err != nil {
-			return err
-		}
-		_, err := s.DB.ExecContext(ctx, `INSERT INTO push_log(user_id, sent_at) VALUES(?,?)`, uid, now.Unix())
-		return err
+		return done(nil)
+	}
+	if fail == nil && sealErr != nil {
+		// a message no device's key seals will not seal later either
+		fail = fmt.Errorf("%w: %w", ErrPushRejected, sealErr)
 	}
 	if fail != nil {
 		return s.pushFailed(ctx, o.ids, fail)
@@ -634,6 +662,11 @@ func (s *Service) flushBadge(ctx context.Context, uid int64, now time.Time) (aga
 			return again, err
 		case errors.Is(err, ErrPushGone):
 			if err := s.DropPushToken(ctx, d.platform, d.token); err != nil {
+				return again, err
+			}
+		case errors.Is(err, ErrPushRejected):
+			// the same number would be refused again: given up until it changes
+			if _, err := s.DB.ExecContext(ctx, `UPDATE push_devices SET badge_sent=?, badge_sent_at=? WHERE kid=?`, badge, now.Unix(), d.kid); err != nil {
 				return again, err
 			}
 		default:

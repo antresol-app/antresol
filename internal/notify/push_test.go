@@ -21,14 +21,19 @@ import (
 // fakeRelay keeps what would have gone to the relay; fail answers a token
 // with an error instead.
 type fakeRelay struct {
-	mu   sync.Mutex
-	sent []RelayMsg
-	fail map[string]error
+	mu    sync.Mutex
+	sent  []RelayMsg
+	fail  map[string]error
+	tries map[string]int
 }
 
 func (r *fakeRelay) Send(_ context.Context, m RelayMsg) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.tries == nil {
+		r.tries = map[string]int{}
+	}
+	r.tries[m.Token]++
 	if err := r.fail[m.Token]; err != nil {
 		return err
 	}
@@ -203,9 +208,9 @@ func TestPushSeasonBurstOnePush(t *testing.T) {
 	}
 	for _, m := range v {
 		pm := open(t, m)
-		want := "Вышло 20 серий"
+		want := "Новых серий: 20 (S01E01–E20)"
 		if m.Token == "tok-en" {
-			want = "20 new episodes"
+			want = "20 new episodes (S01E01–E20)"
 		}
 		if pm.Title != "Сериал" || !strings.Contains(pm.Body, want) || pm.Group != "g77" {
 			t.Errorf("%s: %+v, want body with %q", m.Token, pm, want)
@@ -333,8 +338,6 @@ func TestPushDropsStale(t *testing.T) {
 	if _, err := f.svc.RegisterPush(f.ctx, sess, gone.ID, PushDevice{Platform: PushAPNs, Token: "tok-g", Key: pushKey(1)}); err != nil {
 		t.Fatal(err)
 	}
-	f.setPush(t, adult, PushTopic{Topic: dlNews, On: true})
-	f.queue(t, AddonEvent{Addon: "dl", Topic: "news", Key: "n1", Subject: subj("Новость")}, 1)
 	// an admin-only topic queued for someone who is not an admin
 	if _, err := f.svc.insert(f.ctx, Event{UserID: adult.ID, Topic: "request_pending", Key: "reqp:1", Data: Data{Title: "x"}}); err != nil {
 		t.Fatal(err)
@@ -349,8 +352,6 @@ func TestPushDropsStale(t *testing.T) {
 	if _, err := f.db.Exec(`DELETE FROM sessions WHERE token=?`, sess); err != nil {
 		t.Fatal(err)
 	}
-	// the addon is gone
-	f.svc.SetAddonTopics(func(context.Context) []AddonTopic { return nil })
 	f.flushPush(t)
 	if v := r.visible(); len(v) != 0 {
 		t.Fatalf("sent %+v", v)
@@ -396,8 +397,12 @@ func TestPushCollapseIDShort(t *testing.T) {
 	if want := hex.EncodeToString(sum[:])[:32]; v[0].CollapseID != want {
 		t.Errorf("collapse id %q, want %q", v[0].CollapseID, want)
 	}
-	if v[0].ThreadID != "g-42" || len(v[0].CollapseID) > 64 {
-		t.Errorf("thread %q", v[0].ThreadID)
+	// the relay learns no group, only its hash
+	if v[0].ThreadID != v[0].CollapseID || len(v[0].CollapseID) > 64 {
+		t.Errorf("relay thread %q", v[0].ThreadID)
+	}
+	if pm := open(t, v[0]); pm.ThreadID != "g-42" || pm.Group != "g-42" {
+		t.Errorf("message thread %q group %q", pm.ThreadID, pm.Group)
 	}
 }
 
@@ -661,5 +666,87 @@ func TestBadgeOnlyIgnoresQuietHoursAndCap(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM push_log`); n != 4 {
 		t.Errorf("the badge-only push was logged: %d", n)
+	}
+}
+
+// An addon topic missing from the list for a moment (the addon off, the
+// list not read) leaves its events waiting; they go when it is back.
+func TestPushUndeclaredAddonWaits(t *testing.T) {
+	f, r := pushFixture(t)
+	f.addonTopics()
+	u := f.user(t, "Аня", false, false)
+	f.pushDevice(t, u, "a", PushAPNs, "ru")
+	f.setPush(t, u, PushTopic{Topic: dlNews, On: true})
+	f.queue(t, AddonEvent{Addon: "dl", Topic: "news", Key: "n1", Subject: subj("Новость")}, 1)
+	f.svc.SetAddonTopics(func(context.Context) []AddonTopic { return nil })
+	f.at(11 * time.Minute)
+	f.flushPush(t)
+	if len(r.visible()) != 0 || f.pushWaiting(t, u.ID) != 1 {
+		t.Fatal("an undeclared addon topic's event was sent or dropped")
+	}
+	f.addonTopics()
+	f.at(time.Minute)
+	f.flushPush(t)
+	if v := r.visible(); len(v) != 1 || open(t, v[0]).Title != "Новость" || f.pushWaiting(t, u.ID) != 0 {
+		t.Fatalf("not sent once declared again: %d", len(v))
+	}
+}
+
+// A device took the message, then the shutdown came: the events are sent
+// (no second message after the restart).
+func TestPushDeliveredThenCancelled(t *testing.T) {
+	f, r := pushFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.pushDevice(t, u, "a", PushAPNs, "ru")
+	f.pushDevice(t, u, "b", PushFCM, "ru")
+	r.fail["tok-b"] = context.Canceled
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", Data: Data{Title: "Фильм"}})
+	f.at(11 * time.Minute)
+	if err := f.svc.FlushPush(f.ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err %v", err)
+	}
+	if f.pushWaiting(t, u.ID) != 0 || f.count(t, `SELECT COUNT(*) FROM push_log`) != 1 {
+		t.Fatal("the message one device took still waits, or is not counted")
+	}
+}
+
+// A number the relay refuses is not tried every minute: it is given up
+// until the number changes.
+func TestBadgeOnlyRejectedGivesUp(t *testing.T) {
+	f, r := pushFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.pushDevice(t, u, "a", PushAPNs, "ru")
+	r.fail["tok-a"] = fmt.Errorf("%w: status 400", ErrPushRejected)
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", Data: Data{Title: "1"}})
+	f.flushPush(t)
+	if r.tries["tok-a"] != 1 {
+		t.Fatalf("tried %d", r.tries["tok-a"])
+	}
+	f.at(2 * time.Minute)
+	f.flushPush(t)
+	if r.tries["tok-a"] != 1 {
+		t.Fatalf("a refused number tried again: %d", r.tries["tok-a"])
+	}
+	if n := f.count(t, `SELECT badge_sent FROM push_devices WHERE user_id=?`, u.ID); n != 1 {
+		t.Errorf("badge_sent %d", n)
+	}
+}
+
+// A message no device's key seals is refused: done, not tried again.
+func TestPushUnsealableIsRejected(t *testing.T) {
+	f, r := pushFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.pushDevice(t, u, "a", PushAPNs, "ru")
+	if _, err := f.db.Exec(`UPDATE push_devices SET key=x'00' WHERE user_id=?`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", Data: Data{Title: "Фильм"}})
+	f.at(11 * time.Minute)
+	f.flushPush(t)
+	if len(r.visible()) != 0 || f.pushWaiting(t, u.ID) != 0 {
+		t.Fatal("an unsealable message still waits")
+	}
+	if n := f.count(t, `SELECT push_tries FROM notify_events WHERE key='av:1'`); n != 0 {
+		t.Errorf("counted as a relay failure: %d", n)
 	}
 }

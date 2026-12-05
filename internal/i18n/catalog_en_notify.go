@@ -41,7 +41,7 @@ func init() {
 		"Готово! Уведомления %s профиля «%s» будут приходить сюда.":                                                            "Done! %s notifications for the profile “%s” will arrive here.",
 		// push notifications
 		"Новая серия: %s": "New episode: %s",
-		"Вышло %s":        "%s",
+		"Новых серий: %d": "%d new episodes",
 		// kids' requests
 		"Запросы":             "Requests",
 		"Запрос одобрен: %s":  "Request approved: %s",
@@ -58,6 +58,5 @@ func init() {
 		"Остальные уведомления не изменились. Включить снова можно в разделе «Настройки → Уведомления».": "Your other notifications are unchanged. You can turn this back on in Settings → Notifications.",
 	})
 	RegisterPlural(EN, "новая серия", "новые серии", "новых серий", "new episode", "new episodes")
-	RegisterPlural(EN, "серия", "серии", "серий", "new episode", "new episodes")
 	RegisterPlural(EN, "новость", "новости", "новостей", "update", "updates")
 }
