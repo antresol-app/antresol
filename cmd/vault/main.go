@@ -386,7 +386,7 @@ func run() error {
 		Mail: api.NotifyMail(func(ctx context.Context) (api.AppSettings, error) {
 			return api.LoadAppSettings(ctx, database, settingsDefaults)
 		}),
-		Log: slog.Default().With("component", "notify")}
+		Relay: notify.RelayFromEnv(), Log: slog.Default().With("component", "notify")}
 	// a kid's request whose title reached the library is news for the kid
 	notifier.Collectors = append(notifier.Collectors, notifier.RequestsInLibrary(repo.FindTitleID))
 	ext.notifyHooks(notifier)

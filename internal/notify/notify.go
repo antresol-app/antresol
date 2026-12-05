@@ -245,7 +245,10 @@ type Service struct {
 	TelegramGap time.Duration
 	// PollTimeout bounds one getUpdates (0: the wait plus a margin; tests).
 	PollTimeout time.Duration
-	Log         *slog.Logger
+	// Relay carries push messages to phones (nil: no push is sent;
+	// RelayFromEnv).
+	Relay Relay
+	Log   *slog.Logger
 
 	collectMu sync.Mutex
 	// the Telegram poller's and limiter's state (telegram.go)
