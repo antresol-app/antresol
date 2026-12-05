@@ -389,6 +389,13 @@ func run() error {
 		Relay: notify.RelayFromEnv(), Log: slog.Default().With("component", "notify")}
 	// a kid's request whose title reached the library is news for the kid
 	notifier.Collectors = append(notifier.Collectors, notifier.RequestsInLibrary(repo.FindTitleID))
+	// the app badge: what a profile plays is seen (a report of the player,
+	// an import, a reading position), so it leaves the badge
+	progStore.OnTouched = func(ctx context.Context, uid, itemID int64) {
+		if err := notifier.SeenItem(ctx, uid, itemID); err != nil && ctx.Err() == nil {
+			slog.Warn("notify: seen", "err", err)
+		}
+	}
 	ext.notifyHooks(notifier)
 	// .ts / .m2ts films become .mkv after a scan (seeks in seconds, not
 	// half a minute); its own worker, so a long repack never holds a scan
@@ -852,6 +859,8 @@ func run() error {
 	if deps.Requests != nil {
 		notifier.RequestsOpen = deps.RequestsOpen // «Запросы» in the letters wherever requests are open
 	}
+	// an admin's badge counts the requests waiting, as «Запросы» does
+	notifier.PendingRequests = api.PendingRequests(database, deps.Requests)
 	webAPI, player := api.NewRouterWithPlayer(deps)
 	subsonicAPI := &subsonic.Server{Users: users, Library: repo, Music: musicStore, Network: network, Throttle: throttle,
 		Version: version.Version, ImageDir: filepath.Join(cfg.DataDir, "images"),
@@ -930,6 +939,24 @@ func run() error {
 	go func() { defer wg.Done(); segWorker.Run(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.Run(ctx) }()
+	// a request made or answered changes the admins' badge
+	requestEvents, stopRequestEvents := bus.Subscribe(func(typ string) bool { return typ == events.RequestChanged })
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer stopRequestEvents()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-requestEvents:
+				if !ok {
+					return
+				}
+				notifier.RequestsChanged(ctx)
+			}
+		}
+	}()
 	// Telegram: asks for the bot's messages (a profile linking its chat)
 	// while a token is set; idle otherwise
 	wg.Add(1)

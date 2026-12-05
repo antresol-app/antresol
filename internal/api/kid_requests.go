@@ -423,18 +423,36 @@ func (k *kidRequests) list(w http.ResponseWriter, r *http.Request) {
 // GET /api/requests/count (admin) → {pending}: the requests waiting for an
 // answer (the badge of «Запросы»), not counting titles the library has.
 func (k *kidRequests) count(w http.ResponseWriter, r *http.Request) {
-	got, err := k.query(r.Context(), `r.status=?`, statusPending)
+	n, err := k.PendingCount(r.Context())
 	if err != nil {
 		internalErr(w, r, "request count", err)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]int{"pending": n})
+}
+
+// PendingCount is the number of requests waiting for an answer, not
+// counting titles the library has now (the admin's count, and the app
+// badge's).
+func (k *kidRequests) PendingCount(ctx context.Context) (int, error) {
+	got, err := k.query(ctx, `r.status=?`, statusPending)
+	if err != nil {
+		return 0, err
+	}
+	admin := auth.User{IsAdmin: true}
 	n := 0
 	for _, x := range got {
-		if k.view(r.Context(), x, userOf(r)).Status == statusPending {
+		if k.view(ctx, x, admin).Status == statusPending {
 			n++
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"pending": n})
+	return n, nil
+}
+
+// PendingRequests counts the requests waiting for an answer in db, the
+// library asked through cat (nil: not asked): notify.Service.PendingRequests.
+func PendingRequests(db *sql.DB, cat RequestCatalog) func(context.Context) (int, error) {
+	return (&kidRequests{db: db, cat: cat}).PendingCount
 }
 
 // POST /api/requests/{id}/decline {reason} (admin) → KidRequest; 409 when

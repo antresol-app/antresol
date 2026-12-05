@@ -113,6 +113,9 @@ func (s *Service) insert(ctx context.Context, e Event) (bool, error) {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 && pushOn {
+		s.badgeQueued(e.UserID, e.ItemID, e.GroupID)
+	}
 	return n > 0, nil
 }
 

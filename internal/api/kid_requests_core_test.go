@@ -186,6 +186,41 @@ func TestRequestInLibraryDerived(t *testing.T) {
 	}
 }
 
+// The count the server's badge uses is the one of /api/requests/count:
+// requests waiting, not the titles the library has now.
+func TestPendingRequestsCounter(t *testing.T) {
+	inLib := map[int]int64{}
+	cat := fakeRequests{inLib: inLib}
+	e := newCoreRequestsEnv(t, cat, nil)
+	count := PendingRequests(e.db, cat)
+	check := func(want int) {
+		t.Helper()
+		got, err := count(context.Background())
+		if err != nil || got != want {
+			t.Fatalf("count %d (%v), want %d", got, err, want)
+		}
+		if n := e.pending(t); n != want {
+			t.Fatalf("/api/requests/count says %d, want %d", n, want)
+		}
+	}
+	check(0)
+	kid := e.kid("")
+	first := e.askMovie(kid, "603")
+	e.askMovie(kid, "604")
+	check(2)
+	inLib[604] = 42 // the scanner found it: no longer waiting
+	check(1)
+	if w := e.do("POST", "/api/requests/"+itoa(first.ID)+"/approve", "", e.admin); w.Code != 200 {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	check(0)
+	// without a catalog the library is not asked (the admin's lists work
+	// on a server with no TMDB key): the request the library has is counted
+	if got, err := PendingRequests(e.db, nil)(context.Background()); err != nil || got != 1 {
+		t.Fatalf("no catalog: %d (%v), want 1", got, err)
+	}
+}
+
 func TestMeRequestsFlags(t *testing.T) {
 	type flags struct {
 		Requests   bool `json:"requests"`

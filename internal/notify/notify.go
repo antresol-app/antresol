@@ -248,7 +248,11 @@ type Service struct {
 	// Relay carries push messages to phones (nil: no push is sent;
 	// RelayFromEnv).
 	Relay Relay
-	Log   *slog.Logger
+	// PendingRequests counts the kids' requests waiting for an answer: an
+	// admin's badge adds it (nil: none; the count is kept for a minute and
+	// asked afresh after RequestsChanged).
+	PendingRequests func(ctx context.Context) (int, error)
+	Log             *slog.Logger
 
 	collectMu sync.Mutex
 	// the Telegram poller's and limiter's state (telegram.go)
@@ -257,6 +261,8 @@ type Service struct {
 	pauseHook func(time.Duration)
 	// addonTopics lists the addons' topics (SetAddonTopics)
 	addonTopics addonTopicsHolder
+	// the app badge's memory (badge.go)
+	badges badgeState
 }
 
 func (s *Service) now() time.Time {

@@ -108,6 +108,12 @@ type Store struct {
 	// ListenedAt) that is under heavy.PlayingFor old: the item is playing
 	// now. A replayed offline queue, an import and a «watched» mark are not.
 	OnPlayed func(itemID int64)
+	// OnTouched, when set, is called after a position was written by any
+	// report (a player's, an import's, a stale one too: PlayedAt,
+	// ListenedAt, Save, SaveAt, SaveListenAt, SaveLocator), once per report
+	// and not for one that failed: the profile has the item in its hands
+	// (what it was told about it is seen). Not for a «watched» mark.
+	OnTouched func(ctx context.Context, userID, itemID int64)
 }
 
 // finishedBefore: the item already counts as watched for the user.
@@ -241,6 +247,13 @@ func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, 
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
+	}
+	if s.OnTouched != nil {
+		defer func() {
+			if err == nil {
+				s.OnTouched(ctx, userID, itemID)
+			}
+		}()
 	}
 	if rate > 0 && s.OnPlayed != nil && now.Sub(at) < heavy.PlayingFor {
 		// after the write (the defers below it run first), a stale one too:

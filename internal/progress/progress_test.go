@@ -555,6 +555,40 @@ func TestOnPlayedOnlyForLiveReports(t *testing.T) {
 	check("a report that failed", 3)
 }
 
+// OnTouched hears every report that was written, a player's or an import's,
+// stale or not; not a «watched» mark and not a report that failed.
+func TestOnTouched(t *testing.T) {
+	e := newEnv(t)
+	u, m := e.user("a"), e.movie("Film")
+	var got [][2]int64
+	e.s.OnTouched = func(_ context.Context, uid, item int64) { got = append(got, [2]int64{uid, item}) }
+	check := func(what string, want int) {
+		t.Helper()
+		if len(got) != want {
+			t.Fatalf("%s: OnTouched called %d times, want %d", what, len(got), want)
+		}
+	}
+	e.must(e.s.PlayedAt(ctx, u, m, 1_000, 100_000, time.Time{}))
+	check("a player's report", 1)
+	if got[0] != [2]int64{u, m} {
+		t.Fatalf("heard %v, want the user and the item", got[0])
+	}
+	e.must(e.s.ListenedAt(ctx, u, m, 2_000, 100_000, time.Time{}))
+	e.must(e.s.Save(ctx, u, m, 3_000, 100_000))
+	e.must(e.s.SaveAt(ctx, u, m, 4_000, 100_000, time.Time{}))
+	e.must(e.s.SaveListenAt(ctx, u, m, 5_000, 100_000, time.Time{}))
+	e.must(e.s.SaveLocator(ctx, u, m, "page:3", 0.1, time.Time{}))
+	check("every Save and Played", 6)
+	e.must(e.s.SaveAt(ctx, u, m, 1_000, 100_000, e.clock.Add(-time.Hour)))
+	check("a stale write (the player reported all the same)", 7)
+	e.must(e.s.MarkWatched(ctx, u, m, true))
+	check("a watched mark", 7)
+	if err := e.s.PlayedAt(ctx, u, m+1000, 1_000, 100_000, time.Time{}); err == nil {
+		t.Fatal("saved progress of no item")
+	}
+	check("a report that failed", 7)
+}
+
 func TestEpisodeAfter(t *testing.T) {
 	e := newEnv(t)
 	special := e.ep("Show", 0, 1)
