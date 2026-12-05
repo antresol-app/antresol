@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -896,7 +897,7 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 		// a prefetch of the file's tracks may be reading it already: join it
 		if h.subJobs.running(prefetchKey(f.ID)) {
 			// a quick pass that ends meanwhile ends the wait too: its cues are news to the client
-			_, err := h.subJobs.doWake(r.Context(), prefetchKey(f.ID), subtitleWait, 45*time.Minute, h.subFollow.wake(f.ID),
+			err := h.waitSubs(r.Context(), prefetchKey(f.ID), out, 45*time.Minute, h.subFollow.wake(f.ID),
 				func(context.Context) (struct{}, error) { return struct{}{}, nil })
 			if err == nil {
 				if _, serr := os.Stat(out); serr == nil {
@@ -915,7 +916,7 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 				return
 			}
 		}
-		_, err := h.subJobs.do(r.Context(), out, subtitleWait, 30*time.Minute, func(ctx context.Context) (struct{}, error) {
+		err := h.waitSubs(r.Context(), out, out, 30*time.Minute, nil, func(ctx context.Context) (struct{}, error) {
 			if _, err := os.Stat(out); err == nil {
 				return struct{}{}, nil
 			}
@@ -941,8 +942,27 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 }
 
 // subtitleWait is how long a subtitle request waits for the extraction
-// before answering 503 (under the reverse proxy's 60 s read timeout).
-var subtitleWait = 40 * time.Second
+// before answering 503 or the cues so far: under the reverse proxy's 60 s
+// read timeout and the apps' 30 s request timeouts.
+var subtitleWait = 25 * time.Second
+
+// subtitleGrace is how long a request that could answer with the cues so
+// far waits for the whole track first (a small file is whole by then).
+var subtitleGrace = 1500 * time.Millisecond
+
+// waitSubs waits for job key (started with f when none runs; wake ends the
+// wait early) to produce the track out: for subtitleGrace, then, when the
+// cues so far exist, no longer (the client asks again for the rest), else
+// up to subtitleWait. errStillWorking: not whole yet.
+func (h *lib) waitSubs(ctx context.Context, key, out string, timeout time.Duration, wake <-chan struct{}, f func(context.Context) (struct{}, error)) error {
+	grace := min(subtitleGrace, subtitleWait)
+	_, err := h.subJobs.doWake(ctx, key, grace, timeout, wake, f)
+	if !errors.Is(err, errStillWorking) || partialSub(out) != nil {
+		return err
+	}
+	_, err = h.subJobs.doWake(ctx, key, subtitleWait-grace, timeout, wake, f)
+	return err
+}
 
 // convertSub runs ffmpeg to produce out (WebVTT) atomically; stdin feeds "pipe:0" inputs.
 func (h *lib) convertSub(ctx context.Context, args []string, stdin []byte, dir, out string) error {
@@ -1012,9 +1032,12 @@ func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item,
 		return
 	}
 	files, err := h.Library.FilesOf(ctx, it.ID)
-	h.subFollow.add(f.ID, &followedSubs{item: it.ID, single: err == nil && len(files) == 1, tracks: todo})
+	h.subFollow.add(&followedSubs{file: f, item: it.ID, single: err == nil && len(files) == 1, tracks: todo})
 	h.subJobs.do(context.Background(), prefetchKey(f.ID), 0, 45*time.Minute, func(ctx context.Context) (struct{}, error) {
-		defer h.subFollow.drop(f.ID)
+		defer func() {
+			h.subFollow.drop(f.ID)
+			removeQuickSubs(todo)
+		}()
 		if err := os.MkdirAll(filepath.Join(h.DataDir, "subs"), 0o755); err != nil {
 			return struct{}{}, err
 		}
@@ -1022,11 +1045,7 @@ func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item,
 			// only the next stretch: the full pass brings the rest
 			h.subsNearPass(ctx, f, startSec, 15*time.Minute)
 		}
-		err := h.subsPass(ctx, f, todo, nil, "")
-		for _, j := range todo {
-			os.Remove(j.out + subFromSuffix)
-		}
-		return struct{}{}, err
+		return struct{}{}, h.subsPass(ctx, f, todo, nil, "")
 	})
 }
 
@@ -1077,7 +1096,8 @@ func nearKey(fileID int64) string { return "near:" + strconv.FormatInt(fileID, 1
 
 // subsNearPass runs the quick pass from just before at over the tracks
 // the full pass of f is still extracting (one at a time per file: a second
-// call joins it), waiting up to wait for it.
+// call joins it), waiting up to wait for it. It writes the file's oldest
+// slot (subWindowSlots stretches are kept).
 func (h *lib) subsNearPass(ctx context.Context, f library.File, at float64, wait time.Duration) error {
 	from := max(at-subLeadIn, 0)
 	_, err := h.subJobs.do(ctx, nearKey(f.ID), wait, 15*time.Minute, func(jctx context.Context) (struct{}, error) {
@@ -1085,16 +1105,19 @@ func (h *lib) subsNearPass(ctx context.Context, f library.File, at float64, wait
 		if !ok {
 			return struct{}{}, nil
 		}
+		slot := h.subFollow.nextSlot(f.ID)
 		// the original timestamps (from the file's start), as the full pass writes them
 		err := h.subsPass(jctx, f, fl.tracks, []string{"-ss", strconv.FormatFloat(from, 'f', 3, 64), "-t", strconv.Itoa(subFromWindow),
-			"-copyts", "-start_at_zero"}, subFromSuffix)
-		// a pass that failed is not run again for the same stretch at every report
-		h.subFollow.setWindow(f.ID, from, from+subFromWindow)
+			"-copyts", "-start_at_zero"}, subFromSlot(slot))
+		if err == nil {
+			h.subFollow.setWindow(f.ID, slot, from, from+subFromWindow)
+		} else {
+			// not tried again at every report
+			h.subFollow.failed(f.ID, time.Now().Add(subNearRetry))
+		}
 		if _, ok := h.subFollow.get(f.ID); !ok {
 			// the full pass ended meanwhile: its cache is whole, this is left over
-			for _, j := range fl.tracks {
-				os.Remove(j.out + subFromSuffix)
-			}
+			removeQuickSubs(fl.tracks)
 		}
 		h.subFollow.woke(f.ID)
 		return struct{}{}, err
@@ -1110,14 +1133,10 @@ func (h *lib) subsNearPass(ctx context.Context, f library.File, at float64, wait
 // pass takes.
 func (h *lib) subsNear(fileID int64, at float64) {
 	fl, ok := h.subFollow.get(fileID)
-	if !ok || at <= 2*subLeadIn || fl.covers(at) || fl.reached(at) {
+	if !ok || at <= 2*subLeadIn || time.Now().Before(fl.retryAt) || fl.covers(at) || fl.reached(at) {
 		return
 	}
-	f, err := h.Library.FileByID(context.Background(), fileID)
-	if err != nil {
-		return
-	}
-	h.subsNearPass(context.Background(), f, at, 0)
+	h.subsNearPass(context.Background(), fl.file, at, 0)
 }
 
 // subsPlaying is a player's progress report: item is at posMs. For a file
@@ -1157,8 +1176,9 @@ func servePartialSub(w http.ResponseWriter, out string) bool {
 	return true
 }
 
-// partialSub joins the complete cues of the passes still being written
-// (nil when there are none).
+// partialSub joins the complete cues of the passes still being written:
+// the full pass's, then those of the quick passes' stretches that come
+// after its last (nil when there are none).
 func partialSub(out string) []byte {
 	head, _ := os.ReadFile(out + ".tmp")
 	cues := vttCues(head)
@@ -1166,15 +1186,22 @@ func partialSub(out string) []byte {
 	if n := len(cues); n > 0 {
 		last = cues[n-1].start
 	}
-	from, err := os.ReadFile(out + subFromSuffix)
-	if err != nil {
-		from, _ = os.ReadFile(out + subFromSuffix + ".tmp")
-	}
-	for _, c := range vttCues(from) {
-		if c.start > last {
-			cues = append(cues, c)
+	var quick []vttCue
+	seen := map[string]bool{}
+	for n := 0; n < subWindowSlots; n++ {
+		from, err := os.ReadFile(out + subFromSlot(n))
+		if err != nil {
+			from, _ = os.ReadFile(out + subFromSlot(n) + ".tmp")
+		}
+		for _, c := range vttCues(from) {
+			if c.start > last && !seen[c.block] {
+				seen[c.block] = true
+				quick = append(quick, c)
+			}
 		}
 	}
+	sort.SliceStable(quick, func(i, j int) bool { return quick[i].start < quick[j].start })
+	cues = append(cues, quick...)
 	if len(cues) == 0 {
 		return nil
 	}

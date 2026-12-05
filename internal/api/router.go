@@ -508,6 +508,7 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 	if deps.ComicsCache == "" && deps.DataDir != "" {
 		deps.ComicsCache = filepath.Join(deps.DataDir, "comics-cache")
 	}
+	sweepSubs(deps.DataDir)
 	h := &lib{Deps: deps, guard: guard, comics: newComicArchives(comicArchivesOpen, deps.ComicsCache), requests: requests}
 	if deps.TrailerAddons != nil || deps.TrailerLocal != nil {
 		h.trailerKeys = trailers.NewListed(trailerKeysFile(deps.DataDir))

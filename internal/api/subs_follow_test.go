@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -61,13 +63,24 @@ func subMKV(t *testing.T, names ...string) []byte {
 // its test reads no variable the next test writes.
 var held atomic.Pointer[chan struct{}]
 
+// nearPasses counts the quick (seeking) passes that ran; failNear makes them fail.
+var (
+	nearPasses atomic.Int32
+	failNear   atomic.Bool
+)
+
 func init() {
 	runYielding = func(cmd *exec.Cmd, busy func() bool, every time.Duration) error {
 		seeks := false
 		for _, a := range cmd.Args {
 			seeks = seeks || a == "-ss"
 		}
-		if g := held.Load(); g != nil && !seeks {
+		if seeks {
+			nearPasses.Add(1)
+			if failNear.Load() {
+				return errors.New("quick pass failed (test)")
+			}
+		} else if g := held.Load(); g != nil {
 			<-*g
 		}
 		return media.RunYielding(cmd, busy, every)
@@ -81,10 +94,13 @@ func holdFullPass(t *testing.T) (release func()) {
 	t.Helper()
 	gate := make(chan struct{})
 	held.Store(&gate)
+	nearPasses.Store(0)
+	failNear.Store(false)
 	var once sync.Once
 	release = func() { once.Do(func() { close(gate) }) }
 	t.Cleanup(func() {
 		release()
+		failNear.Store(false)
 		held.CompareAndSwap(&gate, nil)
 	})
 	return release
@@ -211,23 +227,97 @@ func TestSubtitlesFollowANewSession(t *testing.T) {
 	e.waitPartial(t, f, 2, "rus cue at 1005")
 }
 
-// The viewer walks on past the end of what a quick pass read: another one.
-func TestSubtitlesFollowTheViewerOnward(t *testing.T) {
-	e, item, f, _ := followEnv(t, 0)
-	report := func(sec int) {
-		t.Helper()
-		if w := e.do("PUT", "/api/progress/"+itoa(item), `{"positionMs":`+itoa(int64(sec)*1000)+`,"durationMs":1500000}`, e.admin); w.Code != 204 {
-			t.Fatalf("progress %d %s", w.Code, w.Body)
+// reportAt is the player's progress report: item is at sec.
+func (e *libEnv) reportAt(t *testing.T, item int64, sec int) {
+	t.Helper()
+	if w := e.do("PUT", "/api/progress/"+itoa(item), `{"positionMs":`+itoa(int64(sec)*1000)+`,"durationMs":1500000}`, e.admin); w.Code != 204 {
+		t.Fatalf("progress %d %s", w.Code, w.Body)
+	}
+}
+
+// waitNearPasses waits until n quick passes have started.
+func waitNearPasses(t *testing.T, n int32) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); nearPasses.Load() < n; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d quick passes, want %d", nearPasses.Load(), n)
 		}
 	}
-	report(100)
+}
+
+// The viewer walks on past the end of what a quick pass read: another one.
+// What was read before stays in the answer (two viewers of one cold file,
+// a seek back), and a place already read starts no pass.
+func TestSubtitlesFollowTheViewerOnward(t *testing.T) {
+	e, item, f, _ := followEnv(t, 0)
+	e.reportAt(t, item, 100)
 	e.waitPartial(t, f, 2, "rus cue at 105")
-	report(1000) // [70, 670) is read: 1000 is beyond it
+	e.reportAt(t, item, 1000) // [70, 670) is read: 1000 is beyond it
 	e.waitPartial(t, f, 2, "rus cue at 1005")
-	// what was read before is still there while the full pass is held: the
-	// answer holds the latest stretch only
-	report(1010)
-	e.waitPartial(t, f, 2, "rus cue at 1015")
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "rus cue at 105\n") || !strings.Contains(w.Body.String(), "rus cue at 1005\n") {
+		t.Fatalf("both stretches are in the answer: %d %q", w.Code, w.Body)
+	}
+	// the viewer is back where the first one was, then moves a little: no pass
+	e.reportAt(t, item, 100)
+	e.reportAt(t, item, 1010)
+	time.Sleep(300 * time.Millisecond)
+	if n := nearPasses.Load(); n != 2 {
+		t.Fatalf("%d quick passes, want 2", n)
+	}
+}
+
+// A quick pass that fails (the disk is busy, the file is on a share that
+// went away) is not started again by every report, and is tried again
+// later: its stretch was not recorded as read.
+func TestAFailedQuickPassWaitsBeforeAnother(t *testing.T) {
+	prev := subNearRetry
+	subNearRetry = 600 * time.Millisecond
+	t.Cleanup(func() { subNearRetry = prev })
+	e, item, f, _ := followEnv(t, 0)
+	failNear.Store(true)
+	e.reportAt(t, item, 100)
+	waitNearPasses(t, 1)
+	for i := 0; i < 5; i++ {
+		e.reportAt(t, item, 100+i)
+		time.Sleep(40 * time.Millisecond)
+	}
+	if n := nearPasses.Load(); n != 1 {
+		t.Fatalf("%d quick passes while the retry time had not come, want 1", n)
+	}
+	failNear.Store(false)
+	time.Sleep(700 * time.Millisecond)
+	e.reportAt(t, item, 101)
+	e.waitPartial(t, f, 2, "rus cue at 105")
+	if n := nearPasses.Load(); n != 2 {
+		t.Fatalf("%d quick passes, want 2 (the second succeeded)", n)
+	}
+}
+
+// When cues are there already, the request answers with them at once (a
+// player's own timeout is shorter than the wait for a track that takes
+// minutes); with none, it waits and answers 503.
+func TestSubtitleRequestAnswersAtOnceWhenThereAreCues(t *testing.T) {
+	e, _, f, _ := followEnv(t, 720)
+	e.waitPartial(t, f, 2, "rus cue at 725")
+	subtitleWait, subtitleGrace = 5*time.Second, 100*time.Millisecond
+	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
+	started := time.Now()
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	if w.Code != 200 || w.Header().Get("X-Vault-Partial") != "1" || time.Since(started) > 2*time.Second {
+		t.Fatalf("%d %v after %v", w.Code, w.Header(), time.Since(started))
+	}
+}
+
+func TestSubtitleRequestWaitsWhenThereAreNoCues(t *testing.T) {
+	e, _, f, _ := followEnv(t, 0)
+	subtitleWait, subtitleGrace = 600*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
+	started := time.Now()
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	if w.Code != http.StatusServiceUnavailable || time.Since(started) < 500*time.Millisecond {
+		t.Fatalf("%d after %v", w.Code, time.Since(started))
+	}
 }
 
 // A report that is not live (an offline queue replayed later) says where
@@ -251,8 +341,8 @@ func TestSubtitlesIgnoreAStaleReport(t *testing.T) {
 func TestFollowedSubsCoverage(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "7-2.vtt")
-	f := followedSubs{tracks: []subTrack{{2, out}}, from: 600, to: 1200}
-	for at, want := range map[float64]bool{599: false, 600: true, 1000: true, 1079: true, 1080: false, 1500: false} {
+	f := followedSubs{tracks: []subTrack{{2, out}}, windows: []subWindow{{from: 600, to: 1200}, {from: 3000, to: 3600, slot: 1}}}
+	for at, want := range map[float64]bool{599: false, 600: true, 1000: true, 1079: true, 1080: false, 1500: false, 3000: true, 3479: true, 3480: false} {
 		if got := f.covers(at); got != want {
 			t.Errorf("covers(%v) = %v, want %v", at, got, want)
 		}
@@ -266,6 +356,60 @@ func TestFollowedSubsCoverage(t *testing.T) {
 	os.WriteFile(out+".tmp", []byte("WEBVTT\n\n00:10.000 --> 00:12.000\nA\n\n01:00.000 --> 01:02.000\nB\n\n01:30.000 --> 01:3"), 0o644)
 	if !f.reached(60) || f.reached(61) {
 		t.Error("the full pass has written cues up to 01:00 (the unfinished one is not counted)")
+	}
+}
+
+// Only the track with the most written is read to tell how far the full
+// pass is.
+func TestReachedReadsTheLargestTrackOnly(t *testing.T) {
+	dir := t.TempDir()
+	small, big := filepath.Join(dir, "7-2.vtt"), filepath.Join(dir, "7-3.vtt")
+	os.WriteFile(small+".tmp", []byte("WEBVTT\n\n10:00.000 --> 10:01.000\nA\n\n"), 0o644)
+	os.WriteFile(big+".tmp", []byte("WEBVTT\n\n00:10.000 --> 00:12.000\nB\n\n00:20.000 --> 00:22.000\nC\n\n00:30.000 --> 00:32.000\nD\n\n"), 0o644)
+	f := followedSubs{tracks: []subTrack{{2, small}, {3, big}}}
+	if !f.reached(30) || f.reached(31) {
+		t.Error("the larger file says the pass is at 00:30, the smaller one is not asked")
+	}
+}
+
+// A new stretch takes a free slot, then the oldest one's.
+func TestQuickSlotsAreReusedOldestFirst(t *testing.T) {
+	var s subFollowers
+	s.add(&followedSubs{file: library.File{ID: 4}})
+	var got []int
+	for i := 0; i < 5; i++ {
+		slot := s.nextSlot(4)
+		got = append(got, slot)
+		s.setWindow(4, slot, float64(i*1000), float64(i*1000+600))
+	}
+	if fmt.Sprint(got) != "[0 1 2 0 1]" {
+		t.Fatalf("slots %v", got)
+	}
+	fl, _ := s.get(4)
+	if len(fl.windows) != 3 || !fl.covers(4100) || !fl.covers(3100) || !fl.covers(2100) || fl.covers(100) || fl.covers(1100) {
+		t.Fatalf("windows %+v", fl.windows)
+	}
+}
+
+func TestSweepSubsRemovesWhatAKilledPassLeft(t *testing.T) {
+	dir := t.TempDir()
+	subs := filepath.Join(dir, "subs")
+	os.MkdirAll(filepath.Join(subs, "ext"), 0o755)
+	keep := []string{"7-2-aa-10-20.vtt", "i-ab.vtt", "ext/x.srt"}
+	drop := []string{"7-2-aa-10-20.vtt.tmp", "7-2-aa-10-20.vtt.from", "7-2-aa-10-20.vtt.from1", "7-2-aa-10-20.vtt.from.tmp", "i-cd.vtt.tmp"}
+	for _, n := range append(append([]string{}, keep...), drop...) {
+		os.WriteFile(filepath.Join(subs, n), []byte("x"), 0o644)
+	}
+	sweepSubs(dir)
+	for _, n := range keep {
+		if _, err := os.Stat(filepath.Join(subs, n)); err != nil {
+			t.Errorf("%s: %v", n, err)
+		}
+	}
+	for _, n := range drop {
+		if _, err := os.Stat(filepath.Join(subs, n)); err == nil {
+			t.Errorf("%s is still there", n)
+		}
 	}
 }
 
