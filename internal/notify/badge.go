@@ -21,7 +21,7 @@ import (
 // are one thing, as the series is one thing on the shelf. The badge of an
 // admin who hears RequestPending by push (the topic on, an app) also counts
 // the kids' requests waiting for an answer. An event is seen
-// when the profile plays its title (progress reports, SeenItem), opens its
+// when the profile plays its title (progress reports, SeenPlayed), opens its
 // notification (SeenGroup) or the thing is dealt with for everyone
 // (SeenKeyAll).
 //
@@ -38,6 +38,10 @@ const (
 	// seriesCacheMax: items whose series is remembered before the memory is
 	// started afresh.
 	seriesCacheMax = 4096
+	// ownerTTL and ownerCacheMax: how long and how many answers of personOf
+	// are kept (a player reports every few seconds).
+	ownerTTL      = 10 * time.Minute
+	ownerCacheMax = 1024
 )
 
 // notOnBadge are the topics that are never counted as events on the badge.
@@ -80,6 +84,17 @@ type badgeState struct {
 	pendN  int
 	pendAt time.Time
 	pendOK bool
+
+	ownMu sync.Mutex
+	// owners: the person a profile's history belongs to (itself unless it is
+	// a managed account), as asked of the database a while ago.
+	owners map[int64]ownerAt
+}
+
+// ownerAt is a remembered answer of personOf.
+type ownerAt struct {
+	id int64
+	at time.Time
 }
 
 // Badge is the number to show on the app icon of profile uid.
@@ -416,4 +431,52 @@ func (s *Service) SeenKeyAll(ctx context.Context, key string) error {
 		s.badgeDirty(uid)
 	}
 	return nil
+}
+
+// personOf is the person a history belongs to: the owner of a managed
+// account (a device on a separate history reports under it), else uid
+// itself. The push events are the person's, so what the account plays is
+// seen by the person. Answers are kept for ownerTTL.
+func (s *Service) personOf(ctx context.Context, uid int64) (int64, error) {
+	b := &s.badges
+	now := s.now()
+	b.ownMu.Lock()
+	o, ok := b.owners[uid]
+	b.ownMu.Unlock()
+	if ok && now.Sub(o.at) < ownerTTL && now.Sub(o.at) >= 0 {
+		return o.id, nil
+	}
+	var owner sql.NullInt64
+	err := s.DB.QueryRowContext(ctx, `SELECT owner_id FROM users WHERE id=?`, uid).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	id := uid
+	if owner.Valid {
+		id = owner.Int64
+	}
+	b.ownMu.Lock()
+	if b.owners == nil || len(b.owners) >= ownerCacheMax {
+		b.owners = map[int64]ownerAt{}
+	}
+	b.owners[uid] = ownerAt{id, now}
+	b.ownMu.Unlock()
+	return id, nil
+}
+
+// SeenPlayed is SeenItem for a report of a player: the history it was
+// recorded under (historyUID) may be a managed account's, and the events
+// are its person's.
+func (s *Service) SeenPlayed(ctx context.Context, historyUID, itemID int64) error {
+	if s == nil || itemID <= 0 {
+		return nil
+	}
+	uid, err := s.personOf(ctx, historyUID)
+	if err != nil {
+		return err
+	}
+	return s.SeenItem(ctx, uid, itemID)
 }

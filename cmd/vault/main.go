@@ -390,9 +390,10 @@ func run() error {
 	// a kid's request whose title reached the library is news for the kid
 	notifier.Collectors = append(notifier.Collectors, notifier.RequestsInLibrary(repo.FindTitleID))
 	// the app badge: what a profile plays is seen (a report of the player,
-	// an import, a reading position), so it leaves the badge
+	// an import, a reading position; under a managed account of a separate
+	// history it is its person who has seen it), so it leaves the badge
 	progStore.OnTouched = func(ctx context.Context, uid, itemID int64) {
-		if err := notifier.SeenItem(ctx, uid, itemID); err != nil && ctx.Err() == nil {
+		if err := notifier.SeenPlayed(ctx, uid, itemID); err != nil && ctx.Err() == nil {
 			slog.Warn("notify: seen", "err", err)
 		}
 	}

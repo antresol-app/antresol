@@ -599,3 +599,64 @@ func TestBadgeDirtyMarks(t *testing.T) {
 		t.Fatalf("dirty %v after a request changed, want only the admin with an app [%d] (not %d)", got, a.ID, idleAdmin.ID)
 	}
 }
+
+// A device on a separate history plays under its managed account; the
+// events belong to the person, so playing there leaves the person's badge,
+// and another person's managed account touches nothing of this one.
+func TestSeenPlayedByManagedAccount(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.device(t, u, "dev1")
+	other := f.user(t, "Боря", false, false)
+	f.device(t, other, "dev2")
+	child, err := f.users.CreateManaged(f.ctx, u.ID, "Вася")
+	if err != nil {
+		t.Fatal(err)
+	}
+	strangerChild, err := f.users.CreateManaged(f.ctx, other.ID, "Петя")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.prog.OnTouched = func(ctx context.Context, uid, item int64) {
+		if err := f.svc.SeenPlayed(ctx, uid, item); err != nil {
+			t.Error(err)
+		}
+	}
+	_, ep := f.newEpisodes(t, u.ID, "Тед Лассо", 2)
+	m := f.movie(t, "Дюна")
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:dune", ItemID: m, Data: Data{Title: "Дюна"}})
+	f.queuePush(t, Event{UserID: other.ID, Topic: Available, Key: "av:dune", ItemID: m, Data: Data{Title: "Дюна"}})
+	if n := f.badge(t, u.ID); n != 2 {
+		t.Fatalf("badge %d, want 2", n)
+	}
+	// somebody else's managed account plays the series: nothing of u's
+	if err := f.prog.PlayedAt(f.ctx, strangerChild.ID, ep, 5_000, 600_000, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, u.ID); n != 2 {
+		t.Fatalf("badge %d after another person's managed account played, want 2", n)
+	}
+	// u's own managed account plays an episode: the series leaves u's badge
+	if err := f.prog.PlayedAt(f.ctx, child.ID, ep, 5_000, 600_000, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, u.ID); n != 1 {
+		t.Fatalf("badge %d after the managed account played an episode, want 1", n)
+	}
+	if err := f.prog.Save(f.ctx, child.ID, m, 5_000, 6_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, u.ID); n != 0 {
+		t.Fatalf("badge %d after the managed account played the film, want 0", n)
+	}
+	// the person's own report still works, and the other person keeps theirs
+	if n := f.badge(t, other.ID); n != 1 {
+		t.Fatalf("another person's badge %d, want 1", n)
+	}
+	if err := f.prog.Save(f.ctx, other.ID, m, 5_000, 6_000_000); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, other.ID); n != 0 {
+		t.Fatalf("the person's own play left the badge at %d, want 0", n)
+	}
+}
