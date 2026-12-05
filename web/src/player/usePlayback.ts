@@ -585,7 +585,8 @@ export function usePlayback({
   const seek = useCallback(
     (target: number) => {
       const dur = durRef.current.reduce((a, b) => a + b, 0)
-      const t = Math.min(Math.max(0, target), Math.max(0, dur - 0.5))
+      // A stream whose length is not known (yet) has no end to hold the target to: 0 would send every skip to the start.
+      const t = dur > 0 ? Math.min(Math.max(0, target), Math.max(0, dur - 0.5)) : Math.max(0, target)
       const v = videoRef.current
       const s = session.current
       const loc = locate(

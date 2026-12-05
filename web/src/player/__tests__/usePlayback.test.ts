@@ -160,6 +160,40 @@ describe('usePlayback: a stream', () => {
   })
 })
 
+describe('usePlayback: a stream of no known length', () => {
+  // an addon's stream whose length the page has not read (or never gets: an endless playlist)
+  it('seeks and skips where asked, not to 0', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const start = vi.fn(async () => ({ mode: 'stream', kind: 'mp4', url: '/s/1/blob', session: 's1', startSec: 0, audio: [], audioIndex: -1, subtitles: [] }))
+    const video = document.createElement('video')
+    // jsdom keeps no playback position: one the test moves
+    let at = 0
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => at, set: (v: number) => void (at = v) })
+    const { result } = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, name: 'Фильм', size: 0, audio: [], subs: [] } as MediaFile],
+        startSec: 0,
+        caps: { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: ['mp4'] } as never,
+        onFinished: () => {},
+        start: start as never,
+        stream: { stop: () => Promise.resolve() },
+      }),
+    )
+    await waitFor(() => expect(video.getAttribute('src')).toBe('/s/1/blob'))
+    act(() => result.current.mediaProps.onCanPlay())
+    expect(result.current.total).toBe(0)
+    act(() => result.current.seek(120))
+    expect(at).toBe(120)
+    act(() => result.current.skip(10))
+    expect(at).toBe(130)
+    act(() => result.current.skip(-200))
+    expect(at).toBe(0)
+  })
+})
+
 describe('usePlayback: parts whose length item info does not know', () => {
   // two parts of 14 s each; `known` is what the item info says of them (0: the probe has not reached the file)
   function mount(known: [number, number], startSec: number) {
