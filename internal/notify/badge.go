@@ -18,8 +18,9 @@ import (
 // The app badge is the number of things a profile has not opened yet: the
 // push events of the topics on for push now (seen_at still empty, not older
 // than badgeWindow), counted by group, so five new episodes of one series
-// are one thing, as the series is one thing on the shelf. An admin's badge
-// also counts the kids' requests waiting for an answer. An event is seen
+// are one thing, as the series is one thing on the shelf. The badge of an
+// admin who hears request_pending by push (the topic on, an app) also counts
+// the kids' requests waiting for an answer. An event is seen
 // when the profile plays its title (progress reports, SeenItem), opens its
 // notification (SeenGroup) or the thing is dealt with for everyone
 // (SeenKeyAll).
@@ -43,13 +44,13 @@ const (
 var notOnBadge = map[string]bool{"server_health": true, "request_pending": true}
 
 // groupOf names what an event is about, the unit the badge counts by and
-// the app sends back when the notification is opened: the series (group_id)
-// when it has one, else the item, else the event's key (a download has no
-// item). The same name is the push thread and, hashed with the profile, the
-// collapse id.
+// the app sends back when the notification is opened: the group (the series
+// of an episode; a tracked title's negative id) when it has one, else the
+// item, else the event's key (a download has no item). The same name is the
+// push thread and, hashed with the profile, the collapse id.
 func groupOf(itemID, groupID int64, key string) string {
 	switch {
-	case groupID > 0:
+	case groupID != 0:
 		return "g" + strconv.FormatInt(groupID, 10)
 	case itemID > 0:
 		return "i" + strconv.FormatInt(itemID, 10)
@@ -117,7 +118,7 @@ func (s *Service) Badge(ctx context.Context, uid int64) (int, error) {
 		case errors.Is(err, auth.ErrNotFound):
 		case err != nil:
 			return 0, err
-		case u.IsAdmin:
+		case u.IsAdmin && p.PushOn("request_pending"):
 			c, err := s.pendingRequests(ctx)
 			if err != nil {
 				return 0, err
@@ -288,7 +289,8 @@ func (s *Service) forgetUnseen(uid int64) {
 }
 
 // SeenItem marks seen the push events of uid about item: those of the item
-// itself, and (the item is an episode) of its series. A player calls it with
+// itself, and (the item is an episode) of its series, whether the event
+// names it as its item or as its group. A player calls it with
 // every report, so an item nothing waits for costs no SQL: the profile's
 // unseen things are in memory.
 func (s *Service) SeenItem(ctx context.Context, uid, itemID int64) error {
@@ -315,8 +317,17 @@ func (s *Service) SeenItem(ctx context.Context, uid, itemID int64) error {
 	if !hit {
 		return nil
 	}
+	// the same things the memory keeps: an event about the item or its
+	// series, as its item or as its group
+	ids := []int64{itemID}
+	if series > 0 {
+		ids = append(ids, series)
+	}
+	in := db.In(len(ids))
+	args := append([]any{s.now().Unix(), uid}, db.Args(ids)...)
+	args = append(args, db.Args(ids)...)
 	res, err := s.DB.ExecContext(ctx, `UPDATE notify_events SET seen_at=? WHERE user_id=? AND push_on=1 AND seen_at IS NULL
-		AND (item_id=? OR group_id=? OR (?>0 AND group_id=?))`, s.now().Unix(), uid, itemID, itemID, series, series)
+		AND (item_id IN `+in+` OR group_id IN `+in+`)`, args...)
 	if err != nil {
 		return err
 	}

@@ -78,6 +78,9 @@ func TestGroupOf(t *testing.T) {
 		{7, 0, "k", "i7"},
 		{0, 0, "dl:abc", "k" + hex.EncodeToString(sum[:])[:16]},
 		{0, 3, "k", "g3"},
+		// a tracked title is a group of its own, by a negative id
+		{0, -5, "k", "g-5"},
+		{7, -5, "k", "g-5"},
 	} {
 		if got := groupOf(c.item, c.group, c.key); got != c.want {
 			t.Errorf("groupOf(%d, %d, %q) = %q, want %q", c.item, c.group, c.key, got, c.want)
@@ -163,6 +166,100 @@ func TestBadgeSeenByPlaying(t *testing.T) {
 	}
 	if n := f.badge(t, other.ID); n != 1 {
 		t.Fatalf("another profile's badge %d, want 1", n)
+	}
+}
+
+// Events about a series that carry it as their item and no group (a kid's
+// request that reached the library, a title back on disk) leave the badge
+// with an episode played, as those with a group do, and the memory of the
+// profile does not keep hitting afterwards.
+func TestBadgeSeenByPlayingSeriesKeyedEvents(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.device(t, u, "dev1")
+	f.prog.OnTouched = func(ctx context.Context, uid, item int64) {
+		if err := f.svc.SeenItem(ctx, uid, item); err != nil {
+			t.Error(err)
+		}
+	}
+	ep := f.episode(t, "Тед Лассо", "16+", 1, 1)
+	series := f.seriesOf(t, ep)
+	other := f.episode(t, "Стыд", "16+", 1, 1)
+	f.queuePush(t, Event{UserID: u.ID, Topic: Requests, Key: "req:1:lib", ItemID: series})
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "back:" + fmt.Sprint(series), ItemID: series})
+	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "back:other", ItemID: f.seriesOf(t, other)})
+	if n := f.badge(t, u.ID); n != 2 {
+		t.Fatalf("badge %d, want 2 (the series, whatever its events say, and the other)", n)
+	}
+	if err := f.prog.PlayedAt(f.ctx, u.ID, ep, 5_000, 600_000, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, u.ID); n != 1 {
+		t.Fatalf("badge %d after playing an episode, want 1", n)
+	}
+	for _, key := range []string{"req:1:lib", "back:" + fmt.Sprint(series)} {
+		if !f.seenAt(t, u.ID, key) {
+			t.Errorf("%s is not seen", key)
+		}
+	}
+	if f.seenAt(t, u.ID, "back:other") {
+		t.Error("the other series' event is seen")
+	}
+	// nothing of that series is left in memory: more reports cost no SQL
+	if err := f.prog.PlayedAt(f.ctx, u.ID, ep, 15_000, 600_000, time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	f.db.Close()
+	for i := 0; i < 20; i++ {
+		if err := f.svc.SeenItem(f.ctx, u.ID, ep); err != nil {
+			t.Fatalf("report %d ran a statement: %v", i, err)
+		}
+	}
+}
+
+// A tracked title's events carry a negative group id and no item: five new
+// episodes of it are one thing, opened by its group.
+func TestBadgeTrackedTitleIsOneGroup(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.device(t, u, "dev1")
+	for i := 1; i <= 5; i++ {
+		f.queuePush(t, Event{UserID: u.ID, Topic: Episodes, Key: fmt.Sprintf("tr:9:%d", i), GroupID: -9})
+	}
+	f.queuePush(t, Event{UserID: u.ID, Topic: Episodes, Key: "tr:8:1", GroupID: -8})
+	if n := f.badge(t, u.ID); n != 2 {
+		t.Fatalf("badge %d, want 2 (two tracked titles)", n)
+	}
+	if err := f.svc.SeenGroup(f.ctx, u.ID, groupOf(0, -9, "")); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.badge(t, u.ID); n != 1 {
+		t.Fatalf("badge %d after one title was opened, want 1", n)
+	}
+}
+
+// The requests waiting are on an admin's badge only while the admin hears
+// request_pending by push: the topic on and an app (PushOn says both).
+func TestBadgeAdminPendingNeedsTopicAndDevice(t *testing.T) {
+	f := newFixture(t)
+	topicOff := f.user(t, "Аня", true, false)
+	noApp := f.user(t, "Вера", true, false)
+	f.device(t, topicOff, "dev1")
+	asked := 0
+	f.svc.PendingRequests = func(context.Context) (int, error) { asked++; return 3, nil }
+	if n := f.badge(t, topicOff.ID); n != 3 {
+		t.Fatalf("badge %d with the topic on (the default), want 3", n)
+	}
+	if _, err := f.db.Exec(`INSERT INTO notify_push_prefs(user_id, topic, enabled, on_at) VALUES(?, 'request_pending', 0, 0)`, topicOff.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.RequestsChanged(f.ctx)
+	asked = 0
+	if n := f.badge(t, topicOff.ID); n != 0 || asked != 0 {
+		t.Fatalf("badge %d (asked %d) with request_pending off for push, want 0", n, asked)
+	}
+	if n := f.badge(t, noApp.ID); n != 0 || asked != 0 {
+		t.Fatalf("badge %d (asked %d) of an admin with no app, want 0", n, asked)
 	}
 }
 
