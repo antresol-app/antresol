@@ -19,6 +19,17 @@ func TestKeyForbiddenPaths(t *testing.T) {
 		{"GET", "/api/users", false},
 		{"GET", "/api/items/app-passwords", false},
 		{"POST", "/api/items/5/watched", false},
+		// a key does not register or let go of an app's push device, as it
+		// does not touch the profile's other devices; it may read
+		{"DELETE", "/api/me/devices/4", true},
+		{"GET", "/api/me/devices", false},
+		{"POST", "/api/me/push/device", true},
+		{"DELETE", "/api/me/push/device", true},
+		{"DELETE", "/api/me/push/devices/0123456789abcdef", true},
+		{"GET", "/api/me/push/config", false},
+		{"GET", "/api/me/push/feed", false},
+		{"GET", "/api/me/badge", false},
+		{"POST", "/api/me/badge/seen", false},
 	} {
 		if got := keyForbidden(httptest.NewRequest(c.method, c.path, nil)); got != c.forbidden {
 			t.Errorf("%s %s: forbidden %v, want %v", c.method, c.path, got, c.forbidden)

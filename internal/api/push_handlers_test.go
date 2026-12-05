@@ -110,9 +110,9 @@ func TestPushRegisterNeedsAnApp(t *testing.T) {
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"error"`) {
 		t.Fatalf("web: %d %s", w.Code, w.Body)
 	}
-	// an API key has no session at all
+	// an API key has no session at all, and may not write devices anyway
 	key := e.newKey(e.admin, auth.ScopeAct)
-	if w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), nil, bearer(key)...); w.Code != http.StatusBadRequest {
+	if w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), nil, bearer(key)...); w.Code != http.StatusForbidden {
 		t.Fatalf("api key: %d %s", w.Code, w.Body)
 	}
 	// no session
@@ -169,6 +169,34 @@ func TestPushKidRegistersADevice(t *testing.T) {
 	}
 	if got := e.devicesOf(svc, kidID); len(got) != 0 {
 		t.Fatalf("kid's devices after delete %+v", got)
+	}
+}
+
+// An API key reads the push routes but never registers or lets go of an
+// app's device, as it never touches the profile's other devices.
+func TestPushKeyCannotChangeDevices(t *testing.T) {
+	e, svc := newPushEnv(t)
+	tok := e.app(1, "phone-0001")
+	kid := e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	key := e.newKey(e.admin, auth.ScopeAct)
+	for name, c := range map[string][2]string{
+		"delete by kid": {"DELETE", "/api/me/push/devices/" + kid},
+		"delete own":    {"DELETE", "/api/me/push/device"},
+		"register":      {"POST", "/api/me/push/device"},
+	} {
+		body := ""
+		if c[0] == "POST" {
+			body = pushBody("poll", "", pushKeyB64(2), "ru")
+		}
+		if w := e.do(c[0], c[1], body, nil, bearer(key)...); w.Code != http.StatusForbidden {
+			t.Errorf("%s with a key: %d %s", name, w.Code, w.Body)
+		}
+	}
+	if got := e.devicesOf(svc, 1); len(got) != 1 || got[0].Kid != kid {
+		t.Fatalf("devices after the refused calls: %+v", got)
+	}
+	if w := e.do("GET", "/api/me/push/config", "", nil, bearer(key)...); w.Code != 200 {
+		t.Fatalf("a key reads the config: %d %s", w.Code, w.Body)
 	}
 }
 
