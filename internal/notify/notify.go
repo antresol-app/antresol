@@ -521,8 +521,9 @@ func (s *Service) SetChannels(ctx context.Context, uid int64, email, telegram *b
 // back, it is no news. Channels are independent: an event another channel
 // still waits for stays. One that no channel waits for any more is
 // forgotten when a topic was turned off (or no channel works at all), so
-// turning the topic on again may tell it; one left only by a channel the
-// profile stopped using is kept as sent.
+// turning the topic on again may tell it — unless a channel that still has
+// the topic on already sent it; that one, and one left only by a channel the
+// profile stopped using, is kept as sent.
 func (s *Service) dropOff(ctx context.Context, uid int64, p Prefs) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, topic, sent_at IS NULL, tg_sent_at IS NULL, push_on=1 AND push_sent_at IS NULL
 		FROM notify_events WHERE user_id=? AND (sent_at IS NULL OR tg_sent_at IS NULL OR (push_on=1 AND push_sent_at IS NULL))`, uid)
@@ -554,7 +555,11 @@ func (s *Service) dropOff(ctx context.Context, uid int64, p Prefs) error {
 			off = off || p.pushActive()
 		}
 		waits := (mail && p.mailWants(topic)) || (chat && p.chatWants(topic)) || (push && p.pushWants(topic))
-		if !waits && off {
+		// a channel that still has the topic on and already sent the event
+		// keeps it (its key): forgetting it would let it be queued and sent
+		// there again
+		sentByWanting := (!mail && p.mailWants(topic)) || (!chat && p.chatWants(topic)) || (!push && p.pushWants(topic))
+		if !waits && off && !sentByWanting {
 			forget = append(forget, id)
 		}
 	}

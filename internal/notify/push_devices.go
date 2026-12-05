@@ -82,7 +82,7 @@ func (d PushDevice) check() error {
 // A poll device has no token to take. The session must be uid's
 // (auth.ErrNotFound otherwise); nothing changes then, nor when d is refused.
 // A profile the token is taken from that is left without a device is done
-// with what waited for push (pushGone).
+// with what waited for push (pushGone; a failure there is only logged).
 func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid int64, d PushDevice) (kid string, err error) {
 	if err := d.check(); err != nil {
 		return "", err
@@ -121,7 +121,11 @@ func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
-	return kid, s.pushGone(ctx, others)
+	// the device is registered whatever the tidying of the others does
+	if err := s.pushGone(ctx, others); err != nil {
+		s.log().Warn("notify: push devices taken over", "err", err)
+	}
+	return kid, nil
 }
 
 // pushOwners are the profiles of the devices where (a condition on

@@ -380,3 +380,55 @@ func TestKidFirstPushNoBacklog(t *testing.T) {
 		t.Fatalf("the new title: %d push events", n)
 	}
 }
+
+// A topic turned off in one channel after another channel, which still has
+// it on, already sent the event keeps the row (its key): the collector does
+// not queue the same thing again, so nothing is sent twice.
+func TestDropOffKeepsWhatAnotherChannelSent(t *testing.T) {
+	f := newFixture(t)
+	kid := f.user(t, "Маша", false, true)
+	f.svc.RequestsOpen = func(context.Context) bool { return true }
+	f.subscribe(t, kid, "masha@example.com", Prefs{Requests: true})
+	f.device(t, kid, "dev1")
+	f.db.Exec(`INSERT INTO kid_requests(user_id, kind, title_key, tmdb_id, title, status) VALUES(?, 'movie', 'tmdb:1', 1, 'Блуи', 'approved')`, kid.ID)
+	var item int64
+	f.svc.Collectors = []func(context.Context) error{f.svc.RequestsInLibrary(func(context.Context, string, int, string, string) (int64, bool) {
+		return item, item != 0
+	})}
+	item = f.arrived(t, "Блуи", f.clock.Add(time.Minute))
+	f.collect(t)
+	key := "req:1:lib"
+	if m, ok := f.eventMarks(t, kid.ID, key); !ok || m != (marks{mail: true, push: true}) {
+		t.Fatalf("queued %+v %v", m, ok)
+	}
+	// mail sends it; push turns the topic off before its push went
+	f.db.Exec(`UPDATE notify_events SET sent_at=? WHERE key=?`, f.clock.Unix(), key)
+	f.setPush(t, kid, PushTopic{Topic: Requests, On: false})
+	if m, ok := f.eventMarks(t, kid.ID, key); !ok || m != (marks{}) {
+		t.Fatalf("after push off: %+v kept %v, want kept as sent", m, ok)
+	}
+	f.collect(t)
+	if n := f.count(t, `SELECT COUNT(*) FROM notify_events WHERE user_id=?`, kid.ID); n != 1 {
+		t.Fatalf("%d events, the request was queued again", n)
+	}
+
+	// the mirror: push sent it, mail turns the topic off
+	f.setPush(t, kid, PushTopic{Topic: Requests, On: true})
+	f.db.Exec(`INSERT INTO kid_requests(user_id, kind, title_key, tmdb_id, title, status) VALUES(?, 'movie', 'tmdb:2', 2, 'Свинка Пеппа', 'approved')`, kid.ID)
+	f.clock = f.clock.Add(time.Hour)
+	item = f.arrived(t, "Свинка Пеппа", f.clock.Add(time.Minute))
+	f.collect(t)
+	key2 := "req:2:lib"
+	if m, ok := f.eventMarks(t, kid.ID, key2); !ok || m != (marks{mail: true, push: true}) {
+		t.Fatalf("second queued %+v %v", m, ok)
+	}
+	f.db.Exec(`UPDATE notify_events SET push_sent_at=? WHERE key=?`, f.clock.Unix(), key2)
+	f.subscribe(t, kid, "masha@example.com", Prefs{})
+	if m, ok := f.eventMarks(t, kid.ID, key2); !ok || m != (marks{}) {
+		t.Fatalf("after mail off: %+v kept %v, want kept as sent", m, ok)
+	}
+	f.collect(t)
+	if n := f.count(t, `SELECT COUNT(*) FROM notify_events WHERE user_id=?`, kid.ID); n != 2 {
+		t.Fatalf("%d events, the second request was queued again", n)
+	}
+}
