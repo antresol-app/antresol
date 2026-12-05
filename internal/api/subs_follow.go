@@ -223,6 +223,8 @@ func removeQuickSubs(tracks []subTrack) {
 // sweepSubs removes what an extraction killed with the server left in the
 // subs folder: half-written .tmp files and quick-pass windows. At start no
 // extraction runs, and the cache files are whole (renamed when finished).
+// One server process owns the data directory: it would break another's
+// running extraction.
 func sweepSubs(dataDir string) {
 	if dataDir == "" {
 		return

@@ -895,9 +895,14 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 		// remux on the USB disk). It runs detached: a player reload or a
 		// proxy timeout does not throw the work away; the client asks again.
 		// a prefetch of the file's tracks may be reading it already: join it
+		early := subsPartialClient(r.Context())
 		if h.subJobs.running(prefetchKey(f.ID)) {
-			// a quick pass that ends meanwhile ends the wait too: its cues are news to the client
-			err := h.waitSubs(r.Context(), prefetchKey(f.ID), out, 45*time.Minute, h.subFollow.wake(f.ID),
+			// a quick pass that ends meanwhile ends the wait too (for a client that re-asks): its cues are news to it
+			wake := h.subFollow.wake(f.ID)
+			if !early {
+				wake = nil
+			}
+			body, err := h.waitSubs(r.Context(), prefetchKey(f.ID), out, 45*time.Minute, wake, early,
 				func(context.Context) (struct{}, error) { return struct{}{}, nil })
 			if err == nil {
 				if _, serr := os.Stat(out); serr == nil {
@@ -906,7 +911,7 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 					return
 				}
 			} else if errors.Is(err, errStillWorking) {
-				if servePartialSub(w, out) {
+				if servePartial(w, body) {
 					return
 				}
 				w.Header().Set("Retry-After", "5")
@@ -916,7 +921,7 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 				return
 			}
 		}
-		err := h.waitSubs(r.Context(), out, out, 30*time.Minute, nil, func(ctx context.Context) (struct{}, error) {
+		body, err := h.waitSubs(r.Context(), out, out, 30*time.Minute, nil, early, func(ctx context.Context) (struct{}, error) {
 			if _, err := os.Stat(out); err == nil {
 				return struct{}{}, nil
 			}
@@ -924,7 +929,7 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 		})
 		switch {
 		case errors.Is(err, errStillWorking):
-			if servePartialSub(w, out) {
+			if servePartial(w, body) {
 				return
 			}
 			w.Header().Set("Retry-After", "3")
@@ -946,22 +951,34 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 // read timeout and the apps' 30 s request timeouts.
 var subtitleWait = 25 * time.Second
 
-// subtitleGrace is how long a request that could answer with the cues so
-// far waits for the whole track first (a small file is whole by then).
+// subtitleGrace is how long a request of a client that re-asks partial
+// answers waits for the whole track first (a small file is whole by then).
 var subtitleGrace = 1500 * time.Millisecond
 
 // waitSubs waits for job key (started with f when none runs; wake ends the
-// wait early) to produce the track out: for subtitleGrace, then, when the
-// cues so far exist, no longer (the client asks again for the rest), else
-// up to subtitleWait. errStillWorking: not whole yet.
-func (h *lib) waitSubs(ctx context.Context, key, out string, timeout time.Duration, wake <-chan struct{}, f func(context.Context) (struct{}, error)) error {
-	grace := min(subtitleGrace, subtitleWait)
-	_, err := h.subJobs.doWake(ctx, key, grace, timeout, wake, f)
-	if !errors.Is(err, errStillWorking) || partialSub(out) != nil {
-		return err
+// wait early) to produce the track out. A client that re-asks (early)
+// waits subtitleGrace, then, when the cues so far exist, no longer; any
+// other holds the request for subtitleWait, whole when the extraction
+// ends within it. errStillWorking: not whole yet; the body is then the
+// cues so far (nil: none).
+func (h *lib) waitSubs(ctx context.Context, key, out string, timeout time.Duration, wake <-chan struct{}, early bool, f func(context.Context) (struct{}, error)) ([]byte, error) {
+	wait := subtitleWait
+	if early {
+		grace := min(subtitleGrace, subtitleWait)
+		_, err := h.subJobs.doWake(ctx, key, grace, timeout, wake, f)
+		if !errors.Is(err, errStillWorking) {
+			return nil, err
+		}
+		if body := partialSub(out); body != nil {
+			return body, err
+		}
+		wait -= grace
 	}
-	_, err = h.subJobs.doWake(ctx, key, subtitleWait-grace, timeout, wake, f)
-	return err
+	_, err := h.subJobs.doWake(ctx, key, wait, timeout, wake, f)
+	if errors.Is(err, errStillWorking) {
+		return partialSub(out), err
+	}
+	return nil, err
 }
 
 // convertSub runs ffmpeg to produce out (WebVTT) atomically; stdin feeds "pipe:0" inputs.
@@ -1001,7 +1018,7 @@ func prefetchKey(fileID int64) string { return "all:" + strconv.FormatInt(fileID
 // in ONE pass over the file: a remux holds the tracks interleaved, so each
 // extraction reads all of it (minutes on the USB disk), and one read per
 // track would multiply that. It runs detached; /api/subs joins it and,
-// meanwhile, serves the cues written so far (servePartialSub).
+// meanwhile, serves the cues written so far (servePartial).
 //
 // Playback from startSec (a resume) would wait for the pass to read up to
 // there: a short pass from just before startSec goes first (<out>.from),
@@ -1160,11 +1177,10 @@ func (h *lib) ioBusy() bool { return h.HLS != nil && h.HLS.IOBusy() }
 // disk (media.RunYielding).
 var runYielding = media.RunYielding
 
-// servePartialSub answers with the cues extracted so far for out (the full
+// servePartial answers with the cues extracted so far (partialSub: the full
 // pass's .tmp, then the quick pass's cues after them), marked partial: the
 // client asks again until the answer is whole. False: nothing yet.
-func servePartialSub(w http.ResponseWriter, out string) bool {
-	body := partialSub(out)
+func servePartial(w http.ResponseWriter, body []byte) bool {
 	if body == nil {
 		return false
 	}

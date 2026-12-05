@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -177,11 +178,17 @@ func TestSubtitlesFollowThePlayhead(t *testing.T) {
 // followEnv is a movie of two subtitle tracks (rus 2, eng 3), played from
 // the start: its subtitles are being extracted, the whole-file pass held.
 func followEnv(t *testing.T, startSec int) (e *libEnv, item, file int64, dataDir string) {
+	e, item, file, dataDir, _ = followEnvHeld(t, startSec)
+	return
+}
+
+// followEnvHeld is followEnv that also returns the release of the held pass.
+func followEnvHeld(t *testing.T, startSec int) (e *libEnv, item, file int64, dataDir string, release func()) {
 	t.Helper()
 	prevWait := subtitleWait
 	subtitleWait = 300 * time.Millisecond
 	t.Cleanup(func() { subtitleWait = prevWait })
-	holdFullPass(t)
+	release = holdFullPass(t)
 	e = newLibEnvWith(t, func(d *Deps, _ *sql.DB) { dataDir = d.DataDir })
 	item, file = e.movie("Фильм", "16+", string(subMKV(t, "rus", "eng")))
 	e.probeJSON(file, `{"Container":"matroska","DurationMs":1500000,"Video":{"Codec":"h264","Height":720,"BitDepth":8},
@@ -191,7 +198,7 @@ func followEnv(t *testing.T, startSec int) (e *libEnv, item, file int64, dataDir
 	if w.Code != 200 {
 		t.Fatalf("play %d %s", w.Code, w.Body)
 	}
-	return e, item, file, dataDir
+	return e, item, file, dataDir, release
 }
 
 // waitPartial asks for track idx until the answer holds want.
@@ -294,18 +301,70 @@ func TestAFailedQuickPassWaitsBeforeAnother(t *testing.T) {
 	}
 }
 
-// When cues are there already, the request answers with them at once (a
-// player's own timeout is shorter than the wait for a track that takes
-// minutes); with none, it waits and answers 503.
+// A client that says it re-asks partial answers ("subs-partial" in
+// X-Vault-Caps) gets the cues there are at once when the whole track does
+// not come within a moment (a player's own timeout is shorter than the wait
+// for a track that takes minutes).
 func TestSubtitleRequestAnswersAtOnceWhenThereAreCues(t *testing.T) {
 	e, _, f, _ := followEnv(t, 720)
 	e.waitPartial(t, f, 2, "rus cue at 725")
 	subtitleWait, subtitleGrace = 5*time.Second, 100*time.Millisecond
 	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
 	started := time.Now()
-	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin, "X-Vault-Caps", "external-audio, subs-partial")
 	if w.Code != 200 || w.Header().Get("X-Vault-Partial") != "1" || time.Since(started) > 2*time.Second {
 		t.Fatalf("%d %v after %v", w.Code, w.Header(), time.Since(started))
+	}
+}
+
+// Any other client (the Jellyfin API, an old app build) takes the first 200
+// for the whole track: its request is held for the whole wait, and answers
+// whole when the extraction ends within it.
+func TestSubtitleRequestWithoutTheCapIsHeldAndAnsweredWhole(t *testing.T) {
+	e, _, f, _, release := followEnvHeld(t, 720)
+	e.waitPartial(t, f, 2, "rus cue at 725")
+	subtitleWait, subtitleGrace = 8*time.Second, 100*time.Millisecond
+	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
+	go func() { time.Sleep(700 * time.Millisecond); release() }()
+	started := time.Now()
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	took := time.Since(started)
+	if w.Code != 200 || w.Header().Get("X-Vault-Partial") != "" || took < 600*time.Millisecond {
+		t.Fatalf("%d %v after %v", w.Code, w.Header(), took)
+	}
+	if !strings.Contains(w.Body.String(), "rus cue at 5\n") || !strings.Contains(w.Body.String(), "rus cue at 1495") {
+		t.Fatalf("the whole track: %q", w.Body)
+	}
+}
+
+// Without the cap the cues so far come only after the whole wait.
+func TestSubtitleRequestWithoutTheCapGetsTheCuesAfterTheWait(t *testing.T) {
+	e, _, f, _ := followEnv(t, 720)
+	e.waitPartial(t, f, 2, "rus cue at 725")
+	subtitleWait, subtitleGrace = 700*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
+	started := time.Now()
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	if w.Code != 200 || w.Header().Get("X-Vault-Partial") != "1" || time.Since(started) < 600*time.Millisecond {
+		t.Fatalf("%d %v after %v", w.Code, w.Header(), time.Since(started))
+	}
+}
+
+// The capability list is split on commas with spaces around.
+func TestClientCapsAreTrimmed(t *testing.T) {
+	var partial bool
+	h := clientCaps(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		partial = subsPartialClient(r.Context())
+	}))
+	for hdr, want := range map[string]bool{"": false, "subs-partial": true, "external-audio, subs-partial": true, "external-audio ,subs-partial ": true, "subs-partial-x": false} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if hdr != "" {
+			r.Header.Set("X-Vault-Caps", hdr)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if partial != want {
+			t.Errorf("%q: subs-partial %v, want %v", hdr, partial, want)
+		}
 	}
 }
 
@@ -314,7 +373,7 @@ func TestSubtitleRequestWaitsWhenThereAreNoCues(t *testing.T) {
 	subtitleWait, subtitleGrace = 600*time.Millisecond, 100*time.Millisecond
 	t.Cleanup(func() { subtitleWait, subtitleGrace = 300*time.Millisecond, 1500*time.Millisecond })
 	started := time.Now()
-	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin, "X-Vault-Caps", "subs-partial")
 	if w.Code != http.StatusServiceUnavailable || time.Since(started) < 500*time.Millisecond {
 		t.Fatalf("%d after %v", w.Code, time.Since(started))
 	}
@@ -429,7 +488,8 @@ func TestDetachedWakeEndsTheWait(t *testing.T) {
 		t.Fatal("the job goes on")
 	}
 	close(release)
-	v, err := d.do(context.Background(), "k", time.Minute, time.Minute, nil)
+	// joins the job, or (when it has ended already) runs this one: 1 either way
+	v, err := d.do(context.Background(), "k", time.Minute, time.Minute, func(context.Context) (int, error) { return 1, nil })
 	if v != 1 || err != nil {
 		t.Fatalf("%d %v", v, err)
 	}

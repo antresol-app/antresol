@@ -320,19 +320,39 @@ func decideAudio(p media.ProbeResult, caps media.ClientCaps, ext []extAudio, pic
 // (1.0, 202610301925) knows none of it: it would pick such a track by its
 // language alone, label a studio and its cleaned copy both «Русский» and
 // send back a bare position, so it is never shown them.
+// "subs-partial" — the client asks again for a subtitle track marked
+// X-Vault-Partial until it is whole, so the server may answer it with the
+// cues so far a moment after the request instead of holding the request
+// until the extraction ends (a client that does not say so takes the first
+// 200 for the whole track).
 const capsHeader = "X-Vault-Caps"
 
 type extAudioClientKey struct{}
+type subsPartialClientKey struct{}
 
-// clientCaps notes in the request's context whether its client lists
-// external audio (the header, read before the session is known).
+// clientCaps notes in the request's context what its client says it
+// understands (the header, read before the session is known).
 func clientCaps(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if slices.Contains(strings.Split(r.Header.Get(capsHeader), ","), "external-audio") {
+		caps := strings.Split(r.Header.Get(capsHeader), ",")
+		for i := range caps {
+			caps[i] = strings.TrimSpace(caps[i])
+		}
+		if slices.Contains(caps, "external-audio") {
 			r = r.WithContext(context.WithValue(r.Context(), extAudioClientKey{}, true))
+		}
+		if slices.Contains(caps, "subs-partial") {
+			r = r.WithContext(context.WithValue(r.Context(), subsPartialClientKey{}, true))
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// subsPartialClient: the client re-asks partial subtitle answers (it said
+// "subs-partial"); the Jellyfin API and old app builds do not.
+func subsPartialClient(ctx context.Context) bool {
+	on, _ := ctx.Value(subsPartialClientKey{}).(bool)
+	return on
 }
 
 // externalAudioClient: a browser, any caller without a Vault session (the
