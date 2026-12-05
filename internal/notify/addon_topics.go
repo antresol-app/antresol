@@ -269,8 +269,8 @@ func AppPath(p string) string {
 
 // QueueAddon queues e for its recipients' next digests and reports how
 // many were queued: the topic must be the addon's, every named recipient
-// one its audience admits (a kid never), and only profiles with an address
-// and the topic on are queued. A key the profile already has is skipped.
+// one its audience admits (a kid never), and only profiles with a channel
+// that has the topic on are queued. A key the profile already has is skipped.
 func (s *Service) QueueAddon(ctx context.Context, e AddonEvent) (int, error) {
 	if s == nil {
 		return 0, nil
@@ -333,7 +333,7 @@ func (s *Service) QueueAddon(ctx context.Context, e AddonEvent) (int, error) {
 		if err != nil {
 			return n, err
 		}
-		if !p.hears() || !p.On(key) {
+		if !p.wants(key) {
 			continue
 		}
 		ev.UserID = id
@@ -348,8 +348,9 @@ func (s *Service) QueueAddon(ctx context.Context, e AddonEvent) (int, error) {
 	return n, nil
 }
 
-// DropAddon forgets a removed addon: its profiles' choices and its unsent
-// events (sent ones stay until pruned, as every sent event).
+// DropAddon forgets a removed addon: its profiles' choices (letters and
+// push) and its events some channel still waits for (sent ones stay until
+// pruned, as every sent event).
 func (s *Service) DropAddon(ctx context.Context, addon string) error {
 	if s == nil {
 		return nil
@@ -358,7 +359,11 @@ func (s *Service) DropAddon(ctx context.Context, addon string) error {
 		return err
 	}
 	prefix := addonPrefix + addon + ":"
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events WHERE sent_at IS NULL AND substr(topic, 1, ?)=?`, len(prefix), prefix)
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_push_prefs WHERE substr(topic, 1, ?)=?`, len(prefix), prefix); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events WHERE (sent_at IS NULL OR tg_sent_at IS NULL OR (push_on=1 AND push_sent_at IS NULL))
+		AND substr(topic, 1, ?)=?`, len(prefix), prefix)
 	return err
 }
 

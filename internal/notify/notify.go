@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -98,8 +99,11 @@ type Prefs struct {
 	TelegramOn     bool   `json:"telegramOn"`
 	TelegramLinked bool   `json:"telegramLinked"`
 	TelegramName   string `json:"telegramName"`
+	// Push: the profile's devices and push topics (push_prefs.go).
+	Push PushPrefs `json:"push"`
 
 	addon addonState
+	push  pushState
 }
 
 // emailActive: mail is where this profile hears (an address, and the channel
@@ -110,7 +114,7 @@ func (p Prefs) emailActive() bool { return p.Email != "" && p.EmailOn }
 func (p Prefs) telegramActive() bool { return p.TelegramLinked && p.TelegramOn }
 
 // hears reports whether any channel of the profile works.
-func (p Prefs) hears() bool { return p.emailActive() || p.telegramActive() }
+func (p Prefs) hears() bool { return p.emailActive() || p.telegramActive() || p.pushActive() }
 
 // TopicAll names every topic in an unsubscribe token (List-Unsubscribe).
 const TopicAll = "all"
@@ -360,7 +364,10 @@ func (s *Service) prefs(ctx context.Context, uid int64) (Prefs, prefsRow, error)
 		&emailOn, &tgOn, &r.tgChat, &p.TelegramName, &r.tgLastSent, &r.tgFail, &r.tgNextTry)
 	if errors.Is(err, sql.ErrNoRows) {
 		p = Prefs{QuietHours: true, EmailOn: true, TelegramOn: true}
-		return p, r, s.loadAddonRows(ctx, uid, &p)
+		if err := s.loadAddonRows(ctx, uid, &p); err != nil {
+			return Prefs{}, r, err
+		}
+		return p, r, s.loadPush(ctx, uid, &p)
 	}
 	if err != nil {
 		return Prefs{}, r, err
@@ -373,19 +380,40 @@ func (s *Service) prefs(ctx context.Context, uid int64) (Prefs, prefsRow, error)
 	if err := s.loadAddonRows(ctx, uid, &p); err != nil {
 		return Prefs{}, r, err
 	}
+	if err := s.loadPush(ctx, uid, &p); err != nil {
+		return Prefs{}, r, err
+	}
 	p.Verified = p.Email != "" && strings.EqualFold(r.verified, p.Email)
 	p.Bounced = !p.Verified && p.Email != "" && strings.EqualFold(bounced, p.Email)
 	r.onAt[Episodes], r.onAt[Available], r.onAt[Requests] = epAt, avAt, rqAt
 	return p, r, nil
 }
 
-// OnSince is when uid turned topic on (zero: it is off).
+// OnSince is when uid turned topic on (zero: it is off), the earliest of
+// its channels: for the letters (and Telegram) when the topic went on, for
+// push when it went on there and the profile had a device (a default topic:
+// since the first device).
 func (s *Service) OnSince(ctx context.Context, uid int64, topic string) (time.Time, error) {
 	p, r, err := s.prefs(ctx, uid)
-	if err != nil || !p.On(topic) {
+	if err != nil {
 		return time.Time{}, err
 	}
-	return time.Unix(r.onAt[topic], 0), nil
+	var since int64
+	on := false
+	if p.On(topic) {
+		since, on = r.onAt[topic], true
+	}
+	if p.PushOn(topic) {
+		_, at := p.pushStored(topic)
+		at = max(at, p.push.firstAt)
+		if !on || at < since {
+			since, on = at, true
+		}
+	}
+	if !on {
+		return time.Time{}, nil
+	}
+	return time.Unix(since, 0), nil
 }
 
 func b2i(b bool) int {
@@ -397,7 +425,8 @@ func b2i(b bool) int {
 
 // SetPrefs saves in for u: topics u may not turn on stay off, a changed
 // address is unconfirmed again, a topic turned off loses what waited for it.
-// Of the addon topics only those in.AddonTopics lists change.
+// Of the addon topics only those in.AddonTopics lists change, of the push
+// topics only those in.Push.Topics lists.
 func (s *Service) SetPrefs(ctx context.Context, u auth.User, in Prefs) (Prefs, error) {
 	in.Email = strings.TrimSpace(in.Email)
 	if in.Email != "" && !ValidEmail(in.Email) {
@@ -444,6 +473,9 @@ func (s *Service) SetPrefs(ctx context.Context, u auth.User, in Prefs) (Prefs, e
 			}
 		}
 	}
+	if err := s.setPushTopics(ctx, u.ID, old, in.Push.Topics, allowed); err != nil {
+		return Prefs{}, err
+	}
 	p, err := s.Prefs(ctx, u.ID)
 	if err != nil {
 		return Prefs{}, err
@@ -451,6 +483,7 @@ func (s *Service) SetPrefs(ctx context.Context, u auth.User, in Prefs) (Prefs, e
 	if err := s.dropOff(ctx, u.ID, p); err != nil {
 		return Prefs{}, err
 	}
+	p.Push.Topics = s.PushTopics(ctx, u, p, p.Language())
 	return p, nil
 }
 
@@ -481,67 +514,87 @@ func (s *Service) SetChannels(ctx context.Context, uid int64, email, telegram *b
 	return p, s.dropOff(ctx, uid, p)
 }
 
-// dropOff forgets the unsent events of the topics p has off (or of every
-// topic, when no channel works). A channel p does not use now (no address,
-// switched off, no linked chat) is done for what waited in it: that was never
-// sent and, when the channel comes back, it is no news.
+// dropOff is done, in each channel, with what waited there and no longer
+// should: the events of the topics the channel has off now, and every event
+// of a channel p does not use now (no address, switched off, no linked
+// chat, no push device) — that was never sent and, when the channel comes
+// back, it is no news. Channels are independent: an event another channel
+// still waits for stays. One that no channel waits for any more is
+// forgotten when a topic was turned off (or no channel works at all), so
+// turning the topic on again may tell it; one left only by a channel the
+// profile stopped using is kept as sent.
 func (s *Service) dropOff(ctx context.Context, uid int64, p Prefs) error {
-	var off []any
-	for _, t := range AllTopics {
-		if !p.hears() || !p.On(t) {
-			off = append(off, t)
-		}
-	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT topic FROM notify_events WHERE user_id=? AND (sent_at IS NULL OR tg_sent_at IS NULL) AND substr(topic, 1, ?)=?`,
-		uid, len(addonPrefix), addonPrefix)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, topic, sent_at IS NULL, tg_sent_at IS NULL, push_on=1 AND push_sent_at IS NULL
+		FROM notify_events WHERE user_id=? AND (sent_at IS NULL OR tg_sent_at IS NULL OR (push_on=1 AND push_sent_at IS NULL))`, uid)
 	if err != nil {
 		return err
 	}
+	var mailDone, chatDone, pushDone, forget []any
 	for rows.Next() {
-		var t string
-		if err := rows.Scan(&t); err != nil {
+		var id int64
+		var topic string
+		var mail, chat, push bool
+		if err := rows.Scan(&id, &topic, &mail, &chat, &push); err != nil {
 			rows.Close()
 			return err
 		}
-		if !p.hears() || !p.On(t) {
-			off = append(off, t)
+		// what each channel does with the event: keep waiting, or stop
+		// because the topic is off there (off) or the channel is unused
+		off := !p.hears()
+		if mail && !p.mailWants(topic) {
+			mailDone = append(mailDone, id)
+			off = off || p.emailActive()
+		}
+		if chat && !p.chatWants(topic) {
+			chatDone = append(chatDone, id)
+			off = off || p.telegramActive()
+		}
+		if push && !p.pushWants(topic) {
+			pushDone = append(pushDone, id)
+			off = off || p.pushActive()
+		}
+		waits := (mail && p.mailWants(topic)) || (chat && p.chatWants(topic)) || (push && p.pushWants(topic))
+		if !waits && off {
+			forget = append(forget, id)
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(off) > 0 {
-		if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events WHERE user_id=? AND (sent_at IS NULL OR tg_sent_at IS NULL) AND topic IN `+
-			db.In(len(off)), append([]any{uid}, off...)...); err != nil {
-			return err
-		}
-	}
 	now := s.now().Unix()
-	if !p.emailActive() {
-		if _, err := s.DB.ExecContext(ctx, `UPDATE notify_events SET sent_at=? WHERE user_id=? AND sent_at IS NULL`, now, uid); err != nil {
-			return err
-		}
-	}
-	if !p.telegramActive() {
-		if _, err := s.DB.ExecContext(ctx, `UPDATE notify_events SET tg_sent_at=? WHERE user_id=? AND tg_sent_at IS NULL`, now, uid); err != nil {
-			return err
+	for _, step := range []struct {
+		query string
+		ids   []any
+	}{
+		{`DELETE FROM notify_events WHERE id IN `, forget},
+		{`UPDATE notify_events SET sent_at=` + strconv.FormatInt(now, 10) + ` WHERE sent_at IS NULL AND id IN `, mailDone},
+		{`UPDATE notify_events SET tg_sent_at=` + strconv.FormatInt(now, 10) + ` WHERE tg_sent_at IS NULL AND id IN `, chatDone},
+		{`UPDATE notify_events SET push_sent_at=` + strconv.FormatInt(now, 10) + ` WHERE push_sent_at IS NULL AND id IN `, pushDone},
+	} {
+		for ids := range slices.Chunk(step.ids, 500) {
+			if _, err := s.DB.ExecContext(ctx, step.query+db.In(len(ids)), ids...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-// wanting are the profiles with a channel that works and topic on.
+// wanting are the profiles some channel of which works and has topic on:
+// mail or Telegram (a notify_prefs row), or push (a device; no row needed).
+// Service profiles are never among them.
 func (s *Service) wanting(ctx context.Context, topic string) (map[int64]Prefs, error) {
 	col := map[string]string{Episodes: "episodes", Available: "available", Requests: "requests"}[topic]
-	where := col + `=1`
+	letters := `0` // a topic no letter tells (push only)
 	if _, _, ok := ParseAddonTopic(topic); ok {
-		where = `1` // a row, or the fixed column: Prefs.On below decides
-	} else if col == "" {
-		return nil, nil
+		letters = `1` // a row, or the fixed column: Prefs.wants below decides
+	} else if col != "" {
+		letters = col + `=1`
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT user_id FROM notify_prefs WHERE ((email<>'' AND email_on=1) OR (telegram_chat<>0 AND telegram_on=1))
-		AND user_id NOT IN (SELECT id FROM users WHERE service=1) AND `+where)
+	rows, err := s.DB.QueryContext(ctx, `SELECT user_id FROM notify_prefs WHERE ((email<>'' AND email_on=1) OR (telegram_chat<>0 AND telegram_on=1)) AND `+letters+`
+		UNION SELECT user_id FROM push_devices
+		EXCEPT SELECT id FROM users WHERE service=1`)
 	if err != nil {
 		return nil, err
 	}
@@ -564,7 +617,7 @@ func (s *Service) wanting(ctx context.Context, topic string) (map[int64]Prefs, e
 		if err != nil {
 			return nil, err
 		}
-		if p.On(topic) {
+		if p.wants(topic) {
 			out[id] = p
 		}
 	}

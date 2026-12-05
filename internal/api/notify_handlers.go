@@ -127,6 +127,7 @@ func (h *lib) notifyOut(w http.ResponseWriter, r *http.Request, uid int64) {
 		return
 	}
 	p.AddonTopics = h.Notify.AddonPrefs(ctx, u, p, i18n.FromContext(ctx))
+	p.Push.Topics = h.Notify.PushTopics(ctx, u, p, i18n.FromContext(ctx))
 	_, ready := h.Notify.MailReady(ctx)
 	bot := h.Notify.TelegramBot(ctx)
 	w.Header().Set("Cache-Control", "no-store")

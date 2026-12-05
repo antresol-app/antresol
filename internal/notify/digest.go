@@ -47,12 +47,15 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// prune deletes the events kept long enough: sent ones after keepSent,
-// unsent ones after keepPending (they never could go), and what a profile
-// was told about after keepSeen.
+// prune deletes the events kept long enough: sent ones (by every channel
+// that was to send them: mail, Telegram, push) keepSent after the last
+// went, unsent ones after keepPending (they never could go), and what a
+// profile was told about after keepSeen.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events WHERE (sent_at IS NOT NULL AND tg_sent_at IS NOT NULL AND max(sent_at, tg_sent_at) < ?)
-		OR ((sent_at IS NULL OR tg_sent_at IS NULL) AND created_at < ?)`,
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events
+		WHERE (sent_at IS NOT NULL AND tg_sent_at IS NOT NULL AND (push_on=0 OR push_sent_at IS NOT NULL)
+		  AND max(sent_at, tg_sent_at, COALESCE(push_sent_at, 0)) < ?)
+		OR ((sent_at IS NULL OR tg_sent_at IS NULL OR (push_on=1 AND push_sent_at IS NULL)) AND created_at < ?)`,
 		now.Add(-keepSent).Unix(), now.Add(-keepPending).Unix()); err != nil {
 		return err
 	}

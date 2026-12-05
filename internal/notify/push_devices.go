@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"time"
@@ -80,6 +81,8 @@ func (d PushDevice) check() error {
 // token, so after another profile signs in on it only that profile hears.
 // A poll device has no token to take. The session must be uid's
 // (auth.ErrNotFound otherwise); nothing changes then, nor when d is refused.
+// A profile the token is taken from that is left without a device is done
+// with what waited for push (pushGone).
 func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid int64, d PushDevice) (kid string, err error) {
 	if err := d.check(); err != nil {
 		return "", err
@@ -94,7 +97,11 @@ func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid
 		return "", err
 	}
 	defer tx.Rollback()
+	var others []int64
 	if d.Token != "" {
+		if others, err = pushOwners(ctx, tx, `platform=? AND token=? AND user_id<>?`, d.Platform, d.Token, uid); err != nil {
+			return "", err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE platform=? AND token=?`, d.Platform, d.Token); err != nil {
 			return "", err
 		}
@@ -111,14 +118,45 @@ func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid
 	if n, _ := res.RowsAffected(); n == 0 {
 		return "", auth.ErrNotFound
 	}
-	return kid, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return kid, s.pushGone(ctx, others)
+}
+
+// pushOwners are the profiles of the devices where (a condition on
+// push_devices) holds.
+func pushOwners(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, where string, args ...any) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT DISTINCT user_id FROM push_devices WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // UnregisterPush ends the session's push registration (the app turned push
-// off or signs out); a session with none is fine.
+// off or signs out); a session with none is fine. A profile left without a
+// device is done with what waited for push (pushGone).
 func (s *Service) UnregisterPush(ctx context.Context, sessionTokenHash string) error {
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM push_devices WHERE session_token=?`, sessionTokenHash)
-	return err
+	uids, err := pushOwners(ctx, s.DB, `session_token=?`, sessionTokenHash)
+	if err != nil {
+		return err
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM push_devices WHERE session_token=?`, sessionTokenHash); err != nil {
+		return err
+	}
+	return s.pushGone(ctx, uids)
 }
 
 // PushDevices are uid's registered devices, the earliest first.
@@ -143,11 +181,18 @@ func (s *Service) PushDevices(ctx context.Context, uid int64) ([]PushDevice, err
 }
 
 // DropPushToken deletes the devices at token on platform (the relay said it
-// is dead: the app was removed). An empty token names no device.
+// is dead: the app was removed). An empty token names no device. A profile
+// left without a device is done with what waited for push (pushGone).
 func (s *Service) DropPushToken(ctx context.Context, platform, token string) error {
 	if token == "" {
 		return nil
 	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM push_devices WHERE platform=? AND token=?`, platform, token)
-	return err
+	uids, err := pushOwners(ctx, s.DB, `platform=? AND token=?`, platform, token)
+	if err != nil {
+		return err
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM push_devices WHERE platform=? AND token=?`, platform, token); err != nil {
+		return err
+	}
+	return s.pushGone(ctx, uids)
 }

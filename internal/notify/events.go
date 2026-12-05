@@ -63,9 +63,10 @@ func posterOf(metaJSON string) string {
 	return RemotePoster(m.PosterURL)
 }
 
-// Enqueue keeps e for the profile's next digest when a channel of the
-// profile works (an address, a linked chat) and e's topic is on; an event
-// already known by its key is skipped. It reports whether e was queued.
+// Enqueue keeps e for the profile's next digest (and push) when a channel of
+// the profile works (an address, a linked chat, a push device) and has e's
+// topic on; an event already known by its key is skipped. It reports
+// whether e was queued.
 func (s *Service) Enqueue(ctx context.Context, e Event) (bool, error) {
 	if s == nil {
 		return false, nil
@@ -74,14 +75,15 @@ func (s *Service) Enqueue(ctx context.Context, e Event) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !p.hears() || !p.On(e.Topic) {
+	if !p.wants(e.Topic) {
 		return false, nil
 	}
 	return s.insert(ctx, e)
 }
 
-// insert queues e. A channel the profile does not use is done for e from the
-// start (dropOff's rule), so nothing waits for it.
+// insert queues e. A channel that does not want e (unused, or the topic off
+// there) is done for e from the start (dropOff's rule), so nothing waits
+// for it; push_on marks an event push waits for.
 func (s *Service) insert(ctx context.Context, e Event) (bool, error) {
 	e.Data.Poster = RemotePoster(e.Data.Poster)
 	b, err := json.Marshal(e.Data)
@@ -93,16 +95,20 @@ func (s *Service) insert(ctx context.Context, e Event) (bool, error) {
 		return false, err
 	}
 	now := s.now().Unix()
-	var mailDone, chatDone any
-	if !p.emailActive() {
+	var mailDone, chatDone, pushDone any
+	if !p.mailWants(e.Topic) {
 		mailDone = now
 	}
-	if !p.telegramActive() {
+	if !p.chatWants(e.Topic) {
 		chatDone = now
 	}
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO notify_events(user_id, topic, key, item_id, group_id, data_json, created_at, sent_at, tg_sent_at)
-		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id, key) DO NOTHING`,
-		e.UserID, e.Topic, e.Key, e.ItemID, e.GroupID, string(b), now, mailDone, chatDone)
+	pushOn := p.pushWants(e.Topic)
+	if !pushOn {
+		pushDone = now
+	}
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO notify_events(user_id, topic, key, item_id, group_id, data_json, created_at, sent_at, tg_sent_at, push_sent_at, push_on)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id, key) DO NOTHING`,
+		e.UserID, e.Topic, e.Key, e.ItemID, e.GroupID, string(b), now, mailDone, chatDone, pushDone, b2i(pushOn))
 	if err != nil {
 		return false, err
 	}
@@ -110,7 +116,8 @@ func (s *Service) insert(ctx context.Context, e Event) (bool, error) {
 	return n > 0, nil
 }
 
-// EnqueueAdmins queues e for every admin profile that has its topic on.
+// EnqueueAdmins queues e for every admin profile that has its topic on in
+// some channel.
 func (s *Service) EnqueueAdmins(ctx context.Context, e Event) error {
 	if s == nil {
 		return nil
