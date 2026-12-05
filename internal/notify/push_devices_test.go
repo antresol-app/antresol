@@ -194,21 +194,31 @@ func TestRegisterPushRejects(t *testing.T) {
 }
 
 // A registration is of a session of that profile: another profile's session
-// or none at all is refused and stores nothing.
+// or none at all is refused and stores nothing, and it takes nothing away: A's
+// device at the token a refused registration names is still there (the
+// deletes of the registration are rolled back).
 func TestRegisterPushNeedsTheProfilesSession(t *testing.T) {
 	f := newFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
 	sa := f.session(t, a, "dev1")
-	d := PushDevice{Platform: "apns", Token: "t", Key: pushKey(1)}
+	d := PushDevice{Platform: "apns", Token: "T", Key: pushKey(1)}
+	kept, err := f.svc.RegisterPush(f.ctx, sa, a.ID, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// B asks for A's token T with A's session
 	if _, err := f.svc.RegisterPush(f.ctx, sa, b.ID, d); !errors.Is(err, auth.ErrNotFound) {
 		t.Errorf("another profile's session: %v, want auth.ErrNotFound", err)
 	}
-	if _, err := f.svc.RegisterPush(f.ctx, "no-such-session", a.ID, d); !errors.Is(err, auth.ErrNotFound) {
+	if _, err := f.svc.RegisterPush(f.ctx, "no-such-session", b.ID, d); !errors.Is(err, auth.ErrNotFound) {
 		t.Errorf("no session: %v, want auth.ErrNotFound", err)
 	}
-	if len(f.pushDevices(t, a.ID))+len(f.pushDevices(t, b.ID)) != 0 {
-		t.Fatal("a refused registration stored a device")
+	if got := f.pushDevices(t, a.ID); len(got) != 1 || got[0].Kid != kept || got[0].Token != "T" || got[0].SessionToken != sa {
+		t.Fatalf("A has %+v after refused registrations of its token, want the device with kid %s", got, kept)
+	}
+	if got := f.pushDevices(t, b.ID); len(got) != 0 {
+		t.Fatalf("a refused registration stored a device for B: %+v", got)
 	}
 }
 
@@ -269,6 +279,7 @@ func TestDropPushToken(t *testing.T) {
 // events a profile had before it count as sent (0102 did the same for
 // Telegram), whether or not their letter went.
 func TestMigrationBackfillsPushSent(t *testing.T) {
+	const pushMigration = "0123_push.sql"
 	dir := filepath.Join("..", "db", "migrations")
 	files, err := os.ReadDir(dir)
 	if err != nil {
@@ -288,13 +299,13 @@ func TestMigrationBackfillsPushSent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.HasSuffix(e.Name(), "_push.sql") {
+		if e.Name() == pushMigration {
 			pushVer = ver
 		}
 		all = append(all, mig{ver, filepath.Join(dir, e.Name())})
 	}
 	if pushVer == 0 {
-		t.Fatal("no migration named *_push.sql")
+		t.Fatalf("no migration named %s", pushMigration)
 	}
 	sort.Slice(all, func(i, j int) bool { return all[i].ver < all[j].ver })
 
@@ -321,8 +332,7 @@ func TestMigrationBackfillsPushSent(t *testing.T) {
 	}
 	for _, q := range []string{
 		`INSERT INTO users(id, name, avatar) VALUES (1, 'Аня', 'a')`,
-		// one letter went, one waits (an address not confirmed yet), one
-		// went out by Telegram only
+		// one letter went, one waits (an address not confirmed yet)
 		`INSERT INTO notify_events(user_id, topic, key, created_at, sent_at) VALUES (1, 'episodes', 'sent', 1000, 2000)`,
 		`INSERT INTO notify_events(user_id, topic, key, created_at, sent_at) VALUES (1, 'episodes', 'waits', 1500, NULL)`,
 	} {

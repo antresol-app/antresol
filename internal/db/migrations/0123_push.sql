@@ -26,6 +26,7 @@ CREATE TABLE push_devices (
   badge_sent_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX push_devices_token ON push_devices(platform, token);
+CREATE INDEX push_devices_user ON push_devices(user_id);
 
 -- notify_events: sent_at and sending_at belong to the mail channel, the tg_
 -- ones to Telegram, these to push. push_sent_at: NULL while the event waits
@@ -61,6 +62,7 @@ CREATE TABLE push_log (
   user_id INTEGER NOT NULL,
   sent_at INTEGER NOT NULL
 );
+CREATE INDEX push_log_user ON push_log(user_id, sent_at);
 
 -- push_outbox: the messages of poll devices, as the JSON the app would have
 -- decrypted, until the app fetches them.
