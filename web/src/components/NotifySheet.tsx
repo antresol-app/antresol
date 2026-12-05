@@ -12,7 +12,9 @@
 // own topics (the server names them) and the devices, each with «Удалить» —
 // the profile's own list only, an administrator opening a kid's sees the
 // devices and sets the topics but lets none go. A save carries the push topics
-// that were changed, so the others keep following the server's defaults.
+// the profile has touched, each as the screen shows it now (so a switch turned
+// and turned back while a save is on its way still ends as shown), and no
+// other: the rest keep following the server's defaults.
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PUBLIC_ADDRESS_PATH } from '../pages/manage/PublicAddressSettings'
@@ -55,10 +57,6 @@ const topicLabel = (topic: NotifyTopic): { label: Key; hint?: Key } | null => {
 
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; prefs: NotifyPrefs }
 
-/** The push topics as the server last said them (topic → on): a save sends the ones that differ. */
-type PushBase = Map<string, boolean>
-const pushBaseOf = (p: NotifyPrefs): PushBase => new Map(p.push?.topics.map((x) => [x.topic, x.on]))
-
 /** «iPhone 17 · был(а) 5 мин назад»: what a device row says besides its name. */
 const deviceHint = (d: PushDevice, when: (s: string) => string) => {
   // a session the server no longer sees has no time (a zero date): nothing to say
@@ -66,7 +64,7 @@ const deviceHint = (d: PushDevice, when: (s: string) => string) => {
   return [d.model, at > 0 ? when(ago(d.lastSeen)) : ''].filter(Boolean).join(' · ')
 }
 
-const inputOf = (p: NotifyPrefs, pushBase: PushBase): NotifyPrefsInput => ({
+const inputOf = (p: NotifyPrefs, touched: ReadonlySet<string>): NotifyPrefsInput => ({
   email: p.email.trim(),
   episodes: p.episodes,
   available: p.available,
@@ -76,12 +74,12 @@ const inputOf = (p: NotifyPrefs, pushBase: PushBase): NotifyPrefsInput => ({
   emailOn: p.emailOn,
   telegramOn: p.telegramOn,
   addonTopics: p.addonTopics?.map(({ addon, topic, on }) => ({ addon, topic, on })),
-  push: pushChanges(p, pushBase),
+  push: pushChanges(p, touched),
 })
 
-/** The push topics turned since the server last answered; none changed: no push in the save. */
-function pushChanges(p: NotifyPrefs, base: PushBase): NotifyPrefsInput['push'] {
-  const topics = (p.push?.topics ?? []).filter((x) => base.get(x.topic) !== x.on).map(({ topic, on }) => ({ topic, on }))
+/** The push topics the profile touched, with the value they have now (absolute: a repeat is harmless); none touched: no push in the save. */
+function pushChanges(p: NotifyPrefs, touched: ReadonlySet<string>): NotifyPrefsInput['push'] {
+  const topics = (p.push?.topics ?? []).filter((x) => touched.has(x.topic)).map(({ topic, on }) => ({ topic, on }))
   return topics.length > 0 ? { topics } : undefined
 }
 
@@ -97,13 +95,14 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   const [note, setNote] = useState('')
   const [codeSent, setCodeSent] = useState(false)
   const [code, setCode] = useState('')
-  const pushBase = useRef<PushBase>(new Map())
+  // the push topics switched here (a save names these and no others)
+  const touched = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     const ac = new AbortController()
+    touched.current = new Set()
     getNotifyPrefs(userId, ac.signal).then(
       (prefs) => {
-        pushBase.current = pushBaseOf(prefs)
         setState({ status: 'ready', prefs })
         setSavedEmail(prefs.email)
       },
@@ -118,8 +117,7 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
 
   const autosave = useAutosave<NotifyPrefs>(
     async (p) => {
-      const out = await saveNotifyPrefs(inputOf(p, pushBase.current), userId)
-      pushBase.current = pushBaseOf(out)
+      const out = await saveNotifyPrefs(inputOf(p, touched.current), userId)
       setSavedEmail(out.email)
       // keep what is being edited; take the server's word on the address
       setState((s) => (s.status === 'ready' ? { status: 'ready', prefs: { ...s.prefs, verified: out.verified, bounced: out.bounced } } : s))
@@ -147,7 +145,9 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   /** A push topic's switch: shown and saved at once, as the others. */
   const flipPush = (topic: string, on: boolean) => {
     const push = prefs?.push
-    if (push) flip({ push: { ...push, topics: push.topics.map((x) => (x.topic === topic ? { ...x, on } : x)) } })
+    if (!push) return
+    touched.current.add(topic)
+    flip({ push: { ...push, topics: push.topics.map((x) => (x.topic === topic ? { ...x, on } : x)) } })
   }
 
   /** «Удалить»: the device is let go of (its app stops hearing by push) and leaves the list. */
@@ -190,8 +190,7 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
       // the letter goes to the saved address: save what was typed first
       let p = prefs
       if (prefs.email.trim() !== savedEmail) {
-        p = await saveNotifyPrefs(inputOf(prefs, pushBase.current), userId)
-        pushBase.current = pushBaseOf(p)
+        p = await saveNotifyPrefs(inputOf(prefs, touched.current), userId)
         setSavedEmail(p.email)
         change({ email: p.email, verified: p.verified })
       }
@@ -405,12 +404,12 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                 <p className={styles.hint}>{t('comp.notify.push.devices')}</p>
                 <ul className={styles.list}>
                   {prefs.push.devices.map((d) => {
-                    const name = d.name || APP_NAME
+                    const deviceName = d.name || APP_NAME
                     const hint = deviceHint(d, (when) => t('comp.notify.push.lastSeen', { when }))
                     return (
                       <li key={d.kid} className={styles.item}>
                         <div className={styles.itemText}>
-                          <span>{name}</span>
+                          <span>{deviceName}</span>
                           {hint && <span className={styles.hint}>{hint}</span>}
                         </div>
                         {/* the list of /me: an administrator opening a kid's cannot let its devices go */}
@@ -419,7 +418,7 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                             size="small"
                             variant="destructive"
                             disabled={busy}
-                            aria-label={t('comp.notify.push.removeDevice', { name })}
+                            aria-label={t('comp.notify.push.removeDevice', { name: deviceName })}
                             onClick={() => void removeDevice(d.kid)}
                           >
                             {t('comp.notify.push.remove')}

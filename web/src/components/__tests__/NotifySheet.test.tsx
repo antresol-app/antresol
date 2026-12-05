@@ -274,6 +274,32 @@ describe('NotifySheet', () => {
       expect(puts()[0]!.body).toMatchObject({ episodes: false })
     })
 
+    it('a switch turned and turned back before the first save answers still reaches the server as the screen shows it', async () => {
+      withPush(push())
+      const real = globalThis.fetch
+      let release: () => void = () => {}
+      const held = new Promise<void>((r) => (release = r))
+      const sent: { push?: { topics: { topic: string; on: boolean }[] } }[] = []
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) === '/api/me/notify' && init?.method === 'PUT') {
+          sent.push(JSON.parse(String(init.body)))
+          // only the first answer waits
+          if (sent.length === 1) await held
+        }
+        return real(input, init)
+      })
+      render(<NotifySheet onClose={() => {}} />)
+      const health = await screen.findByRole('switch', { name: 'Здоровье сервера' })
+      await userEvent.click(health)
+      await userEvent.click(health)
+      await waitFor(() => expect(sent).toHaveLength(2))
+      release()
+      expect(sent[0]!.push).toEqual({ topics: [{ topic: 'server_health', on: true }] })
+      // back to what the server had, yet it was changed since: the save says so
+      expect(sent[1]!.push).toEqual({ topics: [{ topic: 'server_health', on: false }] })
+      expect(health).toHaveAttribute('aria-checked', 'false')
+    })
+
     it('a save of something else does not carry the push topics', async () => {
       withPush(push())
       render(<NotifySheet onClose={() => {}} />)
