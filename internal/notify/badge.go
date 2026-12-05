@@ -19,13 +19,13 @@ import (
 // push events of the topics on for push now (seen_at still empty, not older
 // than badgeWindow), counted by group, so five new episodes of one series
 // are one thing, as the series is one thing on the shelf. The badge of an
-// admin who hears request_pending by push (the topic on, an app) also counts
+// admin who hears RequestPending by push (the topic on, an app) also counts
 // the kids' requests waiting for an answer. An event is seen
 // when the profile plays its title (progress reports, SeenItem), opens its
 // notification (SeenGroup) or the thing is dealt with for everyone
 // (SeenKeyAll).
 //
-// What the events do not count: server_health and request_pending (the
+// What the events do not count: ServerHealth and RequestPending (the
 // requests waiting are counted once, as requests, not by their
 // notifications), and what the push channel never waited for (push_on 0).
 
@@ -41,7 +41,7 @@ const (
 )
 
 // notOnBadge are the topics that are never counted as events on the badge.
-var notOnBadge = map[string]bool{"server_health": true, "request_pending": true}
+var notOnBadge = map[string]bool{ServerHealth: true, RequestPending: true}
 
 // groupOf names what an event is about, the unit the badge counts by and
 // the app sends back when the notification is opened: the group (the series
@@ -118,7 +118,7 @@ func (s *Service) Badge(ctx context.Context, uid int64) (int, error) {
 		case errors.Is(err, auth.ErrNotFound):
 		case err != nil:
 			return 0, err
-		case u.IsAdmin && p.PushOn("request_pending"):
+		case u.IsAdmin && p.PushOn(RequestPending):
 			c, err := s.pendingRequests(ctx)
 			if err != nil {
 				return 0, err
@@ -386,13 +386,15 @@ func (s *Service) SeenGroup(ctx context.Context, uid int64, group string) error 
 }
 
 // SeenKeyAll marks seen the push events with key, of every profile that has
-// one: the thing is dealt with for all (a request an admin answered).
+// one: the thing is dealt with for all (a request an admin answered). A
+// message about it that has not gone yet is not sent.
 func (s *Service) SeenKeyAll(ctx context.Context, key string) error {
 	if s == nil {
 		return nil
 	}
-	rows, err := s.DB.QueryContext(ctx, `UPDATE notify_events SET seen_at=? WHERE key=? AND push_on=1 AND seen_at IS NULL RETURNING user_id`,
-		s.now().Unix(), key)
+	now := s.now().Unix()
+	rows, err := s.DB.QueryContext(ctx, `UPDATE notify_events SET seen_at=?, push_sent_at=COALESCE(push_sent_at, ?)
+		WHERE key=? AND push_on=1 AND seen_at IS NULL RETURNING user_id`, now, now, key)
 	if err != nil {
 		return err
 	}

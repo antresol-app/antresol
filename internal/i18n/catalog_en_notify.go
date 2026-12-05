@@ -42,6 +42,14 @@ func init() {
 		// push notifications
 		"Новая серия: %s": "New episode: %s",
 		"Новых серий: %d": "%d new episodes",
+		// the admins' push topics: kids' requests waiting, server trouble
+		"Запросы детей":          "Kids’ Requests",
+		"Состояние сервера":      "Server Health",
+		"Детский запрос":         "Kid’s request",
+		"%s — ждёт решения":      "%s — waiting for you",
+		"Сервер":                 "Server",
+		"Диск заполнен на %s %%": "Disk is %s%% full",
+		"Аддон %s не работает":   "Addon %s isn’t working",
 		// kids' requests
 		"Запросы":             "Requests",
 		"Запрос одобрен: %s":  "Request approved: %s",

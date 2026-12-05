@@ -70,7 +70,7 @@ const (
 )
 
 // pushAdminOnly are the topics only an admin hears.
-var pushAdminOnly = map[string]bool{"request_pending": true, "server_health": true}
+var pushAdminOnly = map[string]bool{RequestPending: true, ServerHealth: true}
 
 // pushRenderers write one group of a topic's events as a message, for the
 // topics whose letter lines do not make a good notification; the others
@@ -270,7 +270,7 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 	var ready []*pushGroup
 	for _, g := range groups {
 		settle := pushSettle
-		if g.topic == "request_pending" {
+		if g.topic == RequestPending {
 			settle = pushSettleFast
 		}
 		if now.Sub(time.Unix(g.newest, 0)) >= settle || now.Sub(time.Unix(g.oldest, 0)) >= pushOldest {
@@ -389,9 +389,6 @@ func pushCompose(lang, topic, heading string, evs []stored) PushMessage {
 	}
 	if m.Title == "" {
 		m.Title = product
-	}
-	if topic == "request_pending" {
-		m.Category = "request"
 	}
 	return m
 }

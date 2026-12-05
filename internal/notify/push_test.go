@@ -339,7 +339,7 @@ func TestPushDropsStale(t *testing.T) {
 		t.Fatal(err)
 	}
 	// an admin-only topic queued for someone who is not an admin
-	if _, err := f.svc.insert(f.ctx, Event{UserID: adult.ID, Topic: "request_pending", Key: "reqp:1", Data: Data{Title: "x"}}); err != nil {
+	if _, err := f.svc.insert(f.ctx, Event{UserID: adult.ID, Topic: RequestPending, Key: "reqp:1", Data: Data{Title: "x"}}); err != nil {
 		t.Fatal(err)
 	}
 	// an event whose relay failures began six hours ago
@@ -469,7 +469,7 @@ func TestPushRequestPendingFast(t *testing.T) {
 	f, r := pushFixture(t)
 	admin := f.user(t, "Админ", true, false)
 	f.pushDevice(t, admin, "a", PushAPNs, "ru")
-	if err := f.svc.EnqueueAdmins(f.ctx, Event{Topic: "request_pending", Key: "reqp:1", Data: Data{Title: "Мультик", Path: "/requests"}}); err != nil {
+	if err := f.svc.EnqueueAdmins(f.ctx, Event{Topic: RequestPending, Key: "reqp:1", Data: Data{Title: "Мультик", Path: "/requests"}}); err != nil {
 		t.Fatal(err)
 	}
 	f.at(30 * time.Second)
@@ -483,7 +483,7 @@ func TestPushRequestPendingFast(t *testing.T) {
 	if len(v) != 1 {
 		t.Fatalf("sent %d after a minute", len(v))
 	}
-	if pm := open(t, v[0]); pm.Category != "request" || pm.Title != "Мультик" || pm.Link != "/requests" {
+	if pm := open(t, v[0]); pm.Category != "request" || pm.Title != "Детский запрос" || pm.Body != "Мультик — ждёт решения" || pm.Link != "/requests" {
 		t.Errorf("%+v", pm)
 	}
 }

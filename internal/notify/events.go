@@ -3,7 +3,10 @@ package notify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+
+	"github.com/antresol-app/antresol/internal/auth"
 )
 
 // Event is one thing to tell a profile.
@@ -41,6 +44,8 @@ type Data struct {
 	// language ("ru", "en"); its link is Path.
 	Subject map[string]string `json:"subject,omitempty"`
 	Body    map[string]string `json:"body,omitempty"`
+	// RequestID: the kid's request a request_pending event is about.
+	RequestID int64 `json:"requestId,omitempty"`
 }
 
 // tmdbImageHost: the only pictures a letter shows.
@@ -70,6 +75,16 @@ func posterOf(metaJSON string) string {
 func (s *Service) Enqueue(ctx context.Context, e Event) (bool, error) {
 	if s == nil {
 		return false, nil
+	}
+	if pushOnly(e.Topic) && s.Users != nil {
+		// the admins' topics: never for a kid or an adult who is no admin
+		u, err := s.Users.Get(ctx, e.UserID)
+		if errors.Is(err, auth.ErrNotFound) || (err == nil && !hearsPushOnly(u)) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
 	}
 	p, err := s.Prefs(ctx, e.UserID)
 	if err != nil {
@@ -131,7 +146,7 @@ func (s *Service) EnqueueAdmins(ctx context.Context, e Event) error {
 	}
 	for uid := range want {
 		u, err := s.Users.Get(ctx, uid)
-		if err != nil || !u.IsAdmin {
+		if err != nil || !u.IsAdmin || (u.IsKid && pushOnly(e.Topic)) {
 			continue
 		}
 		e.UserID = uid

@@ -31,7 +31,8 @@ type kidRequests struct {
 	db  *sql.DB
 	cat RequestCatalog // the titles to ask for: TMDB, covers, the library
 	bus *events.Bus    // nil: no events
-	// notify tells the kid by mail that a request was approved (nil: no letters)
+	// notify tells the kid by mail that a request was approved, and the
+	// admins by push that one waits (nil: nobody is told)
 	notify *notify.Service
 	// ratings: the age ratings of TMDB titles, for what a kid may see
 	ratings ratingCache
@@ -338,6 +339,11 @@ func (k *kidRequests) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	if n, _ := res.RowsAffected(); n > 0 {
 		k.publish(got[0].ID, u.ID)
+		// a request that was asked just now (not one asked already) waits for
+		// the admins
+		if err := k.notify.RequestAsked(ctx, notify.Request{ID: got[0].ID, UserID: u.ID, Kind: got[0].Kind, Title: got[0].Title, Year: got[0].Year}); err != nil {
+			log.Printf("api: notify admins of request %d: %v", got[0].ID, err)
+		}
 	}
 	writeJSON(w, http.StatusOK, k.view(ctx, got[0], u))
 }
@@ -494,6 +500,7 @@ func (k *kidRequests) decline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k.publish(id, got[0].User.ID)
+	k.decided(ctx, id)
 	writeJSON(w, http.StatusOK, k.view(ctx, got[0], userOf(r)))
 }
 
@@ -553,11 +560,19 @@ func (k *kidRequests) approveWhere(ctx context.Context, adminID int64, where str
 	}
 	rows.Close()
 	for _, x := range approved {
+		k.decided(ctx, x.ID)
 		if err := k.notify.RequestApproved(ctx, x); err != nil {
 			log.Printf("api: notify approval of request %d: %v", x.ID, err)
 		}
 	}
 	return approved, rows.Err()
+}
+
+// decided ends the admins' push about request id: it is answered, by whoever.
+func (k *kidRequests) decided(ctx context.Context, id int64) {
+	if err := k.notify.RequestDecided(ctx, id); err != nil {
+		log.Printf("api: clear the admins' notice of request %d: %v", id, err)
+	}
 }
 
 func (k *kidRequests) publish(id, userID int64) {

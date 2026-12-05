@@ -204,7 +204,7 @@ func TestSetPrefsPushTopics(t *testing.T) {
 func TestPushDefaults(t *testing.T) {
 	f := newFixture(t)
 	u := f.user(t, "Аня", true, false)
-	all := []string{Episodes, Available, Requests, "request_pending", FilesMine, "server_health", dlNews}
+	all := []string{Episodes, Available, Requests, RequestPending, FilesMine, ServerHealth, dlNews}
 	p, _ := f.svc.Prefs(f.ctx, u.ID)
 	for _, topic := range all {
 		if p.PushOn(topic) {
@@ -213,8 +213,8 @@ func TestPushDefaults(t *testing.T) {
 	}
 	f.device(t, u, "dev1")
 	p, _ = f.svc.Prefs(f.ctx, u.ID)
-	want := map[string]bool{Episodes: true, Available: true, Requests: true, "request_pending": true, FilesMine: true,
-		"server_health": false, dlNews: false}
+	want := map[string]bool{Episodes: true, Available: true, Requests: true, RequestPending: true, FilesMine: true,
+		ServerHealth: false, dlNews: false}
 	for topic, on := range want {
 		if p.PushOn(topic) != on {
 			t.Errorf("%s: %v, want %v", topic, p.PushOn(topic), on)
@@ -343,7 +343,7 @@ func TestWantingPushOnlyProfile(t *testing.T) {
 	if _, ok := w[u.ID]; !ok || len(w) != 1 {
 		t.Fatalf("wanting %v, want only %d", w, u.ID)
 	}
-	if w, _ := f.svc.wanting(f.ctx, "server_health"); len(w) != 0 {
+	if w, _ := f.svc.wanting(f.ctx, ServerHealth); len(w) != 0 {
 		t.Fatalf("server_health is off by default: %v", w)
 	}
 	f.setPush(t, u, PushTopic{Topic: Episodes, On: false})

@@ -317,7 +317,7 @@ func TestSeenKeyAll(t *testing.T) {
 	a, b := f.user(t, "Аня", true, false), f.user(t, "Боря", true, false)
 	for i, u := range []auth.User{a, b} {
 		f.device(t, u, fmt.Sprint("dev", i))
-		f.queuePush(t, Event{UserID: u.ID, Topic: "request_pending", Key: "req:7"})
+		f.queuePush(t, Event{UserID: u.ID, Topic: RequestPending, Key: "req:7"})
 		f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", ItemID: 1})
 	}
 	if err := f.svc.SeenKeyAll(f.ctx, "req:7"); err != nil {
@@ -394,8 +394,8 @@ func TestBadgeIgnoresTopicsOff(t *testing.T) {
 	if _, err := f.db.Exec(`INSERT INTO notify_push_prefs(user_id, topic, enabled, on_at) VALUES(?, 'server_health', 1, 0)`, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	f.queuePush(t, Event{UserID: u.ID, Topic: "server_health", Key: "health:1"})
-	f.queuePush(t, Event{UserID: u.ID, Topic: "request_pending", Key: "req:1"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: ServerHealth, Key: "health:1"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: RequestPending, Key: "req:1"})
 	if n := f.badge(t, u.ID); n != 0 {
 		t.Fatalf("badge %d: server_health and request_pending are not on it", n)
 	}
@@ -584,7 +584,7 @@ func TestBadgeDirtyMarks(t *testing.T) {
 		t.Fatalf("dirty %v: a group already seen is no change", got)
 	}
 	for _, u := range []int64{a.ID, b.ID} {
-		f.queuePush(t, Event{UserID: u, Topic: "request_pending", Key: "req:9"})
+		f.queuePush(t, Event{UserID: u, Topic: FilesMine, Key: "req:9"})
 	}
 	taken()
 	if err := f.svc.SeenKeyAll(f.ctx, "req:9"); err != nil {

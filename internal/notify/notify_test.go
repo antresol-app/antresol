@@ -607,13 +607,14 @@ func TestHTMLEscapesTitles(t *testing.T) {
 }
 
 // The topics by role: a kid's requests only while they are open; an admin
-// and an adult have the shared ones (an addon's come from its manifest).
+// has the shared ones and the admins' push topics, an adult the shared ones
+// (an addon's come from its manifest).
 func TestTopicsByRole(t *testing.T) {
 	f := newFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	kid := f.user(t, "Маша", false, true)
 	adult := f.user(t, "Аня", false, false)
-	if got := f.svc.TopicsFor(f.ctx, admin); !slices.Equal(got, []string{Episodes, Available}) {
+	if got := f.svc.TopicsFor(f.ctx, admin); !slices.Equal(got, []string{Episodes, Available, RequestPending, ServerHealth}) {
 		t.Errorf("admin %v", got)
 	}
 	if got := f.svc.TopicsFor(f.ctx, kid); slices.Contains(got, Requests) {

@@ -63,13 +63,17 @@ const legacyDownloads = "downloads"
 var AllTopics = []string{Episodes, Available, Requests}
 
 // TopicsFor are the topics u may turn on: the shared ones, for a kid
-// Requests wherever kids' requests are open (RequestsOpen), and the addons'
-// topics whose audience admits u ("addon:<id>:<topic>", by addon id; a kid
-// none).
+// Requests wherever kids' requests are open (RequestsOpen), for an admin
+// RequestPending and ServerHealth (push only, not among AllTopics), and the
+// addons' topics whose audience admits u ("addon:<id>:<topic>", by addon id;
+// a kid none).
 func (s *Service) TopicsFor(ctx context.Context, u auth.User) []string {
 	out := []string{Episodes, Available}
 	if u.IsKid && s != nil && s.RequestsOpen != nil && s.RequestsOpen(ctx) {
 		out = append(out, Requests)
+	}
+	if hearsPushOnly(u) {
+		out = append(out, RequestPending, ServerHealth)
 	}
 	return append(out, s.addonTopicsFor(ctx, u)...)
 }
@@ -602,7 +606,7 @@ func (s *Service) dropOff(ctx context.Context, uid int64, p Prefs) error {
 // Service profiles are never among them.
 func (s *Service) wanting(ctx context.Context, topic string) (map[int64]Prefs, error) {
 	col := map[string]string{Episodes: "episodes", Available: "available", Requests: "requests"}[topic]
-	letters := `0` // a topic no letter tells (push only)
+	letters := `0` // a topic no letter tells (push only: the admins' topics)
 	if _, _, ok := ParseAddonTopic(topic); ok {
 		letters = `1` // a row, or the fixed column: Prefs.wants below decides
 	} else if col != "" {

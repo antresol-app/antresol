@@ -29,10 +29,10 @@ import (
 const FilesMine = "addon:files:mine"
 
 // pushDefaultOn are the push topics on without a row; every other topic
-// (server_health, the other addons' topics) is off.
+// (ServerHealth, the other addons' topics) is off.
 var pushDefaultOn = map[string]bool{
 	Episodes: true, Available: true, Requests: true,
-	"request_pending": true, FilesMine: true,
+	RequestPending: true, FilesMine: true,
 }
 
 // pushDefault is topic's push choice when the profile made none.

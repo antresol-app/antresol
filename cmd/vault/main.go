@@ -801,6 +801,17 @@ func run() error {
 		notifier.Interest = append(notifier.Interest, holds.Hooks.Interest())
 		// a restarted, stopped or crashed addon's hooks are no longer down
 		addonMgr.Sup.OnStatus(holds.Hooks.StatusChanged)
+		// an addon that stays down for ten minutes is the admins' news (the
+		// «Состояние сервера» push topic)
+		addonMgr.Sup.OnStatus(addonDownStatus(&notify.AddonWatch{Fire: func(id string) {
+			name := id
+			if in, err := addonMgr.Store.Get(ctx, id); err == nil {
+				name = addonDisplayName(in)
+			}
+			if err := notifier.ServerProblem(ctx, "addon:"+id, name); err != nil && ctx.Err() == nil {
+				log.Printf("addons: %s: tell the admins it is down: %v", id, err)
+			}
+		}}))
 		// ffmpeg and ffprobe read inputs only through the loopback relay
 		if deps.InputBase = inputLoopbackBase(cfg.Listen); deps.InputBase == "" {
 			log.Printf("addon inputs cannot play: VAULT_LISTEN is not reachable on loopback")
@@ -914,6 +925,33 @@ func run() error {
 	}
 
 	var wg sync.WaitGroup
+	// the media disk filling up is the admins' news (the «Состояние сервера»
+	// push topic); subscribed before the monitor's first check
+	diskEvents, stopDiskEvents := bus.Subscribe(func(typ string) bool { return typ == events.DiskWarning })
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer stopDiskEvents()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case e, ok := <-diskEvents:
+				if !ok {
+					return
+				}
+				u, isUsage := e.Data.(disk.Usage)
+				if !isUsage {
+					continue
+				}
+				if kind, subject, ok := notify.DiskProblem(u); ok {
+					if err := notifier.ServerProblem(ctx, kind, subject); err != nil && ctx.Err() == nil {
+						log.Printf("notify: disk %s: %v", kind, err)
+					}
+				}
+			}
+		}
+	}()
 	// the query planner's statistics follow the library as it grows
 	wg.Add(1)
 	go func() { defer wg.Done(); db.OptimizeEvery(ctx, database, 6*time.Hour) }()
@@ -1483,6 +1521,29 @@ func newAddonManager(cfg config.Config, database *sql.DB) *addons.Manager {
 	}
 	m.Sup.Mint = m.Mint
 	return m
+}
+
+// addonDownStatus feeds w with the supervisor's statuses: a crash starts the
+// ten minutes of an addon, running (or stopped, or not fitting this server)
+// ends them; a restart under way (starting) leaves them running, so an
+// addon that crashes again and again is told too.
+func addonDownStatus(w *notify.AddonWatch) func(id string, st addons.Status) {
+	return func(id string, st addons.Status) {
+		switch st {
+		case addons.StatusCrashed:
+			w.Crashed(id)
+		case addons.StatusStarting:
+			// coming up, not up yet: the ten minutes go on
+		default:
+			w.Up(id)
+		}
+	}
+}
+
+// addonDisplayName is the name of an installed addon in the server's own
+// language (Russian), else in English, else its id.
+func addonDisplayName(in addons.Installed) string {
+	return cmp.Or(in.Manifest.Name.RU, in.Manifest.Name.EN, in.ID)
 }
 
 // addonNotifyTopics lists the notify topics of the addons installed and on.
