@@ -49,8 +49,9 @@ func (s *Service) Run(ctx context.Context) {
 
 // prune deletes the events kept long enough: sent ones (by every channel
 // that was to send them: mail, Telegram, push) keepSent after the last
-// went, unsent ones after keepPending (they never could go), and what a
-// profile was told about after keepSeen.
+// went, unsent ones after keepPending (they never could go), what a
+// profile was told about after keepSeen, the poll apps' messages after
+// keepOutbox and the push log after keepPushLog.
 func (s *Service) prune(ctx context.Context, now time.Time) error {
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_events
 		WHERE (sent_at IS NOT NULL AND tg_sent_at IS NOT NULL AND (push_on=0 OR push_sent_at IS NOT NULL)
@@ -59,7 +60,14 @@ func (s *Service) prune(ctx context.Context, now time.Time) error {
 		now.Add(-keepSent).Unix(), now.Add(-keepPending).Unix()); err != nil {
 		return err
 	}
-	_, err := s.DB.ExecContext(ctx, `DELETE FROM notify_seen WHERE at < ?`, now.Add(-keepSeen).Unix())
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM notify_seen WHERE at < ?`, now.Add(-keepSeen).Unix()); err != nil {
+		return err
+	}
+	// push: the poll devices' messages nobody fetched, the log past the hour
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM push_outbox WHERE created_at < ?`, now.Add(-keepOutbox).Unix()); err != nil {
+		return err
+	}
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM push_log WHERE sent_at < ?`, now.Add(-keepPushLog).Unix())
 	return err
 }
 

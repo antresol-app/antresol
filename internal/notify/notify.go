@@ -263,6 +263,8 @@ type Service struct {
 	addonTopics addonTopicsHolder
 	// the app badge's memory (badge.go)
 	badges badgeState
+	// pushStart: the push sender's first round marks the devices' badges
+	pushStart sync.Once
 }
 
 func (s *Service) now() time.Time {

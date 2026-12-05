@@ -939,6 +939,10 @@ func run() error {
 	go func() { defer wg.Done(); segWorker.Run(ctx) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.Run(ctx) }()
+	// push: a relay's phones and the poll apps' outbox (with neither,
+	// a round costs one query)
+	wg.Add(1)
+	go func() { defer wg.Done(); notifier.RunPush(ctx) }()
 	// a request made or answered changes the admins' badge
 	requestEvents, stopRequestEvents := bus.Subscribe(func(typ string) bool { return typ == events.RequestChanged })
 	wg.Add(1)
