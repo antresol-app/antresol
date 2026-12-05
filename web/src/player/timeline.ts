@@ -252,6 +252,17 @@ export function parseVtt(src: string): Cue[] {
   return out.sort((x, y) => x.start - y.start)
 }
 
+/** The answer holds the cues the server has extracted so far: ask again for the rest. */
+export function isPartialSub(r: Pick<Response, 'headers'>): boolean {
+  return r.headers.get('X-Vault-Partial') === '1'
+}
+
+/** How long to wait before asking again for subtitles the server is still extracting: its `Retry-After`, 1-30 s (3 s without one). */
+export function subRetryMs(r: Pick<Response, 'headers'>): number {
+  const s = Number(r.headers.get('Retry-After'))
+  return Number.isFinite(s) && s > 0 ? Math.min(Math.max(s, 1), 30) * 1000 : 3000
+}
+
 /** Cues visible at time t (binary search over sorted cues; overlaps allowed). */
 export function activeCues(cues: Cue[], t: number): Cue[] {
   let lo = 0

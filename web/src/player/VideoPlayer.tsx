@@ -19,7 +19,7 @@ import { useFamily } from '../components/FamilyProgress'
 import { Scrubber } from './Scrubber'
 import { useTrickplay } from './trickplay'
 import { hasPlace, useReturnPoint, type FamilyPlace, type Hold } from './familyMarks'
-import { activeCues, clock, langKey, parseVtt, type Cue } from './timeline'
+import { activeCues, clock, isPartialSub, langKey, parseVtt, subRetryMs, type Cue } from './timeline'
 import { asPrefs, choiceOf, offsetCueTime, pickAudio, pickSubtitle } from './trackPrefs'
 import { clampSubtitleOffset, useSubtitleOffset } from './useSubtitleOffset'
 import look from './SubtitleLook.module.css'
@@ -138,9 +138,6 @@ const PREF = {
   sub: 'vault.player.subLang',
   audio: 'vault.player.audioLang',
 }
-
-/** How long to wait before asking again for subtitles the server is still extracting. */
-const SUB_RETRY_MS = 3000
 
 function pref(k: string): string | null {
   try {
@@ -443,7 +440,9 @@ export function VideoPlayer({
     // playingAudio by its index: a new array of the same tracks changes nothing
   }, [p.subs, p.audioIndex, prefs, tracks])
   // Fetched once per URL (a session reload keeps the same tracks). An
-  // embedded track takes the server minutes to extract: 503 = ask again.
+  // embedded track takes the server minutes to extract: 503 = ask again; an
+  // answer marked partial holds the cues extracted so far, and it is asked
+  // again until it is whole.
   const subUrl = subs.find((x) => x.index === subIndex)?.url
   useEffect(() => {
     if (!subUrl) {
@@ -452,16 +451,26 @@ export function VideoPlayer({
     }
     const ac = new AbortController()
     let timer: number | undefined
+    let shown = false
+    const later = (r: Response) => {
+      timer = window.setTimeout(get, subRetryMs(r))
+    }
     const get = () =>
       fetch(subUrl, { credentials: 'same-origin', signal: ac.signal })
         .then((r) => {
           if (r.status === 503) {
-            timer = window.setTimeout(get, SUB_RETRY_MS)
+            later(r)
             return
           }
-          return r.ok ? r.text().then((vtt) => setCues(parseVtt(vtt))) : Promise.reject(new Error(String(r.status)))
+          if (!r.ok) return Promise.reject(new Error(String(r.status)))
+          return r.text().then((vtt) => {
+            shown = true
+            setCues(parseVtt(vtt))
+            if (isPartialSub(r)) later(r)
+          })
         })
-        .catch(() => !ac.signal.aborted && setCues([]))
+        // what was shown stays when a later ask fails
+        .catch(() => !ac.signal.aborted && !shown && setCues([]))
     void get()
     return () => {
       ac.abort()
