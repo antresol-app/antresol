@@ -148,7 +148,7 @@ func (h *lib) familyMembers(ctx context.Context, u auth.User, it library.Item) (
 			return nil, err
 		}
 		out, err = h.familyOfSet(ctx, fam, eps, func(uid int64, finished map[int64]bool, last library.Item) (int64, bool, error) {
-			return h.Progress.NextEpisode(ctx, uid, seriesID)
+			return h.Progress.OwnNextEpisode(ctx, uid, seriesID)
 		}, func(e library.Item) bool { return e.SeasonNo > 0 })
 		if err != nil {
 			return nil, err

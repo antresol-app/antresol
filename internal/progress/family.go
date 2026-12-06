@@ -20,8 +20,14 @@ import (
 // old to change the row (an offline queue replayed after the Family's
 // report). It is taken away only when the member really moves on: its write
 // wins the row (the mark is then the row, and is not offered), and its own
-// completion deletes it. So a member on a phone and the Family on the TV
-// reporting in turn leave the row at the last report and the mark at the
+// completion deletes it (the row is then the record of it). The mark never
+// goes back in time: an own write older than the member's own row (a late
+// report of its other device after it finished) writes no mark. When the
+// Family writes over a member's own row, that row (a completion too) is
+// kept as the mark first. The Family's «unwatched» takes back the rows it
+// wrote and leaves the marks, so going back to the mark brings the
+// member's own «watched» back. So a member on a phone and the Family on the
+// TV reporting in turn leave the row at the last report and the mark at the
 // member's last own position.
 //
 // Not carried to members: played time, OnWatchedChange, OnTouched and
@@ -83,13 +89,24 @@ func fanWrite(ctx context.Context, tx *sql.Tx, role famRole, userID, itemID int6
 		}
 	}
 	if role.family {
-		members, err := ids(ctx, tx, `SELECT user_id FROM family_members WHERE family_id=? ORDER BY user_id`, userID)
+		members, err := queryIDs(ctx, tx, `SELECT user_id FROM family_members WHERE family_id=? ORDER BY user_id`, userID)
 		if err != nil {
 			return 0, err
 		}
 		for _, m := range members {
-			if _, err := apply(m, userID); err != nil {
+			row, via, had, err := rowOf(ctx, tx, m, itemID)
+			if err != nil {
 				return 0, err
+			}
+			n, err := apply(m, userID)
+			if err != nil {
+				return 0, err
+			}
+			if n > 0 && had && via == 0 {
+				// the member's own row (its completion too) is its place
+				if err := keepOwnRow(ctx, tx, m, row); err != nil {
+					return 0, err
+				}
 			}
 		}
 	}
@@ -121,9 +138,22 @@ const (
 
 // writeOwn records a member's own write in its mark, n being the rows its
 // write of the row changed. The mark takes the write when it is newer than
-// the mark, even a write too old for the row; a write that won the row and
-// finished the item (the member's own completion) deletes it.
+// the mark, even a write too old for the row a Family wrote (not one older
+// than the member's own row); a write that won the row and finished the
+// item (the member's own completion) deletes it.
 func writeOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string, own ownRow, n int64) error {
+	if n == 0 {
+		// a stale write: when the row is the member's own, it is newer
+		// (or the item is unwatched since): the mark stays as it is
+		var via int64
+		err := tx.QueryRowContext(ctx, `SELECT via_family FROM progress WHERE user_id=? AND item_id=?`, userID, itemID).Scan(&via)
+		if err == nil && via == 0 {
+			return nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	var err error
 	if own.watched {
 		_, err = tx.ExecContext(ctx, ownWatchedSQL, userID, itemID, ts)
@@ -142,6 +172,17 @@ func writeOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string, 
 	return err
 }
 
+// keepOwnRow keeps a member's own row, which a Family's write is replacing,
+// as its mark (unless the mark is newer).
+func keepOwnRow(ctx context.Context, tx *sql.Tx, userID int64, row OwnMark) error {
+	played := 0
+	if row.Played {
+		played = 1
+	}
+	_, err := tx.ExecContext(ctx, ownSQL, userID, row.ItemID, row.PositionMs, row.DurationMs, row.Locator, played, row.UpdatedAt.UTC().Format(tsLayout))
+	return err
+}
+
 // unwatchOwn: a member's own «unwatched» (as of ts) takes its mark of the
 // item away, and the series pointer to it. A mark newer than ts stays.
 func unwatchOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string) error {
@@ -153,27 +194,27 @@ func unwatchOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string
 }
 
 // unwatchFanned: the Family's «unwatched» takes back the rows of the item
-// it wrote into its members' progress (via_family = family). A row whose
-// member has an own mark goes back to the mark, as the member's own (time:
-// now), and the mark is spent; a row with none is deleted. No tombstone is
-// left with a member: its own next report is not refused.
-func unwatchFanned(ctx context.Context, tx *sql.Tx, familyID, itemID int64, now string) error {
-	users, err := ids(ctx, tx, `SELECT user_id FROM progress WHERE item_id=? AND via_family=? ORDER BY user_id`, itemID, familyID)
+// it wrote into its members' progress (via_family = family): they are
+// deleted. The members' own marks are left as they are (going back to one,
+// RestoreOwn, brings the member's own place or «watched» back), and no
+// tombstone is left with a member: its own next report is not refused.
+func unwatchFanned(ctx context.Context, tx *sql.Tx, familyID, itemID int64) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE item_id=? AND via_family=?`, itemID, familyID)
+	return err
+}
+
+// rowFromMark writes the user's row of the item back from its own mark, as
+// its own, as of now, where the row is gone (a Family's «unwatched» took
+// it); false when there was a row or no mark.
+func rowFromMark(ctx context.Context, tx *sql.Tx, userID, itemID int64, now string) (bool, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,locator,via_family)
+	  SELECT user_id, item_id, position_ms, duration_ms, played, ?3, locator, 0 FROM progress_own WHERE user_id=?1 AND item_id=?2
+	  ON CONFLICT(user_id,item_id) DO NOTHING`, userID, itemID, now)
 	if err != nil {
-		return err
+		return false, err
 	}
-	for _, u := range users {
-		restored, err := restoreFromMark(ctx, tx, u, itemID, now)
-		if err != nil {
-			return err
-		}
-		if !restored {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=?`, u, itemID); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // restoreFromMark overwrites the user's row of the item with its own mark
@@ -192,7 +233,7 @@ func restoreFromMark(ctx context.Context, tx *sql.Tx, userID, itemID int64, now 
 	return true, err
 }
 
-func ids(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]int64, error) {
+func queryIDs(ctx context.Context, tx *sql.Tx, q string, args ...any) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -217,16 +258,17 @@ const seriesItemsSQL = `SELECT e.id FROM items e JOIN items se ON se.id=e.parent
 // seriesOfItem is the series (or comic) whose own place itemID is part of:
 // the series of an episode, a season or a series, the comic of a volume or
 // a comic; 0 for anything else (a movie, a book: the item is its own place).
-// ErrNotFound for no such item.
-func seriesOfItem(ctx context.Context, q querier, itemID int64) (int64, error) {
+// With it, the item's kind. ErrNotFound for no such item.
+func seriesOfItem(ctx context.Context, q querier, itemID int64) (int64, string, error) {
 	var series int64
+	var kind string
 	err := q.QueryRowContext(ctx, `SELECT COALESCE(CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'season' THEN i.parent_id
-	  WHEN 'comic_volume' THEN i.parent_id WHEN 'series' THEN i.id WHEN 'comic' THEN i.id END, 0)
-	  FROM items i LEFT JOIN items se ON se.id=i.parent_id WHERE i.id=?`, itemID).Scan(&series)
+	  WHEN 'comic_volume' THEN i.parent_id WHEN 'series' THEN i.id WHEN 'comic' THEN i.id END, 0), i.kind
+	  FROM items i LEFT JOIN items se ON se.id=i.parent_id WHERE i.id=?`, itemID).Scan(&series, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrNotFound
+		return 0, "", ErrNotFound
 	}
-	return series, err
+	return series, kind, err
 }
 
 func readMark(ctx context.Context, q querier, userID, itemID int64) (OwnMark, bool, error) {
@@ -270,17 +312,14 @@ func rowOf(ctx context.Context, q querier, userID, itemID int64) (OwnMark, int64
 // series, a season or a comic the mark of its own last episode (volume) of
 // the series. ok is false when there is nothing to go back to: no mark, or
 // the row is the member's own (not written by a Family) or the same as the
-// mark; for a series, no row of it that a Family wrote after the mark.
+// mark; for a series, neither a row of it that a Family wrote after the
+// mark nor a mark of it whose row a Family's «unwatched» took away.
 func (s *Store) OwnFor(ctx context.Context, userID, itemID int64) (OwnMark, bool, error) {
-	series, err := seriesOfItem(ctx, s.db, itemID)
+	series, kind, err := seriesOfItem(ctx, s.db, itemID)
 	if errors.Is(err, ErrNotFound) {
 		return OwnMark{}, false, nil
 	}
 	if err != nil {
-		return OwnMark{}, false, err
-	}
-	var kind string
-	if err := s.db.QueryRowContext(ctx, `SELECT kind FROM items WHERE id=?`, itemID).Scan(&kind); err != nil {
 		return OwnMark{}, false, err
 	}
 	if series == 0 || kind == "episode" || kind == "comic_volume" {
@@ -289,10 +328,13 @@ func (s *Store) OwnFor(ctx context.Context, userID, itemID int64) (OwnMark, bool
 			return OwnMark{}, false, err
 		}
 		row, via, had, err := rowOf(ctx, s.db, userID, itemID)
-		if err != nil || !had || via == 0 {
+		if err != nil {
 			return OwnMark{}, false, err
 		}
-		if row.PositionMs == m.PositionMs && row.DurationMs == m.DurationMs && row.Locator == m.Locator && row.Played == m.Played {
+		if !had { // a Family's «unwatched» took the row
+			return m, true, nil
+		}
+		if via == 0 || row.PositionMs == m.PositionMs && row.DurationMs == m.DurationMs && row.Locator == m.Locator && row.Played == m.Played {
 			return OwnMark{}, false, nil
 		}
 		return m, true, nil
@@ -318,12 +360,15 @@ func (s *Store) OwnFor(ctx context.Context, userID, itemID int64) (OwnMark, bool
 		}
 		m = row
 	}
-	var later bool
+	var offer bool
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM progress WHERE user_id=?2 AND via_family<>0 AND updated_at>?3
-	  AND item_id IN (`+seriesItemsSQL+`))`, series, userID, m.UpdatedAt.UTC().Format(tsLayout)).Scan(&later); err != nil {
+	    AND item_id IN (`+seriesItemsSQL+`))
+	  OR EXISTS(SELECT 1 FROM progress_own o WHERE o.user_id=?2 AND o.item_id IN (`+seriesItemsSQL+`)
+	    AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=?2 AND p.item_id=o.item_id))`,
+		series, userID, m.UpdatedAt.UTC().Format(tsLayout)).Scan(&offer); err != nil {
 		return OwnMark{}, false, err
 	}
-	if !later {
+	if !offer {
 		return OwnMark{}, false, nil
 	}
 	return m, true, nil
@@ -333,12 +378,13 @@ func (s *Store) OwnFor(ctx context.Context, userID, itemID int64) (OwnMark, bool
 // book) or, for an episode, a season or a series, the whole series (comic).
 // Each of its rows there that a Family wrote goes back to its own mark (as
 // its own, as of now) or, with no mark, is deleted (without a tombstone);
-// the marks and the series pointer are spent. Returns the row of the place
+// a mark whose row a Family's «unwatched» took away writes the row back.
+// The marks and the series pointer are spent. Returns the row of the place
 // (the movie, the series' own last episode). OnWatchedChange is called for
 // every item whose «watched» changed: the member's own change, which
 // outside lists have to learn. ErrNotFound when there is no mark.
 func (s *Store) RestoreOwn(ctx context.Context, userID, itemID int64) (Entry, error) {
-	series, err := seriesOfItem(ctx, s.db, itemID)
+	series, _, err := seriesOfItem(ctx, s.db, itemID)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -349,30 +395,14 @@ func (s *Store) RestoreOwn(ctx context.Context, userID, itemID int64) (Entry, er
 	}
 	defer tx.Rollback()
 	place := itemID
-	var changed []int64
+	var items []int64 // the items to go back in
 	if series == 0 {
-		m, ok, err := readMark(ctx, tx, userID, itemID)
-		if err != nil {
+		if _, ok, err := readMark(ctx, tx, userID, itemID); err != nil {
 			return Entry{}, err
-		}
-		if !ok {
+		} else if !ok {
 			return Entry{}, ErrNotFound
 		}
-		row, via, had, err := rowOf(ctx, tx, userID, itemID)
-		if err != nil {
-			return Entry{}, err
-		}
-		if had && via != 0 {
-			if _, err := restoreFromMark(ctx, tx, userID, itemID, now); err != nil {
-				return Entry{}, err
-			}
-			if row.Played != m.Played {
-				changed = append(changed, itemID)
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM progress_own WHERE user_id=? AND item_id=?`, userID, itemID); err != nil {
-			return Entry{}, err
-		}
+		items = []int64{itemID}
 	} else {
 		err := tx.QueryRowContext(ctx, `SELECT item_id FROM progress_own_last WHERE user_id=? AND series_id=?`, userID, series).Scan(&place)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -381,48 +411,50 @@ func (s *Store) RestoreOwn(ctx context.Context, userID, itemID int64) (Entry, er
 		if err != nil {
 			return Entry{}, err
 		}
-		type fanned struct {
-			item          int64
-			fin           bool
-			marked, mPlay bool
-		}
-		rows, err := tx.QueryContext(ctx, `SELECT p.item_id, p.finished, o.item_id IS NOT NULL, COALESCE(o.played, 0)
-		  FROM progress p LEFT JOIN progress_own o ON o.user_id=p.user_id AND o.item_id=p.item_id
-		  WHERE p.user_id=?2 AND p.via_family<>0 AND p.item_id IN (`+seriesItemsSQL+`) ORDER BY p.item_id`, series, userID)
+		// the rows a Family wrote, and the marks with no row
+		items, err = queryIDs(ctx, tx, `SELECT item_id FROM progress WHERE user_id=?2 AND via_family<>0 AND item_id IN (`+seriesItemsSQL+`)
+		  UNION SELECT item_id FROM progress_own WHERE user_id=?2 AND item_id IN (`+seriesItemsSQL+`)`, series, userID)
 		if err != nil {
 			return Entry{}, err
 		}
-		var list []fanned
-		for rows.Next() {
-			var f fanned
-			if err := rows.Scan(&f.item, &f.fin, &f.marked, &f.mPlay); err != nil {
-				rows.Close()
+	}
+	var changed []int64
+	for _, it := range items {
+		m, marked, err := readMark(ctx, tx, userID, it)
+		if err != nil {
+			return Entry{}, err
+		}
+		row, via, had, err := rowOf(ctx, tx, userID, it)
+		if err != nil {
+			return Entry{}, err
+		}
+		switch {
+		case had && via == 0: // its own already
+			continue
+		case had && marked:
+			if _, err := restoreFromMark(ctx, tx, userID, it, now); err != nil {
 				return Entry{}, err
 			}
-			list = append(list, f)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return Entry{}, err
-		}
-		for _, f := range list {
-			if f.marked {
-				if _, err := restoreFromMark(ctx, tx, userID, f.item, now); err != nil {
-					return Entry{}, err
-				}
-			} else if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=?`, userID, f.item); err != nil {
+		case had:
+			if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=?`, userID, it); err != nil {
 				return Entry{}, err
 			}
-			if f.fin != (f.marked && f.mPlay) {
-				changed = append(changed, f.item)
+		case marked:
+			if _, err := rowFromMark(ctx, tx, userID, it, now); err != nil {
+				return Entry{}, err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM progress_own WHERE user_id=?2 AND item_id IN (`+seriesItemsSQL+`)`, series, userID); err != nil {
-			return Entry{}, err
+		if (had && row.Played) != (marked && m.Played) {
+			changed = append(changed, it)
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM progress_own_last WHERE user_id=? AND series_id=?`, userID, series); err != nil {
-			return Entry{}, err
-		}
+	}
+	if series == 0 {
+		_, err = tx.ExecContext(ctx, `DELETE FROM progress_own WHERE user_id=? AND item_id=?`, userID, itemID)
+	} else if _, err = tx.ExecContext(ctx, `DELETE FROM progress_own WHERE user_id=?2 AND item_id IN (`+seriesItemsSQL+`)`, series, userID); err == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM progress_own_last WHERE user_id=? AND series_id=?`, userID, series)
+	}
+	if err != nil {
+		return Entry{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return Entry{}, err

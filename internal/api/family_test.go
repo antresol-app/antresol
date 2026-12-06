@@ -388,3 +388,25 @@ func TestHomeFamilyShelf(t *testing.T) {
 		t.Fatalf("kid: %+v", s)
 	}
 }
+
+// A member's series card in the family view shows its own watching: the
+// next episode comes from its own rows, not from what the Family wrote.
+func TestFamilyViewNextEpisodeIsOwn(t *testing.T) {
+	e := newLibEnv(t)
+	series, eps := e.series("Show", "16+", 3)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(annaID), "", e.admin)
+
+	e.put("/api/progress/"+itoa(eps[0]), `{"positionMs":4000,"durationMs":4000}`, anna)
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":4000,"durationMs":4000}`, fam)
+	var m FamilyMember
+	for _, x := range e.familyOf(series, e.admin).Members {
+		if x.UserID == annaID {
+			m = x
+		}
+	}
+	if m.ItemID != eps[1] || !m.Next || m.Done != 1 {
+		t.Fatalf("Anna: %+v", m)
+	}
+}

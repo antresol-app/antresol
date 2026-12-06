@@ -2,6 +2,7 @@ package progress
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"sort"
 	"testing"
@@ -61,8 +62,12 @@ func (e *famEnv) own(user, item int64) (OwnMark, bool) {
 // markPos is the stored own mark's position (-1: none), whatever OwnFor offers.
 func (e *famEnv) markPos(user, item int64) int64 {
 	e.t.Helper()
-	var pos int64 = -1
-	_ = e.s.db.QueryRowContext(ctx, `SELECT position_ms FROM progress_own WHERE user_id=? AND item_id=?`, user, item).Scan(&pos)
+	var pos int64
+	err := e.s.db.QueryRowContext(ctx, `SELECT position_ms FROM progress_own WHERE user_id=? AND item_id=?`, user, item).Scan(&pos)
+	if errors.Is(err, sql.ErrNoRows) {
+		return -1
+	}
+	e.must(err)
 	return pos
 }
 
@@ -221,10 +226,93 @@ func TestOwnCompletionDeletesMark(t *testing.T) {
 	if p := e.markPos(e.d, m); p != -1 {
 		t.Fatalf("the mark is left: %d", p)
 	}
+	// the Family writing over her completion keeps it as her mark
 	e.must(e.s.SaveAt(ctx, e.f, m, 10_000, 100_000, e.at(30)))
-	if o, ok := e.own(e.d, m); ok {
-		t.Fatalf("offered after her own finish: %+v", o)
+	if o, ok := e.own(e.d, m); !ok || !o.Played || o.PositionMs != 95_000 || !o.UpdatedAt.Equal(e.at(20)) {
+		t.Fatalf("her completion as the mark: %+v %v", o, ok)
 	}
+}
+
+// Review I1: a late report of Anna's other device, older than her own
+// completion, writes no mark: the mark never goes back in time.
+func TestLateOwnReportAfterOwnFinish(t *testing.T) {
+	e := newFamilyEnv(t)
+	m, ep1, ep2 := e.movie("Film"), e.ep("Show", 1, 1), e.ep("Show", 1, 2)
+	series := e.seriesOf(ep1)
+	e.must(e.s.SaveAt(ctx, e.d, m, 99_000, 100_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, e.d, m, 80_000, 100_000, e.at(90)))
+	e.must(e.s.MarkWatchedAt(ctx, e.d, m, true, e.at(95)))
+	if p := e.markPos(e.d, m); p != -1 {
+		t.Fatalf("a late report wrote a mark: %d", p)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, m, 10_000, 100_000, e.at(200)))
+	if o, ok := e.own(e.d, m); !ok || !o.Played || !o.UpdatedAt.Equal(e.at(100)) {
+		t.Fatalf("offered %+v %v, want her completion at 100", o, ok)
+	}
+	// the series pointer does not go back either
+	e.must(e.s.SaveAt(ctx, e.d, ep2, 40_000, 100_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, e.d, ep1, 50_000, 100_000, e.at(90)))
+	if n := e.count(`SELECT item_id FROM progress_own_last WHERE user_id=? AND series_id=?`, e.d, series); int64(n) != ep2 {
+		t.Fatalf("pointer at %d, want %d", n, ep2)
+	}
+}
+
+// Review I2: the Family rewatches what Anna finished herself, then marks it
+// unwatched; going back to her mark makes it watched again.
+func TestFamilyRewatchKeepsOwnCompletion(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 99_000, 100_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 5_000, 100_000, e.at(200)))
+	if g := e.get(e.d, m); g.Finished || g.ViaFamily != e.f || g.PositionMs != 5_000 {
+		t.Fatalf("the row takes the Family's position: %+v", g)
+	}
+	// a late report of her second device changes nothing
+	e.must(e.s.SaveAt(ctx, e.d, m, 30_000, 100_000, e.at(50)))
+	if o, ok := e.own(e.d, m); !ok || !o.Played || o.PositionMs != 99_000 || !o.UpdatedAt.Equal(e.at(100)) {
+		t.Fatalf("mark %+v %v", o, ok)
+	}
+	e.must(e.s.MarkWatched(ctx, e.f, m, false))
+	e.none(e.d, m)
+	if o, ok := e.own(e.d, m); !ok || !o.Played || !o.UpdatedAt.Equal(e.at(100)) {
+		t.Fatalf("after the Family's unwatched: %+v %v", o, ok)
+	}
+	var watched [][2]int64
+	e.s.OnWatchedChange = func(_ context.Context, u, i int64) { watched = append(watched, [2]int64{u, i}) }
+	got, err := e.s.RestoreOwn(ctx, e.d, m)
+	e.must(err)
+	if !got.Finished || got.ViaFamily != 0 || got.PositionMs != 99_000 {
+		t.Fatalf("restored %+v", got)
+	}
+	if len(watched) != 1 || watched[0] != [2]int64{e.d, m} {
+		t.Fatalf("OnWatchedChange %v", watched)
+	}
+}
+
+// Review I2 for a series: the Family rewatched an episode Anna finished;
+// going back to her place keeps that episode watched.
+func TestRestoreOwnSeriesKeepsOwnFinishedEpisode(t *testing.T) {
+	e := newFamilyEnv(t)
+	ep1, ep2, ep3 := e.ep("Show", 1, 1), e.ep("Show", 1, 2), e.ep("Show", 1, 3)
+	series := e.seriesOf(ep1)
+	e.must(e.s.SaveAt(ctx, e.d, ep1, 100_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.d, ep2, 43_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.f, ep1, 100_000, 100_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, e.f, ep2, 100_000, 100_000, e.at(110)))
+	e.must(e.s.SaveAt(ctx, e.f, ep3, 20_000, 100_000, e.at(120)))
+	e.must(e.s.MarkWatched(ctx, e.f, ep1, false))
+	if o, ok := e.own(e.d, series); !ok || o.ItemID != ep2 || o.PositionMs != 43_000 {
+		t.Fatalf("series mark %+v %v", o, ok)
+	}
+	_, err := e.s.RestoreOwn(ctx, e.d, series)
+	e.must(err)
+	if g := e.get(e.d, ep1); !g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("E1: %+v", g)
+	}
+	if g := e.get(e.d, ep2); g.Finished || g.PositionMs != 43_000 || g.ViaFamily != 0 {
+		t.Fatalf("E2: %+v", g)
+	}
+	e.none(e.d, ep3)
 }
 
 func TestFamilyFanOutCreditsNothingElse(t *testing.T) {
@@ -399,7 +487,7 @@ func TestRestoreOwnMovieUnfinishes(t *testing.T) {
 	}
 }
 
-func TestFamilyUnwatchRestoresOrDrops(t *testing.T) {
+func TestFamilyUnwatchDropsRowsKeepsMarks(t *testing.T) {
 	e := newFamilyEnv(t)
 	m, m2 := e.movie("Film"), e.movie("Other")
 	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
@@ -412,14 +500,11 @@ func TestFamilyUnwatchRestoresOrDrops(t *testing.T) {
 
 	e.must(e.s.MarkWatched(ctx, e.f, m, false))
 	e.must(e.s.MarkWatched(ctx, e.f, m2, false))
-	// with a mark: back to it, as hers
-	if g := e.get(e.d, m); g.PositionMs != 43_000 || g.Finished || g.ViaFamily != 0 || !g.UpdatedAt.After(e.at(10)) {
-		t.Fatalf("Anna: %+v", g)
+	// the Family's rows are gone; Anna's mark stays, to go back to
+	e.none(e.d, m)
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 43_000 || !o.UpdatedAt.Equal(e.at(0)) {
+		t.Fatalf("Anna's mark: %+v %v", o, ok)
 	}
-	if p := e.markPos(e.d, m); p != -1 {
-		t.Fatalf("the mark is left: %d", p)
-	}
-	// without one: gone
 	e.none(e.p, m)
 	e.none(e.f, m)
 	if g := e.get(e.d, m2); g.PositionMs != 60_000 || g.ViaFamily != 0 {

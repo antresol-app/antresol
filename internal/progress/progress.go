@@ -423,7 +423,7 @@ func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched
 			}
 		}
 		if role.family {
-			if err := unwatchFanned(ctx, tx, userID, itemID, now.UTC().Format(tsLayout)); err != nil {
+			if err := unwatchFanned(ctx, tx, userID, itemID); err != nil {
 				return err
 			}
 		}
@@ -523,6 +523,12 @@ func (s *Store) orderedEpisodes(ctx context.Context, seriesID int64) ([]episode,
 // or the series has no episodes.
 func (s *Store) NextEpisode(ctx context.Context, userID, seriesID int64) (int64, bool, error) {
 	return s.nextEpisode(ctx, userID, seriesID, false)
+}
+
+// OwnNextEpisode is NextEpisode from the profile's own rows only, leaving
+// out what a Family wrote (the family view of a member).
+func (s *Store) OwnNextEpisode(ctx context.Context, userID, seriesID int64) (int64, bool, error) {
+	return s.nextEpisode(ctx, userID, seriesID, true)
 }
 
 // ownOnlyCond leaves out the rows a Family wrote (ownOnly), for a query
