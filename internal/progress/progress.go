@@ -423,7 +423,7 @@ func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched
 			}
 		}
 		if role.family {
-			if err := unwatchFanned(ctx, tx, userID, itemID); err != nil {
+			if err := unwatchFanned(ctx, tx, userID, itemID, ts); err != nil {
 				return err
 			}
 		}

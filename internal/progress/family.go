@@ -193,13 +193,15 @@ func unwatchOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string
 	return err
 }
 
-// unwatchFanned: the Family's «unwatched» takes back the rows of the item
-// it wrote into its members' progress (via_family = family): they are
-// deleted. The members' own marks are left as they are (going back to one,
-// RestoreOwn, brings the member's own place or «watched» back), and no
-// tombstone is left with a member: its own next report is not refused.
-func unwatchFanned(ctx context.Context, tx *sql.Tx, familyID, itemID int64) error {
-	_, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE item_id=? AND via_family=?`, itemID, familyID)
+// unwatchFanned: the Family's «unwatched» (as of ts) takes back the rows of
+// the item it wrote into its members' progress (via_family = family): they
+// are deleted, unless a row is newer than ts (an «unwatched» replayed late
+// does not take what the Family reported after it, as it does not take the
+// Family's own row). The members' own marks are left as they are (going back
+// to one, RestoreOwn, brings the member's own place or «watched» back), and
+// no tombstone is left with a member: its own next report is not refused.
+func unwatchFanned(ctx context.Context, tx *sql.Tx, familyID, itemID int64, ts string) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE item_id=? AND via_family=? AND updated_at<=?`, itemID, familyID, ts)
 	return err
 }
 

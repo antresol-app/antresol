@@ -519,6 +519,74 @@ func TestFamilyDeleteDropsStalePointers(t *testing.T) {
 	}
 }
 
+// A Family's «unwatched» takes its rows away and leaves the members' own
+// marks, to be restored (a mark with no row). With the Family deleted there
+// is nothing left to restore them from: they and the series pointers to them
+// go, unless the member is in another Family too (it may be that one's doing).
+// Marks of rows that exist and pointers of series no Family touched stay.
+func TestFamilyDeleteClearsMarksWithNothingToRestore(t *testing.T) {
+	ctx := context.Background()
+	e := newFamEnv(t)
+	g := e.family("Дача")
+	for _, m := range []int64{e.d1.ID, e.p.ID} {
+		if err := e.setMember(e.f.ID, m, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.setMember(g.ID, e.p.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	at := func(s string) string { return "2026-12-0" + s + "T10:00:00.000000000Z" }
+	mark := func(user, item int64) {
+		e.exec(`INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, locator, played, updated_at) VALUES(?,?,?,?,?,?,?)`,
+			user, item, 43_000, 6_000_000, "mine", 0, at("2"))
+	}
+	pointer := func(user, series, item int64) {
+		e.exec(`INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?,?,?,?)`, user, series, item, at("2"))
+	}
+	show := func() (series, first, second int64) {
+		series = e.item("series", 0, 0, 0)
+		season := e.item("season", series, 1, 0)
+		return series, e.item("episode", season, 1, 1), e.item("episode", season, 1, 2)
+	}
+	movie := e.item("movie", 0, 0, 0)
+	series, first, _ := show()
+	// the Family's «unwatched» took Anna's rows of the movie and of the episode: her marks and the pointer are all that is left
+	mark(e.d1.ID, movie)
+	mark(e.d1.ID, first)
+	pointer(e.d1.ID, series, first)
+	// Boris is in another Family too: the same, but not necessarily the deleted one's doing
+	mark(e.p.ID, movie)
+	mark(e.p.ID, first)
+	pointer(e.p.ID, series, first)
+	// what has a row stays: Anna's mark of a movie she has her own row of, a series nobody touched
+	owned := e.item("movie", 0, 0, 0)
+	e.row(e.d1.ID, owned, 43_000, 6_000_000, 0, at("2"), 0)
+	mark(e.d1.ID, owned)
+	quiet, quietFirst, _ := show()
+	e.row(e.d1.ID, quietFirst, 43_000, 6_000_000, 0, at("2"), 0)
+	pointer(e.d1.ID, quiet, quietFirst)
+
+	if err := e.s.Delete(ctx, e.f.ID); err != nil {
+		t.Fatal(err)
+	}
+	marks := func(user, item int64) int {
+		return e.count(`SELECT COUNT(*) FROM progress_own WHERE user_id=? AND item_id=?`, user, item)
+	}
+	pointers := func(user, series int64) int {
+		return e.count(`SELECT COUNT(*) FROM progress_own_last WHERE user_id=? AND series_id=?`, user, series)
+	}
+	if marks(e.d1.ID, movie)+marks(e.d1.ID, first)+pointers(e.d1.ID, series) != 0 {
+		t.Fatalf("Anna keeps what has nothing to restore: %d %d %d", marks(e.d1.ID, movie), marks(e.d1.ID, first), pointers(e.d1.ID, series))
+	}
+	if marks(e.p.ID, movie) != 1 || marks(e.p.ID, first) != 1 || pointers(e.p.ID, series) != 1 {
+		t.Fatal("Boris is in another Family: his marks and pointer stay")
+	}
+	if marks(e.d1.ID, owned) != 1 || pointers(e.d1.ID, quiet) != 1 {
+		t.Fatal("a mark of an existing row, or a pointer of a series the Family never touched, is gone")
+	}
+}
+
 func TestUserPatchCannotTurnFamilyIntoAdmin(t *testing.T) {
 	ctx := context.Background()
 	e := newFamEnv(t)

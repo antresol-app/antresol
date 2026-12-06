@@ -533,6 +533,30 @@ func TestFamilyUnwatchDropsRowsKeepsMarks(t *testing.T) {
 	}
 }
 
+// A Family's «unwatched» that is older than what it wrote (an offline queue
+// replayed late) takes back neither its own newer row nor the members' ones.
+func TestStaleFamilyUnwatchKeepsNewerFannedRows(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.f, m, 20_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 60_000, 100_000, e.at(40)))
+	// the «unwatched» of t = 20 arrives after the report of t = 40
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, false, e.at(20)))
+	for _, u := range []int64{e.f, e.d, e.p} {
+		if g := e.get(u, m); g.PositionMs != 60_000 {
+			t.Fatalf("user %d lost the newer row: %+v", u, g)
+		}
+	}
+	if g := e.get(e.d, m); g.ViaFamily != e.f {
+		t.Fatalf("Anna's row is no longer the Family's: %+v", g)
+	}
+	// a later «unwatched» takes them all
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, false, e.at(50)))
+	for _, u := range []int64{e.f, e.d, e.p} {
+		e.none(u, m)
+	}
+}
+
 func TestOwnMarkWatchedIsOwnWrite(t *testing.T) {
 	e := newFamilyEnv(t)
 	m, m2 := e.movie("Film"), e.movie("Other")

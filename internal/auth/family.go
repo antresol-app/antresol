@@ -163,8 +163,16 @@ func seedOwnMarks(ctx context.Context, tx *sql.Tx, userID int64) error {
 // to, is spent. Rows with no mark are the Family's only record of the place:
 // they are kept. A member's series pointers (progress_own_last) of series
 // the Family wrote into, and no other Family did, are stale and dropped.
+// A Family's «unwatched» left the marks of its members with no row, to be
+// restored; with the Family gone nothing is left to restore them from: those
+// marks, and the pointers to them, go too, but not a member's of another
+// Family as well (it may be that one's «unwatched»).
 // The memberships go with the profile (ON DELETE CASCADE).
 func releaseFamily(ctx context.Context, tx *sql.Tx, familyID int64) error {
+	// the members of the Family that are in no other
+	const onlyMembers = `SELECT m.user_id FROM family_members m WHERE m.family_id=?1
+	  AND NOT EXISTS (SELECT 1 FROM family_members o WHERE o.user_id=m.user_id AND o.family_id<>?1)`
+
 	for _, q := range []string{
 		`UPDATE progress SET position_ms=o.position_ms, duration_ms=o.duration_ms, finished=o.played, locator=o.locator, updated_at=o.updated_at
 		   FROM progress_own o WHERE progress.via_family=?1 AND o.user_id=progress.user_id AND o.item_id=progress.item_id`,
@@ -180,6 +188,15 @@ func releaseFamily(ctx context.Context, tx *sql.Tx, familyID int64) error {
 		   WHERE p.via_family NOT IN (0, ?1) AND p.user_id=progress_own_last.user_id
 		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END)`,
 		`UPDATE progress SET via_family=0 WHERE via_family=?1`,
+		// the members' marks with no row: the pointers of series that have
+		// one, then the marks
+		`DELETE FROM progress_own_last WHERE user_id IN (` + onlyMembers + `) AND EXISTS (SELECT 1 FROM progress_own o
+		   JOIN items i ON i.id = o.item_id LEFT JOIN items se ON se.id = i.parent_id
+		   WHERE o.user_id=progress_own_last.user_id
+		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END
+		     AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=o.user_id AND p.item_id=o.item_id))`,
+		`DELETE FROM progress_own WHERE user_id IN (` + onlyMembers + `)
+		   AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=progress_own.user_id AND p.item_id=progress_own.item_id)`,
 		// explicit, so that it never depends on the foreign_keys pragma
 		`DELETE FROM family_members WHERE family_id=?1 OR user_id=?1`,
 	} {
