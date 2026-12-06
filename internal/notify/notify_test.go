@@ -665,3 +665,51 @@ func TestManagedAccountsProgressMakesTheOwnerTheWatcher(t *testing.T) {
 		t.Fatalf("events %d, want 2 (one per episode)", n)
 	}
 }
+
+// New episodes follow a profile's own watching only: a member whose rows of
+// a series were all carried in by the Family's watching is not told of new
+// episodes; the Family itself is a watcher by its own rows.
+func TestNewEpisodesIgnoreFamilyCarriedRows(t *testing.T) {
+	f := newFixture(t)
+	fam, err := f.users.CreateUser(f.ctx, auth.NewUser{Name: "Family", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna := f.user(t, "Anna", false, false)
+	boris := f.user(t, "Boris", false, false)
+	for _, m := range []auth.User{anna, boris} {
+		if err := f.users.SetFamilyMember(f.ctx, fam.ID, m.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.subscribe(t, anna, "anna@example.com", Prefs{Episodes: true})
+	f.subscribe(t, boris, "boris@example.com", Prefs{Episodes: true})
+	first := f.episode(t, "Тед Лассо", "16+", 1, 1)
+	if err := f.prog.Save(f.ctx, fam.ID, first, 1000, 60000); err != nil {
+		t.Fatal(err)
+	}
+	// Boris watched it himself too
+	other := f.episode(t, "Тед Лассо", "16+", 1, 2)
+	if err := f.prog.Save(f.ctx, boris.ID, other, 1000, 60000); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := f.prog.Get(f.ctx, anna.ID, first); err != nil || g.ViaFamily != fam.ID {
+		t.Fatalf("Anna's carried row: %+v %v", g, err)
+	}
+	f.collect(t)
+	f.episode(t, "Тед Лассо", "16+", 1, 3)
+	f.collect(t)
+	if n := f.pending(t, anna.ID); n != 0 {
+		t.Fatalf("Anna, who only has the Family's rows, got %d", n)
+	}
+	if n := f.pending(t, boris.ID); n != 1 {
+		t.Fatalf("Boris, who watched it himself, got %d", n)
+	}
+	got, err := f.svc.seriesWatchers(f.ctx, f.seriesOf(t, first), 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(got, fam.ID) || slices.Contains(got, anna.ID) || !slices.Contains(got, boris.ID) {
+		t.Fatalf("watchers %v (Family %d, Anna %d, Boris %d)", got, fam.ID, anna.ID, boris.ID)
+	}
+}
