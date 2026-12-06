@@ -107,7 +107,7 @@ func (s *Server) nextUp(w http.ResponseWriter, r *http.Request) {
 			series = append(series, id)
 		}
 	} else {
-		entries, err := s.Progress.ContinueWatching(r.Context(), auth.HistoryID(r.Context()), 0)
+		entries, err := s.Progress.ContinueWatching(r.Context(), auth.HistoryID(r.Context()), 0, false)
 		if err != nil {
 			s.internal(w, r, "next up", err)
 			return

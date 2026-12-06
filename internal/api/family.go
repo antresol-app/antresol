@@ -181,7 +181,7 @@ func (h *lib) familyMembers(ctx context.Context, u auth.User, it library.Item) (
 			return nil, err
 		}
 	default:
-		entries, err := h.Progress.Of(ctx, userIDs(fam), []int64{it.ID})
+		entries, err := h.Progress.Of(ctx, userIDs(fam), []int64{it.ID}, true)
 		if err != nil {
 			return nil, err
 		}
@@ -246,7 +246,7 @@ func (h *lib) familyOfSet(ctx context.Context, fam []auth.User, leaves []library
 			total++
 		}
 	}
-	entries, err := h.Progress.Of(ctx, userIDs(fam), ids)
+	entries, err := h.Progress.Of(ctx, userIDs(fam), ids, true)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +384,7 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 		return out, err
 	}
 	since := time.Now().AddDate(0, 0, -familyShelfDays)
-	entries, err := h.Progress.StartedBy(ctx, userIDs(fam), []string{library.KindMovie, library.KindEpisode}, since, 10*shelfSize)
+	entries, err := h.Progress.StartedBy(ctx, userIDs(fam), []string{library.KindMovie, library.KindEpisode}, since, 10*shelfSize, true)
 	if err != nil {
 		return nil, err
 	}

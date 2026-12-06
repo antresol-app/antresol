@@ -161,13 +161,24 @@ func seedOwnMarks(ctx context.Context, tx *sql.Tx, userID int64) error {
 // (via_family 0), except that a row the member has an own mark for goes back
 // to the mark (with the mark's time), and the mark, which has been returned
 // to, is spent. Rows with no mark are the Family's only record of the place:
-// they are kept. The memberships go with the profile (ON DELETE CASCADE).
+// they are kept. A member's series pointers (progress_own_last) of series
+// the Family wrote into, and no other Family did, are stale and dropped.
+// The memberships go with the profile (ON DELETE CASCADE).
 func releaseFamily(ctx context.Context, tx *sql.Tx, familyID int64) error {
 	for _, q := range []string{
 		`UPDATE progress SET position_ms=o.position_ms, duration_ms=o.duration_ms, finished=o.played, locator=o.locator, updated_at=o.updated_at
 		   FROM progress_own o WHERE progress.via_family=?1 AND o.user_id=progress.user_id AND o.item_id=progress.item_id`,
 		`DELETE FROM progress_own WHERE EXISTS (SELECT 1 FROM progress p
 		   WHERE p.via_family=?1 AND p.user_id=progress_own.user_id AND p.item_id=progress_own.item_id)`,
+		// a member's own last episode of a series the Family wrote into
+		// pointed at the place to go back to from the Family's rows; with
+		// them released it is stale (unless another Family wrote there too)
+		`DELETE FROM progress_own_last WHERE EXISTS (SELECT 1 FROM progress p JOIN items i ON i.id = p.item_id LEFT JOIN items se ON se.id = i.parent_id
+		   WHERE p.via_family=?1 AND p.user_id=progress_own_last.user_id
+		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END)
+		 AND NOT EXISTS (SELECT 1 FROM progress p JOIN items i ON i.id = p.item_id LEFT JOIN items se ON se.id = i.parent_id
+		   WHERE p.via_family NOT IN (0, ?1) AND p.user_id=progress_own_last.user_id
+		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END)`,
 		`UPDATE progress SET via_family=0 WHERE via_family=?1`,
 		// explicit, so that it never depends on the foreign_keys pragma
 		`DELETE FROM family_members WHERE family_id=?1 OR user_id=?1`,

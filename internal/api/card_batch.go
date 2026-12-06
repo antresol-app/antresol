@@ -84,7 +84,7 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 		}
 	}
 	if len(withProgress) > 0 && h.Progress != nil {
-		es, err := h.Progress.Of(ctx, []int64{uid}, withProgress)
+		es, err := h.Progress.Of(ctx, []int64{uid}, withProgress, false)
 		if err != nil {
 			log.Printf("api: cards: progress: %v", err)
 		} else {

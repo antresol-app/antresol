@@ -14,6 +14,8 @@ CREATE TABLE family_members (
 CREATE INDEX family_members_user ON family_members(user_id);
 -- via_family: the Family profile whose watching wrote this row (0: the profile's own)
 ALTER TABLE progress ADD COLUMN via_family INTEGER NOT NULL DEFAULT 0;
+-- a Family's «unwatched» and its deletion look its rows up by it
+CREATE INDEX progress_via_family ON progress(via_family);
 -- a member's own latest place in an item, from their own watching only
 CREATE TABLE progress_own (
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

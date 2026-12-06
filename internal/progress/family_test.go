@@ -1,0 +1,614 @@
+package progress
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"testing"
+	"time"
+
+	"github.com/antresol-app/antresol/internal/auth"
+)
+
+// famEnv: the Family profile F with members D (Anna) and P (Boris), and X
+// (Clara), who is not a member.
+type famEnv struct {
+	*env
+	f, d, p, x int64
+	t0         time.Time
+}
+
+func newFamilyEnv(t *testing.T) *famEnv {
+	t.Helper()
+	e := newEnv(t)
+	u, err := e.users.CreateUser(ctx, auth.NewUser{Name: "Family", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fe := &famEnv{env: e, f: u.ID, d: e.user("Anna"), p: e.user("Boris"), x: e.user("Clara"), t0: e.clock.Add(-24 * time.Hour)}
+	for _, m := range []int64{fe.d, fe.p} {
+		e.must(e.users.SetFamilyMember(ctx, fe.f, m, true))
+	}
+	return fe
+}
+
+// at is t0 plus sec seconds.
+func (e *famEnv) at(sec int) time.Time { return e.t0.Add(time.Duration(sec) * time.Second) }
+
+func (e *famEnv) get(user, item int64) Entry {
+	e.t.Helper()
+	g, err := e.s.Get(ctx, user, item)
+	if err != nil {
+		e.t.Fatalf("get %d/%d: %v", user, item, err)
+	}
+	return g
+}
+
+func (e *famEnv) none(user, item int64) {
+	e.t.Helper()
+	if g, err := e.s.Get(ctx, user, item); !errors.Is(err, ErrNotFound) {
+		e.t.Fatalf("user %d has a row for %d: %+v %v", user, item, g, err)
+	}
+}
+
+func (e *famEnv) own(user, item int64) (OwnMark, bool) {
+	e.t.Helper()
+	m, ok, err := e.s.OwnFor(ctx, user, item)
+	e.must(err)
+	return m, ok
+}
+
+// markPos is the stored own mark's position (-1: none), whatever OwnFor offers.
+func (e *famEnv) markPos(user, item int64) int64 {
+	e.t.Helper()
+	var pos int64 = -1
+	_ = e.s.db.QueryRowContext(ctx, `SELECT position_ms FROM progress_own WHERE user_id=? AND item_id=?`, user, item).Scan(&pos)
+	return pos
+}
+
+func (e *famEnv) count(q string, args ...any) int {
+	e.t.Helper()
+	var n int
+	e.must(e.s.db.QueryRowContext(ctx, q, args...).Scan(&n))
+	return n
+}
+
+func TestFamilyWriteReachesAllMembers(t *testing.T) {
+	e := newFamilyEnv(t)
+	m, ep := e.movie("Film"), e.ep("Show", 1, 1)
+	e.must(e.s.SaveAt(ctx, e.f, m, 30_000, 100_000, e.at(0)))
+	e.must(e.s.PlayedAt(ctx, e.f, ep, 50_000, 100_000, e.at(10)))
+	for _, u := range []int64{e.d, e.p} {
+		if g := e.get(u, m); g.PositionMs != 30_000 || g.ViaFamily != e.f || g.Finished {
+			t.Fatalf("member %d movie: %+v", u, g)
+		}
+		if g := e.get(u, ep); g.PositionMs != 50_000 || g.ViaFamily != e.f {
+			t.Fatalf("member %d episode: %+v", u, g)
+		}
+	}
+	if g := e.get(e.f, m); g.ViaFamily != 0 {
+		t.Fatalf("the Family's own row: %+v", g)
+	}
+	e.none(e.x, m)
+	e.none(e.x, ep)
+}
+
+func TestFamilyNeverTouchesOwnMark(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 65_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 90_000, 100_000, e.at(20)))
+	if g := e.get(e.d, m); g.PositionMs != 90_000 || g.ViaFamily != e.f {
+		t.Fatalf("Anna's row: %+v", g)
+	}
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 43_000 || o.DurationMs != 100_000 || o.ItemID != m || o.Played || !o.UpdatedAt.Equal(e.at(0)) {
+		t.Fatalf("Anna's mark: %+v %v", o, ok)
+	}
+	if o, ok := e.own(e.p, m); ok {
+		t.Fatalf("Boris has a mark: %+v", o)
+	}
+	if e.markPos(e.p, m) != -1 {
+		t.Fatal("the Family wrote Boris a mark")
+	}
+}
+
+// Review Focus 1: Anna on her phone and the Family on the TV report the same
+// movie in turn, 10 s apart.
+func TestPingPongStable(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	var lastAnna int64 = -1
+	for i := 0; i < 12; i++ {
+		at := e.at(10 * i)
+		var who, pos int64
+		if i%2 == 0 {
+			who, pos = e.d, int64(10_000+1_000*i) // the phone
+		} else {
+			who, pos = e.f, int64(500_000+1_000*i) // the TV
+		}
+		e.must(e.s.PlayedAt(ctx, who, m, pos, 6_000_000, at))
+		if who == e.d {
+			lastAnna = pos
+		}
+		g := e.get(e.d, m)
+		if g.PositionMs != pos || !g.UpdatedAt.Equal(at) {
+			t.Fatalf("step %d: row %+v, want the last write %d", i, g, pos)
+		}
+		if who == e.d && g.ViaFamily != 0 || who == e.f && g.ViaFamily != e.f {
+			t.Fatalf("step %d: via %d", i, g.ViaFamily)
+		}
+		if p := e.markPos(e.d, m); p != lastAnna {
+			t.Fatalf("step %d: mark %d, want Anna's last %d", i, p, lastAnna)
+		}
+		o, ok := e.own(e.d, m)
+		if who == e.d && ok {
+			t.Fatalf("step %d: the mark is offered while it is the row: %+v", i, o)
+		}
+		if who == e.f && (!ok || o.PositionMs != lastAnna) {
+			t.Fatalf("step %d: offered %+v %v, want %d", i, o, ok, lastAnna)
+		}
+	}
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != lastAnna {
+		t.Fatalf("at the end: %+v %v, want Anna's last report %d", o, ok, lastAnna)
+	}
+}
+
+// Review Focus 2: an offline report of Anna's arrives late.
+func TestStaleOwnWriteKeepsMark(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 6_000_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 650_000, 6_000_000, e.at(100)))
+	// older than the row, newer than the mark
+	e.must(e.s.PlayedAt(ctx, e.d, m, 50_000, 6_000_000, e.at(50)))
+	if g := e.get(e.d, m); g.PositionMs != 650_000 || g.ViaFamily != e.f {
+		t.Fatalf("the row went back: %+v", g)
+	}
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 50_000 || !o.UpdatedAt.Equal(e.at(50)) {
+		t.Fatalf("mark: %+v %v", o, ok)
+	}
+	// older than the mark: nothing
+	e.must(e.s.SaveAt(ctx, e.d, m, 47_000, 6_000_000, e.at(20)))
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 50_000 || !o.UpdatedAt.Equal(e.at(50)) {
+		t.Fatalf("an older report moved the mark: %+v %v", o, ok)
+	}
+	if g := e.get(e.d, m); g.PositionMs != 650_000 || g.ViaFamily != e.f {
+		t.Fatalf("row: %+v", g)
+	}
+	// a stale finished report of Anna's does not take her mark away either
+	e.must(e.s.SaveAt(ctx, e.d, m, 5_900_000, 6_000_000, e.at(60)))
+	if o, ok := e.own(e.d, m); !ok || !o.Played || !o.UpdatedAt.Equal(e.at(60)) {
+		t.Fatalf("a stale finish: %+v %v", o, ok)
+	}
+	// no played time for a stale report
+	if n := e.count(`SELECT COUNT(*) FROM watch_time WHERE user_id=?`, e.d); n != 0 {
+		t.Fatalf("%d watch_time rows", n)
+	}
+}
+
+func TestOwnWriteWinningRowHidesMark(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 6_000_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 650_000, 6_000_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.d, m, 70_000, 6_000_000, e.at(20)))
+	if g := e.get(e.d, m); g.PositionMs != 70_000 || g.ViaFamily != 0 {
+		t.Fatalf("row: %+v", g)
+	}
+	if o, ok := e.own(e.d, m); ok {
+		t.Fatalf("offered: %+v", o)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, m, 700_000, 6_000_000, e.at(30)))
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 70_000 {
+		t.Fatalf("after the Family again: %+v %v", o, ok)
+	}
+	// Boris was never written by himself: the Family's rows only
+	if g := e.get(e.p, m); g.PositionMs != 700_000 || g.ViaFamily != e.f {
+		t.Fatalf("Boris: %+v", g)
+	}
+}
+
+func TestOwnCompletionDeletesMark(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 65_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.d, m, 95_000, 100_000, e.at(20)))
+	if g := e.get(e.d, m); !g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("row: %+v", g)
+	}
+	if p := e.markPos(e.d, m); p != -1 {
+		t.Fatalf("the mark is left: %d", p)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, m, 10_000, 100_000, e.at(30)))
+	if o, ok := e.own(e.d, m); ok {
+		t.Fatalf("offered after her own finish: %+v", o)
+	}
+}
+
+func TestFamilyFanOutCreditsNothingElse(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	var watched, touched [][2]int64
+	played := 0
+	e.s.OnWatchedChange = func(_ context.Context, u, i int64) { watched = append(watched, [2]int64{u, i}) }
+	e.s.OnTouched = func(_ context.Context, u, i int64) { touched = append(touched, [2]int64{u, i}) }
+	e.s.OnPlayed = func(int64) { played++ }
+	now := e.clock
+	reports := 0
+	for pos := int64(10_000); pos <= 100_000; pos += 10_000 {
+		e.must(e.s.PlayedAt(ctx, e.f, m, pos, 100_000, now.Add(time.Duration(pos)*time.Millisecond-110*time.Second)))
+		reports++
+	}
+	e.must(e.s.MarkWatched(ctx, e.f, m, true))
+	for _, u := range []int64{e.d, e.p} {
+		if g := e.get(u, m); !g.Finished || g.ViaFamily != e.f {
+			t.Fatalf("member %d: %+v", u, g)
+		}
+	}
+	if n := e.count(`SELECT COUNT(*) FROM watch_time WHERE user_id<>?`, e.f); n != 0 {
+		t.Fatalf("%d watch_time rows of members", n)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM watch_time WHERE user_id=?`, e.f); n == 0 {
+		t.Fatal("the Family's own watching was not counted")
+	}
+	for _, w := range watched {
+		if w[0] != e.f {
+			t.Fatalf("OnWatchedChange for a member: %v", watched)
+		}
+	}
+	if len(watched) != 2 { // reaching 92%, and the «watched» mark
+		t.Fatalf("OnWatchedChange: %v", watched)
+	}
+	if len(touched) != reports {
+		t.Fatalf("OnTouched: %v", touched)
+	}
+	for _, w := range touched {
+		if w[0] != e.f {
+			t.Fatalf("OnTouched for a member: %v", touched)
+		}
+	}
+	if played != reports {
+		t.Fatalf("OnPlayed %d times for %d reports", played, reports)
+	}
+}
+
+// Review Focus 3: Anna was at S1E2 0:43 by herself; the Family went on
+// through E2–E5. Anna goes back to her place in the series.
+func TestRestoreOwnSeriesRewindsFamilyEpisodes(t *testing.T) {
+	e := newFamilyEnv(t)
+	eps := make([]int64, 6)
+	for i := 1; i <= 5; i++ {
+		eps[i] = e.ep("Show", 1, i)
+	}
+	series := e.seriesOf(eps[1])
+	e.must(e.s.SaveAt(ctx, e.d, eps[1], 100_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.d, eps[2], 43_000, 100_000, e.at(10)))
+	for i := 2; i <= 5; i++ {
+		e.must(e.s.SaveAt(ctx, e.f, eps[i], 100_000, 100_000, e.at(100+10*i)))
+	}
+	if o, ok := e.own(e.d, series); !ok || o.ItemID != eps[2] || o.PositionMs != 43_000 {
+		t.Fatalf("series mark: %+v %v", o, ok)
+	}
+	if o, ok := e.own(e.d, eps[2]); !ok || o.PositionMs != 43_000 {
+		t.Fatalf("episode mark: %+v %v", o, ok)
+	}
+	season := e.count(`SELECT parent_id FROM items WHERE id=?`, eps[2])
+	if o, ok := e.own(e.d, int64(season)); !ok || o.ItemID != eps[2] {
+		t.Fatalf("season mark: %+v %v", o, ok)
+	}
+	if o, ok := e.own(e.p, series); ok {
+		t.Fatalf("Boris has a series mark: %+v", o)
+	}
+	before := map[int64]Entry{}
+	for i := 2; i <= 5; i++ {
+		before[eps[i]] = e.get(e.p, eps[i])
+	}
+	var watched []int64
+	e.s.OnWatchedChange = func(_ context.Context, u, i int64) {
+		if u != e.d {
+			t.Errorf("OnWatchedChange for %d", u)
+		}
+		watched = append(watched, i)
+	}
+
+	got, err := e.s.RestoreOwn(ctx, e.d, series)
+	e.must(err)
+	if got.ItemID != eps[2] || got.PositionMs != 43_000 || got.Finished || got.ViaFamily != 0 || got.SeriesID != series {
+		t.Fatalf("returned %+v", got)
+	}
+	if g := e.get(e.d, eps[2]); g.PositionMs != 43_000 || g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("E2: %+v", g)
+	}
+	for i := 3; i <= 5; i++ {
+		e.none(e.d, eps[i])
+		if _, had, _ := e.s.ClearedAt(ctx, e.d, eps[i]); had {
+			t.Fatalf("E%d has a tombstone", i)
+		}
+	}
+	if g := e.get(e.d, eps[1]); !g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("E1, her own: %+v", g)
+	}
+	sort.Slice(watched, func(i, j int) bool { return watched[i] < watched[j] })
+	want := []int64{eps[2], eps[3], eps[4], eps[5]} // E2 was watched (by the Family) too
+	if len(watched) != len(want) {
+		t.Fatalf("OnWatchedChange %v, want %v", watched, want)
+	}
+	for i := range want {
+		if watched[i] != want[i] {
+			t.Fatalf("OnWatchedChange %v, want %v", watched, want)
+		}
+	}
+	for i := 2; i <= 5; i++ {
+		if g := e.get(e.p, eps[i]); g != before[eps[i]] {
+			t.Fatalf("Boris E%d changed: %+v -> %+v", i, before[eps[i]], g)
+		}
+	}
+	if next, ok, _ := e.s.NextEpisode(ctx, e.d, series); !ok || next != eps[2] {
+		t.Fatalf("next episode %d %v", next, ok)
+	}
+	if o, ok := e.own(e.d, series); ok {
+		t.Fatalf("still offered: %+v", o)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM progress_own_last WHERE user_id=?`, e.d) + e.count(`SELECT COUNT(*) FROM progress_own WHERE user_id=?`, e.d); n != 0 {
+		t.Fatalf("%d marks left", n)
+	}
+	// a Family report older than the restore does not bring the row back
+	e.must(e.s.SaveAt(ctx, e.f, eps[2], 99_000, 100_000, e.at(200)))
+	if g := e.get(e.d, eps[2]); g.PositionMs != 43_000 {
+		t.Fatalf("a stale Family report won: %+v", g)
+	}
+	if _, err := e.s.RestoreOwn(ctx, e.d, series); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("again: %v", err)
+	}
+}
+
+func TestRestoreOwnMovieUnfinishes(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 95_000, 100_000, e.at(10)))
+	if g := e.get(e.d, m); !g.Finished {
+		t.Fatalf("%+v", g)
+	}
+	var watched [][2]int64
+	e.s.OnWatchedChange = func(_ context.Context, u, i int64) { watched = append(watched, [2]int64{u, i}) }
+	got, err := e.s.RestoreOwn(ctx, e.d, m)
+	e.must(err)
+	if got.PositionMs != 43_000 || got.Finished || got.ViaFamily != 0 || got.ItemID != m {
+		t.Fatalf("returned %+v", got)
+	}
+	if g := e.get(e.d, m); g.PositionMs != 43_000 || g.Finished || g.ViaFamily != 0 || !g.UpdatedAt.After(e.at(10)) {
+		t.Fatalf("row %+v", g)
+	}
+	if len(watched) != 1 || watched[0] != [2]int64{e.d, m} {
+		t.Fatalf("OnWatchedChange %v", watched)
+	}
+	if o, ok := e.own(e.d, m); ok {
+		t.Fatalf("offered: %+v", o)
+	}
+	if g := e.get(e.p, m); !g.Finished || g.ViaFamily != e.f {
+		t.Fatalf("Boris: %+v", g)
+	}
+	if _, err := e.s.RestoreOwn(ctx, e.d, m); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("again: %v", err)
+	}
+	if _, err := e.s.RestoreOwn(ctx, e.p, m); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Boris has no mark: %v", err)
+	}
+}
+
+func TestFamilyUnwatchRestoresOrDrops(t *testing.T) {
+	e := newFamilyEnv(t)
+	m, m2 := e.movie("Film"), e.movie("Other")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 95_000, 100_000, e.at(10)))
+	// m2: Anna watched on after the Family: her own row
+	e.must(e.s.SaveAt(ctx, e.f, m2, 30_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.d, m2, 60_000, 100_000, e.at(20)))
+	var watched [][2]int64
+	e.s.OnWatchedChange = func(_ context.Context, u, i int64) { watched = append(watched, [2]int64{u, i}) }
+
+	e.must(e.s.MarkWatched(ctx, e.f, m, false))
+	e.must(e.s.MarkWatched(ctx, e.f, m2, false))
+	// with a mark: back to it, as hers
+	if g := e.get(e.d, m); g.PositionMs != 43_000 || g.Finished || g.ViaFamily != 0 || !g.UpdatedAt.After(e.at(10)) {
+		t.Fatalf("Anna: %+v", g)
+	}
+	if p := e.markPos(e.d, m); p != -1 {
+		t.Fatalf("the mark is left: %d", p)
+	}
+	// without one: gone
+	e.none(e.p, m)
+	e.none(e.f, m)
+	if g := e.get(e.d, m2); g.PositionMs != 60_000 || g.ViaFamily != 0 {
+		t.Fatalf("Anna's own m2: %+v", g)
+	}
+	e.none(e.p, m2)
+	for _, u := range []int64{e.d, e.p} {
+		for _, it := range []int64{m, m2} {
+			if _, had, _ := e.s.ClearedAt(ctx, u, it); had {
+				t.Fatalf("member %d has a tombstone for %d", u, it)
+			}
+		}
+	}
+	if _, had, _ := e.s.ClearedAt(ctx, e.f, m); !had {
+		t.Fatal("the Family's own tombstone is missing")
+	}
+	for _, w := range watched {
+		if w[0] != e.f {
+			t.Fatalf("OnWatchedChange for a member: %v", watched)
+		}
+	}
+	// Boris's next own report is not stopped by a tombstone
+	e.must(e.s.SaveAt(ctx, e.p, m, 5_000, 100_000, e.at(5)))
+	if g := e.get(e.p, m); g.PositionMs != 5_000 {
+		t.Fatalf("Boris: %+v", g)
+	}
+}
+
+func TestOwnMarkWatchedIsOwnWrite(t *testing.T) {
+	e := newFamilyEnv(t)
+	m, m2 := e.movie("Film"), e.movie("Other")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 65_000, 100_000, e.at(10)))
+	e.must(e.s.MarkWatched(ctx, e.d, m, true))
+	if g := e.get(e.d, m); !g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("row %+v", g)
+	}
+	if p := e.markPos(e.d, m); p != -1 {
+		t.Fatalf("the mark is left: %d", p)
+	}
+
+	e.must(e.s.SaveAt(ctx, e.d, m2, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m2, 65_000, 100_000, e.at(10)))
+	e.must(e.s.MarkWatched(ctx, e.d, m2, false))
+	if p := e.markPos(e.d, m2); p != -1 {
+		t.Fatalf("unwatched, the mark is left: %d", p)
+	}
+	if o, ok := e.own(e.d, m2); ok {
+		t.Fatalf("offered: %+v", o)
+	}
+	e.none(e.d, m2)
+	// an offline report from before the «unwatched» brings no mark back
+	e.must(e.s.SaveAt(ctx, e.d, m2, 50_000, 100_000, e.at(20)))
+	if p := e.markPos(e.d, m2); p != -1 {
+		t.Fatalf("a stale report wrote a mark: %d", p)
+	}
+}
+
+func TestAdoptIsOwnWrite(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 65_000, 100_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, e.x, m, 20_000, 100_000, e.at(5)))
+	if ok, err := e.s.Adopt(ctx, e.x, e.d, m); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if g := e.get(e.d, m); g.PositionMs != 20_000 || g.ViaFamily != 0 {
+		t.Fatalf("Anna: %+v", g)
+	}
+	if p := e.markPos(e.d, m); p != 20_000 {
+		t.Fatalf("mark %d", p)
+	}
+	if o, ok := e.own(e.d, m); ok {
+		t.Fatalf("offered: %+v", o)
+	}
+	if g := e.get(e.p, m); g.PositionMs != 65_000 {
+		t.Fatalf("Boris: %+v", g)
+	}
+
+	e.must(e.s.SaveAt(ctx, e.x, m, 25_000, 100_000, e.at(30)))
+	if ok, err := e.s.Adopt(ctx, e.x, e.f, m); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	for _, u := range []int64{e.f, e.d, e.p} {
+		if g := e.get(u, m); g.PositionMs != 25_000 {
+			t.Fatalf("user %d: %+v", u, g)
+		}
+	}
+	if g := e.get(e.d, m); g.ViaFamily != e.f {
+		t.Fatalf("Anna: %+v", g)
+	}
+	if o, ok := e.own(e.d, m); !ok || o.PositionMs != 20_000 {
+		t.Fatalf("Anna's mark: %+v %v", o, ok)
+	}
+	if e.markPos(e.p, m) != -1 {
+		t.Fatal("Boris got a mark")
+	}
+}
+
+func TestLocatorFanOut(t *testing.T) {
+	e := newFamilyEnv(t)
+	b := e.book("Book")
+	e.must(e.s.SaveLocator(ctx, e.d, b, "epubcfi(/6/2)", 0.10, e.at(0)))
+	e.must(e.s.SaveLocator(ctx, e.f, b, "epubcfi(/6/4!/4/2)", 0.34, e.at(10)))
+	for _, u := range []int64{e.d, e.p} {
+		if g := e.get(u, b); g.Locator != "epubcfi(/6/4!/4/2)" || g.PositionMs != 340_000 || g.DurationMs != FractionScale || g.ViaFamily != e.f {
+			t.Fatalf("member %d: %+v", u, g)
+		}
+	}
+	if o, ok := e.own(e.d, b); !ok || o.Locator != "epubcfi(/6/2)" || o.PositionMs != 100_000 {
+		t.Fatalf("Anna's mark: %+v %v", o, ok)
+	}
+	got, err := e.s.RestoreOwn(ctx, e.d, b)
+	e.must(err)
+	if got.Locator != "epubcfi(/6/2)" || got.PositionMs != 100_000 || got.ViaFamily != 0 {
+		t.Fatalf("restored %+v", got)
+	}
+}
+
+func TestReadsSkipFanned(t *testing.T) {
+	e := newFamilyEnv(t)
+	m, m2 := e.movie("Film"), e.movie("Other")
+	e.must(e.s.SaveAt(ctx, e.f, m, 30_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.d, m2, 20_000, 100_000, e.at(10)))
+	since := e.t0.Add(-time.Hour)
+	got, err := e.s.StartedBy(ctx, []int64{e.d, e.p}, []string{"movie"}, since, 0, true)
+	e.must(err)
+	if len(got) != 1 || got[0].UserID != e.d || got[0].ItemID != m2 {
+		t.Fatalf("own only: %+v", got)
+	}
+	if all, _ := e.s.StartedBy(ctx, []int64{e.d, e.p}, []string{"movie"}, since, 0, false); len(all) != 3 {
+		t.Fatalf("all: %+v", all)
+	}
+	if of, _ := e.s.Of(ctx, []int64{e.d, e.p}, []int64{m, m2}, true); len(of) != 1 || of[0].ItemID != m2 {
+		t.Fatalf("Of own only: %+v", of)
+	}
+	if of, _ := e.s.Of(ctx, []int64{e.d, e.p}, []int64{m, m2}, false); len(of) != 3 {
+		t.Fatalf("Of: %+v", of)
+	}
+	if cw, _ := e.s.ContinueWatching(ctx, e.d, 0, true); len(cw) != 1 || cw[0].ItemID != m2 {
+		t.Fatalf("ContinueWatching own only: %+v", cw)
+	}
+	if cw, _ := e.s.ContinueWatching(ctx, e.d, 0, false); len(cw) != 2 {
+		t.Fatalf("ContinueWatching: %+v", cw)
+	}
+}
+
+func TestWriteAtFansOutWithoutCredit(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	touched, played := 0, 0
+	e.s.OnTouched = func(context.Context, int64, int64) { touched++ }
+	e.s.OnPlayed = func(int64) { played++ }
+	e.must(e.s.WriteAt(ctx, e.f, m, 30_000, 100_000, e.clock))
+	if g := e.get(e.d, m); g.PositionMs != 30_000 || g.ViaFamily != e.f {
+		t.Fatalf("Anna: %+v", g)
+	}
+	e.must(e.s.WriteAt(ctx, e.d, m, 40_000, 100_000, e.clock.Add(time.Second)))
+	if g := e.get(e.d, m); g.PositionMs != 40_000 || g.ViaFamily != 0 {
+		t.Fatalf("Anna own: %+v", g)
+	}
+	if p := e.markPos(e.d, m); p != 40_000 {
+		t.Fatalf("mark %d", p)
+	}
+	if touched != 0 || played != 0 || e.count(`SELECT COUNT(*) FROM watch_time`) != 0 {
+		t.Fatalf("touched %d played %d", touched, played)
+	}
+}
+
+// A member removed from the Family keeps the rows it wrote; their own next
+// write takes the row back.
+func TestRemovedMemberKeepsFamilyRows(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.f, m, 30_000, 100_000, e.at(0)))
+	e.must(e.users.SetFamilyMember(ctx, e.f, e.p, false))
+	if g := e.get(e.p, m); g.PositionMs != 30_000 || g.ViaFamily != e.f {
+		t.Fatalf("Boris: %+v", g)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, m, 50_000, 100_000, e.at(10)))
+	if g := e.get(e.p, m); g.PositionMs != 30_000 {
+		t.Fatalf("written after leaving: %+v", g)
+	}
+	e.must(e.s.SaveAt(ctx, e.p, m, 60_000, 100_000, e.at(20)))
+	if g := e.get(e.p, m); g.PositionMs != 60_000 || g.ViaFamily != 0 {
+		t.Fatalf("Boris own: %+v", g)
+	}
+	if e.markPos(e.p, m) != -1 {
+		t.Fatal("a mark for a non-member")
+	}
+}

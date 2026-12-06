@@ -44,7 +44,7 @@ func TestServiceProfileWritesNoHistory(t *testing.T) {
 	if _, err := e.s.Get(ctx, svc.ID, film); err != ErrNotFound {
 		t.Errorf("Get: a service profile has progress: %v", err)
 	}
-	if got, err := e.s.ContinueWatching(ctx, svc.ID, 0); err != nil || len(got) != 0 {
+	if got, err := e.s.ContinueWatching(ctx, svc.ID, 0, false); err != nil || len(got) != 0 {
 		t.Errorf("ContinueWatching: %v %v", got, err)
 	}
 	if got, err := e.s.InProgress(ctx, svc.ID, nil, 0); err != nil || len(got) != 0 {

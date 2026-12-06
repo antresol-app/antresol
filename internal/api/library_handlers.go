@@ -218,7 +218,7 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries, err := h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), shelfSize)
+	entries, err := h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), shelfSize, false)
 	if err != nil {
 		internalErr(w, r, "home continue", err)
 		return

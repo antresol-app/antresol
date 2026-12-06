@@ -270,7 +270,7 @@ func TestWatchlistedLibraryTitleIsTracked(t *testing.T) {
 
 type fakeStateProg struct{ entries []progress.Entry }
 
-func (f fakeStateProg) Of(context.Context, []int64, []int64) ([]progress.Entry, error) {
+func (f fakeStateProg) Of(context.Context, []int64, []int64, bool) ([]progress.Entry, error) {
 	return f.entries, nil
 }
 

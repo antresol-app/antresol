@@ -178,7 +178,7 @@ type WatchStateFunc func(ctx context.Context, userID int64, kind string, tmdbID 
 
 // StateProgress is the part of *progress.Store LibraryWatchState uses.
 type StateProgress interface {
-	Of(ctx context.Context, userIDs, itemIDs []int64) ([]progress.Entry, error)
+	Of(ctx context.Context, userIDs, itemIDs []int64, ownOnly bool) ([]progress.Entry, error)
 }
 
 // LibraryWatchState is the WatchStateFunc of the library's progress.
@@ -192,7 +192,7 @@ func LibraryWatchState(l WatchedLibrary, p StateProgress) WatchStateFunc {
 		for id := range keys {
 			ids = append(ids, id)
 		}
-		entries, err := p.Of(ctx, []int64{userID}, ids)
+		entries, err := p.Of(ctx, []int64{userID}, ids, false)
 		if err != nil {
 			return nil, err
 		}

@@ -128,14 +128,14 @@ func TestContinueWatchingOnePerSeries(t *testing.T) {
 	e.must(e.s.Save(ctx, u, e2, 20, 100))
 	e.must(e.s.Save(ctx, u, m, 30, 100))
 	_ = e3
-	got, err := e.s.ContinueWatching(ctx, u, 10)
+	got, err := e.s.ContinueWatching(ctx, u, 10, false)
 	if err != nil || len(got) != 2 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if got[0].ItemID != m || got[1].ItemID != e2 || got[1].SeriesID != e.seriesOf(e2) || got[1].PositionMs != 20 {
 		t.Fatalf("%+v", got)
 	}
-	if lim, _ := e.s.ContinueWatching(ctx, u, 1); len(lim) != 1 || lim[0] != got[0] {
+	if lim, _ := e.s.ContinueWatching(ctx, u, 1, false); len(lim) != 1 || lim[0] != got[0] {
 		t.Fatal("limit")
 	}
 }
@@ -151,12 +151,12 @@ func TestContinueWatchingLimitIsPrefix(t *testing.T) {
 		e.must(e.s.Save(ctx, u, e1, int64(50+i*10), 100)) // A..C finished: next episode
 		e.must(e.s.Save(ctx, u, e.movie("Film "+title), 30, 100))
 	}
-	all, err := e.s.ContinueWatching(ctx, u, 0)
+	all, err := e.s.ContinueWatching(ctx, u, 0, false)
 	if err != nil || len(all) != 10 {
 		t.Fatalf("%d %v", len(all), err)
 	}
 	for n := 1; n <= 10; n++ {
-		got, err := e.s.ContinueWatching(ctx, u, n)
+		got, err := e.s.ContinueWatching(ctx, u, n, false)
 		if err != nil || !reflect.DeepEqual(got, all[:n]) {
 			t.Fatalf("limit %d: %+v %v", n, got, err)
 		}
@@ -169,7 +169,7 @@ func TestNextEpisodeAfterFinished(t *testing.T) {
 	e1, e2 := e.ep("Show", 1, 1), e.ep("Show", 1, 2)
 	series := e.seriesOf(e1)
 	e.must(e.s.Save(ctx, u, e1, 99, 100))
-	got, _ := e.s.ContinueWatching(ctx, u, 10)
+	got, _ := e.s.ContinueWatching(ctx, u, 10, false)
 	if len(got) != 1 || got[0].ItemID != e2 || got[0].PositionMs != 0 || got[0].SeriesID != series || got[0].UpdatedAt.IsZero() {
 		t.Fatalf("%+v", got)
 	}
@@ -177,7 +177,7 @@ func TestNextEpisodeAfterFinished(t *testing.T) {
 		t.Fatal(id, ok)
 	}
 	e.must(e.s.Save(ctx, u, e2, 99, 100))
-	if got, _ := e.s.ContinueWatching(ctx, u, 10); len(got) != 0 {
+	if got, _ := e.s.ContinueWatching(ctx, u, 10, false); len(got) != 0 {
 		t.Fatalf("all watched: %+v", got)
 	}
 	if _, ok, _ := e.s.NextEpisode(ctx, u, series); ok {
@@ -218,7 +218,7 @@ func TestProgressIsolatedPerUser(t *testing.T) {
 	if _, err := e.s.Get(ctx, b, m); err != ErrNotFound {
 		t.Fatal(err)
 	}
-	if got, _ := e.s.ContinueWatching(ctx, b, 10); len(got) != 0 {
+	if got, _ := e.s.ContinueWatching(ctx, b, 10, false); len(got) != 0 {
 		t.Fatal(got)
 	}
 	e.must(e.s.AddToWatchlist(ctx, a, m))
@@ -286,13 +286,13 @@ func TestContinueWatchingHidesMissing(t *testing.T) {
 	m := e.movie("Брат")
 	e.must(e.s.Save(ctx, u, m, 60_000, 6_000_000))
 	e.must(e.repo.RemoveMissingFiles(ctx, "/m", map[string]bool{}))
-	got, err := e.s.ContinueWatching(ctx, u, 10)
+	got, err := e.s.ContinueWatching(ctx, u, 10, false)
 	e.must(err)
 	if len(got) != 0 {
 		t.Fatalf("missing item offered: %+v", got)
 	}
 	e.movie("Брат") // the file is back (same path)
-	got, err = e.s.ContinueWatching(ctx, u, 10)
+	got, err = e.s.ContinueWatching(ctx, u, 10, false)
 	e.must(err)
 	if len(got) != 1 || got[0].ItemID != m || got[0].PositionMs != 60_000 {
 		t.Fatalf("after restore: %+v", got)
@@ -347,7 +347,7 @@ func TestContinueWatchingVideoOnlyStore(t *testing.T) {
 	u, m, b := e.user("a"), e.movie("Film"), e.book("Мастер")
 	e.must(e.s.Save(ctx, u, m, 10, 100))
 	e.must(e.s.SaveLocator(ctx, u, b, "page:3", 0.1, time.Time{}))
-	got, err := e.s.ContinueWatching(ctx, u, 10)
+	got, err := e.s.ContinueWatching(ctx, u, 10, false)
 	if err != nil || len(got) != 1 || got[0].ItemID != m {
 		t.Fatalf("%+v %v", got, err)
 	}

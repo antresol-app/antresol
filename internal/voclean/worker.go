@@ -906,7 +906,7 @@ func (w *Worker) watching(ctx context.Context) (map[int64]watch, error) {
 	store := progress.New(w.DB)
 	var entries []progress.Entry
 	for _, u := range users {
-		e, err := store.ContinueWatching(ctx, u, 0)
+		e, err := store.ContinueWatching(ctx, u, 0, false)
 		if err != nil {
 			return nil, err
 		}

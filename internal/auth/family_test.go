@@ -471,6 +471,54 @@ func TestFamilyDeleteReleasesRows(t *testing.T) {
 	}
 }
 
+func TestFamilyDeleteDropsStalePointers(t *testing.T) {
+	ctx := context.Background()
+	e := newFamEnv(t)
+	g := e.family("Дача")
+	for _, f := range []int64{e.f.ID, g.ID} {
+		if err := e.setMember(f, e.d1.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := func(s string) string { return "2026-12-0" + s + "T10:00:00.000000000Z" }
+	// series: the Family wrote E2 after Anna's own E1; other: only the other
+	// Family wrote; both: both did; untouched: no Family did; comic: volumes
+	type show struct{ series, first, second, third int64 }
+	mk := func() show {
+		s := e.item("series", 0, 0, 0)
+		se := e.item("season", s, 1, 0)
+		return show{s, e.item("episode", se, 1, 1), e.item("episode", se, 1, 2), e.item("episode", se, 1, 3)}
+	}
+	series, other, both, untouched := mk(), mk(), mk(), mk()
+	comic := e.item("comic", 0, 0, 0)
+	vol1, vol2 := e.item("comic_volume", comic, 0, 0), e.item("comic_volume", comic, 0, 0)
+	pointer := func(s, item int64) {
+		e.row(e.d1.ID, item, 43_000, 100_000, 0, at("1"), 0)
+		e.exec(`INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?,?,?,?)`, e.d1.ID, s, item, at("1"))
+	}
+	for _, sh := range []show{series, other, both, untouched} {
+		pointer(sh.series, sh.first)
+	}
+	pointer(comic, vol1)
+	e.row(e.d1.ID, series.second, 90_000, 100_000, 0, at("2"), e.f.ID)
+	e.row(e.d1.ID, other.second, 90_000, 100_000, 0, at("2"), g.ID)
+	e.row(e.d1.ID, both.second, 90_000, 100_000, 0, at("2"), e.f.ID)
+	e.row(e.d1.ID, both.third, 90_000, 100_000, 0, at("3"), g.ID)
+	e.row(e.d1.ID, vol2, 90_000, 100_000, 0, at("2"), e.f.ID)
+	if err := e.s.Delete(ctx, e.f.ID); err != nil {
+		t.Fatal(err)
+	}
+	has := func(s int64) bool {
+		return e.count(`SELECT COUNT(*) FROM progress_own_last WHERE user_id=? AND series_id=?`, e.d1.ID, s) == 1
+	}
+	if has(series.series) || has(comic) {
+		t.Fatal("pointers of series the deleted Family wrote into are left")
+	}
+	if !has(other.series) || !has(both.series) || !has(untouched.series) {
+		t.Fatal("a pointer the deleted Family had nothing to do with is gone")
+	}
+}
+
 func TestUserPatchCannotTurnFamilyIntoAdmin(t *testing.T) {
 	ctx := context.Background()
 	e := newFamEnv(t)

@@ -86,6 +86,9 @@ type Entry struct {
 	// EPUB/FB2, "page:N" for PDF and comics); PositionMs/DurationMs then
 	// hold the read fraction scaled to FractionScale.
 	Locator string `json:"locator,omitempty"`
+	// ViaFamily is the Family profile whose watching wrote the row (0: the
+	// profile's own).
+	ViaFamily int64 `json:"viaFamily,omitempty"`
 }
 
 // FractionScale is duration_ms of a reading position: position_ms is the
@@ -139,7 +142,7 @@ func parseTS(v string) (time.Time, error) {
 }
 
 const selectEntry = `SELECT p.user_id, p.item_id, COALESCE(CASE WHEN i.kind='episode' THEN se.parent_id END, 0),
-  p.position_ms, p.duration_ms, p.finished, p.updated_at, p.locator
+  p.position_ms, p.duration_ms, p.finished, p.updated_at, p.locator, p.via_family
   FROM progress p JOIN items i ON i.id=p.item_id LEFT JOIN items se ON se.id=i.parent_id `
 
 type scanner interface{ Scan(...any) error }
@@ -148,7 +151,7 @@ func scanEntry(r scanner) (Entry, error) {
 	var e Entry
 	var fin int
 	var ts string
-	err := r.Scan(&e.UserID, &e.ItemID, &e.SeriesID, &e.PositionMs, &e.DurationMs, &fin, &ts, &e.Locator)
+	err := r.Scan(&e.UserID, &e.ItemID, &e.SeriesID, &e.PositionMs, &e.DurationMs, &fin, &ts, &e.Locator, &e.ViaFamily)
 	if err != nil {
 		return e, err
 	}
@@ -234,21 +237,43 @@ func (s *Store) SaveLocator(ctx context.Context, userID, itemID int64, locator s
 
 // upsertSQL is the stale-write rule: a write older than the stored row, or
 // not newer than the item's «unwatched» mark (progress_cleared), changes
-// nothing. Arguments: the row (7), then user, item and updated_at again.
-const upsertSQL = `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,locator)
-  SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM progress_cleared WHERE user_id=? AND item_id=? AND cleared_at>=?)
+// nothing. Arguments: the row (8: the last is via_family, 0 for the
+// profile's own write, the Family's id for its write carried to a member),
+// then user, item and updated_at again.
+const upsertSQL = `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,locator,via_family)
+  SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM progress_cleared WHERE user_id=? AND item_id=? AND cleared_at>=?)
   ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=excluded.position_ms, duration_ms=excluded.duration_ms,
-  finished=excluded.finished, updated_at=excluded.updated_at, locator=excluded.locator
+  finished=excluded.finished, updated_at=excluded.updated_at, locator=excluded.locator, via_family=excluded.via_family
   WHERE progress.updated_at < excluded.updated_at`
 
 // upsert writes the row with the stale-write rule; rate > 0 also credits
 // the time played since the stored report (at most rate × real time).
-func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64) (err error) {
+func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64) error {
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, locator, at, rate, true)
+}
+
+// WriteAt records a video position as of at (zero: now) with the rules of
+// SaveAt, for a position handed over from another device: it is not
+// watching, so it adds no played time and calls neither OnTouched nor
+// OnPlayed. A Family's write reaches its members like any other.
+func (s *Store) WriteAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time) error {
+	posMs, durMs = max(posMs, 0), max(durMs, 0)
+	fin := 0
+	if Watched(posMs, durMs) {
+		fin = 1
+	}
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, 0, false)
+}
+
+// write is upsert; touch: call OnTouched after it. Within a Family (the
+// writer is a Family profile or a member of one) the write and what follows
+// from it (fanWrite) are one transaction.
+func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64, touch bool) (err error) {
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
-	if s.OnTouched != nil {
+	if touch && s.OnTouched != nil {
 		defer func() {
 			if err == nil {
 				s.OnTouched(ctx, userID, itemID)
@@ -267,12 +292,21 @@ func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, 
 	ts := at.UTC().Format(tsLayout)
 	// a position that newly reaches the watched mark is announced
 	notify := s.OnWatchedChange != nil && fin == 1 && !s.finishedBefore(ctx, userID, itemID)
-	if rate <= 0 {
-		res, err := s.db.ExecContext(ctx, upsertSQL, userID, itemID, posMs, durMs, fin, ts, locator, userID, itemID, ts)
-		if err == nil && notify {
-			if n, _ := res.RowsAffected(); n > 0 {
-				s.OnWatchedChange(ctx, userID, itemID)
-			}
+	apply := func(q execer, uid, via int64) (int64, error) {
+		res, err := q.ExecContext(ctx, upsertSQL, uid, itemID, posMs, durMs, fin, ts, locator, via, uid, itemID, ts)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+	role, err := roleOf(ctx, s.db, userID)
+	if err != nil {
+		return err
+	}
+	if rate <= 0 && !role.family && !role.member {
+		n, err := apply(s.db, userID, 0)
+		if err == nil && notify && n > 0 {
+			s.OnWatchedChange(ctx, userID, itemID)
 		}
 		return err
 	}
@@ -282,28 +316,29 @@ func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, 
 	}
 	defer tx.Rollback()
 	var prev *report
-	var prevPos int64
-	var prevTS string
-	switch err := tx.QueryRowContext(ctx, `SELECT position_ms, updated_at FROM progress WHERE user_id=? AND item_id=?`, userID, itemID).
-		Scan(&prevPos, &prevTS); {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return err
-	default:
-		prevAt, err := parseTS(prevTS)
-		if err != nil {
+	if rate > 0 {
+		var prevPos int64
+		var prevTS string
+		switch err := tx.QueryRowContext(ctx, `SELECT position_ms, updated_at FROM progress WHERE user_id=? AND item_id=?`, userID, itemID).
+			Scan(&prevPos, &prevTS); {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
 			return err
+		default:
+			prevAt, err := parseTS(prevTS)
+			if err != nil {
+				return err
+			}
+			prev = &report{posMs: prevPos, at: prevAt}
 		}
-		prev = &report{posMs: prevPos, at: prevAt}
 	}
-	res, err := tx.ExecContext(ctx, upsertSQL, userID, itemID, posMs, durMs, fin, ts, locator, userID, itemID, ts)
+	n, err := fanWrite(ctx, tx, role, userID, itemID, ts, ownRow{pos: posMs, dur: durMs, locator: locator, played: fin},
+		func(uid, via int64) (int64, error) { return apply(tx, uid, via) })
 	if err != nil {
 		return err
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return err // a stale write: nothing played since
-	}
-	if ms := playedMs(prev, report{posMs: posMs, at: at}, rate); ms > 0 {
+	// a stale write: nothing played since
+	if ms := playedMs(prev, report{posMs: posMs, at: at}, rate); n > 0 && rate > 0 && ms > 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO watch_time(user_id,item_id,day,ms) VALUES(?,?,?,?)
 		  ON CONFLICT(user_id,item_id,day) DO UPDATE SET ms=watch_time.ms+excluded.ms`,
 			userID, itemID, at.UTC().Format(time.DateOnly), ms); err != nil {
@@ -313,7 +348,7 @@ func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, 
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if notify {
+	if notify && n > 0 {
 		s.OnWatchedChange(ctx, userID, itemID)
 	}
 	return nil
@@ -339,35 +374,59 @@ func (s *Store) MarkWatched(ctx context.Context, userID, itemID int64, watched b
 // write that is not newer (an offline queue replayed later, a «finished»
 // position too) no longer brings the position or the mark back. Both keep
 // the stale-write rule: a mark older than the stored state changes nothing.
+//
+// Within a Family: a member's mark is its own write (its own mark follows
+// it, see fanWrite; «unwatched» takes the mark away); a Family's «watched»
+// reaches its members, and its «unwatched» takes back the rows it wrote
+// there (unwatchFanned).
 func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched bool, at time.Time) error {
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
 	}
 	ts := at.UTC().Format(tsLayout)
-	if watched {
-		_, err := s.db.ExecContext(ctx, `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at)
-		  SELECT ?,?,0,0,1,? WHERE NOT EXISTS (SELECT 1 FROM progress_cleared WHERE user_id=? AND item_id=? AND cleared_at>?)
-		  ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=progress.duration_ms, finished=1, updated_at=excluded.updated_at
-		  WHERE progress.updated_at <= excluded.updated_at`,
-			userID, itemID, ts, userID, itemID, ts)
-		if err == nil && s.OnWatchedChange != nil {
-			s.OnWatchedChange(ctx, userID, itemID)
-		}
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=? AND updated_at<=?`, userID, itemID, ts); err != nil {
+	role, err := roleOf(ctx, tx, userID)
+	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO progress_cleared(user_id,item_id,cleared_at) VALUES(?,?,?)
-	  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_cleared.cleared_at < excluded.cleared_at`,
-		userID, itemID, ts); err != nil {
-		return err
+	if watched {
+		if _, err := fanWrite(ctx, tx, role, userID, itemID, ts, ownRow{played: 1, watched: true}, func(uid, via int64) (int64, error) {
+			res, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,via_family)
+			  SELECT ?,?,0,0,1,?,? WHERE NOT EXISTS (SELECT 1 FROM progress_cleared WHERE user_id=? AND item_id=? AND cleared_at>?)
+			  ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=progress.duration_ms, finished=1, updated_at=excluded.updated_at,
+			  via_family=excluded.via_family WHERE progress.updated_at <= excluded.updated_at`,
+				uid, itemID, ts, via, uid, itemID, ts)
+			if err != nil {
+				return 0, err
+			}
+			return res.RowsAffected()
+		}); err != nil {
+			return err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=? AND updated_at<=?`, userID, itemID, ts); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO progress_cleared(user_id,item_id,cleared_at) VALUES(?,?,?)
+		  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_cleared.cleared_at < excluded.cleared_at`,
+			userID, itemID, ts); err != nil {
+			return err
+		}
+		if role.member {
+			if err := unwatchOwn(ctx, tx, userID, itemID, ts); err != nil {
+				return err
+			}
+		}
+		if role.family {
+			if err := unwatchFanned(ctx, tx, userID, itemID, now.UTC().Format(tsLayout)); err != nil {
+				return err
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -463,13 +522,27 @@ func (s *Store) orderedEpisodes(ctx context.Context, seriesID int64) ([]episode,
 // history it is the first episode. ok is false when everything is watched
 // or the series has no episodes.
 func (s *Store) NextEpisode(ctx context.Context, userID, seriesID int64) (int64, bool, error) {
+	return s.nextEpisode(ctx, userID, seriesID, false)
+}
+
+// ownOnlyCond leaves out the rows a Family wrote (ownOnly), for a query
+// whose progress table is p.
+func ownOnlyCond(ownOnly bool) string {
+	if ownOnly {
+		return ` AND p.via_family=0`
+	}
+	return ""
+}
+
+// nextEpisode is NextEpisode; ownOnly: from the profile's own rows only.
+func (s *Store) nextEpisode(ctx context.Context, userID, seriesID int64, ownOnly bool) (int64, bool, error) {
 	eps, err := s.orderedEpisodes(ctx, seriesID)
 	if err != nil || len(eps) == 0 {
 		return 0, false, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT p.item_id, p.finished FROM progress p
 	  JOIN items e ON e.id=p.item_id JOIN items se ON se.id=e.parent_id
-	  WHERE p.user_id=? AND e.kind='episode' AND se.parent_id=? AND e.missing_since IS NULL ORDER BY p.updated_at DESC, p.rowid DESC`, userID, seriesID)
+	  WHERE p.user_id=? AND e.kind='episode' AND se.parent_id=? AND e.missing_since IS NULL`+ownOnlyCond(ownOnly)+` ORDER BY p.updated_at DESC, p.rowid DESC`, userID, seriesID)
 	if err != nil {
 		return 0, false, err
 	}
@@ -666,9 +739,10 @@ func (s *Store) entriesOf(ctx context.Context, userID int64, kinds []string, fin
 
 // ContinueWatching (video only) returns unfinished movies and, per series, one episode:
 // the last watched one if unfinished, else the next unwatched (position 0
-// unless partially watched). Newest first.
-func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, selectEntry+`WHERE p.user_id=? AND i.kind IN ('movie','episode') AND i.missing_since IS NULL ORDER BY p.updated_at DESC, p.rowid DESC`, userID)
+// unless partially watched). Newest first. ownOnly: from the profile's own
+// rows only, leaving out what a Family wrote.
+func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, ownOnly bool) ([]Entry, error) {
+	rows, err := s.db.QueryContext(ctx, selectEntry+`WHERE p.user_id=? AND i.kind IN ('movie','episode') AND i.missing_since IS NULL`+ownOnlyCond(ownOnly)+` ORDER BY p.updated_at DESC, p.rowid DESC`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -710,7 +784,7 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int) (
 			out = append(out, e)
 			continue
 		}
-		next, ok, err := s.NextEpisode(ctx, userID, e.SeriesID)
+		next, ok, err := s.nextEpisode(ctx, userID, e.SeriesID, ownOnly)
 		if err != nil {
 			return nil, err
 		}
@@ -763,18 +837,21 @@ func (s *Store) Watchlist(ctx context.Context, userID int64) ([]int64, error) {
 
 // Of returns the users' entries of the items (the family view: other
 // profiles' progress on a page), newest first. Missing items are left out.
-func (s *Store) Of(ctx context.Context, userIDs, itemIDs []int64) ([]Entry, error) {
+// ownOnly leaves out the rows a Family wrote (every read of the family view
+// passes true: a member is shown watching only what it watched itself).
+func (s *Store) Of(ctx context.Context, userIDs, itemIDs []int64, ownOnly bool) ([]Entry, error) {
 	if len(userIDs) == 0 || len(itemIDs) == 0 {
 		return nil, nil
 	}
 	args := append(db.Args(userIDs), db.Args(itemIDs)...)
 	return s.list(ctx, selectEntry+`WHERE p.user_id IN `+db.In(len(userIDs))+` AND p.item_id IN `+db.In(len(itemIDs))+`
-	  AND i.missing_since IS NULL ORDER BY p.updated_at DESC, p.rowid DESC`, args...)
+	  AND i.missing_since IS NULL`+ownOnlyCond(ownOnly)+` ORDER BY p.updated_at DESC, p.rowid DESC`, args...)
 }
 
 // StartedBy returns the users' unfinished, started entries of the kinds
 // updated since `since` (the Home shelf «Семья смотрит»), newest first.
-func (s *Store) StartedBy(ctx context.Context, userIDs []int64, kinds []string, since time.Time, limit int) ([]Entry, error) {
+// ownOnly leaves out the rows a Family wrote, as in Of.
+func (s *Store) StartedBy(ctx context.Context, userIDs []int64, kinds []string, since time.Time, limit int, ownOnly bool) ([]Entry, error) {
 	if len(userIDs) == 0 || len(kinds) == 0 {
 		return nil, nil
 	}
@@ -783,7 +860,7 @@ func (s *Store) StartedBy(ctx context.Context, userIDs []int64, kinds []string, 
 	}
 	args := append(append(db.Args(userIDs), db.Args(kinds)...), since.UTC().Format(tsLayout), limit)
 	return s.list(ctx, selectEntry+`WHERE p.user_id IN `+db.In(len(userIDs))+` AND i.kind IN `+db.In(len(kinds))+`
-	  AND p.finished=0 AND p.position_ms>0 AND p.updated_at>=? AND i.missing_since IS NULL
+	  AND p.finished=0 AND p.position_ms>0 AND p.updated_at>=? AND i.missing_since IS NULL`+ownOnlyCond(ownOnly)+`
 	  ORDER BY p.updated_at DESC, p.rowid DESC LIMIT ?`, args...)
 }
 
@@ -806,17 +883,46 @@ func (s *Store) list(ctx context.Context, q string, args ...any) ([]Entry, error
 
 // Adopt is «Продолжить с места …»: from's position in an item (a time, or
 // a reading locator with its fraction) becomes to's own, as of now. Only
-// to's row is written. It adds no played time: the jump is not watching,
-// and the next report of to's player counts from here. ok is false when
-// from has no unfinished position there (nothing is written).
+// to's row is written (and, to being a Family, its members' rows, with the
+// stale-write rule; to being a member, its own mark: see fanWrite). It adds
+// no played time: the jump is not watching, and the next report of to's
+// player counts from here. ok is false when from has no unfinished position
+// there (nothing is written).
 func (s *Store) Adopt(ctx context.Context, from, to, itemID int64) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,locator)
-	  SELECT ?, item_id, position_ms, duration_ms, 0, ?, locator FROM progress WHERE user_id=? AND item_id=? AND finished=0
-	  ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=excluded.position_ms, duration_ms=excluded.duration_ms,
-	  finished=0, updated_at=excluded.updated_at, locator=excluded.locator`, to, s.ts(), from, itemID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	defer tx.Rollback()
+	var pos, dur int64
+	var loc string
+	err = tx.QueryRowContext(ctx, `SELECT position_ms, duration_ms, locator FROM progress WHERE user_id=? AND item_id=? AND finished=0`,
+		from, itemID).Scan(&pos, &dur, &loc)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	role, err := roleOf(ctx, tx, to)
+	if err != nil {
+		return false, err
+	}
+	ts := s.ts()
+	if _, err := fanWrite(ctx, tx, role, to, itemID, ts, ownRow{pos: pos, dur: dur, locator: loc}, func(uid, via int64) (int64, error) {
+		q, args := upsertSQL, []any{uid, itemID, pos, dur, 0, ts, loc, via, uid, itemID, ts}
+		if via == 0 { // to's own: whatever it had
+			q, args = `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,locator,via_family) VALUES(?,?,?,?,0,?,?,0)
+			  ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=excluded.position_ms, duration_ms=excluded.duration_ms,
+			  finished=0, updated_at=excluded.updated_at, locator=excluded.locator, via_family=0`, []any{uid, itemID, pos, dur, ts, loc}
+		}
+		res, err := tx.ExecContext(ctx, q, args...)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
 }

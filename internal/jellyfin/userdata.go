@@ -124,7 +124,7 @@ func (c *conv) prefetchProgress(items []library.Item) error {
 		}
 	}
 	for part := range slices.Chunk(ids, batch) {
-		entries, err := c.s.Progress.Of(c.ctx, []int64{c.hid}, part)
+		entries, err := c.s.Progress.Of(c.ctx, []int64{c.hid}, part, false)
 		if err != nil {
 			return err
 		}
