@@ -704,6 +704,7 @@ type optSavings struct {
 	Saved           int64      `json:"saved"`
 	Pending         int64      `json:"pending"`
 	PendingDate     *time.Time `json:"pendingDate"`
+	PendingLastDate *time.Time `json:"pendingLastDate"`
 	Files           int        `json:"files"`
 	SavedLast30Days int64      `json:"savedLast30Days"`
 }
@@ -753,7 +754,7 @@ func TestOptimizeSavingsEmpty(t *testing.T) {
 	x := newOptimizeEnv(t)
 	x.svc.Volumes = func() []disk.Volume { return nil }
 	sv := x.savings()
-	if sv.Files != 0 || sv.Saved != 0 || sv.Pending != 0 || sv.PendingDate != nil || sv.SavedLast30Days != 0 || sv.Disks == nil || len(sv.Disks) != 0 {
+	if sv.Files != 0 || sv.Saved != 0 || sv.Pending != 0 || sv.PendingDate != nil || sv.PendingLastDate != nil || sv.SavedLast30Days != 0 || sv.Disks == nil || len(sv.Disks) != 0 {
 		t.Errorf("empty: %+v", sv)
 	}
 	if raw := x.call("GET", "/api/admin/optimize/savings", "").Body.String(); strings.Contains(raw, `"disks":null`) {
@@ -837,6 +838,10 @@ func TestOptimizeSavingsPending(t *testing.T) {
 	}
 	if sv.Pending != 9*optGiB || sv.PendingDate == nil || !sv.PendingDate.Equal(soon) {
 		t.Errorf("pending: %+v", sv)
+	}
+	// purges on two days: the first and the last are both answered
+	if sv.PendingLastDate == nil || !sv.PendingLastDate.Equal(later) {
+		t.Errorf("last purge: %+v", sv.PendingLastDate)
 	}
 	if raw := x.call("GET", "/api/admin/optimize/savings", "").Body.String(); !strings.Contains(raw, `"pendingDate":"`) {
 		t.Errorf("the date is a time: %s", raw)

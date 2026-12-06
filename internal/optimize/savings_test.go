@@ -54,7 +54,7 @@ func TestSavingsEmpty(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Files != 0 || got.Saved != 0 || got.Pending != 0 || got.PendingDate != nil || got.SavedLast30Days != 0 {
+	if got.Files != 0 || got.Saved != 0 || got.Pending != 0 || got.PendingDate != nil || got.PendingLastDate != nil || got.SavedLast30Days != 0 {
 		t.Errorf("nothing compressed: %+v", got)
 	}
 	if len(got.Disks) != 1 || got.Disks[0].Total != 1000 || got.Disks[0].Used != 600 || got.Disks[0].Free != 400 || got.Disks[0].Saved != 0 {
@@ -117,12 +117,16 @@ func TestSavingsPendingIsNotSaved(t *testing.T) {
 	if got.Pending != 100 || got.PendingDate == nil || !got.PendingDate.Equal(soon) || got.Files != 2 {
 		t.Errorf("pending: %+v", got)
 	}
+	// the first purge and the last: the app says «до» when they are on different days
+	if got.PendingLastDate == nil || !got.PendingLastDate.Equal(later) {
+		t.Errorf("last purge: %+v", got.PendingLastDate)
+	}
 	// the purge clears the date: the saving moves from pending to saved
 	if _, err := x.db.Exec(`UPDATE optimize_jobs SET orig_until=NULL WHERE id=2`); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = x.svc.Savings(context.Background())
-	if got.Saved != 40 || got.Pending != 60 || got.PendingDate == nil || !got.PendingDate.Equal(later) {
+	if got.Saved != 40 || got.Pending != 60 || got.PendingDate == nil || !got.PendingDate.Equal(later) || got.PendingLastDate == nil || !got.PendingLastDate.Equal(later) {
 		t.Errorf("after one purge: %+v", got)
 	}
 }

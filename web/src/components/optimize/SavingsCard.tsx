@@ -1,10 +1,13 @@
 // «Сжатие сэкономило 412 ГБ»: what compression gave back, as the owner's card
 // at the top of the compression pages. One bar per disk of the library, over
 // the whole disk: what is used now, what compression saved (the space the data
-// would also hold without it), and the rest. A saving that is more than the
-// disk has room for is cut and says so. Under the bars, what still comes when
-// the kept originals go, and how many files were compressed. Before the first
-// compression finishes the card is a short empty state, not zeros.
+// would also hold without it) and the rest. The saving is part of the free
+// space, so the legend gives the disk's real free space and says how much of
+// it compression gave back. A saving that is more than the disk has room for is
+// cut and says so. Under the bars, what still comes when the kept originals go
+// («до 12 декабря» when the purges fall on several days), and how many files
+// were compressed. Before the first compression finishes the card is a short
+// empty state, not zeros.
 // SavingsView is the card for the numbers it is given; SavingsCard asks the
 // server for them (GET /api/admin/optimize/savings) and reads them again while
 // the page is open.
@@ -17,7 +20,7 @@ import { Notice } from '../../ui/Notice'
 import { formatSize } from '../../state/format'
 import { UsageBar, type DiskSegment } from '../DiskMeter'
 import { Icon } from '../Icon'
-import { dayText, diskFigures } from './format'
+import { diskFigures, pendingLine } from './format'
 import styles from './SavingsCard.module.css'
 
 /** How often the numbers are read again while the page is open: a compression ends every few minutes at best. */
@@ -32,11 +35,14 @@ type T = ReturnType<typeof useT>
 function DiskBlock({ disk, several, t }: { disk: OptimizeDiskSavings; several: boolean; t: T }) {
   const f = diskFigures(disk)
   const segments: DiskSegment[] = [
-    { id: 'used', label: t('optimize.savings.used'), bytes: f.used, color: USED },
-    { id: 'saved', label: t('optimize.savings.saved'), bytes: f.saved, color: SAVED },
+    { id: 'used', label: t('optimize.savings.used', { size: formatSize(f.used) }), bytes: f.used, color: USED },
+    { id: 'saved', label: t('optimize.savings.freeSaved', { size: formatSize(f.saved) }), bytes: f.saved, color: SAVED },
   ].filter((s) => s.bytes > 0)
-  const bar = t('optimize.savings.bar', { total: formatSize(disk.total), used: formatSize(f.used), saved: formatSize(f.saved), rest: formatSize(f.rest) })
-  const percent = (n: number) => t('optimize.percent', { n })
+  const bar =
+    f.saved > 0
+      ? t('optimize.savings.barSaved', { total: formatSize(disk.total), used: formatSize(f.used), free: formatSize(f.free), saved: formatSize(f.saved) })
+      : t('optimize.savings.bar', { total: formatSize(disk.total), used: formatSize(f.used), free: formatSize(f.free) })
+  const percent = (n: number) => t('optimize.savings.percent', { n })
   return (
     <div className={styles.disk} data-testid="optimize-savings-disk">
       <div className={styles.diskHead}>
@@ -47,20 +53,19 @@ function DiskBlock({ disk, several, t }: { disk: OptimizeDiskSavings; several: b
       <ul className={styles.legend}>
         <li className={styles.item}>
           <span className={styles.dot} style={{ background: USED }} />
-          {t('optimize.savings.used')}
-          <span className={styles.size}>{formatSize(f.used)}</span>
+          {t('optimize.savings.used', { size: formatSize(f.used) })}
         </li>
-        {f.saved > 0 && (
-          <li className={styles.item}>
-            <span className={styles.dot} style={{ background: SAVED }} />
-            {t('optimize.savings.saved')}
-            <span className={styles.size}>{formatSize(f.saved)}</span>
-          </li>
-        )}
         <li className={styles.item}>
           <span className={`${styles.dot} ${styles.dotFree}`} />
-          {t('optimize.savings.free')}
-          <span className={styles.size}>{formatSize(f.rest)}</span>
+          {t('optimize.savings.free', { size: formatSize(f.free) })}
+          {/* the saving is part of the free space: the disk's own number first, then how much of it compression gave back */}
+          {f.saved > 0 && (
+            <>
+              ,{' '}
+              <span className={styles.dot} style={{ background: SAVED }} />
+              {t('optimize.savings.freeSaved', { size: formatSize(f.saved) })}
+            </>
+          )}
         </li>
       </ul>
       {f.capped ? (
@@ -102,9 +107,7 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
           ))}
         </div>
       )}
-      {savings.pending > 0 && savings.pendingDate && (
-        <p className={styles.pending}>{t('optimize.savings.pending', { pending: formatSize(savings.pending), date: dayText(savings.pendingDate) })}</p>
-      )}
+      {savings.pending > 0 && savings.pendingDate && <p className={styles.pending}>{pendingLine(savings.pending, savings.pendingDate, savings.pendingLastDate, t)}</p>}
       <p className={styles.facts}>{facts.filter(Boolean).join(' · ')}</p>
     </Card>
   )

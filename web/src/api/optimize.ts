@@ -54,6 +54,8 @@ export interface OptimizeSavings {
   pending: number
   /** when the first kept original may go; null when none is kept */
   pendingDate: string | null
+  /** when the last kept original may go (the same day as the first when the purges fall on one day); null when none is kept */
+  pendingLastDate: string | null
   /** how many files were compressed */
   files: number
   savedLast30Days: number

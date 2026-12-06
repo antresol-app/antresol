@@ -35,6 +35,7 @@ export const savings = (patch: Partial<OptimizeSavings> = {}): OptimizeSavings =
   saved: 5 * GB,
   pending: 2 * GB,
   pendingDate: '2026-12-04T12:00:00Z',
+  pendingLastDate: '2026-12-04T12:00:00Z',
   files: 3,
   savedLast30Days: 5 * GB,
   ...patch,

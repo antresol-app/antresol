@@ -56,22 +56,21 @@
   font: var(--t-footnote);
   color: var(--label-2);
 }
+/* an item is a line of text with its dots in it (the free space names how much of it compression gave back), so it wraps as text does */
 .item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-1h);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 .dot {
+  display: inline-block;
   width: var(--s-2);
   height: var(--s-2);
+  margin-inline-end: var(--s-1h);
   border-radius: var(--r-pill);
+  vertical-align: middle;
 }
 .dotFree {
   background: var(--fill-2);
-}
-.size {
-  color: var(--label-3);
-  font-variant-numeric: tabular-nums;
 }
 .note {
   margin: 0;

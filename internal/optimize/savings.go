@@ -25,13 +25,15 @@ type DiskSavings struct {
 // Savings is GET /api/admin/optimize/savings: what compression gave back.
 // Saved counts the finished jobs whose original is gone (the space is free
 // for real); Pending is the same saving of the jobs whose original is still
-// kept, and PendingDate when the first of those originals may go. A saving is
+// kept, PendingDate when the first of those originals may go and
+// PendingLastDate when the last may. A saving is
 // put on the disk that holds its file's folder; with one disk, on that disk.
 type Savings struct {
 	Disks           []DiskSavings `json:"disks"`
 	Saved           int64         `json:"saved"`
 	Pending         int64         `json:"pending"`
 	PendingDate     *time.Time    `json:"pendingDate"`
+	PendingLastDate *time.Time    `json:"pendingLastDate"`
 	Files           int           `json:"files"`
 	SavedLast30Days int64         `json:"savedLast30Days"`
 }
@@ -66,7 +68,7 @@ func (s *Service) Savings(ctx context.Context) (Savings, error) {
 		return Savings{}, err
 	}
 	vols := s.volumes()
-	out := Savings{Disks: make([]DiskSavings, len(vols)), Pending: tot.PendingSaving, PendingDate: tot.NextPurge, Files: tot.Files}
+	out := Savings{Disks: make([]DiskSavings, len(vols)), Pending: tot.PendingSaving, PendingDate: tot.NextPurge, PendingLastDate: tot.LastPurge, Files: tot.Files}
 	for i, v := range vols {
 		out.Disks[i] = DiskSavings{Roots: v.Roots, Total: v.Total, Used: v.Used, Free: max(v.Total-v.Used, 0)}
 	}

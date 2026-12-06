@@ -231,11 +231,14 @@ func TestTotals(t *testing.T) {
 	if tot.Freed != 200 || tot.PendingOriginals != 1000 || tot.PendingSaving != 600 || tot.Queued != 1 || tot.NextPurge == nil || !tot.NextPurge.Equal(u1) {
 		t.Errorf("Totals: %+v", tot)
 	}
+	if tot.LastPurge == nil || !tot.LastPurge.Equal(u1) {
+		t.Errorf("one kept original: the first purge is the last: %+v", tot)
+	}
 	// the purge keeps orig_path and clears orig_until: nothing is kept then
 	j, _ = s.Get(ctx, 1)
 	j.OrigUntil = nil
 	s.Set(ctx, j)
-	if tot, _ := s.Totals(ctx); tot.PendingOriginals != 0 || tot.PendingSaving != 0 || tot.Freed != 800 || tot.NextPurge != nil {
+	if tot, _ := s.Totals(ctx); tot.PendingOriginals != 0 || tot.PendingSaving != 0 || tot.Freed != 800 || tot.NextPurge != nil || tot.LastPurge != nil {
 		t.Errorf("Totals after a purge: %+v", tot)
 	}
 }

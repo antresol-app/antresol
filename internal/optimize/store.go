@@ -63,8 +63,9 @@ type Totals struct {
 	// of those kept originals, which is what deleting them gives back.
 	Freed, PendingOriginals, PendingSaving int64
 	// NextPurge: when the first kept original may go; nil when none is kept.
-	NextPurge *time.Time
-	Queued    int
+	// LastPurge: when the last one may.
+	NextPurge, LastPurge *time.Time
+	Queued               int
 	// Files is how many files have a finished job (a file compressed twice
 	// counts once).
 	Files int
@@ -370,21 +371,26 @@ func (s Store) NewestDone(ctx context.Context, fileIDs []int64) (map[int64]int64
 // Totals sums up the finished jobs and the queue.
 func (s Store) Totals(ctx context.Context) (Totals, error) {
 	var t Totals
-	var next sql.NullInt64
+	var next, last sql.NullInt64
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN state='done' AND NOT (orig_path<>'' AND orig_until IS NOT NULL) THEN size_before - size_after END), 0),
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before END), 0),
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before - size_after END), 0),
 		MIN(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN orig_until END),
+		MAX(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN orig_until END),
 		COALESCE(SUM(state='queued'), 0),
 		COUNT(DISTINCT CASE WHEN state='done' THEN file_id END)
-		FROM optimize_jobs`).Scan(&t.Freed, &t.PendingOriginals, &t.PendingSaving, &next, &t.Queued, &t.Files)
+		FROM optimize_jobs`).Scan(&t.Freed, &t.PendingOriginals, &t.PendingSaving, &next, &last, &t.Queued, &t.Files)
 	if err != nil {
 		return Totals{}, err
 	}
 	if next.Valid {
 		u := time.Unix(next.Int64, 0)
 		t.NextPurge = &u
+	}
+	if last.Valid {
+		u := time.Unix(last.Int64, 0)
+		t.LastPurge = &u
 	}
 	return t, nil
 }
