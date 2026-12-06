@@ -34,7 +34,8 @@ this contract (a separate process, the proxy and the core API).
   therefore reaches only servers that know it: ship the server that knows
   the field first, and set the field in addon releases after it. This is
   true of `minCore` (since the server release that introduced it), `helpers`
-  and the `helpers[].title` and `limits` keys before it.
+  and the `helpers[].title` and `limits` keys before it, and of
+  `notify[].personal`.
 - **Frozen in contract 1:** the manifest, the process environment, the
   proxy, the core API, events, the slots, and the SDK's `registerAddon`,
   `addonApi`, `useAddonT`, `useEvents` and the shared modules' names below.
@@ -192,7 +193,7 @@ it is not installed), and the app shows it as locked.
 | `permissions` | any of `events`, `library.read`, `library.write`, `files.holds`, `metadata`, `images`, `play`, `notify`, `users.read`, `tracking`, `imports`, `requests`, `voiceover`, `progress`, each at most once; an unknown or repeated one is refused |
 | `access` | optional: `admins` (default) or `adults` - who may open the addon's UI and proxy (see [Who gets an addon](#who-gets-an-addon)); anything else is refused |
 | `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
-| `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience" }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults` |
+| `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience", "personal"? }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults`, `personal` is an optional boolean (default `false`), see [Notifications](#notifications); a server older than `personal` refuses a manifest that has it |
 | `helpers` | optional list of [helper services](#helper-services-helpers) the addon needs beside the server: `{ "name", "image", "port", "health", "title"?, "limits"? }`, at most 4, names unique; anything wrong in it is refused («Неверный манифест расширения: неверная служба») |
 | `author`, `homepage` | free text, shown before install |
 
@@ -872,7 +873,16 @@ server's own topic of the same name, when there is one (`episodes`,
 keeps the profiles' choice), and is off otherwise; so name a new topic
 apart from those unless it carries one of them over. A topic is listed
 while the addon is installed and on (a crashed addon keeps it) and has the
-`notify` permission. `POST /notify` puts
+`notify` permission.
+
+A topic with `"personal": true` is addressed to the profile that asked for
+the thing: the addon sends each of its events with `userIds` naming that
+profile. The server pushes such a topic to the profile's apps without the
+profile having chosen anything (it is on until the profile turns it off, in
+the same settings), and counts its unopened events on the app's badge. A
+topic without `personal` is off for push until the profile turns it on and
+is not on the badge. `personal` changes nothing for the mail digests: those
+still wait for the profile's own choice, as above. `POST /notify` puts
 one line in the next digest of each recipient that has an address and the
 topic on:
 
