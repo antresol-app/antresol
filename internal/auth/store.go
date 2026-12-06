@@ -31,6 +31,9 @@ var (
 	ErrAdminPassCommon = fmt.Errorf("%w: admin password is a common one", ErrInvalid)
 	errAdminNoPass     = fmt.Errorf("%w: admin must have a password", ErrInvalid)
 	errKidAdmin        = fmt.Errorf("%w: kid profile cannot be admin", ErrInvalid)
+	// ErrFamilyRole: a Family profile is neither an administrator nor a
+	// kid's profile.
+	ErrFamilyRole = fmt.Errorf("%w: family profile cannot be admin or kid", ErrInvalid)
 	// ErrService: a service profile is changed or removed by `vault
 	// service-profile` only, never through the people's profile API.
 	ErrService = errors.New("auth: service profile")
@@ -72,6 +75,13 @@ type User struct {
 	// out of List, ListAll and every picker, and its history writes are
 	// dropped by the database. Only ListService lists it.
 	Service bool `json:"service,omitempty"`
+	// IsFamily: the household's shared profile (users.family, set when it is
+	// created and never changed): its members are set by an admin
+	// (SetFamilyMember). Neither an administrator nor a kid's profile.
+	IsFamily bool `json:"isFamily"`
+	// Families: the Family profiles the profile is a member of. Filled by
+	// FillFamilies only (GET /api/users for an admin), never by Get or List.
+	Families []int64 `json:"families,omitempty"`
 
 	hash sql.NullString
 }
@@ -83,6 +93,8 @@ type NewUser struct {
 	IsAdmin   bool
 	IsKid     bool
 	MaxRating string
+	// Family makes the profile a Family profile (never an admin or a kid's).
+	Family bool
 }
 
 // UserPatch: nil fields are left unchanged. Password "" removes the password,
@@ -114,7 +126,7 @@ const cols = `id, CASE WHEN owner_id IS NULL THEN name ELSE COALESCE(managed_nam
 	CASE WHEN owner_id IS NULL THEN max_rating ELSE (SELECT o.max_rating FROM users o WHERE o.id = users.owner_id) END,
 	COALESCE((SELECT o.hide_progress FROM users o WHERE o.id = users.owner_id), hide_progress),
 	COALESCE((SELECT o.library_scope FROM users o WHERE o.id = users.owner_id), library_scope),
-	kindle_email, COALESCE(uid, ''), photo_version, COALESCE(owner_id, 0), service`
+	kindle_email, COALESCE(uid, ''), photo_version, COALESCE(owner_id, 0), service, family`
 
 // NameSQL is the profile's name as an expression over the users table
 // (or its alias a). A managed account keeps its name in managed_name, so
@@ -128,9 +140,9 @@ type scanner interface{ Scan(...any) error }
 
 func scan(s scanner) (User, error) {
 	var u User
-	var admin, kid, hide, svc int
+	var admin, kid, hide, svc, fam int
 	var mr sql.NullString
-	if err := s.Scan(&u.ID, &u.Name, &u.Avatar, &u.hash, &admin, &kid, &mr, &hide, &u.LibraryScope, &u.KindleEmail, &u.UID, &u.PhotoVersion, &u.OwnerID, &svc); err != nil {
+	if err := s.Scan(&u.ID, &u.Name, &u.Avatar, &u.hash, &admin, &kid, &mr, &hide, &u.LibraryScope, &u.KindleEmail, &u.UID, &u.PhotoVersion, &u.OwnerID, &svc, &fam); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return User{}, ErrNotFound
 		}
@@ -138,7 +150,7 @@ func scan(s scanner) (User, error) {
 	}
 	u.HasPassword = u.hash.Valid && u.hash.String != ""
 	u.Photo = PhotoURL(u.ID, u.PhotoVersion)
-	u.IsAdmin, u.IsKid, u.HideProgress, u.Service = admin != 0, kid != 0, hide != 0, svc != 0
+	u.IsAdmin, u.IsKid, u.HideProgress, u.Service, u.IsFamily = admin != 0, kid != 0, hide != 0, svc != 0, fam != 0
 	if mr.Valid {
 		u.MaxRating = &mr.String
 	}
@@ -176,9 +188,12 @@ func (s *Store) SetLibraryScope(ctx context.Context, id int64, scope string) err
 	return nil
 }
 
-func validate(name string, admin, kid, hasPass bool) error {
+func validate(name string, admin, kid, family, hasPass bool) error {
 	if name == "" || len(name) > maxNameLen {
 		return fmt.Errorf("%w: name", ErrInvalid)
+	}
+	if family && (admin || kid) {
+		return ErrFamilyRole
 	}
 	if admin && kid {
 		return errKidAdmin
@@ -249,7 +264,7 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, name, password string) (Us
 // create adds a profile; service makes it a service profile (see Service).
 func (s *Store) create(ctx context.Context, n NewUser, first, service bool) (User, error) {
 	n.Name = strings.TrimSpace(n.Name)
-	if err := validate(n.Name, n.IsAdmin, n.IsKid, n.Password != ""); err != nil {
+	if err := validate(n.Name, n.IsAdmin, n.IsKid, n.Family, n.Password != ""); err != nil {
 		return User{}, err
 	}
 	var hash any
@@ -286,8 +301,8 @@ func (s *Store) create(ctx context.Context, n NewUser, first, service bool) (Use
 		return User{}, err
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO users(name, avatar, password_hash, is_admin, is_kid, max_rating, uid, service) VALUES(?,?,?,?,?,?,?,?)`,
-		n.Name, n.Avatar, hash, b2i(n.IsAdmin), b2i(n.IsKid), mr, uid, b2i(service))
+		`INSERT INTO users(name, avatar, password_hash, is_admin, is_kid, max_rating, uid, service, family) VALUES(?,?,?,?,?,?,?,?,?)`,
+		n.Name, n.Avatar, hash, b2i(n.IsAdmin), b2i(n.IsKid), mr, uid, b2i(service), b2i(n.Family))
 	if err != nil {
 		if isUnique(err) {
 			return User{}, ErrExists
@@ -416,6 +431,10 @@ func (s *Store) Update(ctx context.Context, id int64, p UserPatch) error {
 	if p.IsAdmin != nil {
 		u.IsAdmin = *p.IsAdmin
 	}
+	// said before the password is looked at: a Family profile is neither
+	if u.IsFamily && (u.IsAdmin || (p.IsKid != nil && *p.IsKid)) {
+		return ErrFamilyRole
+	}
 	if p.Password != nil {
 		if *p.Password == "" {
 			u.hash = sql.NullString{}
@@ -444,7 +463,7 @@ func (s *Store) Update(ctx context.Context, id int64, p UserPatch) error {
 	if p.KindleEmail != nil {
 		u.KindleEmail = *p.KindleEmail
 	}
-	if err := validate(u.Name, u.IsAdmin, u.IsKid, u.HasPassword); err != nil {
+	if err := validate(u.Name, u.IsAdmin, u.IsKid, u.IsFamily, u.HasPassword); err != nil {
 		return err
 	}
 	if !u.IsAdmin {
@@ -517,13 +536,17 @@ func (s *Store) remove(ctx context.Context, id int64, service bool) error {
 		}
 		return err
 	}
-	if !service {
-		var svc int
-		if err := tx.QueryRowContext(ctx, `SELECT service FROM users WHERE id=?`, id).Scan(&svc); err != nil {
+	var svc, family int
+	if err := tx.QueryRowContext(ctx, `SELECT service, family FROM users WHERE id=?`, id).Scan(&svc, &family); err != nil {
+		return err
+	}
+	if !service && svc != 0 {
+		return ErrService
+	}
+	if family != 0 {
+		// the rows it wrote into its members' history stay theirs
+		if err := releaseFamily(ctx, tx, id); err != nil {
 			return err
-		}
-		if svc != 0 {
-			return ErrService
 		}
 	}
 	// the person's managed accounts first (the owner_id cascade covers it

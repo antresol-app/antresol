@@ -106,6 +106,12 @@ func init() {
 		"Укажите название":                "Enter a name",
 		"Это устройство":                  "This device",
 
+		// Family profile («Семья»): its members, no separate history
+		"Профиль «Семья» не может быть админом или детским": "A Family profile can’t be an administrator or a kid’s profile",
+		"Это не профиль «Семья»":                            "This isn’t a Family profile",
+		"Этот профиль нельзя добавить в Семью":              "This profile can’t be added to the Family",
+		"У профиля «Семья» нет отдельной истории":           "The Family profile has no separate history",
+
 		// media optimizer
 		"Неизвестное состояние задачи": "Unknown job state",
 		"Задача не найдена":            "Job not found",

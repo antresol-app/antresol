@@ -109,6 +109,27 @@ func (a *authAPI) meOf(r *http.Request, u auth.User) me {
 	return m
 }
 
+// familyMember: PUT / DELETE /api/users/{id}/members/{userId} adds the profile
+// userId to the members of the Family profile {id}, or removes it (204;
+// either is repeatable).
+func (a *authAPI) familyMember(member bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		family, ok := idParam(w, r, "id")
+		if !ok {
+			return
+		}
+		user, ok := idParam(w, r, "userId")
+		if !ok {
+			return
+		}
+		if err := a.users.SetFamilyMember(r.Context(), family, user, member); err != nil {
+			storeErr(w, r, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -192,6 +213,12 @@ func storeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, r, http.StatusConflict, "Нужен хотя бы один администратор")
 	case errors.Is(err, auth.ErrService):
 		writeErr(w, r, http.StatusConflict, "Служебный профиль меняется и удаляется только командой vault service-profile")
+	case errors.Is(err, auth.ErrFamilyRole):
+		writeErr(w, r, http.StatusBadRequest, "Профиль «Семья» не может быть админом или детским")
+	case errors.Is(err, auth.ErrNotFamily):
+		writeErr(w, r, http.StatusBadRequest, "Это не профиль «Семья»")
+	case errors.Is(err, auth.ErrBadMember):
+		writeErr(w, r, http.StatusBadRequest, "Этот профиль нельзя добавить в Семью")
 	case errors.Is(err, auth.ErrPasswordTooLong):
 		writeErr(w, r, http.StatusBadRequest, "Пароль слишком длинный (не более 72 байт)")
 	case errors.Is(err, auth.ErrAdminPassShort):
@@ -423,6 +450,9 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 			r.Use(auth.RequireAdmin)
 			r.Get("/api/users", func(w http.ResponseWriter, r *http.Request) {
 				list, err := users.List(r.Context())
+				if err == nil {
+					err = users.FillFamilies(r.Context(), list)
+				}
 				if err != nil {
 					storeErr(w, r, err)
 					return
@@ -447,8 +477,14 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 					IsAdmin   bool   `json:"isAdmin"`
 					IsKid     bool   `json:"isKid"`
 					MaxRating string `json:"maxRating"`
+					// «Семья»: the household's shared profile
+					Family bool `json:"family"`
 				}
 				if !decode(w, r, &in) {
+					return
+				}
+				if in.Family && (in.IsAdmin || in.IsKid) { // before the password is looked at
+					storeErr(w, r, auth.ErrFamilyRole)
 					return
 				}
 				if !adminPasswordOK(w, r, in.IsAdmin, in.Password) {
@@ -497,6 +533,10 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 					if in.IsAdmin != nil {
 						admin = *in.IsAdmin
 					}
+					if cur.IsFamily && admin {
+						storeErr(w, r, auth.ErrFamilyRole)
+						return
+					}
 					// a profile that becomes an administrator takes a new password: its
 					// old one may be as short as a non-admin's, and only the hash is kept
 					if admin && !cur.IsAdmin && (in.Password == nil || *in.Password == "") {
@@ -543,6 +583,9 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 				log.Printf("auth: admin %d reset the app password of profile %d", userOf(r).ID, id)
 				w.WriteHeader(http.StatusNoContent)
 			})
+			// «Семья»: who is in the Family profile {id}
+			r.Put("/api/users/{id}/members/{userId}", a.familyMember(true))
+			r.Delete("/api/users/{id}/members/{userId}", a.familyMember(false))
 			r.Post("/api/users/{id}/photo", a.uploadPhoto)
 			r.Delete("/api/users/{id}/photo", a.deletePhoto)
 			r.Delete("/api/users/{id}", func(w http.ResponseWriter, r *http.Request) {

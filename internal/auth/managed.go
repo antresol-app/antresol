@@ -20,8 +20,14 @@ import (
 // maxManaged is how many managed accounts one person may have.
 const maxManaged = 20
 
-// ErrTooMany: the person has maxManaged managed accounts already.
-var ErrTooMany = errors.New("auth: too many managed accounts")
+var (
+	// ErrTooMany: the person has maxManaged managed accounts already.
+	ErrTooMany = errors.New("auth: too many managed accounts")
+	// ErrBadOwner: the profile cannot own a managed account (nor switch its
+	// device to a separate history): a Family profile writes under its own
+	// profile only.
+	ErrBadOwner = errors.New("auth: profile cannot have managed accounts")
+)
 
 // CreateManaged adds a managed account named name under the person
 // ownerID (ErrNotFound when ownerID is not a person's profile; ErrExists
@@ -47,12 +53,16 @@ func createManaged(ctx context.Context, tx *sql.Tx, ownerID int64, name string) 
 	}
 	var avatar string
 	var owner sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT avatar, owner_id FROM users WHERE id=?`, ownerID).Scan(&avatar, &owner)
+	var family int
+	err := tx.QueryRowContext(ctx, `SELECT avatar, owner_id, family FROM users WHERE id=?`, ownerID).Scan(&avatar, &owner, &family)
 	if errors.Is(err, sql.ErrNoRows) || owner.Valid {
 		return User{}, ErrNotFound
 	}
 	if err != nil {
 		return User{}, err
+	}
+	if family != 0 {
+		return User{}, ErrBadOwner
 	}
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE owner_id=?`, ownerID).Scan(&n); err != nil {
@@ -383,6 +393,13 @@ func (s *Sessions) SwitchOn(ctx context.Context, ss Session, managedID int64, ba
 		return 0, err
 	}
 	defer tx.Rollback()
+	var family int
+	if err := tx.QueryRowContext(ctx, `SELECT family FROM users WHERE id=?`, ss.UserID).Scan(&family); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if family != 0 { // a Family profile has no managed accounts, nor a history of a device
+		return 0, ErrBadOwner
+	}
 	if managedID == 0 {
 		err := tx.QueryRowContext(ctx, `SELECT managed_id FROM device_history WHERE user_id=? AND device_key=?`, ss.UserID, key).Scan(&managedID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

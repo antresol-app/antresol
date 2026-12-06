@@ -549,3 +549,176 @@ func TestSwitchProfileReplacesSessionOnlyOnSignIn(t *testing.T) {
 		t.Fatalf("%d %s", me.Code, me.Body)
 	}
 }
+
+// An admin makes a Family profile and sets who is in it.
+func TestAdminFamilyMembersAPI(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
+	if !fam.IsFamily || fam.IsAdmin || fam.IsKid {
+		t.Fatalf("created %+v", fam)
+	}
+	daria := e.addUser(`{"name":"Daria"}`, admin)
+	other := e.addUser(`{"name":"Dacha","family":true}`, admin)
+	managed, err := e.store.CreateManaged(context.Background(), daria.ID, "Гостиная")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := func(f, u int64) string { return "/api/users/" + itoa(f) + "/members/" + itoa(u) }
+	families := func() map[int64][]int64 {
+		t.Helper()
+		w := e.do("GET", "/api/users", "", admin)
+		var list []auth.User
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &list) != nil {
+			t.Fatalf("list %d %s", w.Code, w.Body)
+		}
+		out := map[int64][]int64{}
+		for _, u := range list {
+			out[u.ID] = u.Families
+		}
+		return out
+	}
+	if got := families(); len(got[daria.ID]) != 0 || strings.Contains(e.do("GET", "/api/users", "", admin).Body.String(), `"families"`) {
+		t.Fatalf("a Family has no members at first: %v", got)
+	}
+
+	for range 2 { // idempotent
+		if w := e.do("PUT", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+			t.Fatalf("PUT %d %s", w.Code, w.Body)
+		}
+	}
+	if got := families(); len(got[daria.ID]) != 1 || got[daria.ID][0] != fam.ID || len(got[fam.ID]) != 0 {
+		t.Fatalf("families %v", got)
+	}
+	if w := e.do("GET", "/api/users", "", admin); !strings.Contains(w.Body.String(), `"families":[`+itoa(fam.ID)+`]`) || !strings.Contains(w.Body.String(), `"isFamily":true`) {
+		t.Fatalf("list %s", w.Body)
+	}
+	// a person is no Family, and /api/me tells which profile is
+	dariaSession := session(e.do("POST", "/api/login", `{"userId":`+itoa(daria.ID)+`}`, nil))
+	if me := e.do("GET", "/api/me", "", dariaSession); !strings.Contains(me.Body.String(), `"isFamily":false`) {
+		t.Fatalf("me %s", me.Body)
+	}
+
+	// a person who is not an admin changes nothing
+	for _, m := range []string{"PUT", "DELETE"} {
+		if w := e.do(m, path(fam.ID, daria.ID), "", dariaSession); w.Code != 403 {
+			t.Fatalf("%s as a person: %d", m, w.Code)
+		}
+		if w := e.do(m, path(fam.ID, daria.ID), "", nil); w.Code != 401 {
+			t.Fatalf("%s signed out: %d", m, w.Code)
+		}
+	}
+	if got := families(); len(got[daria.ID]) != 1 {
+		t.Fatalf("a refused request changed the members: %v", got)
+	}
+
+	if w := e.do("DELETE", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+		t.Fatalf("DELETE %d %s", w.Code, w.Body)
+	}
+	if w := e.do("DELETE", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+		t.Fatalf("DELETE again %d %s", w.Code, w.Body)
+	}
+	if got := families(); len(got[daria.ID]) != 0 {
+		t.Fatalf("families after DELETE %v", got)
+	}
+
+	// the id is not a Family's
+	for _, m := range []string{"PUT", "DELETE"} {
+		if w := e.do(m, path(daria.ID, daria.ID), "", admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Это не профиль «Семья»") {
+			t.Fatalf("%s into a person: %d %s", m, w.Code, w.Body)
+		}
+	}
+	// a Family, another Family and a managed account cannot be members
+	for name, id := range map[string]int64{"itself": fam.ID, "another Family": other.ID, "managed account": managed.ID} {
+		if w := e.do("PUT", path(fam.ID, id), "", admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Этот профиль нельзя добавить в Семью") {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	// nobody there, or not an id
+	if w := e.do("PUT", path(fam.ID, 9999), "", admin); w.Code != 404 {
+		t.Fatalf("no such member: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", path(9999, daria.ID), "", admin); w.Code != 404 {
+		t.Fatalf("no such Family: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/users/"+itoa(fam.ID)+"/members/x", "", admin); w.Code != 400 {
+		t.Fatalf("bad id: %d %s", w.Code, w.Body)
+	}
+
+	// a Family is neither an administrator nor a kid's profile
+	for _, body := range []string{
+		`{"name":"Ещё","family":true,"isAdmin":true,"password":"abcdef-ghijk"}`,
+		`{"name":"Ещё","family":true,"isAdmin":true}`,
+		`{"name":"Ещё","family":true,"isKid":true}`,
+	} {
+		if w := e.do("POST", "/api/users", body, admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Профиль «Семья» не может быть админом или детским") {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	for _, body := range []string{`{"isAdmin":true}`, `{"isAdmin":true,"password":"abcdef-ghijk"}`, `{"isKid":true}`} {
+		if w := e.do("PATCH", "/api/users/"+itoa(fam.ID), body, admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Профиль «Семья» не может быть админом или детским") {
+			t.Fatalf("PATCH %s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	// its members go with the profile
+	if w := e.do("PUT", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	if w := e.do("DELETE", "/api/users/"+itoa(fam.ID), "", admin); w.Code != 204 {
+		t.Fatalf("delete the Family %d %s", w.Code, w.Body)
+	}
+	if got := families(); len(got[daria.ID]) != 0 {
+		t.Fatalf("families after the Family went %v", got)
+	}
+}
+
+// A device signed in as the Family keeps no history of its own: the Family
+// writes under its own profile only.
+func TestFamilySessionRefusesSeparateHistory(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
+	daria := e.addUser(`{"name":"Daria"}`, admin)
+	famSession := session(e.do("POST", "/api/login", `{"userId":`+itoa(fam.ID)+`}`, nil))
+	if famSession == nil {
+		t.Fatal("the Family signs in")
+	}
+	const msg = "У профиля «Семья» нет отдельной истории"
+	for _, body := range []string{`{"separate":true}`, `{"separate":true,"accountId":` + itoa(daria.ID) + `}`} {
+		if w := e.do("PUT", "/api/me/devices/current/history", body, famSession); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+	}
+	if w := e.do("POST", "/api/me/managed", `{"name":"Гостиная"}`, famSession); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
+		t.Fatalf("a managed account for the Family: %d %s", w.Code, w.Body)
+	}
+	// an admin switching the Family's device is refused the same way
+	var devs struct {
+		Items []struct {
+			ID int64 `json:"id"`
+		} `json:"items"`
+	}
+	json.Unmarshal(e.do("GET", "/api/me/devices", "", famSession).Body.Bytes(), &devs)
+	if len(devs.Items) == 0 {
+		t.Fatal("the Family has no device in the list")
+	}
+	if w := e.do("PUT", "/api/admin/devices/"+itoa(devs.Items[0].ID)+"/history", `{"separate":true}`, admin); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
+		t.Fatalf("admin switching the Family's device: %d %s", w.Code, w.Body)
+	}
+	// switching off stays harmless, and a person is unaffected
+	if w := e.do("PUT", "/api/me/devices/current/history", `{"separate":false}`, famSession); w.Code != 200 {
+		t.Fatalf("switching off: %d %s", w.Code, w.Body)
+	}
+	if n := countRows(t, e.db, `SELECT COUNT(*) FROM users WHERE owner_id IS NOT NULL`); n != 0 {
+		t.Fatalf("%d managed accounts were made", n)
+	}
+}
+
+func countRows(t *testing.T, d *sql.DB, q string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := d.QueryRow(q, args...).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

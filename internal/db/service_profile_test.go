@@ -21,6 +21,8 @@ var serviceSilent = map[string]string{
 	"screen_time_usage": `INSERT INTO screen_time_usage(user_id, day, category, item_id, seconds) VALUES(?, '2026-01-01', 'video', 1, 5)`,
 	"channel_last":      `INSERT INTO channel_last(user_id, channel_id) VALUES(?, 1)`,
 	"title_marks":       `INSERT INTO title_marks(user_id, title_id, state, updated_at) VALUES(?, 1, 'planned', 't')`,
+	"progress_own":      `INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, updated_at) VALUES(?, 1, 5, 10, 't')`,
+	"progress_own_last": `INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?, 1, 1, 't')`,
 }
 
 // serviceKept: the other tables with a user_id, decided on: a profile's
@@ -28,7 +30,7 @@ var serviceSilent = map[string]string{
 // service profile may hold these (it signs in, so it has sessions).
 var serviceKept = []string{
 	"account_links", "account_outbox", "account_rates", "api_key_log", "api_keys", "app_tokens", "channel_favorites",
-	"channel_prefs", "channel_removed", "channels", "device_history", "device_pairings", "goodreads_entries", "import_jobs",
+	"channel_prefs", "channel_removed", "channels", "device_history", "device_pairings", "family_members", "goodreads_entries", "import_jobs",
 	"import_playlists", "iptv_set_assign", "item_owners", "kid_requests", "kindle_sends", "myshows_entries", "notify_addon_prefs",
 	"notify_events", "notify_prefs", "notify_push_prefs", "notify_seen", "notify_telegram_codes", "notify_verify_log",
 	"playback_flags", "playback_prefs", "playlists", "push_devices", "push_log", "push_outbox", "screen_time_bonus",

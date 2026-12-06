@@ -21,6 +21,7 @@ const (
 	msgTooManyManaged = "Слишком много отдельных историй"
 	msgNoDevice       = "Устройство не найдено"
 	msgManagedName    = "Укажите название"
+	msgFamilyHistory  = "У профиля «Семья» нет отдельной истории"
 )
 
 // historyRef is a device's separate history: the managed account it writes
@@ -94,6 +95,8 @@ func managedErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, r, http.StatusNotFound, msgNoManaged)
 	case errors.Is(err, auth.ErrTooMany):
 		writeErr(w, r, http.StatusConflict, msgTooManyManaged)
+	case errors.Is(err, auth.ErrBadOwner):
+		writeErr(w, r, http.StatusBadRequest, msgFamilyHistory)
 	case errors.Is(err, auth.ErrInvalid):
 		writeErr(w, r, http.StatusBadRequest, msgManagedName)
 	default:
