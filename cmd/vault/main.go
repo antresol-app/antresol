@@ -446,7 +446,7 @@ func run() error {
 			_, _, _, ok := holds.Lookup(path)
 			return ok
 		}},
-		Abort: optWorker.Abort, Kick: optWorker.Kick, Log: slog.Default().With("component", "optimize")}
+		Abort: optWorker.Abort, Kick: optWorker.Kick, Running: optWorker.Running, Order: optWorker.Order, Log: slog.Default().With("component", "optimize")}
 	optWorker.Svc = optSvc
 	// scrub previews of the library's videos (DataDir/trickplay), a file at
 	// a time, at the lowest priority; «Превью при перемотке» (on by default)

@@ -133,6 +133,15 @@ func orDefault(d, def time.Duration) time.Duration {
 	return def
 }
 
+// windowOf is the window the job's backlog waits for: its own when it has
+// one, else the shared. The caller holds s.mu.
+func (s *Scheduler) windowOf(j Job) schedule.Schedule {
+	if j.Window != nil {
+		return *j.Window
+	}
+	return s.window
+}
+
 // SetWindow sets when the backlog may run.
 func (s *Scheduler) SetWindow(w schedule.Schedule) {
 	s.mu.Lock()
@@ -371,7 +380,7 @@ func (s *Scheduler) grantableLocked(b *bid, v view) bool {
 	if c == Hurried && s.aheadLocked(b.job.Task, v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
 		return false
 	}
-	if c == Backlog && !fits(s.window, v.now, b.job.Need) {
+	if c == Backlog && !fits(s.windowOf(b.job), v.now, b.job.Need) {
 		return false
 	}
 	// a job under way goes on before another of its class starts, a «Run
@@ -563,9 +572,9 @@ func (s *Scheduler) State(task string) State {
 	}
 	switch {
 	case first == nil:
-	case s.classLocked(first.job, v, v.now) == Backlog && !fits(s.window, v.now, first.job.Need):
+	case s.classLocked(first.job, v, v.now) == Backlog && !fits(s.windowOf(first.job), v.now, first.job.Need):
 		st.State = "window"
-		if next := s.window.NextOpen(v.now); !next.IsZero() {
+		if next := s.windowOf(first.job).NextOpen(v.now); !next.IsZero() {
 			st.StartsAt = next.Format("15:04")
 			if next.Sub(v.now) > 24*time.Hour {
 				day := int(next.Weekday())
@@ -606,7 +615,7 @@ func (t *turn) Expired() bool {
 	v := t.s.look()
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	return t.s.classOf(t, v) == Backlog && !t.s.window.Open(v.now)
+	return t.s.classOf(t, v) == Backlog && !t.s.windowOf(t.job).Open(v.now)
 }
 
 // Hold implements Turn. A job that may go on without the slot takes it here.

@@ -1,6 +1,7 @@
 // «Сжатие медиатеки» in «Обработка»: every rule starts off, a change is saved
 // to /api/settings/optimize at once, «Проверить медиатеку» opens the estimate.
-// When it runs is the heavy tasks' setting, not this section's.
+// «Когда сжимать»: right after a download, the library by itself, and the hours
+// of the library's work (the shared window, any time nobody watches, its own).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -42,7 +43,7 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(screen.getByRole('button', { name: 'Ограничить разрешение: Не ограничивать' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Перекодировать H.264 в HEVC' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Музыку без потерь — в MP3' })).not.toBeChecked()
-    expect(screen.getByRole('switch', { name: 'Сжимать новые файлы автоматически' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Сразу после загрузки' })).not.toBeChecked()
     // the MP3 bitrate waits for its rule
     expect(screen.queryByText('Битрейт MP3')).toBeNull()
     expect(screen.getByRole('button', { name: 'Хранить оригиналы: 7 дней' })).toBeInTheDocument()
@@ -83,18 +84,90 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(await screen.findByRole('button', { name: 'Битрейт MP3: 320 кбит/с' })).toBeInTheDocument()
   })
 
-  it('«Сжимать новые файлы автоматически» says that only new files are taken', async () => {
+  it('«Сразу после загрузки» says that only new files are taken', async () => {
     const calls = mount()
-    expect(await screen.findByText('Берутся только файлы, добавленные после включения. Остальную медиатеку — кнопкой «Проверить медиатеку».')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('switch', { name: 'Сжимать новые файлы автоматически' }))
+    expect(await screen.findByText('Новые файлы, добавленные после включения, сжимаются, как только никто не смотрит.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('switch', { name: 'Сразу после загрузки' }))
     await waitFor(() => expect(puts(calls)[0]?.auto).toBe(true))
+    expect(puts(calls)[0]?.autoLibrary).toBe(false)
   })
 
-  it('has no schedule of its own', async () => {
-    mount()
-    expect(await screen.findByText('Ограничить разрешение')).toBeInTheDocument()
-    expect(screen.queryByRole('radiogroup')).toBeNull()
-    expect(screen.queryByText('Когда сжимать')).toBeNull()
+  describe('«Когда сжимать»', () => {
+    const when = () => screen.getByRole('radiogroup', { name: 'Когда сжимать медиатеку' })
+
+    it('has the two switches and the three choices, the shared window of the heavy tasks being the default', async () => {
+      mount()
+      expect(await screen.findByRole('heading', { name: 'Когда сжимать' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Сразу после загрузки' })).not.toBeChecked()
+      expect(screen.getByRole('switch', { name: 'Сжимать медиатеку автоматически' })).not.toBeChecked()
+      expect(screen.getByText(/Раз в сутки сервер сам проверяет медиатеку и ставит в очередь то же, что предложит «Проверить медиатеку»/)).toBeInTheDocument()
+      expect(within(when()).getAllByRole('radio')).toHaveLength(3)
+      for (const name of ['Когда никто не смотрит', 'По расписанию']) expect(within(when()).getByRole('radio', { name })).not.toBeChecked()
+      expect(within(when()).getByRole('radio', { name: 'Как у тяжёлых задач' })).toBeChecked()
+      // no hours to set while the shared window is the one
+      expect(screen.queryByText(/Время сервера/)).toBeNull()
+      expect(screen.getByText(/Часы относятся к старой медиатеке/)).toBeInTheDocument()
+    })
+
+    it('«Сжимать медиатеку автоматически» is saved with the rest', async () => {
+      const calls = mount()
+      await userEvent.click(await screen.findByRole('switch', { name: 'Сжимать медиатеку автоматически' }))
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      expect(puts(calls)[0]).toMatchObject({ autoLibrary: true, auto: false, when: { mode: 'inherit', windows: [] }, keepDays: 7 })
+      expect(screen.getByRole('switch', { name: 'Сжимать медиатеку автоматически' })).toBeChecked()
+    })
+
+    it('«Когда никто не смотрит» is saved, with no hours to set', async () => {
+      const calls = mount()
+      await userEvent.click(await screen.findByRole('radio', { name: 'Когда никто не смотрит' }))
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      expect(puts(calls)[0]!.when).toEqual({ mode: 'now', windows: [] })
+      expect(screen.queryByText(/Время сервера/)).toBeNull()
+    })
+
+    it('«По расписанию» brings the hours in the server’s zone, saves them and keeps them when the choice goes back', async () => {
+      const calls = mount()
+      await userEvent.click(await screen.findByRole('radio', { name: 'По расписанию' }))
+      expect(await screen.findByText('Время сервера (Europe/Moscow, UTC+3)')).toBeInTheDocument()
+      const first = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      expect(puts(calls)[0]!.when).toEqual({ mode: 'windows', windows: [first] })
+      // a window added is not saved until it has a day; the choice of days is the editor's
+      await userEvent.click(screen.getByRole('button', { name: 'Добавить окно' }))
+      expect(await screen.findByText('Выберите дни: без них окно не сохранится.')).toBeInTheDocument()
+      await userEvent.click(within(screen.getByRole('group', { name: 'Окно 2' })).getByRole('button', { name: 'сб' }))
+      await waitFor(() => expect(puts(calls).at(-1)!.when.windows).toHaveLength(2))
+      expect(puts(calls).at(-1)!.when.windows[1]).toMatchObject({ days: [6] })
+      // back to the shared window: the hours stay for the way back
+      await userEvent.click(within(when()).getByRole('radio', { name: 'Как у тяжёлых задач' }))
+      await waitFor(() => expect(puts(calls).at(-1)!.when.mode).toBe('inherit'))
+      expect(puts(calls).at(-1)!.when.windows).toHaveLength(2)
+      expect(screen.queryByText(/Время сервера/)).toBeNull()
+      await userEvent.click(within(when()).getByRole('radio', { name: 'По расписанию' }))
+      expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(2)
+    })
+
+    it('keeps a window that has no day yet on the screen through another change', async () => {
+      const calls = mount({ ...defaults(), when: { mode: 'windows', windows: [{ days: [1], from: '01:00', to: '05:00' }] } })
+      await userEvent.click(await screen.findByRole('button', { name: 'Добавить окно' }))
+      expect(await screen.findByText('Выберите дни: без них окно не сохранится.')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('switch', { name: 'Сжимать медиатеку автоматически' }))
+      await waitFor(() => expect(puts(calls).at(-1)).toMatchObject({ autoLibrary: true }))
+      // what is saved has the one window; the one being made is still being made
+      expect(puts(calls).at(-1)!.when.windows).toHaveLength(1)
+      expect(screen.getAllByRole('group', { name: /^Окно/ })).toHaveLength(2)
+      expect(screen.getByText('Выберите дни: без них окно не сохранится.')).toBeInTheDocument()
+    })
+
+    it('shows the hours that are saved', async () => {
+      const win = { days: [6, 0], from: '23:00', to: '06:00' }
+      mount({ ...defaults(), autoLibrary: true, auto: true, when: { mode: 'windows', windows: [win] } })
+      expect(await screen.findByRole('switch', { name: 'Сжимать медиатеку автоматически' })).toBeChecked()
+      expect(screen.getByRole('switch', { name: 'Сразу после загрузки' })).toBeChecked()
+      expect(within(when()).getByRole('radio', { name: 'По расписанию' })).toBeChecked()
+      expect(screen.getByLabelText('От')).toHaveValue('23:00')
+      expect(screen.getByLabelText('До')).toHaveValue('06:00')
+    })
   })
 
   it('says what was freed and when the kept originals go', async () => {

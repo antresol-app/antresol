@@ -31,6 +31,11 @@ type Scope struct {
 	Auto      bool    `json:"-"`
 	AutoSince int64   `json:"-"`
 	Manual    bool    `json:"-"`
+	// Untouched leaves out every file that has, or ever had, a job reverted,
+	// cancelled or failed, whatever parameters the job had (the "tried" rule
+	// only knows the parameters it was judged under). The automatic library
+	// pass asks for it.
+	Untouched bool `json:"-"`
 }
 
 // Candidate is a library file the optimizer may take. Probe is the cached
@@ -64,7 +69,7 @@ const (
 	skipHardlink  = "hardlink"         // another name links the file: a copy would double the space
 	skipTransport = "transport_stream" // the Repacker turns it into Matroska first
 	skipRepack    = "repack_pending"   // a Repacker original still lies beside it
-	skipTried     = "tried"            // judged before and neither file nor rule changed since
+	skipTried     = "tried"            // judged before and neither file nor rule changed since; for the automatic pass also: a job of it was reverted, cancelled or failed
 )
 
 // repackOriginalsKey and repackOriginalSuffix are the Repacker's (internal/
@@ -134,15 +139,38 @@ func jsonIDs(ids []int64) string {
 	return string(b)
 }
 
+// Left is a file the safety rules leave out of the optimizer's reach, with
+// the first rule that did (the codes of skipReasons, or skipTried). Candidate
+// is what could be read of it: the probe when the database has one, the size
+// when the disk was looked at (a file the database already objects to is not
+// looked at: a pass never touches the disk for it).
+type Left struct {
+	Candidate
+	Reason string
+}
+
 // Candidates returns the files of the scope the optimizer may take, and
 // counts the ones it must leave alone by reason. p gives the parameters a
 // file of the kind would be encoded with: a file judged and skipped before
 // under the same parameters (its stamp is unchanged) is not offered again.
 func (c Checker) Candidates(ctx context.Context, sc Scope, p func(kind string) Params) ([]Candidate, Skipped, error) {
+	out, left, err := c.Judged(ctx, sc, p)
+	if err != nil {
+		return nil, nil, err
+	}
 	skipped := Skipped{}
+	for _, l := range left {
+		skipped[l.Reason]++
+	}
+	return out, skipped, nil
+}
+
+// Judged is Candidates with the left-out files themselves, not only their
+// counts: what a list of them (and the reason of each) is made of.
+func (c Checker) Judged(ctx context.Context, sc Scope, p func(kind string) Params) ([]Candidate, []Left, error) {
 	where, args := scopeWhere(sc)
 	if where == "" {
-		return nil, skipped, nil
+		return nil, nil, nil
 	}
 	rows, err := c.rows(ctx, where, args...)
 	if err != nil {
@@ -156,22 +184,32 @@ func (c Checker) Candidates(ctx context.Context, sc Scope, p func(kind string) P
 	if err != nil {
 		return nil, nil, err
 	}
+	var undone map[int64]bool
+	if sc.Untouched && !sc.Manual {
+		if undone, err = (Store{DB: c.DB}).UndoneFiles(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
 	var out []Candidate
+	var left []Left
 	for _, r := range rows {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
 		}
 		cand, reason := c.judge(r, originals)
+		if reason == "" && undone[r.id] {
+			reason = skipTried
+		}
 		if reason == "" && !sc.Manual && tried[r.id] == Stamp(cand.Size, cand.MTime, p(cand.Kind)) {
 			reason = skipTried
 		}
 		if reason != "" {
-			skipped[reason]++
+			left = append(left, Left{Candidate: cand, Reason: reason})
 			continue
 		}
 		out = append(out, cand)
 	}
-	return out, skipped, nil
+	return out, left, nil
 }
 
 // scopeWhere is the condition that picks the scope's files; "" when the

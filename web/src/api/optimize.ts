@@ -1,5 +1,6 @@
 // The media optimizer's API (internal/api/optimize_handlers.go, admin): its
 // settings, what a request would save, the jobs and their undo.
+import type { InheritableSchedule, ServerZone } from '../components/schedule/ScheduleWindowsEditor'
 import { qs, request } from './client'
 
 export type OptimizeQuality = 'high' | 'balanced' | 'compact'
@@ -8,7 +9,12 @@ export type OptimizeMP3 = '320' | 'v0' | '256'
 export interface OptimizeSettings {
   video: { maxHeight: number; hevc: boolean; quality: OptimizeQuality }
   music: { lossless: boolean; mp3: OptimizeMP3 }
+  /** new files are compressed whenever nobody watches («Сразу после загрузки») */
   auto: boolean
+  /** the optimizer queues the library's suggestions itself, once a day at most */
+  autoLibrary: boolean
+  /** when the library's files may be compressed: the shared window of the heavy tasks (inherit), any time nobody watches (now), or windows of its own */
+  when: InheritableSchedule
   /** The server's watermark: never sent by the app (the server ignores it). */
   autoSince: number
   minSavingPct: number
@@ -29,8 +35,8 @@ export interface OptimizeTotals {
 
 export type OptimizeEncoder = 'qsv' | 'vaapi' | 'software'
 
-/** GET /api/settings/optimize. */
-export interface OptimizeView {
+/** GET /api/settings/optimize; the zone is the one the windows' times of day are in. */
+export interface OptimizeView extends ServerZone {
   settings: OptimizeSettings
   encoder: OptimizeEncoder
   totals: OptimizeTotals
@@ -90,6 +96,36 @@ export interface OptimizeSuggestion {
   estBytes: number
 }
 
+/** A library file the suggestions leave out (GET /api/admin/optimize/skipped), with why. */
+export interface OptimizeSkippedFile {
+  fileId: number
+  title: string
+  show: string
+  season: number
+  episode: number
+  kind: 'video' | 'audio'
+  /** the file's size on the disk, 0 when it is not there */
+  size: number
+  durationMs: number
+  /** what the stored media info says: codec, picture, bit/s ('' and 0 when nothing is known) */
+  codec: string
+  width: number
+  height: number
+  bitrate: number
+  /** the code the file is counted under in `skipped` (optimize.skip.<code>) */
+  reason: string
+  /** for a file that was tried before ("tried"): how that ended (reverted, cancelled, failed, ...) */
+  detail?: string
+}
+
+export interface OptimizeSkippedList {
+  /** the biggest first, at most the limit asked for */
+  files: OptimizeSkippedFile[]
+  /** how many files match in all, and their size */
+  total: number
+  bytes: number
+}
+
 export interface OptimizeSuggestions {
   /** the biggest saving first */
   files: OptimizeSuggestion[]
@@ -123,6 +159,13 @@ export interface OptimizeJob {
   origUntil: string | null
   canRevert: boolean
   error: string
+  startedAt: string | null
+  /** how far the encode is, in percent, while it runs; else 0 */
+  progress: number
+  /** the seconds it still needs at the pace so far, 0 while not known */
+  eta: number
+  /** a job that is not over: its file as a suggestion tells it, with the job's own choice */
+  file?: OptimizeSuggestion
 }
 
 export interface OptimizeJobs {
@@ -137,7 +180,11 @@ export const getOptimize = (signal?: AbortSignal) => request<OptimizeView>('GET'
 export const saveOptimize = (s: OptimizeSettings) => request<OptimizeSettings>('PUT', '/api/settings/optimize', s)
 export const estimateOptimize = (r: OptimizeRequest, signal?: AbortSignal) => request<OptimizeEstimate>('POST', '/api/admin/optimize/estimate', r, signal)
 export const getOptimizeSuggestions = (signal?: AbortSignal) => request<OptimizeSuggestions>('GET', '/api/admin/optimize/suggestions', undefined, signal)
+/** The files left out under the reason codes (none: any), the biggest first. */
+export const getOptimizeSkipped = (reasons: string[], limit?: number, signal?: AbortSignal) =>
+  request<OptimizeSkippedList>('GET', `/api/admin/optimize/skipped${qs({ reasons: reasons.join(','), limit })}`, undefined, signal)
 export const enqueueOptimize = (r: OptimizeRequest) => request<{ queued: number }>('POST', '/api/admin/optimize/jobs', r)
+/** `state` is a job state, or "active" for the jobs that are not over: the running ones, then the queue in its order. */
 export const listOptimizeJobs = (q: { state?: string; fileIds?: number[]; limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
   request<OptimizeJobs>('GET', `/api/admin/optimize/jobs${qs({ state: q.state, fileIds: q.fileIds?.join(','), limit: q.limit, offset: q.offset })}`, undefined, signal)
 export const revertOptimizeJob = (id: number) => request<void>('POST', `/api/admin/optimize/jobs/${id}/revert`)

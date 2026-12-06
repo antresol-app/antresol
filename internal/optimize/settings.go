@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/antresol-app/antresol/internal/db"
@@ -31,6 +32,58 @@ type MusicRule struct {
 	MP3      string `json:"mp3"` // 320|v0|256
 }
 
+// When the library's compression runs.
+const (
+	// WhenInherit: in the shared window of the heavy tasks.
+	WhenInherit = "inherit"
+	// WhenNow: any time nobody watches.
+	WhenNow = "now"
+	// WhenWindows: in the optimizer's own weekly windows.
+	WhenWindows = "windows"
+)
+
+// When says when the optimizer's old work, the library's files that are not
+// new and were not asked for, may run: in the shared window of the heavy
+// tasks (the default), any time nobody watches, or in windows of its own.
+// Nobody may be watching in any of them, and what a person asks for by hand
+// is not held to it. Windows are kept while another mode is chosen, for the
+// return to them; they are never nil (the web app reads a list).
+type When struct {
+	Mode    string            `json:"mode"` // inherit|now|windows
+	Windows []schedule.Window `json:"windows"`
+}
+
+// Validate checks the mode and the windows (a mode windows needs one).
+func (w When) Validate() error {
+	switch w.Mode {
+	case WhenInherit, WhenNow:
+		return schedule.Schedule{Mode: "now", Windows: w.Windows}.Validate()
+	case WhenWindows:
+		return schedule.Schedule{Mode: "windows", Windows: w.Windows}.Validate()
+	}
+	return fmt.Errorf("when: mode %q is not inherit, now or windows", w.Mode)
+}
+
+// Window is the window the optimizer's old work waits for: the shared one
+// (what shared says) unless the settings name another.
+func (w When) Window(shared schedule.Schedule) schedule.Schedule {
+	if own := w.Own(); own != nil {
+		return *own
+	}
+	return shared
+}
+
+// Own is the optimizer's own window, nil when the shared one is its.
+func (w When) Own() *schedule.Schedule {
+	switch w.Mode {
+	case WhenNow:
+		return &schedule.Schedule{Mode: "now", Windows: []schedule.Window{}}
+	case WhenWindows:
+		return &schedule.Schedule{Mode: "windows", Windows: slices.Clone(w.Windows)}
+	}
+	return nil
+}
+
 // Settings are the optimizer's settings, stored as one JSON settings row.
 type Settings struct {
 	Video VideoRule `json:"video"`
@@ -38,6 +91,13 @@ type Settings struct {
 	// Auto: the worker takes files added after AutoSince by itself, without
 	// anyone asking for them.
 	Auto bool `json:"auto"`
+	// AutoLibrary: the optimizer queues the library's suggestions itself, the
+	// files a full pass («Проверить медиатеку») would queue, and checks the
+	// library again at most once a day (AutoLibrary). A file already queued,
+	// reverted, cancelled or failed is not queued again.
+	AutoLibrary bool `json:"autoLibrary"`
+	// When says when the library's work runs.
+	When When `json:"when"`
 	// AutoSince is a files.id watermark, set by Save and never by a client:
 	// auto mode takes only files with a greater id.
 	AutoSince int64 `json:"autoSince"`
@@ -91,6 +151,7 @@ func Defaults() Settings {
 		MinSavingPct: 15,
 		KeepDays:     7,
 		FreeFloorPct: 10,
+		When:         When{Mode: WhenInherit, Windows: []schedule.Window{}},
 		Schedule:     noSchedule(),
 	}
 }
@@ -121,7 +182,7 @@ func (s Settings) Validate() error {
 	if s.FreeFloorPct < 1 || s.FreeFloorPct > 90 {
 		return fmt.Errorf("freeFloorPct %d is outside 1..90", s.FreeFloorPct)
 	}
-	return nil
+	return s.When.Validate()
 }
 
 // Load reads the settings; Defaults when none were saved. A stored row that
@@ -132,6 +193,13 @@ func Load(ctx context.Context, q db.Querier) (Settings, error) {
 		return Defaults(), err
 	}
 	s.Schedule = noSchedule()
+	// a row from before the setting, or a null list, has the default's
+	if s.When.Mode == "" {
+		s.When.Mode = WhenInherit
+	}
+	if s.When.Windows == nil {
+		s.When.Windows = []schedule.Window{}
+	}
 	return s, nil
 }
 
@@ -147,6 +215,9 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 		return Settings{}, err
 	}
 	s.Schedule = noSchedule()
+	if s.When.Windows == nil {
+		s.When.Windows = []schedule.Window{}
+	}
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Settings{}, err
@@ -169,6 +240,20 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 	}
 	if err := db.PutJSON(ctx, tx, settingsKey, s); err != nil {
 		return Settings{}, err
+	}
+	// switched on, the library is looked at again at once, not a day after the
+	// last look
+	if s.AutoLibrary && !prev.AutoLibrary {
+		if err := db.DeleteSetting(ctx, tx, libraryCheckKey); err != nil {
+			return Settings{}, err
+		}
+	}
+	// a film judged too long for the windows was judged by the windows of
+	// that time: with others it may fit, so it is looked at again
+	if !reflect.DeepEqual(s.When, prev.When) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM optimize_skip WHERE reason = ?`, reasonTooShort); err != nil {
+			return Settings{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return Settings{}, err

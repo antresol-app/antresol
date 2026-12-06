@@ -328,3 +328,59 @@ func TestStampChangesWithParams(t *testing.T) {
 		t.Errorf("format: %s", base)
 	}
 }
+
+// InFlight is what is being encoded or swapped, the older first.
+func TestInFlight(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	for i := 0; i < 5; i++ {
+		s.Enqueue(ctx, []Job{job(addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"), "pass")})
+	}
+	for id, state := range map[int64]string{1: "running", 2: "done", 5: "swapping"} {
+		j, _ := s.Get(ctx, id)
+		j.State = state
+		s.Set(ctx, j)
+	}
+	got, err := s.InFlight(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, j := range got {
+		ids = append(ids, j.ID)
+	}
+	if want := []int64{1, 5}; !slices.Equal(ids, want) {
+		t.Errorf("in flight %v, want %v", ids, want)
+	}
+}
+
+// UndoneFiles are the files with a job that was reverted, cancelled or failed,
+// whatever the job's parameters.
+func TestUndoneFiles(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	want := map[int64]bool{}
+	for _, state := range []string{"reverted", "cancelled", "failed", "done", "skipped", "queued"} {
+		id := addFile(t, s.DB, "/m/"+state+".mkv")
+		j := job(id, "pass")
+		j.Params.Quality = state // another choice for each
+		s.Enqueue(ctx, []Job{j})
+		got, _ := s.InState(ctx, StateQueued)
+		for _, g := range got {
+			if g.FileID == id {
+				g.State = state
+				s.Set(ctx, g)
+			}
+		}
+		want[id] = state == "reverted" || state == "cancelled" || state == "failed"
+	}
+	got, err := s.UndoneFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, undone := range want {
+		if got[id] != undone {
+			t.Errorf("file %d: undone %v, want %v", id, got[id], undone)
+		}
+	}
+}

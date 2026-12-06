@@ -302,6 +302,32 @@ func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, 
 	return s.query(ctx, where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
 }
 
+// InFlight returns the jobs being encoded or swapped, the older first.
+func (s Store) InFlight(ctx context.Context) ([]Job, error) {
+	return s.query(ctx, `WHERE state IN ('running', 'swapping') ORDER BY id`)
+}
+
+// UndoneFiles returns the files that have, or ever had, a job that was
+// reverted, cancelled or failed, whatever parameters the job had: somebody
+// has been through them, and only a person's hand pick takes them again.
+func (s Store) UndoneFiles(ctx context.Context) (map[int64]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT file_id FROM optimize_jobs WHERE state IN (?, ?, ?)`,
+		StateReverted, StateCancelled, StateFailed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // LatestDone returns the newest finished job of the file.
 func (s Store) LatestDone(ctx context.Context, fileID int64) (Job, bool, error) {
 	jobs, err := s.query(ctx, `WHERE file_id=? AND state='done' ORDER BY id DESC LIMIT 1`, fileID)

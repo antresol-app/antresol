@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,5 +257,294 @@ func TestSuggestLeavesOutWhatIsAlreadyQueued(t *testing.T) {
 	got := x.suggest()
 	if ids := suggestedIDs(got); len(ids) != 1 || ids[0] != other || got.Skipped["queued"] != 1 {
 		t.Errorf("suggested %v, skipped %v", ids, got.Skipped)
+	}
+}
+
+func (x *svcFx) skipped(reasons []string, limit int) SkippedList {
+	x.t.Helper()
+	out, err := x.svc.Skipped(context.Background(), reasons, limit)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return out
+}
+
+// libraryOfReasons is a library with a file for every reason Suggest counts:
+// the ids by the reason each is left out for, and the one that is offered.
+func (x *svcFx) libraryOfReasons() (why map[string]int64, offered int64) {
+	x.t.Helper()
+	why = map[string]int64{}
+	offered, _ = x.video("ok.mkv", 8*gib, 2*time.Hour)
+	why["addon"], _ = x.video("addon.mkv", 9*gib, 2*time.Hour)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, why["addon"])
+	var linked string
+	why["hardlink"], linked = x.video("linked.mkv", 7*gib, 2*time.Hour)
+	if err := os.Link(linked, filepath.Join(x.dir, "other-name.mkv")); err != nil {
+		x.t.Fatal(err)
+	}
+	why["conforms"], _ = x.video("hevc.mkv", 6*gib, 2*time.Hour)
+	x.setProbe(why["conforms"], media.ProbeResult{DurationMs: 2 * time.Hour.Milliseconds(), Video: &media.VideoStream{Codec: "hevc", Width: 1920, Height: 1080}, Audio: []media.AudioStream{{Codec: "ac3", Channels: 2}}})
+	why["dolby_vision"], _ = x.video("dv.mkv", 5*gib, 2*time.Hour)
+	x.setProbe(why["dolby_vision"], media.ProbeResult{DurationMs: 2 * time.Hour.Milliseconds(), Video: &media.VideoStream{Codec: "h264", Width: 3840, Height: 2160, DolbyVision: true}})
+	why["not_worth"], _ = x.video("tiny.mkv", 300<<20, 30*time.Minute)
+	why["no_probe"], _ = x.movie("unprobed.mkv")
+	var rev string
+	why["tried"], rev = x.video("reverted.mkv", 4*gib, 2*time.Hour)
+	st, _ := Load(context.Background(), x.db)
+	fi, _ := os.Stat(rev)
+	if err := x.svc.Store.Skip(context.Background(), why["tried"], Stamp(fi.Size(), fi.ModTime(), ParamsFor(st, "video")), "reverted"); err != nil {
+		x.t.Fatal(err)
+	}
+	why["queued"], _ = x.video("queued.mkv", 3*gib, 2*time.Hour)
+	if n, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{why["queued"]}}, nil, "manual", false); err != nil || n != 1 {
+		x.t.Fatal(n, err)
+	}
+	return why, offered
+}
+
+// Every file Suggest counts as left out is listed, under the reason it is
+// counted under: the list is the counts' own judgement, not a second one.
+func TestSkippedListsEveryFileTheCountsSay(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	why, offered := x.libraryOfReasons()
+
+	got := x.suggest()
+	all := x.skipped(nil, 0)
+	byReason := map[string][]SkippedFile{}
+	for _, f := range all.Files {
+		byReason[f.Reason] = append(byReason[f.Reason], f)
+		if f.FileID == offered {
+			t.Errorf("the offered file %d is listed as left out: %+v", offered, f)
+		}
+	}
+	if all.Total != len(all.Files) || len(all.Files) == 0 {
+		t.Fatalf("total %d, files %d", all.Total, len(all.Files))
+	}
+	for code, n := range got.Skipped {
+		if len(byReason[code]) != n {
+			t.Errorf("%s: %d files listed, %d counted", code, len(byReason[code]), n)
+		}
+	}
+	for code, id := range why {
+		if fs := byReason[code]; len(fs) != 1 || fs[0].FileID != id {
+			t.Errorf("%s: listed %+v, want file %d", code, fs, id)
+		}
+	}
+	// a file is told by what it is and its reason, a tried one by how it ended
+	if f := byReason["tried"][0]; f.Detail != "reverted" || f.Title != "movie" || f.Kind != "video" || f.Size != 4*gib || f.Codec != "h264" || f.Height != 1080 {
+		t.Errorf("the tried file: %+v", f)
+	}
+	if f := byReason["addon"][0]; f.Detail != "" || f.Size != 9*gib || f.Codec != "h264" {
+		t.Errorf("the file of an addon: %+v", f)
+	}
+	if f := byReason["no_probe"][0]; f.Codec != "" || f.Height != 0 {
+		t.Errorf("a file nobody probed has nothing to say of itself: %+v", f)
+	}
+	// the biggest first
+	for i := 1; i < len(all.Files); i++ {
+		if all.Files[i-1].Size < all.Files[i].Size {
+			t.Fatalf("not the biggest first: %d (%d) before %d (%d)", all.Files[i-1].FileID, all.Files[i-1].Size, all.Files[i].FileID, all.Files[i].Size)
+		}
+	}
+}
+
+func TestSkippedFiltersByReasonAndCaps(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	why, _ := x.libraryOfReasons()
+
+	held := x.skipped([]string{"addon", "hardlink"}, 0)
+	if held.Total != 2 || len(held.Files) != 2 || held.Files[0].FileID != why["addon"] || held.Files[1].FileID != why["hardlink"] || held.Bytes != 16*gib {
+		t.Errorf("addon and hardlink: %+v", held)
+	}
+	if none := x.skipped([]string{"no_such_reason"}, 0); none.Files == nil || len(none.Files) != 0 || none.Total != 0 {
+		t.Errorf("an unknown reason lists nothing, as an empty list: %+v", none)
+	}
+	// cut to the limit: the biggest stay, the total still says how many there are
+	cut := x.skipped([]string{"addon", "hardlink", "conforms"}, 2)
+	if cut.Total != 3 || len(cut.Files) != 2 || cut.Files[0].FileID != why["addon"] || cut.Files[1].FileID != why["hardlink"] || cut.Bytes != 22*gib {
+		t.Errorf("limit 2: %+v", cut)
+	}
+}
+
+func TestSkippedCapsAtTheMaximum(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	for i := range MaxSkippedList + 20 {
+		id, _ := x.movie(fmt.Sprintf("n%d.mkv", i))
+		_ = id // nothing probed: no_probe
+	}
+	got := x.skipped([]string{"no_probe"}, 100000)
+	if got.Total != MaxSkippedList+20 || len(got.Files) != MaxSkippedList {
+		t.Errorf("total %d, listed %d, want %d of %d", got.Total, len(got.Files), MaxSkippedList, MaxSkippedList+20)
+	}
+}
+
+func TestSkippedNamesEpisodesAfterTheirShow(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	show := x.exec(`INSERT INTO items(kind, title) VALUES('series', 'Tiny World')`)
+	season := x.exec(`INSERT INTO items(kind, parent_id, title, season_no) VALUES('season', ?, 'Season 2', 2)`, show)
+	ep := x.exec(`INSERT INTO items(kind, parent_id, title, season_no, episode_no) VALUES('episode', ?, 'The Hive', 2, 6)`, season)
+	id, _ := x.file(ep, "e.mkv")
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, id)
+	got := x.skipped([]string{"addon"}, 0)
+	if len(got.Files) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	if f := got.Files[0]; f.Title != "The Hive" || f.Show != "Tiny World" || f.Season != 2 || f.Episode != 6 || f.Reason != "addon" {
+		t.Errorf("episode %+v", f)
+	}
+}
+
+// What the rule being off leaves alone is not listed: it is not counted either.
+func TestSkippedLeavesOutWhatTheRuleBeingOffKeepsBack(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	item := x.item("track", 0)
+	id, path := x.file(item, "a.flac")
+	x.track(item, id, 0)
+	if err := os.Truncate(path, 40<<20); err != nil {
+		t.Fatal(err)
+	}
+	x.setProbe(id, media.ProbeResult{DurationMs: 4 * time.Minute.Milliseconds(), Audio: []media.AudioStream{{Codec: "flac", Channels: 2}}})
+	if got := x.skipped(nil, 0); got.Total != 0 {
+		t.Errorf("music with its rule off is listed: %+v", got)
+	}
+}
+
+// A queued job is told as a suggestion is: its file's codec and picture, what
+// the job's own parameters make of it, and the sizes it was queued with.
+func TestDescribeJobsAsSuggestions(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	ctx := context.Background()
+	show := x.exec(`INSERT INTO items(kind, title) VALUES('series', 'Tiny World')`)
+	season := x.exec(`INSERT INTO items(kind, parent_id, title, season_no) VALUES('season', ?, 'Season 2', 2)`, show)
+	ep := x.exec(`INSERT INTO items(kind, parent_id, title, season_no, episode_no) VALUES('episode', ?, 'The Hive', 2, 6)`, season)
+	epFile, epPath := x.file(ep, "e.mkv")
+	if err := os.Truncate(epPath, 4*gib); err != nil {
+		t.Fatal(err)
+	}
+	x.setProbe(epFile, media.ProbeResult{DurationMs: time.Hour.Milliseconds(), Video: &media.VideoStream{Codec: "h264", Width: 3840, Height: 2160, BitRate: 20_000_000}, Audio: []media.AudioStream{{Codec: "ac3", Channels: 2}}})
+	movie, _ := x.video("m.mkv", 8*gib, 2*time.Hour)
+	// the episode is queued with a choice of its own (a smaller picture, compact), the movie as the settings have it
+	p := Params{Kind: "video", MaxHeight: 1080, HEVC: true, Quality: "compact"}
+	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{epFile}}, &p, "manual", false); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{movie}}, nil, "manual", false); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	jobs, err := x.svc.Active(ctx, 0, 0)
+	if err != nil || len(jobs) != 2 {
+		t.Fatal(jobs, err)
+	}
+	got, err := x.svc.Describe(ctx, jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := got[jobs[0].ID]
+	if e.FileID != epFile || e.Title != "The Hive" || e.Show != "Tiny World" || e.Season != 2 || e.Episode != 6 || e.Kind != "video" {
+		t.Errorf("episode %+v", e)
+	}
+	if e.Codec != "h264" || e.Width != 3840 || e.Height != 2160 || e.Bitrate != 20_000_000 || e.OutHeight != 1080 || e.Quality != "compact" || e.OutBitrate <= 0 {
+		t.Errorf("what it is and becomes %+v", e)
+	}
+	if e.Size != 4*gib || e.EstBytes != jobs[0].EstAfter || e.EstBytes <= 0 {
+		t.Errorf("sizes %+v, job %+v", e, jobs[0])
+	}
+	if m := got[jobs[1].ID]; m.FileID != movie || m.Show != "" || m.Quality != "balanced" || m.OutHeight != 1080 || m.Height != 1080 {
+		t.Errorf("movie %+v", m)
+	}
+	if none, err := x.svc.Describe(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no jobs: %v %v", none, err)
+	}
+	// a file nobody probed any more is told by what the job knows
+	x.exec(`UPDATE files SET probe_json=NULL WHERE id=?`, movie)
+	got, err = x.svc.Describe(ctx, jobs[1:])
+	if err != nil || got[jobs[1].ID].Size != 8*gib || got[jobs[1].ID].Codec != "" {
+		t.Errorf("no probe: %+v %v", got, err)
+	}
+}
+
+// A pass never looks at the disk for a file the database already objects to:
+// its size is the list's business (Skipped), not that of the passes (the
+// suggestions, the estimate, the queueing), which may run over a library of
+// thousands such files, some on a mount that hangs.
+func TestJudgedLeavesTheDiskAloneForWhatTheDatabaseRejects(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(nil)
+	id, path := x.video("owned.mkv", 9*gib, time.Hour)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, id)
+	_, left, err := x.svc.Checker.Judged(ctx, Scope{Library: true}, anyParams)
+	if err != nil || len(left) != 1 || left[0].Reason != skipAddon || left[0].Size != 0 {
+		t.Fatalf("judged: %+v %v", left, err)
+	}
+	// Suggest is a pass too
+	if got := x.suggest(); got.Skipped[skipAddon] != 1 {
+		t.Errorf("suggest: %+v", got.Skipped)
+	}
+	// the list of the files left out is where the disk is looked at
+	if got := x.skipped([]string{skipAddon}, 0); len(got.Files) != 1 || got.Files[0].Size != 9*gib || got.Bytes != 9*gib {
+		t.Errorf("the list: %+v (%s)", got, path)
+	}
+}
+
+// The list of the files left out is a full pass: one runs at a time, however
+// many callers come, and its result is kept for a minute, unless the queue
+// changes under it.
+func TestSkippedIsOnePassAtATimeAndKeptForAMinute(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(nil)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	var passes atomic.Int32
+	x.svc.Checker.Held = func(string) bool { passes.Add(1); return false } // asked once of the offered file in each pass
+	offered, _ := x.video("a.mkv", 4*gib, time.Hour)
+	owned, _ := x.video("owned.mkv", 9*gib, time.Hour)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, owned)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got, err := x.svc.Skipped(ctx, nil, 0); err != nil || got.Total != 1 || got.Files[0].FileID != owned {
+				t.Errorf("a caller of eight: %+v %v", got, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := passes.Load(); n != 1 {
+		t.Fatalf("%d passes for eight callers at once", n)
+	}
+	now = t0.Add(59 * time.Second)
+	x.skipped(nil, 0)
+	x.skipped([]string{skipAddon}, 1) // another group of the same pass
+	if n := passes.Load(); n != 1 {
+		t.Fatalf("%d passes within the minute", n)
+	}
+	now = t0.Add(61 * time.Second)
+	x.skipped(nil, 0)
+	if n := passes.Load(); n != 2 {
+		t.Fatalf("%d passes after the minute", n)
+	}
+	// a job queued: the file moves to "queued", and the list says so at once
+	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{offered}}, nil, "manual", false); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	passes.Store(0)
+	got := x.skipped([]string{skipQueued}, 0)
+	if passes.Load() != 1 || len(got.Files) != 1 || got.Files[0].FileID != offered {
+		t.Errorf("after queueing: %d passes, %+v", passes.Load(), got)
+	}
+	// the answer is a copy: naming a page leaves the kept list alone
+	got.Files[0].Title = "changed"
+	if again := x.skipped([]string{skipQueued}, 0); again.Files[0].Title == "changed" || passes.Load() != 1 {
+		t.Errorf("the kept list was written to: %+v", again.Files[0])
 	}
 }

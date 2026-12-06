@@ -10,6 +10,8 @@ export const defaults = (): OptimizeSettings => ({
   video: { maxHeight: 0, hevc: false, quality: 'balanced' },
   music: { lossless: false, mp3: '320' },
   auto: false,
+  autoLibrary: false,
+  when: { mode: 'inherit', windows: [] },
   autoSince: 0,
   minSavingPct: 15,
   keepDays: 7,
@@ -19,13 +21,15 @@ export const defaults = (): OptimizeSettings => ({
 export const view = (patch: Partial<OptimizeView> = {}): OptimizeView => ({
   settings: defaults(),
   encoder: 'qsv',
+  timeZone: 'Europe/Moscow',
+  utcOffset: 'UTC+3',
   totals: { freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0 },
   ...patch,
 })
 
 export const job = (patch: Partial<OptimizeJob> = {}): OptimizeJob => ({
   id: 1, fileId: 5, title: 'Дюна', source: 'manual', state: 'done', reason: '', sizeBefore: 4 * GB, sizeAfter: 2 * GB, estAfter: 2 * GB,
-  createdAt: '2026-11-27T10:00:00Z', finishedAt: '2026-11-27T12:00:00Z', origUntil: '2026-12-04T12:00:00Z', canRevert: true, error: '', ...patch,
+  createdAt: '2026-11-27T10:00:00Z', finishedAt: '2026-11-27T12:00:00Z', origUntil: '2026-12-04T12:00:00Z', canRevert: true, error: '', startedAt: null, progress: 0, eta: 0, ...patch,
 })
 
 export interface Call {

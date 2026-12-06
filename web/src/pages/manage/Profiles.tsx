@@ -5,11 +5,11 @@
 // profile: a name, an avatar, a password and an age limit); a person's profile
 // says which Families it is «В Семье», and a Family's card lists its members. «Устройства всех профилей»: the server's list of
 // signed-in apps and browsers (a profile's own are in its «Настройки»).
-// «Служебные»: the machines' profiles (the server's own checks), listed
-// without actions: `vault service-profile` makes and removes them.
+// The machines' profiles (the server's own checks, `vault service-profile`)
+// are not listed: there is nothing to do with them here.
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useState } from 'react'
-import { createUser, deleteUser, getScreenLimited, getServiceProfiles, getUsers, removeUserPhoto, resetAppPassword, setFamilyMember, setUserPhoto, updateUser, type UserInput, errorText } from '../../api/client'
+import { createUser, deleteUser, getScreenLimited, getUsers, removeUserPhoto, resetAppPassword, setFamilyMember, setUserPhoto, updateUser, type UserInput, errorText } from '../../api/client'
 import type { ScreenLimited, User } from '../../api/types'
 import { Avatar } from '../../components/Avatar'
 import { AVATAR_COLORS, AvatarEditor, type PhotoChange } from '../../components/AvatarEditor'
@@ -73,8 +73,6 @@ export function Profiles() {
   const { user: me } = useSession()
   const compact = useIsCompact()
   const [list, setList] = useState<User[] | null>(null)
-  // «Служебные»: machines' profiles, shown here and nowhere else (no actions: the server's command owns them)
-  const [service, setService] = useState<User[]>([])
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<Edit>(null)
   const [removing, setRemoving] = useState<User | null>(null)
@@ -91,7 +89,6 @@ export function Profiles() {
   const load = useCallback(() => {
     getUsers().then(setList, (e: unknown) => setError(errorText(e, t('common.loadFailed'))))
     getScreenLimited().then(setLimited, () => setLimited(null))
-    getServiceProfiles().then(setService, () => setService([]))
   }, [])
   const openTo = (kid: User) =>
     limited?.userIds.includes(kid.id) ? limited.passwordless.filter((p) => p.id !== kid.id).map((p) => p.name) : []
@@ -192,13 +189,6 @@ export function Profiles() {
         // the server's list of devices: every profile's (a profile's own «Устройства» are its own)
         <GroupedSection className={styles.devices}>
           <ListLinkRow icon="devices" tint="blue" label={t('profiles.devices')} onOpen={() => setDevices(true)} />
-        </GroupedSection>
-      )}
-      {list && service.length > 0 && (
-        <GroupedSection className={styles.service} id="service-profiles-title" title={t('profiles.service')} footer={t('profiles.service.hint')}>
-          {service.map((u) => (
-            <ListRow key={u.id} leading={<Avatar name={u.name} avatar={u.avatar} photo={u.photo} size={32} />} label={u.name} />
-          ))}
         </GroupedSection>
       )}
       {devices && <DevicesSheet all onClose={() => setDevices(false)} />}

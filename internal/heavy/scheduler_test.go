@@ -390,6 +390,55 @@ func TestBacklogWaitsForWindow(t *testing.T) {
 	late.waits("an old file after the window")
 }
 
+// A job with a window of its own waits for that one, not the shared one: any
+// time nobody watches (mode now), or its own hours, whatever the shared window
+// says; the viewers still stop it.
+func TestJobWindowReplacesTheSharedOne(t *testing.T) {
+	b := newBench(t)
+	c := &clock{t: local(2, 12, 0)}
+	b.s.Now = c.now
+	b.s.SetWindow(night)
+	oldFile := local(1, 0, 0).Add(-FreshFor)
+	anytime := schedule.Schedule{Mode: "now", Windows: []schedule.Window{}}
+	afternoon := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "14:00", To: "16:00"}}}
+
+	// the shared window is shut at noon: an old job without a window of its own waits
+	b.bid(Job{Task: Loudness, Added: oldFile}).waits("an old job under the shared window")
+	// mode now: it goes at noon, and its turn is not expired by the shared window's end
+	turn := b.take(Job{Task: Optimize, Added: oldFile, Window: &anytime, Yields: true})
+	if turn.Class() != Backlog || turn.Expired() {
+		t.Fatalf("class %d expired %v", turn.Class(), turn.Expired())
+	}
+	// nobody watching is still the guard
+	b.busy.set(true)
+	if !turn.Hold() {
+		t.Fatal("not held while someone watches")
+	}
+	b.busy.set(false)
+	b.end(turn, Optimize)
+
+	// its own hours: waits for them, says so in the task's state, goes in them, expires after them
+	own := Job{Task: Optimize, Added: oldFile, Window: &afternoon, Yields: true}
+	waiting := b.bid(own)
+	waiting.waits("a job before its own window")
+	if st := b.s.State(Optimize); st.State != "window" || st.StartsAt != "14:00" {
+		t.Fatalf("state %+v, want window opening at 14:00", st)
+	}
+	c.set(local(2, 15, 0))
+	turn = waiting.granted()
+	if turn.Expired() {
+		t.Fatal("expired inside its window")
+	}
+	c.set(local(2, 16, 30))
+	if !turn.Expired() || turn.Hold() {
+		t.Fatalf("after its window: expired %v held %v", turn.Expired(), turn.Hold())
+	}
+	b.end(turn, Optimize)
+	// the shared window is open at night but the job's own is shut: it waits
+	c.set(local(2, 23, 0))
+	b.bid(own).waits("a job at night, outside its own window")
+}
+
 func TestWindowEndExpiresButDoesNotHold(t *testing.T) {
 	b := newBench(t)
 	c := &clock{t: local(2, 23, 0)}

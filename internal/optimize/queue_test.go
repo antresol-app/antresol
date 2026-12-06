@@ -3,6 +3,7 @@ package optimize
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -637,6 +638,112 @@ func TestWorkerPassWaitsForWindow(t *testing.T) {
 	released(t, q)
 }
 
+// «Когда» of the settings: the library's work waits for the shared window
+// (inherit, the default), goes at any time nobody watches (now), or waits for
+// the windows of its own, whatever the shared window says.
+func TestWorkerWhenModes(t *testing.T) {
+	shared := nightly("01:00", "05:00")
+	for name, c := range map[string]struct {
+		when     When
+		start    time.Time
+		runsNow  bool      // the job goes at once
+		opensAt  string    // else: the queue says when the window opens
+		later    time.Time // and then it goes
+		sharedAt []schedule.Window
+	}{
+		"inherit: the shared window, shut at noon": {When{Mode: WhenInherit}, at(12, 0), false, "01:00", at(1, 0).AddDate(0, 0, 1), []schedule.Window{shared}},
+		"inherit: the shared window, open at 2":    {When{Mode: WhenInherit, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(2, 0), true, "", time.Time{}, []schedule.Window{shared}},
+		"now: any time, with the shared one shut":  {When{Mode: WhenNow}, at(12, 0), true, "", time.Time{}, []schedule.Window{shared}},
+		"windows: its own, the shared one open":    {When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(2, 0), false, "14:00", at(15, 0), []schedule.Window{shared}},
+		"windows: its own, open at 3 pm":           {When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(15, 0), true, "", time.Time{}, []schedule.Window{shared}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(func(s *Settings) { s.When = c.when })
+			s, q := x.scheduler(c.start, c.sharedAt...)
+			_, _, j := x.film("pass")
+			_, done := x.start()
+			if c.runsNow {
+				ended(t, done)
+				if got := x.job(j.ID); got.State != StateDone {
+					t.Fatalf("job %+v; log %s", got, x.log)
+				}
+				released(t, q)
+				return
+			}
+			x.waitState(s, "window")
+			if st := s.State(heavy.Optimize); st.StartsAt != c.opensAt {
+				t.Errorf("state %+v, want the window to open at %s", st, c.opensAt)
+			}
+			if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+				t.Fatalf("job %+v, %d encodes", got, x.encodes())
+			}
+			x.setNow(c.later)
+			ended(t, done)
+			if got := x.job(j.ID); got.State != StateDone {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			released(t, q)
+		})
+	}
+}
+
+// Nobody watching is the guard in every mode: at any time (now) the encode
+// stands while someone watches and goes on after.
+func TestWorkerWhenNowStillWaitsForViewers(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) { s.When = When{Mode: WhenNow} })
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	x.busy.Store(true)
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.waitState(s, "playback")
+	if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	x.busy.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// A job asked for by hand is not held to the optimizer's windows either.
+func TestWorkerManualIgnoresTheOwnWindows(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "05:00")}}
+	})
+	_, q := x.scheduler(at(12, 0))
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// An old encode that does not fit the longest window of its own is skipped,
+// as one that does not fit the shared window is.
+func TestWorkerOwnWindowTooShort(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "01:10")}}
+	})
+	// the shared window is the night; the job's own is ten minutes, for a film that needs a quarter of an hour
+	_, q := x.scheduler(at(1, 0), nightly("00:00", "23:59"))
+	id, j := x.add("Long.mp4", "pass", time.Hour, 2*time.Hour, false)
+	_, done := x.start()
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateSkipped || got.Reason != "window_too_short" || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+	}
+	_ = id
+	released(t, q)
+}
+
 // While the worker waits for the night with an old file, new work is done at
 // once: a hand pick, and a file the auto mode finds.
 func TestWorkerManualJobWhileWaitingForWindow(t *testing.T) {
@@ -1190,4 +1297,78 @@ func TestWorkerHungProbeOfTheSourceFails(t *testing.T) {
 			released(t, q)
 		})
 	}
+}
+
+// The window of «Когда» closing while an encode runs puts the job back, as the
+// shared window's end does: the job's own window is the one it keeps to.
+func TestWorkerOwnWindowClosesMidEncode(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "04:00")}}
+	})
+	// the shared window stays open all day: only the job's own one can end the encode
+	s, q := x.scheduler(at(3, 0), nightly("00:00", "23:59"))
+	x.probe.DurationMs = 8000
+	x.hang()
+	_, _, j := x.film("pass")
+	stop, done := x.start()
+	x.encoding(1, 12)
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 1 || x.encodes() != 1 {
+		t.Errorf("kills %d, %d encodes", got.Kills, x.encodes())
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// The queue as the API lists it is the order the worker takes the jobs in:
+// the same ranking, not a copy of it. A hand pick queued after a library pass
+// is next to run, so it is first on the list.
+func TestWorkerOrderIsTheOrderItTakes(t *testing.T) {
+	ctx := context.Background()
+	x := newWfx(t)
+	x.settings(nil)
+	_, q := x.scheduler(at(3, 0), nightly("00:00", "23:59"))
+	var pass []int64
+	for i := range 3 {
+		_, j := x.add(fmt.Sprintf("pass%d.mp4", i), "pass", time.Hour, 2*time.Hour, false)
+		pass = append(pass, j.ID)
+	}
+	_, hand := x.add("hand.mp4", "manual", time.Hour, 2*time.Hour, false)
+	list, err := x.w.Order(ctx)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("order: %+v %v", list, err)
+	}
+	if list[0].ID != hand.ID {
+		t.Errorf("the hand pick is %d on the list: %v", slices.Index(jobIDs(list), hand.ID), jobIDs(list))
+	}
+	next, _, ok, err := x.w.next(ctx, q, map[int64]bool{})
+	if err != nil || !ok || next.ID != list[0].ID {
+		t.Errorf("the worker takes %d (%v %v), the list starts with %d", next.ID, ok, err, list[0].ID)
+	}
+	// the service lists it so, the running one first
+	x.svc.Order = x.w.Order
+	run, _ := x.svc.Store.Get(ctx, pass[2])
+	run.State = StateRunning
+	if err := x.svc.Store.Set(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	active, err := x.svc.Active(ctx, 0, 0)
+	if err != nil || len(active) != 4 || active[0].ID != pass[2] || active[1].ID != hand.ID {
+		t.Fatalf("active: %v %v", jobIDs(active), err)
+	}
+	if page, _ := x.svc.Active(ctx, 1, 2); !slices.Equal(jobIDs(page), jobIDs(active[1:3])) {
+		t.Errorf("a page: %v", jobIDs(page))
+	}
+}
+
+func jobIDs(jobs []Job) []int64 {
+	out := make([]int64, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.ID
+	}
+	return out
 }

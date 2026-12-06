@@ -4,50 +4,36 @@
 // and what it would become. The total at the top; a file, a few or all are
 // picked and queued as a hand pick (when they are compressed is the heavy
 // tasks' queue: its shared window, and «Run Now» there). Under the list: how
-// many files are left out and why, in a few groups. With the video rule off
-// nothing is taken by itself, so the list says it is an offer (what
-// re-encoding to HEVC would give) and the queue names that choice. Its own endpoint (/api/admin/optimize/suggestions).
+// many files are left out and why, in a few groups; a group opens the files in
+// it, each with its reason (OptimizeSkipped). Over the list, «В очереди»: the
+// jobs queued or running, as cards with the running one's progress
+// (OptimizeQueue). With the video rule off nothing is taken by itself, so the
+// list says it is an offer (what re-encoding to HEVC would give) and the queue
+// names that choice. Its own endpoint (/api/admin/optimize/suggestions).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import { enqueueOptimize, getOptimizeSuggestions, type OptimizeSuggestion, type OptimizeSuggestions as Suggestions } from '../../api/optimize'
 import { Icon } from '../../components/Icon'
-import { episodeCode } from '../../components/EpisodeList'
-import { bitrateText, codecName, reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
+import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
+import { reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
 import { useT, type Key } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { Button } from '../../ui/Button'
 import { Checkbox } from '../../ui/Checkbox'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
+import { OptimizeQueue } from './OptimizeQueue'
+import { OptimizeSkipped } from './OptimizeSkipped'
 import styles from './OptimizeSuggestions.module.css'
 
 /** How many rows show before «Показать ещё» (a library is thousands of files). */
 export const SUGGEST_PAGE = 100
 
 type T = ReturnType<typeof useT>
-
-/** A file's name: a movie's title, or «Сериал · С2 Э6 · Серия». */
-export function suggestionTitle(s: OptimizeSuggestion): string {
-  if (!s.show) return s.title
-  const code = s.episode > 0 ? episodeCode({ seasonNo: s.season, episodeNo: s.episode }) : ''
-  return [s.show, code, s.title].filter(Boolean).join(' · ')
-}
-
-/** What a file is and what it would become: «H.264 · 1080p · 11,3 Мбит/с → HEVC · Сбалансированное · 6,1 Мбит/с». */
-export function suggestionLine(s: OptimizeSuggestion, t: T): string {
-  if (s.kind === 'audio') {
-    const from = [codecName(s.codec), bitrateText(s.bitrate, t)].filter(Boolean).join(' · ')
-    return t('optimize.suggest.change', { from, to: `MP3 · ${t(`optimize.mp3.${s.quality}` as Key)}` })
-  }
-  const height = (h: number) => (h > 0 ? `${h}p` : '')
-  const from = [codecName(s.codec), height(s.height), bitrateText(s.bitrate, t)].filter(Boolean).join(' · ')
-  const to = ['HEVC', s.outHeight !== s.height ? height(s.outHeight) : '', t(`optimize.quality.${s.quality}` as Key), bitrateText(s.outBitrate, t)].filter(Boolean).join(' · ')
-  return t('optimize.suggest.change', { from, to })
-}
 
 /** The words under a group of the files that are left out. */
 function groupHint(g: SkipGroup, minSaving: number, t: T): string {
@@ -73,6 +59,9 @@ export function OptimizeSuggestions() {
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [shown, setShown] = useState(SUGGEST_PAGE)
   const [busy, setBusy] = useState(false)
+  // the queue is read again after something was queued; the group whose files are open
+  const [queueTick, setQueueTick] = useState(0)
+  const [open, setOpen] = useState<SkipGroup | null>(null)
 
   useEffect(() => {
     document.title = `${t('optimize.suggest.title')} — ${APP_NAME}`
@@ -124,6 +113,7 @@ export function OptimizeSuggestions() {
       const r = await enqueueOptimize({ scope: { fileIds: pickedFiles.map((f) => f.fileId) }, params })
       setDone(t(r.queued > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: r.queued }))
       setPicked(new Set())
+      setQueueTick((n) => n + 1)
       await load()
     } catch (e) {
       setProblem(errorText(e, t('optimize.sheet.failed')))
@@ -163,6 +153,7 @@ export function OptimizeSuggestions() {
           <Spinner track className={m.spinner} /> {t('optimize.suggest.loading')}
         </div>
       )}
+      <OptimizeQueue refreshKey={queueTick} onChanged={() => void load()} />
       {data?.preview && (
         <Notice tone="accent" className={styles.notice}>
           {t('optimize.suggest.preview')}
@@ -201,9 +192,9 @@ export function OptimizeSuggestions() {
             {files.slice(0, shown).map((f) => (
               <ListRow
                 key={f.fileId}
-                label={suggestionTitle(f)}
+                label={fileTitle(f)}
                 hint={suggestionLine(f, t)}
-                leading={<Checkbox aria-label={t('optimize.selected', { title: suggestionTitle(f) })} checked={picked.has(f.fileId)} onChange={(on) => pick(f.fileId, on)} disabled={busy} />}
+                leading={<Checkbox aria-label={t('optimize.selected', { title: fileTitle(f) })} checked={picked.has(f.fileId)} onChange={(on) => pick(f.fileId, on)} disabled={busy} />}
               >
                 <div className={styles.nums}>
                   <span className={styles.after}>{t('optimize.history.sizesEst', { before: formatSize(f.size), after: formatSize(f.estBytes) })}</span>
@@ -224,14 +215,17 @@ export function OptimizeSuggestions() {
       {data && groups.length > 0 && (
         <GroupedSection title={t('optimize.suggest.left')} className={styles.sectionGap}>
           {groups.map((g) => (
-            <ListRow key={g.id} label={t(`optimize.suggest.group.${g.id}` as Key)} hint={groupHint(g, data.minSavingPct, t)}>
-              <span className={styles.count} data-testid={`optimize-suggest-left-${g.id}`}>
-                {g.count.toLocaleString()}
-              </span>
-            </ListRow>
+            <ListLinkRow
+              key={g.id}
+              label={t(`optimize.suggest.group.${g.id}` as Key)}
+              hint={groupHint(g, data.minSavingPct, t)}
+              value={<span data-testid={`optimize-suggest-left-${g.id}`}>{g.count.toLocaleString()}</span>}
+              onOpen={() => setOpen(g)}
+            />
           ))}
         </GroupedSection>
       )}
+      {open && <OptimizeSkipped group={open} onClose={() => setOpen(null)} />}
     </section>
   )
 }

@@ -6,12 +6,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
+	"github.com/antresol-app/antresol/internal/schedule"
 )
+
+// anytime is a shared window that is always open.
+var anytime = schedule.Schedule{Mode: "now", Windows: []schedule.Window{}}
+
+// never is a viewer who is never there.
+func never() bool { return false }
 
 // svcFx is a Service over a library on disk.
 type svcFx struct {
@@ -524,5 +533,333 @@ func TestCancelAndRetry(t *testing.T) {
 	}
 	if err := x.svc.Retry(ctx, r.ID); !errors.Is(err, ErrNotRetryable) {
 		t.Errorf("Retry of a done job: %v", err)
+	}
+}
+
+// «Сжимать медиатеку автоматически»: the library's suggestions are queued as
+// a pass would queue them, at most once a day, and a file that is queued,
+// reverted, cancelled or failed is not queued again.
+func TestAutoLibraryEnqueue(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = func() time.Time { return now }
+	a, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
+	b, _ := x.video("b.mkv", 6*gib, 2*time.Hour)
+	x.video("tiny.mkv", 200<<20, 30*time.Minute) // nothing to win: not queued
+	queued := func() []int64 {
+		jobs, err := x.svc.Store.InState(ctx, StateQueued, StateRunning)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, j := range jobs {
+			ids = append(ids, j.FileID)
+		}
+		return ids
+	}
+	run := func() {
+		t.Helper()
+		if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// off, nothing happens, though a rule is on
+	x.settings(nil)
+	run()
+	if got := queued(); len(got) != 0 {
+		t.Fatalf("the switch is off: %v", got)
+	}
+
+	// on: what the library pass would queue (and nothing else), as jobs of the pass
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	est, err := x.svc.Estimate(ctx, Scope{Library: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run()
+	got := queued()
+	if len(got) != est.Files || !slices.Contains(got, a) || !slices.Contains(got, b) || len(got) != 2 {
+		t.Fatalf("queued %v, the pass would queue %d files", got, est.Files)
+	}
+	jobs, _ := x.svc.Store.InState(ctx, StateQueued)
+	for _, j := range jobs {
+		if j.Source != "pass" || j.Now {
+			t.Errorf("job %+v is not a job of the pass", j)
+		}
+	}
+
+	// once a day: a file that came in the next hour waits for the day to pass
+	c, _ := x.video("c.mkv", 9*gib, 2*time.Hour)
+	now = t0.Add(time.Hour)
+	run()
+	if got := queued(); slices.Contains(got, c) {
+		t.Fatalf("looked at the library again within the day: %v", got)
+	}
+	now = t0.Add(25 * time.Hour)
+	run()
+	if got := queued(); !slices.Contains(got, c) || len(got) != 3 {
+		t.Fatalf("a day later: %v", got)
+	}
+
+	// what is queued is not queued twice, what was reverted, cancelled or failed is left alone
+	all, _ := x.svc.Store.InState(ctx, StateQueued)
+	byFile := map[int64]Job{}
+	for _, j := range all {
+		byFile[j.FileID] = j
+	}
+	if err := x.svc.Cancel(ctx, byFile[a].ID); err != nil { // cancelled: remembered
+		t.Fatal(err)
+	}
+	failed := byFile[b]
+	failed.State, failed.Reason, failed.Error = StateFailed, "ffmpeg", "boom"
+	if err := x.svc.Store.Set(ctx, failed); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.svc.Store.Skip(ctx, b, failed.Stamp, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	now = t0.Add(50 * time.Hour)
+	run()
+	if got := queued(); len(got) != 1 || got[0] != c {
+		t.Fatalf("after a cancel and a failure: %v, want only the queued %d once", got, c)
+	}
+	var n int
+	if err := x.db.QueryRow(`SELECT COUNT(*) FROM optimize_jobs WHERE file_id=? AND state='queued'`, c).Scan(&n); err != nil || n != 1 {
+		t.Errorf("file %d is queued %d times (%v)", c, n, err)
+	}
+}
+
+// Switching it off and on again looks at the library at once; with no rule
+// there is nothing to look for.
+func TestAutoLibraryEnqueueSwitchedOnLooksAtOnce(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = func() time.Time { return now }
+	x.video("a.mkv", 8*gib, 2*time.Hour)
+	count := func() int {
+		jobs, _ := x.svc.Store.List(ctx, "", nil, 0, 0)
+		return len(jobs)
+	}
+
+	// no rule at all: nothing to queue, and the day does not start
+	x.settings(func(s *Settings) { s.AutoLibrary = true; s.Video.HEVC = false })
+	if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil || count() != 0 {
+		t.Fatalf("without a rule: %d %v", count(), err)
+	}
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil || count() != 1 {
+		t.Fatalf("with the rule: %d %v", count(), err)
+	}
+	// off and on within the day: the library is looked at again, a new file is found
+	x.video("b.mkv", 7*gib, 2*time.Hour)
+	x.settings(func(s *Settings) { s.AutoLibrary = false })
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	now = t0.Add(time.Hour)
+	if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil || count() != 2 {
+		t.Fatalf("switched on again: %d %v", count(), err)
+	}
+	// a clock set back is no reason to wait
+	now = t0.Add(-48 * time.Hour)
+	x.video("c.mkv", 7*gib, 2*time.Hour)
+	if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil || count() != 3 {
+		t.Fatalf("clock set back: %d %v", count(), err)
+	}
+}
+
+// A file somebody has been through (its job reverted, cancelled or failed) is
+// never queued by the library pass on its own, whatever choice that job was
+// made with and whatever the rule is now; the stamp of the rule's own
+// choice would not know it. A hand pick still takes it.
+func TestAutoLibraryEnqueueNeverTakesWhatSomebodyUndid(t *testing.T) {
+	handPick := Params{Kind: "video", MaxHeight: 720, HEVC: true, Quality: "compact"}
+	ruleParams := Params{Kind: "video", HEVC: true, Quality: "balanced"}
+	for _, state := range []string{StateReverted, StateCancelled, StateFailed} {
+		for name, c := range map[string]struct {
+			job     *Params // the choice of the job (nil: the rule's)
+			rule    func(*Settings)
+			matches bool // the file's stamp is still the rule's: a plain pass leaves it alone too
+		}{
+			"the rule's own choice":           {job: nil, matches: true},
+			"a hand pick with another choice": {job: &handPick},
+			"the rule changed afterwards":     {job: &ruleParams, rule: func(s *Settings) { s.Video.Quality = "high" }},
+		} {
+			t.Run(state+"/"+name, func(t *testing.T) {
+				ctx := context.Background()
+				x := newSvcFx(t)
+				x.settings(func(s *Settings) { s.AutoLibrary = true })
+				id, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
+				if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{id}}, c.job, "manual", false); err != nil || n != 1 {
+					t.Fatal(n, err)
+				}
+				queued, _ := x.svc.Store.InState(ctx, StateQueued)
+				j := queued[0]
+				switch state {
+				case StateCancelled:
+					if err := x.svc.Cancel(ctx, j.ID); err != nil {
+						t.Fatal(err)
+					}
+				case StateFailed: // as the worker leaves a job it failed
+					j.State, j.Reason, j.Error = StateFailed, "ffmpeg", "boom"
+					if err := x.svc.Store.Set(ctx, j); err != nil {
+						t.Fatal(err)
+					}
+					if err := x.svc.Store.Skip(ctx, id, j.Stamp, "failed"); err != nil {
+						t.Fatal(err)
+					}
+				case StateReverted:
+					done := x.swap(j.ID, time.Hour)
+					if err := x.svc.Revert(ctx, done.ID); err != nil {
+						t.Fatal(err)
+					}
+					x.setProbe(id, media.ProbeResult{DurationMs: (2 * time.Hour).Milliseconds(),
+						Video: &media.VideoStream{Codec: "h264", Width: 1920, Height: 1080, BitDepth: 8},
+						Audio: []media.AudioStream{{Codec: "ac3", Channels: 2}}})
+				}
+				if c.rule != nil {
+					x.settings(func(s *Settings) { s.AutoLibrary = true; c.rule(s) })
+				}
+				// the premise: with another choice a plain pass would take the file
+				est, err := x.svc.Estimate(ctx, Scope{Library: true}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.matches == (est.Files == 1) {
+					t.Fatalf("a plain pass would take %d files; the stamp matches: %v", est.Files, c.matches)
+				}
+				if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil {
+					t.Fatal(err)
+				}
+				if open, _ := x.svc.Store.InState(ctx, StateQueued, StateRunning); len(open) != 0 {
+					t.Fatalf("the library pass queued %+v", open)
+				}
+				// only a person's «Сжать…» takes it again
+				if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{id}}, nil, "manual", false); err != nil || n != 1 {
+					t.Errorf("a hand pick: %d %v", n, err)
+				}
+			})
+		}
+	}
+}
+
+// A file with a job that was reverted long ago is out of the library pass for
+// good, while a file whose jobs all went well (done) is not: only the three
+// states count.
+func TestAutoLibraryEnqueueTakesWhatWasNotUndone(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	a, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
+	b, _ := x.video("b.mkv", 7*gib, 2*time.Hour)
+	// an earlier job of b ended as "skipped" (not worth it then): that is not undone
+	x.exec(`INSERT INTO optimize_jobs(file_id, source, params_json, state, src_path, created_at) VALUES(?, 'pass', '{}', 'skipped', '', ?)`, b, fmtTime(t0))
+	if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := x.svc.Store.InState(ctx, StateQueued)
+	var got []int64
+	for _, j := range open {
+		got = append(got, j.FileID)
+	}
+	slices.Sort(got)
+	if want := []int64{a, b}; !slices.Equal(got, want) {
+		t.Errorf("queued %v, want %v", got, want)
+	}
+}
+
+// The scan of the library keeps to the rules of the work: not while someone
+// watches, and only while the window of «Когда» is open.
+func TestAutoLibraryEnqueueKeepsToWhenAndViewers(t *testing.T) {
+	ctx := context.Background()
+	night := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{nightly("01:00", "05:00")}}
+	for name, c := range map[string]struct {
+		when    When
+		shared  schedule.Schedule
+		now     time.Time
+		watched bool
+		scan    bool
+	}{
+		"the shared window is open":                     {when: When{Mode: WhenInherit}, shared: night, now: at(3, 0), scan: true},
+		"the shared window is shut":                     {when: When{Mode: WhenInherit}, shared: night, now: at(12, 0)},
+		"watched, in the open window":                   {when: When{Mode: WhenInherit}, shared: night, now: at(3, 0), watched: true},
+		"while idle: shut shared window does not count": {when: When{Mode: WhenNow}, shared: night, now: at(12, 0), scan: true},
+		"while idle: but not while watched":             {when: When{Mode: WhenNow}, shared: night, now: at(12, 0), watched: true},
+		"its own window is open, the shared one shut":   {when: When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, shared: night, now: at(15, 0), scan: true},
+		"its own window is shut, the shared one open":   {when: When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, shared: night, now: at(3, 0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newSvcFx(t)
+			now := c.now
+			x.svc.Now = func() time.Time { return now }
+			x.svc.Store.Now = x.svc.Now
+			x.settings(func(s *Settings) { s.AutoLibrary = true; s.When = c.when })
+			x.video("a.mkv", 8*gib, 2*time.Hour)
+			if err := x.svc.AutoLibraryEnqueue(ctx, c.shared, func() bool { return c.watched }); err != nil {
+				t.Fatal(err)
+			}
+			jobs, _ := x.svc.Store.List(ctx, "", nil, 0, 0)
+			if scanned := len(jobs) == 1; scanned != c.scan {
+				t.Fatalf("%d jobs queued, scan expected: %v", len(jobs), c.scan)
+			}
+			// a scan that did not happen is not the day's: it comes when the way is clear
+			var last libraryCheck
+			found, _ := db.GetJSON(ctx, x.db, libraryCheckKey, &last)
+			if found != c.scan {
+				t.Errorf("the day's look is recorded: %v", found)
+			}
+		})
+	}
+}
+
+// A scan that fails is tried again after 10 minutes, then 30, then an hour,
+// then once a day; one that works starts the day over.
+func TestAutoLibraryEnqueueBacksOffAfterAnError(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = x.svc.Now
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	x.video("a.mkv", 8*gib, 2*time.Hour)
+	// a database that cannot say what was judged before: the scan fails
+	x.exec(`ALTER TABLE optimize_skip RENAME TO optimize_skip_gone`)
+	try := func(after time.Duration) error {
+		now = t0.Add(after)
+		return x.svc.AutoLibraryEnqueue(ctx, anytime, never)
+	}
+	for _, c := range []struct {
+		after  time.Duration
+		failed bool // the scan was tried (and failed)
+	}{
+		{0, true},
+		{9 * time.Minute, false},
+		{10 * time.Minute, true}, // 30 more
+		{39 * time.Minute, false},
+		{40 * time.Minute, true}, // an hour more
+		{99 * time.Minute, false},
+		{100 * time.Minute, true}, // a day more
+		{100*time.Minute + 23*time.Hour, false},
+		{100*time.Minute + 24*time.Hour, true}, // and a day again
+		{100*time.Minute + 47*time.Hour, false},
+	} {
+		if err := try(c.after); (err != nil) != c.failed {
+			t.Fatalf("after %v: error %v, a failed scan expected: %v", c.after, err, c.failed)
+		}
+	}
+	// the way is clear again: the scan comes at the next turn and starts the day over
+	x.exec(`ALTER TABLE optimize_skip_gone RENAME TO optimize_skip`)
+	if err := try(100*time.Minute + 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, _ := x.svc.Store.InState(ctx, StateQueued); len(jobs) != 1 {
+		t.Fatalf("jobs %+v", jobs)
+	}
+	var last libraryCheck
+	if _, err := db.GetJSON(ctx, x.db, libraryCheckKey, &last); err != nil || last.Fails != 0 || !last.Retry.IsZero() || !last.At.Equal(now) {
+		t.Errorf("the record %+v (%v)", last, err)
 	}
 }

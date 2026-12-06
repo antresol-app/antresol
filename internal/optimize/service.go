@@ -10,9 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/schedule"
 )
 
 var (
@@ -44,7 +48,9 @@ const skipRuleOff = "rule_off"
 // Service is what the HTTP API and the worker ask of the optimizer: what a
 // request would save, queueing jobs, and the undo and clean-up of finished
 // ones. Abort stops a running job (the worker's); Kick wakes the worker
-// after jobs were queued or a queued one was cancelled. Both may be nil.
+// after jobs were queued or a queued one was cancelled; Running says which
+// job is being encoded and how far it is, in percent (0, 0: none). Each may
+// be nil.
 type Service struct {
 	DB      *sql.DB
 	Store   Store
@@ -52,8 +58,12 @@ type Service struct {
 	Scanner *library.Scanner
 	Abort   func(jobID int64)
 	Kick    func()
-	Log     *slog.Logger
-	Now     func() time.Time
+	Running func() (jobID int64, percent int)
+	// Order lists the queued jobs in the order the worker takes them (the
+	// worker's Order); nil: in the order of a queue without a viewer.
+	Order func(ctx context.Context) ([]Job, error)
+	Log   *slog.Logger
+	Now   func() time.Time
 
 	// swapMu is held by the worker from its last look at a file until the
 	// job is marked done, and by Revert throughout: a revert of a file's
@@ -63,6 +73,17 @@ type Service struct {
 	// done job (ErrNotLatest), and a swap after the revert finds the file
 	// changed.
 	swapMu sync.Mutex
+
+	// skippedMu is held by a pass of Skipped from start to end and guards
+	// what it keeps: the result (skippedAll), when it was made (skippedAt)
+	// and the skippedGen it was made at. skippedGen counts the changes of
+	// the queue; it is read without the lock, so that a change never waits
+	// for a pass.
+	skippedMu   sync.Mutex
+	skippedAll  []SkippedFile
+	skippedAt   time.Time
+	skippedMade int64
+	skippedGen  atomic.Int64
 }
 
 func (s *Service) now() time.Time {
@@ -110,6 +131,27 @@ func (s *Service) plan(ctx context.Context, sc Scope, p *Params, manual bool) ([
 // the stamp they were judged at. A hand pick does so anyway; recheck does
 // it without taking the looser rules of one.
 func (s *Service) planWith(ctx context.Context, sc Scope, p *Params, manual, recheck bool) ([]planned, map[string]int, error) {
+	plans, left, err := s.planLeft(ctx, sc, p, manual, recheck)
+	if err != nil {
+		return nil, nil, err
+	}
+	counts := map[string]int{}
+	for _, l := range left {
+		counts[l.Reason]++
+	}
+	for _, pl := range plans {
+		if !pl.dec.Do {
+			counts[pl.dec.Skip]++
+		}
+	}
+	return plans, counts, nil
+}
+
+// planLeft is planWith with the files left out themselves: the ones the
+// safety rules or a rule that is off kept from Decide (Left), next to the
+// ones Decide judged, whose verdict is in the plan. The counts of planWith
+// are these two lists counted.
+func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, recheck bool) ([]planned, []Left, error) {
 	st, err := Load(ctx, s.DB)
 	if err != nil {
 		return nil, nil, err
@@ -121,28 +163,24 @@ func (s *Service) planWith(ctx context.Context, sc Scope, p *Params, manual, rec
 		return ParamsFor(st, kind)
 	}
 	sc.Manual = manual || recheck
-	cands, skipped, err := s.Checker.Candidates(ctx, sc, paramsOf)
+	cands, left, err := s.Checker.Judged(ctx, sc, paramsOf)
 	if err != nil {
 		return nil, nil, err
 	}
-	counts := map[string]int(skipped)
 	var out []planned
 	for _, c := range cands {
 		params := paramsOf(c.Kind)
 		chosen := manual || p != nil && p.Kind == c.Kind
 		if !chosen && !ruleOn(st, c.Kind) {
-			counts[skipRuleOff]++
+			left = append(left, Left{Candidate: c, Reason: skipRuleOff})
 			continue
 		}
 		// a cached probe may lack the Dolby Vision flag or stream index: the
 		// estimate is approximate, and the worker probes again before it encodes
 		d := Decide(Input{Probe: c.Probe, Path: c.Path, Size: c.Size, CueSplit: c.CueSplit}, params, st.MinSavingPct, manual)
-		if !d.Do {
-			counts[d.Skip]++
-		}
 		out = append(out, planned{Candidate: c, params: params, stamp: Stamp(c.Size, c.MTime, params), dec: d})
 	}
-	return out, counts, nil
+	return out, left, nil
 }
 
 func ruleOn(st Settings, kind string) bool {
@@ -208,6 +246,7 @@ func (s *Service) Enqueue(ctx context.Context, sc Scope, p *Params, source strin
 	if err != nil {
 		return 0, err
 	}
+	s.forgetSkipped()
 	if n > 0 && s.Kick != nil {
 		s.Kick()
 	}
@@ -226,6 +265,120 @@ func (s *Service) AutoEnqueue(ctx context.Context) error {
 	}
 	_, err = s.Enqueue(ctx, Scope{Library: true, Auto: true, AutoSince: st.AutoSince}, nil, "auto", false)
 	return err
+}
+
+// libraryCheckKey is the settings row that holds when the AutoLibrary pass
+// last looked at the library, and libraryEvery how long it leaves it alone.
+const (
+	libraryCheckKey = "optimize_library_check"
+	libraryEvery    = 24 * time.Hour
+)
+
+// libraryBackoff is how long the daily pass waits to try again after it
+// failed fails times in a row: 10 minutes, 30 minutes, an hour, then it is
+// the day's turn again.
+func libraryBackoff(fails int) time.Duration {
+	switch fails {
+	case 1:
+		return 10 * time.Minute
+	case 2:
+		return 30 * time.Minute
+	case 3:
+		return time.Hour
+	}
+	return libraryEvery
+}
+
+// libraryCheck is what the daily pass remembers: when it last finished, and,
+// while it keeps failing, how many times in a row and when it may try again.
+type libraryCheck struct {
+	At    time.Time `json:"at"`
+	Fails int       `json:"fails,omitempty"`
+	Retry time.Time `json:"retry,omitempty"`
+}
+
+// AutoLibraryEnqueue queues what a full pass («Проверить медиатеку») would
+// queue, when AutoLibrary is on and the library was not looked at in the last
+// day: the same files by the same rules, as jobs of the pass, which run when
+// the settings' window says. A file that is queued, or that has ever had a
+// job reverted, cancelled or failed, is not among them, whatever parameters
+// that job had: only a hand pick takes it again.
+//
+// The scan reads every file of the library, so it keeps to the rules of the
+// work: it starts only while nobody watches (watched says someone does, and
+// is asked only when the scan is due) and while the window of the settings is open (shared is the one the heavy tasks share, which
+// «Как у тяжёлых задач» follows). After a failure it waits before it tries
+// again (libraryBackoff). Switching AutoLibrary on forgets the last look.
+func (s *Service) AutoLibraryEnqueue(ctx context.Context, shared schedule.Schedule, watched func() bool) error {
+	st, err := Load(ctx, s.DB)
+	if err != nil {
+		return err
+	}
+	if !st.AutoLibrary || !st.AnyRule() {
+		return nil
+	}
+	var last libraryCheck
+	if _, err := db.GetJSON(ctx, s.DB, libraryCheckKey, &last); err != nil {
+		return err
+	}
+	now := s.now()
+	// a clock that was set back is no reason to wait
+	if !last.At.IsZero() && !last.At.After(now) && now.Sub(last.At) < libraryEvery {
+		return nil
+	}
+	if !last.Retry.IsZero() && last.Retry.After(now) && last.Retry.Sub(now) <= libraryEvery {
+		return nil
+	}
+	if !st.When.Window(shared).Open(now) || watched() {
+		return nil
+	}
+	if _, err := s.Enqueue(ctx, Scope{Library: true, Untouched: true}, nil, "pass", false); err != nil {
+		if ctx.Err() != nil {
+			return err // stopped, not failed
+		}
+		last.Fails++
+		last.Retry = now.Add(libraryBackoff(last.Fails))
+		if perr := db.PutJSON(ctx, s.DB, libraryCheckKey, last); perr != nil {
+			return errors.Join(err, perr)
+		}
+		return err
+	}
+	return db.PutJSON(ctx, s.DB, libraryCheckKey, libraryCheck{At: now})
+}
+
+// Active returns a page of the jobs that are not over: the ones being
+// encoded or swapped first, then the queued ones in the order the worker
+// takes them (Order).
+func (s *Service) Active(ctx context.Context, offset, limit int) ([]Job, error) {
+	jobs, err := s.Store.InFlight(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var queued []Job
+	if s.Order != nil {
+		queued, err = s.Order(ctx)
+	} else {
+		var list []Pending
+		if list, err = s.Store.Queued(ctx); err == nil {
+			rank(heavy.Free(nil), list, nil)
+			for _, p := range list {
+				queued = append(queued, p.Job)
+			}
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	jobs = append(jobs, queued...)
+	offset = max(offset, 0)
+	if offset >= len(jobs) {
+		return nil, nil
+	}
+	jobs = jobs[offset:]
+	if limit > 0 && len(jobs) > limit {
+		jobs = jobs[:limit]
+	}
+	return jobs, nil
 }
 
 // Revert puts the original back in the place of the optimized file, for the
@@ -266,6 +419,7 @@ func (s *Service) Revert(ctx context.Context, jobID int64) error {
 	if err != nil {
 		return err
 	}
+	s.forgetSkipped()
 	return s.Store.Skip(ctx, j.FileID, Stamp(fi.Size(), fi.ModTime(), j.Params), "reverted")
 }
 
@@ -286,6 +440,7 @@ func (s *Service) Cancel(ctx context.Context, jobID int64) error {
 			return err
 		}
 		err = s.Store.Skip(ctx, j.FileID, j.Stamp, reasonCancelled)
+		s.forgetSkipped()
 		if s.Kick != nil {
 			s.Kick() // the worker may be waiting for this job's turn
 		}

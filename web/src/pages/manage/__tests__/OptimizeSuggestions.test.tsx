@@ -6,19 +6,33 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import type { OptimizeSuggestions as Suggestions } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeSkippedFile, OptimizeSkippedList, OptimizeSuggestions as Suggestions } from '../../../api/optimize'
 import { OptimizeSuggestions } from '../OptimizeSuggestions'
-import { GB, json, stubFetch, suggestion, suggestions } from './optimizeFixtures'
+import { GB, job, json, stubFetch, suggestion, suggestions } from './optimizeFixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function mount(answer: () => Suggestions | Response, onQueue: (body: unknown) => Response = () => json({ queued: 1 })) {
+const noQueue = { jobs: [] as OptimizeJob[], totals: { freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0 } }
+
+function mount(
+  answer: () => Suggestions | Response,
+  onQueue: (body: unknown) => Response = () => json({ queued: 1 }),
+  queue: () => { jobs: OptimizeJob[]; totals: typeof noQueue.totals } = () => noQueue,
+  onPost: (path: string) => Response = () => new Response(null, { status: 204 }),
+  skipped: (reasons: string[]) => OptimizeSkippedList | Response = () => ({ files: [], total: 0, bytes: 0 }),
+) {
   const calls = stubFetch((c) => {
     if (c.method === 'GET' && c.path === '/api/admin/optimize/suggestions') {
       const a = answer()
       return a instanceof Response ? a : json(a)
     }
+    if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs?')) return json(queue())
+    if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/skipped')) {
+      const a = skipped((new URL(c.path, 'http://x').searchParams.get('reasons') ?? '').split(',').filter(Boolean))
+      return a instanceof Response ? a : json(a)
+    }
     if (c.method === 'POST' && c.path === '/api/admin/optimize/jobs') return onQueue(c.body)
+    if (c.method === 'POST') return onPost(c.path)
     return undefined
   })
   render(
@@ -161,5 +175,219 @@ describe('«Предложения для сжатия»', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Сжать выбранные (1)' }))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: 'Выбрать «Дюна»' })).toBeChecked()
+  })
+
+  describe('«В очереди»', () => {
+    const running = () =>
+      job({
+        id: 11, fileId: 21, title: 'Дождь', state: 'running', sizeBefore: 12 * GB, sizeAfter: 0, estAfter: 5 * GB, canRevert: false, origUntil: null, finishedAt: null,
+        startedAt: '2026-12-06T10:00:00Z', progress: 37, eta: 600,
+        file: suggestion({ fileId: 21, title: 'Дождь', show: 'Лес', season: 1, episode: 3, size: 12 * GB, estBytes: 5 * GB, height: 1080, outHeight: 720, quality: 'compact' }),
+      })
+    const waiting = () =>
+      job({
+        id: 12, fileId: 8, title: 'Брат', state: 'queued', sizeBefore: 4 * GB, sizeAfter: 0, estAfter: 2 * GB, canRevert: false, origUntil: null, finishedAt: null,
+        file: suggestion({ fileId: 8, title: 'Брат', size: 4 * GB, estBytes: 2 * GB }),
+      })
+    const totals = { ...noQueue.totals, queued: 1 }
+
+    it('shows the running job as a card with its progress, and the queued one beside it, over the suggestions', async () => {
+      const calls = mount(two, undefined, () => ({ jobs: [running(), waiting()], totals }))
+      const heading = await screen.findByRole('heading', { name: 'В очереди' })
+      expect(calls.some((c) => c.path.startsWith('/api/admin/optimize/jobs?') && c.path.includes('state=active'))).toBe(true)
+      // the same card as a suggestion: the name, what it is → what it becomes, the sizes
+      const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
+      expect(within(card).getByText('H.264 · 1080p · 11,3 Мбит/с → HEVC · 720p · Компактное · 6,1 Мбит/с')).toBeInTheDocument()
+      expect(within(card).getByText('12,0 ГБ → ≈5,0 ГБ')).toBeInTheDocument()
+      // how far it is, and what is left
+      const bar = within(card).getByRole('progressbar', { name: /Ход сжатия/ })
+      expect(bar).toHaveAttribute('aria-valuenow', '37')
+      expect(within(card).getByRole('status')).toHaveTextContent(/Сжимается · 37\s?% · осталось ≈10 мин/)
+      expect(within(card).getByRole('button', { name: 'Отменить' })).toBeEnabled()
+      // a queued one waits: no bar, a cancel button
+      const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
+      expect(within(wait).queryByRole('progressbar')).toBeNull()
+      expect(within(wait).getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+      // above the suggestions
+      const suggestionsTotal = await screen.findByTestId('optimize-suggest-summary')
+      expect(heading.compareDocumentPosition(suggestionsTotal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('«Отменить» cancels the job and reads the queue and the suggestions again', async () => {
+      let cancelled = false
+      const calls = mount(
+        two,
+        undefined,
+        () => ({ jobs: cancelled ? [running()] : [running(), waiting()], totals }),
+        (path) => {
+          if (path === '/api/admin/optimize/jobs/12/cancel') cancelled = true
+          return new Response(null, { status: 204 })
+        },
+      )
+      const wait = (await screen.findByText('Брат', { selector: '[class*=label]' })).closest('li') as HTMLElement
+      await userEvent.click(within(wait).getByRole('button', { name: 'Отменить' }))
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/12/cancel')).toBe(true))
+      await waitFor(() => expect(screen.queryByText('Брат', { selector: '[class*=label]' })).toBeNull())
+      expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(1)
+    })
+
+    it('a running job that is cancelled says «Отменяется…» until it leaves the queue, and cannot be cancelled twice', async () => {
+      let stopped = false
+      const calls = mount(
+        two,
+        undefined,
+        () => ({ jobs: stopped ? [] : [running()], totals: noQueue.totals }),
+        () => new Response(null, { status: 204 }),
+      )
+      await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/11/cancel')).toBe(true))
+      // the worker has not stopped yet: the card is still there, as a job being cancelled
+      const card = (await screen.findByText(/Лес · .*Дождь/, { selector: '[class*=label]' })).closest('li') as HTMLElement
+      await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Отменяется…'))
+      expect(within(card).getByRole('button', { name: 'Отменить' })).toBeDisabled()
+      // gone from the queue: gone from the page
+      stopped = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'В очереди' })).toBeNull())
+    })
+
+    it('a job that leaves the queue on its own reads the suggestions again', async () => {
+      let over = false
+      const calls = mount(two, undefined, () => ({ jobs: over ? [running()] : [running(), waiting()], totals }))
+      await screen.findByText('Брат', { selector: '[class*=label]' })
+      const before = calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length
+      over = true // the worker finished it
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.queryByText('Брат', { selector: '[class*=label]' })).toBeNull())
+      await waitFor(() => expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(before))
+    })
+
+    it('says a refusal in words, and shows no section when nothing is queued', async () => {
+      mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals }), () => json({ error: 'not_cancellable' }, 409))
+      await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('Задачу уже нельзя отменить')
+    })
+
+    it('has no «В очереди» when the queue is empty', async () => {
+      mount(two)
+      await screen.findByText('Дюна')
+      expect(screen.queryByRole('heading', { name: 'В очереди' })).toBeNull()
+    })
+
+    it('after queuing a file its card shows in the queue at once', async () => {
+      let queued = false
+      mount(
+        two,
+        () => ((queued = true), json({ queued: 1 })),
+        () => ({ jobs: queued ? [waiting()] : [], totals }),
+      )
+      await userEvent.click(await screen.findByRole('checkbox', { name: 'Выбрать «Дюна»' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Сжать выбранные (1)' }))
+      expect(await screen.findByRole('heading', { name: 'В очереди' })).toBeInTheDocument()
+      expect(screen.getByText('Брат', { selector: '[class*=label]' })).toBeInTheDocument()
+    })
+  })
+
+  describe('«Не предлагается»: the files of a group', () => {
+    const file = (patch: Partial<OptimizeSkippedFile>): OptimizeSkippedFile => ({
+      fileId: 1, title: 'Фильм', show: '', season: 0, episode: 0, kind: 'video', size: 5 * GB, durationMs: 7_200_000, codec: 'h264', width: 1920, height: 1080,
+      bitrate: 11_300_000, reason: 'addon', ...patch,
+    })
+    const left = { addon: 1, hardlink: 1, conforms: 1, tried: 1 }
+
+    it('tapping a group lists its files as cards, each with its reason in words', async () => {
+      const asked: string[][] = []
+      mount(
+        () => suggestions({ skipped: left }),
+        undefined,
+        undefined,
+        undefined,
+        (reasons) => {
+          asked.push(reasons)
+          return {
+            files: [
+              file({ fileId: 1, title: 'Дюна', reason: 'addon', size: 9 * GB }),
+              file({ fileId: 2, title: 'Серия', show: 'Мир крошек', season: 2, episode: 6, reason: 'hardlink', size: 3 * GB, codec: 'hevc', bitrate: 0 }),
+            ],
+            total: 2,
+            bytes: 12 * GB,
+          }
+        },
+      )
+      await userEvent.click(await screen.findByRole('button', { name: /Заняты расширением или жёсткой ссылкой/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })
+      // one request, for the codes of the group
+      await waitFor(() => expect(asked).toHaveLength(1))
+      expect(asked[0]).toEqual(['addon', 'hardlink'])
+      expect(await within(sheet).findByText('2 файла · 12,0 ГБ')).toBeInTheDocument()
+      const a = within(sheet).getByText('Дюна').closest('li') as HTMLElement
+      expect(within(a).getByText('Файл принадлежит расширению')).toBeInTheDocument()
+      expect(within(a).getByText(/H\.264 · 1080p · 11,3 Мбит\/с/)).toBeInTheDocument()
+      expect(within(a).getByText('9,0 ГБ')).toBeInTheDocument()
+      const b = within(sheet).getByText(/Мир крошек · .*Серия/).closest('li') as HTMLElement
+      expect(within(b).getByText('У файла есть жёсткие ссылки')).toBeInTheDocument()
+      expect(within(b).getByText(/HEVC · 1080p/)).toBeInTheDocument()
+    })
+
+    it('says how a file that was tried before ended, and the group «Прочее» asks for the codes it holds', async () => {
+      const asked: string[][] = []
+      mount(
+        () => suggestions({ skipped: { tried: 2, missing: 1, brand_new_code: 1 } }),
+        undefined,
+        undefined,
+        undefined,
+        (reasons) => {
+          asked.push(reasons)
+          return {
+            files: [
+              file({ fileId: 4, title: 'Вернули', reason: 'tried', detail: 'reverted' }),
+              file({ fileId: 5, title: 'Отменили', reason: 'tried', detail: 'cancelled' }),
+              file({ fileId: 6, title: 'Пропал', reason: 'missing', size: 0, codec: '', height: 0, bitrate: 0 }),
+            ],
+            total: 3,
+            bytes: 10 * GB,
+          }
+        },
+      )
+      await userEvent.click(await screen.findByRole('button', { name: /Прочее/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Прочее' })
+      expect(await within(sheet).findByText('Раньше уже пробовали: оригинал возвращён')).toBeInTheDocument()
+      expect(within(sheet).getByText('Раньше уже пробовали: отменено')).toBeInTheDocument()
+      expect(within(sheet).getByText('Файла нет на диске')).toBeInTheDocument()
+      expect(asked[0]).toEqual(['brand_new_code', 'missing', 'tried'])
+    })
+
+    it('says when the list is cut to the biggest, shows a hundred at a time, and closes', async () => {
+      const files = Array.from({ length: 130 }, (_, i) => file({ fileId: i + 1, title: `Файл ${i + 1}`, reason: 'conforms', size: (200 - i) * GB }))
+      mount(() => suggestions({ skipped: { conforms: 130 } }), undefined, undefined, undefined, () => ({ files, total: 700, bytes: 900 * GB }))
+      await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Уже экономные' })
+      expect(await within(sheet).findByText('Файл 1')).toBeInTheDocument()
+      // the footer counts the rows on the screen, not the ones the server sent
+      expect(within(sheet).getByText('Показаны самые крупные: 100 из 700')).toBeInTheDocument()
+      expect(within(sheet).queryByText('Файл 101')).toBeNull()
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Показать ещё' }))
+      expect(within(sheet).getByText('Файл 130')).toBeInTheDocument()
+      expect(within(sheet).getByText('Показаны самые крупные: 130 из 700')).toBeInTheDocument()
+      await userEvent.click(within(sheet).getByRole('button', { name: /Закрыть/ }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    })
+
+    it('says when the list could not be read, and tries again', async () => {
+      let fail = true
+      mount(
+        () => suggestions({ skipped: { conforms: 1 } }),
+        undefined,
+        undefined,
+        undefined,
+        () => (fail ? json({ error: 'Что-то пошло не так' }, 500) : { files: [file({ title: 'Вернулся', reason: 'conforms' })], total: 1, bytes: GB }),
+      )
+      await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
+      const sheet = await screen.findByRole('dialog')
+      expect(await within(sheet).findByRole('alert')).toHaveTextContent('Что-то пошло не так')
+      fail = false
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Повторить' }))
+      expect(await within(sheet).findByText('Вернулся')).toBeInTheDocument()
+    })
   })
 })

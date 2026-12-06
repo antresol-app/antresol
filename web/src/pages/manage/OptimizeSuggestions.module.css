@@ -52,11 +52,6 @@
   font: var(--t-footnote);
   color: var(--success);
 }
-.count {
-  font: var(--t-subhead);
-  color: var(--label-2);
-  font-variant-numeric: tabular-nums;
-}
 .notice {
   margin-bottom: var(--s-4);
 }
@@ -65,4 +60,17 @@
 }
 .more {
   margin-top: var(--s-3);
+}
+/* the queue: a running job's bar is as wide as its sizes, under them */
+.jobProgress {
+  align-self: stretch;
+  margin-top: var(--s-1);
+}
+.queueGap {
+  margin-bottom: var(--s-8);
+}
+/* a left-out file's reason, on a line of its own over what the file is */
+.why {
+  display: block;
+  color: var(--label);
 }
