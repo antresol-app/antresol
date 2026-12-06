@@ -756,3 +756,36 @@ func TestRemovedMemberKeepsFamilyRows(t *testing.T) {
 		t.Fatal("a mark for a non-member")
 	}
 }
+
+// Adopt takes a profile's own place only: a row a Family wrote into a member
+// is the Family's, to adopt from the Family.
+func TestAdoptSkipsFamilyRows(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.f, m, 65_000, 100_000, e.at(10))) // Boris's row is the Family's
+	if g := e.get(e.p, m); g.ViaFamily != e.f {
+		t.Fatalf("Boris: %+v", g)
+	}
+	if ok, err := e.s.Adopt(ctx, e.p, e.x, m); err != nil || ok {
+		t.Fatalf("a carried row adopted: %v %v", ok, err)
+	}
+	e.none(e.x, m)
+	// the Family's own row is adopted as before
+	if ok, err := e.s.Adopt(ctx, e.f, e.x, m); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if g := e.get(e.x, m); g.PositionMs != 65_000 {
+		t.Fatalf("Clara: %+v", g)
+	}
+	// Anna's own place after hers wins the row
+	e.must(e.s.SaveAt(ctx, e.d, m, 43_000, 100_000, e.at(20)))
+	if g := e.get(e.d, m); g.ViaFamily != 0 {
+		t.Fatalf("Anna: %+v", g)
+	}
+	if ok, err := e.s.Adopt(ctx, e.d, e.x, m); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if g := e.get(e.x, m); g.PositionMs != 43_000 {
+		t.Fatalf("Clara after Anna: %+v", g)
+	}
+}

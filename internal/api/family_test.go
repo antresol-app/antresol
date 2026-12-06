@@ -713,3 +713,65 @@ func TestFamilyContinueNoViewerForOwnFanout(t *testing.T) {
 		}
 	}
 }
+
+// A member's card on the Family's «Продолжить» says whose place it is and
+// where (viewer): the app adopts that place into the Family
+// (POST /api/progress/{id}/adopt) and plays from it. After it the Family's
+// own row is that place, and the card is the Family's.
+func TestFamilyContinueCardAdoptsMemberPlace(t *testing.T) {
+	e := newLibEnv(t)
+	film, _ := e.movie("Film A", "16+", "0123456789")
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(annaID), "", e.admin)
+	e.put("/api/progress/"+itoa(film), `{"positionMs":43000,"durationMs":100000}`, anna)
+
+	s := e.homeShelf(fam, "", "continue")
+	if s == nil || len(s.Cards) != 1 || s.Cards[0].Viewer == nil {
+		t.Fatalf("%+v", s)
+	}
+	c := s.Cards[0]
+	if c.ID != film || c.Viewer.UserID != annaID || c.Viewer.PositionMs != 43000 {
+		t.Fatalf("card %+v viewer %+v", c, c.Viewer)
+	}
+	// the Family has no place of its own in it yet
+	if p := e.myProgress(film, fam); p.UpdatedAt != nil {
+		t.Fatalf("the Family's: %+v", p)
+	}
+	if w := e.do("POST", "/api/progress/"+itoa(c.ID)+"/adopt", `{"userId":`+itoa(c.Viewer.UserID)+`}`, fam); w.Code != 200 {
+		t.Fatalf("adopt: %d %s", w.Code, w.Body)
+	}
+	if p := e.myProgress(film, fam); p.PositionMs != 43000 {
+		t.Fatalf("the Family's after: %+v", p)
+	}
+	s = e.homeShelf(fam, "", "continue")
+	if s == nil || len(s.Cards) != 1 || s.Cards[0].Viewer != nil || s.Cards[0].Progress != 0.43 {
+		t.Fatalf("after: %+v", s)
+	}
+}
+
+// Adopting from a member takes the member's own place only: the row the
+// Family wrote into Boris is the Family's, and is not adoptable as his.
+func TestAdoptSkipsRowsAFamilyWrote(t *testing.T) {
+	e := newLibEnv(t)
+	film, _ := e.movie("Film A", "16+", "0123456789")
+	borisID, _ := e.profile(`{"name":"Boris"}`)
+	_, clara := e.profile(`{"name":"Clara"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(borisID), "", e.admin)
+	e.put("/api/progress/"+itoa(film), `{"positionMs":65000,"durationMs":100000}`, fam)
+
+	if w := e.do("POST", "/api/progress/"+itoa(film)+"/adopt", `{"userId":`+itoa(borisID)+`}`, clara); w.Code != 404 {
+		t.Fatalf("adopt a carried row: %d %s", w.Code, w.Body)
+	}
+	if p := e.myProgress(film, clara); p.UpdatedAt != nil {
+		t.Fatalf("Clara got it: %+v", p)
+	}
+	// the Family's own is adoptable
+	if w := e.do("POST", "/api/progress/"+itoa(film)+"/adopt", `{"userId":`+itoa(famID)+`}`, clara); w.Code != 200 {
+		t.Fatalf("adopt from the Family: %d %s", w.Code, w.Body)
+	}
+	if p := e.myProgress(film, clara); p.PositionMs != 65000 {
+		t.Fatalf("Clara: %+v", p)
+	}
+}

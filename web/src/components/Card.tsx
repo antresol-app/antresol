@@ -3,9 +3,9 @@
 // (round). Lifts slightly on hover and keyboard focus. A finished title
 // (`watched`) has its picture dimmed and the eye in the middle, and no
 // progress bar (web/DESIGN.md, «A watched title»).
-import { memo, useState } from 'react'
-import { Link } from 'react-router'
-import { imageSrcSet, imageUrl } from '../api/client'
+import { memo, useRef, useState, type MouseEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
+import { adoptProgress, imageSrcSet, imageUrl } from '../api/client'
 import type { Card as CardData, FollowWhy } from '../api/types'
 import { useT, type Key, type TFunction } from '../i18n'
 import { clock } from '../player/timeline'
@@ -148,6 +148,26 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
       : viewer.name
     : ''
 
+  // a member's card on a Family's «Продолжить»: its place becomes the Family's own, then the player starts there
+  const navigate = useNavigate()
+  const jumping = useRef(false)
+  const resumeAt = viewer && !own && card.id > 0 && (card.kind === 'movie' || card.kind === 'episode') ? Math.floor(viewer.positionMs / 1000) : 0
+  const onClick =
+    resumeAt > 0 && viewer && href
+      ? (e: MouseEvent<HTMLAnchorElement>) => {
+          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          if (jumping.current) return
+          jumping.current = true
+          adoptProgress(card.id, viewer.userId)
+            .then(() => navigate(`/watch/${card.id}?t=${resumeAt}`))
+            .catch(() => navigate(href)) // the title's page, as a card without it opens
+            .finally(() => {
+              jumping.current = false
+            })
+        }
+      : undefined
+
   const className = [
     styles.card,
     styles[variant],
@@ -232,7 +252,7 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
     )
   }
   return (
-    <Link to={href} className={className}>
+    <Link to={href} className={className} onClick={onClick}>
       {body}
     </Link>
   )

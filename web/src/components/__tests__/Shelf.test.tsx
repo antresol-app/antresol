@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { Shelf } from '../Shelf'
 import { card } from './fixtures'
 
@@ -53,5 +54,55 @@ describe('Shelf', () => {
     expect(lines[0]).toHaveTextContent('Anna · 0:43')
     expect(lines[1]).toHaveTextContent(/^Anna$/) // not started: the card is the next episode
     expect(within(screen.getByRole('link', { name: /Фильм 3/ })).queryByTestId('card-viewer')).toBeNull()
+  })
+
+  describe('a member\'s card on a Family\'s «Продолжить»', () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    const Where = () => {
+      const l = useLocation()
+      return <p data-testid="where">{l.pathname + l.search}</p>
+    }
+    const open = (cards: ReturnType<typeof card>[], adopt: (url: string, body: string) => Response) => {
+      const calls: string[] = []
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          calls.push(`${init?.method ?? 'GET'} ${String(input)} ${init?.body ?? ''}`)
+          return adopt(String(input), String(init?.body ?? ''))
+        }),
+      )
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <Routes>
+            <Route path="/" element={<Shelf title="Продолжить" variant="wide" cards={cards} />} />
+            <Route path="*" element={<Where />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+      return calls
+    }
+    const viewer = { userId: 2, name: 'Anna', avatar: 'grad-1', positionMs: 43000 }
+    const ok = () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+
+    it("takes the member's place as the Family's own, then plays from it", async () => {
+      const calls = open([card(7, { progress: 0.43, viewer })], ok)
+      await userEvent.click(screen.getByRole('link', { name: /Фильм 7/ }))
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/watch/7?t=43'))
+      expect(calls).toEqual(['POST /api/progress/7/adopt {"userId":2}'])
+    })
+
+    it('opens the title page when the place could not be taken', async () => {
+      open([card(7, { viewer })], () => new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
+      await userEvent.click(screen.getByRole('link', { name: /Фильм 7/ }))
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/item/7'))
+    })
+
+    it('a card with no place to take, and the Family\'s own, are plain links', async () => {
+      const calls = open([card(7, { viewer: { ...viewer, positionMs: 0 } }), card(8, { progress: 0.2 })], ok)
+      await userEvent.click(screen.getByRole('link', { name: /Фильм 8/ }))
+      await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/item/8'))
+      expect(calls).toEqual([])
+    })
   })
 })

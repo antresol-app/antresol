@@ -888,12 +888,13 @@ func (s *Store) list(ctx context.Context, q string, args ...any) ([]Entry, error
 }
 
 // Adopt is «Продолжить с места …»: from's position in an item (a time, or
-// a reading locator with its fraction) becomes to's own, as of now. Only
-// to's row is written (and, to being a Family, its members' rows, with the
-// stale-write rule; to being a member, its own mark: see fanWrite). It adds
-// no played time: the jump is not watching, and the next report of to's
-// player counts from here. ok is false when from has no unfinished position
-// there (nothing is written).
+// a reading locator with its fraction) becomes to's own, as of now. from's
+// own place counts, not a row a Family wrote into from (take that from the
+// Family). Only to's row is written (and, to being a Family, its members'
+// rows, with the stale-write rule; to being a member, its own mark: see
+// fanWrite). It adds no played time: the jump is not watching, and the next
+// report of to's player counts from here. ok is false when from has no
+// unfinished position there (nothing is written).
 func (s *Store) Adopt(ctx context.Context, from, to, itemID int64) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -902,7 +903,7 @@ func (s *Store) Adopt(ctx context.Context, from, to, itemID int64) (bool, error)
 	defer tx.Rollback()
 	var pos, dur int64
 	var loc string
-	err = tx.QueryRowContext(ctx, `SELECT position_ms, duration_ms, locator FROM progress WHERE user_id=? AND item_id=? AND finished=0`,
+	err = tx.QueryRowContext(ctx, `SELECT position_ms, duration_ms, locator FROM progress WHERE user_id=? AND item_id=? AND finished=0 AND via_family=0`,
 		from, itemID).Scan(&pos, &dur, &loc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
