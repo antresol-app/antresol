@@ -19,7 +19,7 @@ import { useFamily } from '../components/FamilyProgress'
 import { Scrubber } from './Scrubber'
 import { SendToTV } from './SendToTV'
 import { useTrickplay } from './trickplay'
-import { hasPlace, useReturnPoint, type FamilyPlace, type Hold } from './familyMarks'
+import { hasPlace, heldPosition, useReturnPoint, type FamilyPlace, type Hold } from './familyMarks'
 import { activeCues, clock, langKey, type Cue } from './timeline'
 import { followSubtitles } from './subtitleFollow'
 import { asPrefs, choiceOf, offsetCueTime, pickAudio, pickSubtitle } from './trackPrefs'
@@ -770,7 +770,7 @@ export function VideoPlayer({
               <SendToTV
                 what={sendTo}
                 // the profile's own place (not the one held during a family jump)
-                position={() => holdRef.current?.pos ?? p.absRef.current}
+                position={() => heldPosition(holdRef.current, p.absRef.current).pos}
                 onSent={() => videoRef.current?.pause()}
                 onMenuOpenChange={setMenuOpen}
               />
@@ -903,7 +903,7 @@ export function VideoPlayer({
       )}
       {/* an addon's sheet over the player: mounted in it, so it shows in full screen */}
       <SheetContainer.Provider value={rootRef.current}>{trackActions.node}</SheetContainer.Provider>
-      {overlay?.(rootRef.current, () => holdRef.current?.pos ?? p.absRef.current)}
+      {overlay?.(rootRef.current, () => heldPosition(holdRef.current, p.absRef.current).pos)}
     </div>
   )
 }

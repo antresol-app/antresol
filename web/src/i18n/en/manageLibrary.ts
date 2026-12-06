@@ -173,7 +173,7 @@ export default {
   'profiles.familyMembers': 'Members',
   'profiles.familyEmpty': 'No one yet — add people from their profile',
   'profiles.familyKidHint': 'A child can pick Family on the TV. Set a password or an age limit',
-  'profiles.familyHint': 'What is watched as Family is saved for its members too. Each member’s own place is kept.',
+  'profiles.familyHint': 'What is watched as Family is saved for its members too. Each member’s own place is kept. Membership changes at once, without Save.',
   'profiles.you': 'you',
   'profiles.actions': 'Actions for {name}',
   'profiles.edit': 'Edit',

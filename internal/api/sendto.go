@@ -389,7 +389,8 @@ func (h *lib) sendtoSend(w http.ResponseWriter, r *http.Request) {
 }
 
 // storeOffer puts the TV's one offer in place of the one it had (old: its
-// id, 0 for none), drops expired offers and records that from sent to it.
+// id, 0 for none), drops expired offers and records that from sent to it
+// (dropping the records of sends older than sendtoTVSeen).
 func (h *lib) storeOffer(ctx context.Context, deviceID string, from int64, payload string, posMs int64, now, expires time.Time) (id, old int64, err error) {
 	tx, err := h.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -415,6 +416,10 @@ func (h *lib) storeOffer(ctx context.Context, deviceID string, from int64, paylo
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO sendto_recent(user_id, device_id, used_at) VALUES(?,?,?)
 		ON CONFLICT(user_id, device_id) DO UPDATE SET used_at=excluded.used_at`, from, deviceID, now.UnixMilli()); err != nil {
+		return 0, 0, err
+	}
+	// a send older than a TV is offered for names no TV that is still on
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sendto_recent WHERE used_at < ?`, now.Add(-sendtoTVSeen).UnixMilli()); err != nil {
 		return 0, 0, err
 	}
 	return id, old, tx.Commit()

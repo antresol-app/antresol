@@ -1834,7 +1834,7 @@ running **and that the Family has access to** (see
 [Who gets an addon](#who-gets-an-addon)), in parallel, under a hard
 **500 ms**: an addon that is down, late, fails or sends a body that is not
 `{"cards": [...]}` is left out (logged). The `X-Antresol-User` header is the
-viewer, the Family.
+viewer: the Family, or the adult whose «Семья смотрит» shelf it is.
 
 - `uids` as in `family.of`; `since` bounds the search (RFC 3339): the
   unfinished titles the profiles watched at or after it. Answer from what the
