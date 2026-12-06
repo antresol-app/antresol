@@ -558,9 +558,9 @@ func TestAdminFamilyMembersAPI(t *testing.T) {
 	if !fam.IsFamily || fam.IsAdmin || fam.IsKid {
 		t.Fatalf("created %+v", fam)
 	}
-	daria := e.addUser(`{"name":"Daria"}`, admin)
+	anna := e.addUser(`{"name":"Anna"}`, admin)
 	other := e.addUser(`{"name":"Dacha","family":true}`, admin)
-	managed, err := e.store.CreateManaged(context.Background(), daria.ID, "Гостиная")
+	managed, err := e.store.CreateManaged(context.Background(), anna.ID, "Гостиная")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -578,53 +578,53 @@ func TestAdminFamilyMembersAPI(t *testing.T) {
 		}
 		return out
 	}
-	if got := families(); len(got[daria.ID]) != 0 || strings.Contains(e.do("GET", "/api/users", "", admin).Body.String(), `"families"`) {
+	if got := families(); len(got[anna.ID]) != 0 || strings.Contains(e.do("GET", "/api/users", "", admin).Body.String(), `"families"`) {
 		t.Fatalf("a Family has no members at first: %v", got)
 	}
 
 	for range 2 { // idempotent
-		if w := e.do("PUT", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+		if w := e.do("PUT", path(fam.ID, anna.ID), "", admin); w.Code != 204 {
 			t.Fatalf("PUT %d %s", w.Code, w.Body)
 		}
 	}
-	if got := families(); len(got[daria.ID]) != 1 || got[daria.ID][0] != fam.ID || len(got[fam.ID]) != 0 {
+	if got := families(); len(got[anna.ID]) != 1 || got[anna.ID][0] != fam.ID || len(got[fam.ID]) != 0 {
 		t.Fatalf("families %v", got)
 	}
 	if w := e.do("GET", "/api/users", "", admin); !strings.Contains(w.Body.String(), `"families":[`+itoa(fam.ID)+`]`) || !strings.Contains(w.Body.String(), `"isFamily":true`) {
 		t.Fatalf("list %s", w.Body)
 	}
 	// a person is no Family, and /api/me tells which profile is
-	dariaSession := session(e.do("POST", "/api/login", `{"userId":`+itoa(daria.ID)+`}`, nil))
-	if me := e.do("GET", "/api/me", "", dariaSession); !strings.Contains(me.Body.String(), `"isFamily":false`) {
+	annaSession := session(e.do("POST", "/api/login", `{"userId":`+itoa(anna.ID)+`}`, nil))
+	if me := e.do("GET", "/api/me", "", annaSession); !strings.Contains(me.Body.String(), `"isFamily":false`) {
 		t.Fatalf("me %s", me.Body)
 	}
 
 	// a person who is not an admin changes nothing
 	for _, m := range []string{"PUT", "DELETE"} {
-		if w := e.do(m, path(fam.ID, daria.ID), "", dariaSession); w.Code != 403 {
+		if w := e.do(m, path(fam.ID, anna.ID), "", annaSession); w.Code != 403 {
 			t.Fatalf("%s as a person: %d", m, w.Code)
 		}
-		if w := e.do(m, path(fam.ID, daria.ID), "", nil); w.Code != 401 {
+		if w := e.do(m, path(fam.ID, anna.ID), "", nil); w.Code != 401 {
 			t.Fatalf("%s signed out: %d", m, w.Code)
 		}
 	}
-	if got := families(); len(got[daria.ID]) != 1 {
+	if got := families(); len(got[anna.ID]) != 1 {
 		t.Fatalf("a refused request changed the members: %v", got)
 	}
 
-	if w := e.do("DELETE", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+	if w := e.do("DELETE", path(fam.ID, anna.ID), "", admin); w.Code != 204 {
 		t.Fatalf("DELETE %d %s", w.Code, w.Body)
 	}
-	if w := e.do("DELETE", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+	if w := e.do("DELETE", path(fam.ID, anna.ID), "", admin); w.Code != 204 {
 		t.Fatalf("DELETE again %d %s", w.Code, w.Body)
 	}
-	if got := families(); len(got[daria.ID]) != 0 {
+	if got := families(); len(got[anna.ID]) != 0 {
 		t.Fatalf("families after DELETE %v", got)
 	}
 
 	// the id is not a Family's
 	for _, m := range []string{"PUT", "DELETE"} {
-		if w := e.do(m, path(daria.ID, daria.ID), "", admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Это не профиль «Семья»") {
+		if w := e.do(m, path(anna.ID, anna.ID), "", admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Это не профиль «Семья»") {
 			t.Fatalf("%s into a person: %d %s", m, w.Code, w.Body)
 		}
 	}
@@ -638,7 +638,7 @@ func TestAdminFamilyMembersAPI(t *testing.T) {
 	if w := e.do("PUT", path(fam.ID, 9999), "", admin); w.Code != 404 {
 		t.Fatalf("no such member: %d %s", w.Code, w.Body)
 	}
-	if w := e.do("PUT", path(9999, daria.ID), "", admin); w.Code != 404 {
+	if w := e.do("PUT", path(9999, anna.ID), "", admin); w.Code != 404 {
 		t.Fatalf("no such Family: %d %s", w.Code, w.Body)
 	}
 	if w := e.do("PUT", "/api/users/"+itoa(fam.ID)+"/members/x", "", admin); w.Code != 400 {
@@ -661,13 +661,13 @@ func TestAdminFamilyMembersAPI(t *testing.T) {
 		}
 	}
 	// its members go with the profile
-	if w := e.do("PUT", path(fam.ID, daria.ID), "", admin); w.Code != 204 {
+	if w := e.do("PUT", path(fam.ID, anna.ID), "", admin); w.Code != 204 {
 		t.Fatal(w.Code)
 	}
 	if w := e.do("DELETE", "/api/users/"+itoa(fam.ID), "", admin); w.Code != 204 {
 		t.Fatalf("delete the Family %d %s", w.Code, w.Body)
 	}
-	if got := families(); len(got[daria.ID]) != 0 {
+	if got := families(); len(got[anna.ID]) != 0 {
 		t.Fatalf("families after the Family went %v", got)
 	}
 }
@@ -678,13 +678,13 @@ func TestFamilySessionRefusesSeparateHistory(t *testing.T) {
 	e := newEnv(t)
 	admin := e.setup()
 	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
-	daria := e.addUser(`{"name":"Daria"}`, admin)
+	anna := e.addUser(`{"name":"Anna"}`, admin)
 	famSession := session(e.do("POST", "/api/login", `{"userId":`+itoa(fam.ID)+`}`, nil))
 	if famSession == nil {
 		t.Fatal("the Family signs in")
 	}
 	const msg = "У профиля «Семья» нет отдельной истории"
-	for _, body := range []string{`{"separate":true}`, `{"separate":true,"accountId":` + itoa(daria.ID) + `}`} {
+	for _, body := range []string{`{"separate":true}`, `{"separate":true,"accountId":` + itoa(anna.ID) + `}`} {
 		if w := e.do("PUT", "/api/me/devices/current/history", body, famSession); w.Code != 400 || !strings.Contains(w.Body.String(), msg) {
 			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
 		}

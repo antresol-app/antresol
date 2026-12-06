@@ -8,14 +8,14 @@ import (
 	"testing"
 )
 
-// famEnv: a Family profile F, a person D (Daria) and a person P.
+// famEnv: a Family profile F, a person D (Anna) and a person P.
 type famEnv struct {
 	t       *testing.T
 	s       *Store
 	ss      *Sessions
 	d       *sql.DB
 	admin   User
-	f, d1   User // the Family and Daria
+	f, d1   User // the Family and Anna
 	p       User
 	nextTag int
 }
@@ -32,10 +32,10 @@ func newFamEnv(t *testing.T) *famEnv {
 	if e.f, err = s.CreateUser(ctx, NewUser{Name: "Семья", Family: true}); err != nil {
 		t.Fatal(err)
 	}
-	if e.d1, err = s.CreateUser(ctx, NewUser{Name: "Daria"}); err != nil {
+	if e.d1, err = s.CreateUser(ctx, NewUser{Name: "Anna"}); err != nil {
 		t.Fatal(err)
 	}
-	if e.p, err = s.CreateUser(ctx, NewUser{Name: "Pasha"}); err != nil {
+	if e.p, err = s.CreateUser(ctx, NewUser{Name: "Boris"}); err != nil {
 		t.Fatal(err)
 	}
 	return e
@@ -130,7 +130,7 @@ func TestFamilyProfileIsNeitherAdminNorKid(t *testing.T) {
 		t.Fatalf("List: %+v", list)
 	}
 	// and a person's profile is none
-	if p, _ := s.CreateUser(ctx, NewUser{Name: "Daria"}); p.IsFamily {
+	if p, _ := s.CreateUser(ctx, NewUser{Name: "Anna"}); p.IsFamily {
 		t.Fatalf("person %+v", p)
 	}
 }
@@ -251,7 +251,7 @@ func TestJoiningFamilySeedsOwnMarks(t *testing.T) {
 	other1 := e.item("movie", 0, 0, 0)
 
 	at := func(s string) string { return "2026-12-0" + s + "T10:00:00.000000000Z" }
-	// Daria's own rows before she joins: a movie at 0:43, a finished one, S1E1
+	// Anna's own rows before she joins: a movie at 0:43, a finished one, S1E1
 	// then S1E2, two comic volumes; one row that a Family wrote
 	e.row(e.d1.ID, movie, 43_000, 6_000_000, 0, at("1"), 0)
 	e.row(e.d1.ID, done, 5_900_000, 6_000_000, 1, at("1"), 0)
@@ -306,7 +306,7 @@ func TestJoiningFamilySeedsOwnMarks(t *testing.T) {
 			t.Errorf("mark of item %d = %+v, want %+v", item, marks[item], w)
 		}
 	}
-	// the series pointer: the last of Daria's own episodes (and volumes)
+	// the series pointer: the last of Anna's own episodes (and volumes)
 	last := map[int64]int64{}
 	prow, err := e.d.Query(`SELECT series_id, item_id FROM progress_own_last WHERE user_id=?`, e.d1.ID)
 	if err != nil {
@@ -345,7 +345,7 @@ func TestJoiningFamilySeedsOwnMarks(t *testing.T) {
 	if n := e.count(`SELECT position_ms FROM progress_own WHERE user_id=? AND item_id=?`, e.d1.ID, movie); n != 44_000 {
 		t.Fatalf("a newer mark was overwritten by the row: %d", n)
 	}
-	// Pasha, who never joined, has none
+	// Boris, who never joined, has none
 	if n := e.count(`SELECT COUNT(*) FROM progress_own WHERE user_id=?`, e.p.ID); n != 0 {
 		t.Fatalf("a non-member has %d marks", n)
 	}
@@ -399,8 +399,8 @@ func TestFamilyDeleteReleasesRows(t *testing.T) {
 	viaG := e.item("movie", 0, 0, 0)
 	at := func(s string) string { return "2026-12-0" + s + "T10:00:00.000000000Z" }
 
-	// the Family watched `movie` and `both`; Daria had been at 0:43 of `movie`
-	// herself (her own mark), Pasha had not seen either
+	// the Family watched `movie` and `both`; Anna had been at 0:43 of `movie`
+	// herself (her own mark), Boris had not seen either
 	e.row(e.d1.ID, movie, 65_000, 6_000_000, 0, at("5"), e.f.ID)
 	e.row(e.p.ID, movie, 65_000, 6_000_000, 0, at("5"), e.f.ID)
 	e.row(e.d1.ID, both, 90_000, 6_000_000, 1, at("5"), e.f.ID)
@@ -408,7 +408,7 @@ func TestFamilyDeleteReleasesRows(t *testing.T) {
 		e.d1.ID, movie, 43_000, 6_000_000, "mine", 0, at("2"))
 	e.exec(`INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, locator, played, updated_at) VALUES(?,?,?,?,?,?,?)`,
 		e.d1.ID, both, 5_000_000, 6_000_000, "mine", 1, at("3"))
-	// Daria's own row, and one that the other Family wrote
+	// Anna's own row, and one that the other Family wrote
 	e.row(e.d1.ID, own, 10_000, 6_000_000, 0, at("1"), 0)
 	e.row(e.d1.ID, viaG, 20_000, 6_000_000, 0, at("4"), g.ID)
 	e.exec(`INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, locator, played, updated_at) VALUES(?,?,?,?,?,?,?)`,
@@ -435,19 +435,19 @@ func TestFamilyDeleteReleasesRows(t *testing.T) {
 		}
 		return r, true
 	}
-	// Daria's row is her own mark again; the mark is spent
+	// Anna's row is her own mark again; the mark is spent
 	if r, ok := get(e.d1.ID, movie); !ok || r != (row{43_000, 0, 0, "mine", at("2")}) {
-		t.Fatalf("Daria's movie %+v %v", r, ok)
+		t.Fatalf("Anna's movie %+v %v", r, ok)
 	}
 	if r, ok := get(e.d1.ID, both); !ok || r != (row{5_000_000, 1, 0, "mine", at("3")}) {
-		t.Fatalf("Daria's second movie %+v %v", r, ok)
+		t.Fatalf("Anna's second movie %+v %v", r, ok)
 	}
 	if n := e.count(`SELECT COUNT(*) FROM progress_own WHERE user_id=? AND item_id IN (?,?)`, e.d1.ID, movie, both); n != 0 {
 		t.Fatalf("%d marks of released rows left", n)
 	}
-	// Pasha had no mark: the row is his now
+	// Boris had no mark: the row is his now
 	if r, ok := get(e.p.ID, movie); !ok || r != (row{65_000, 0, 0, "loc", at("5")}) {
-		t.Fatalf("Pasha's movie %+v %v", r, ok)
+		t.Fatalf("Boris's movie %+v %v", r, ok)
 	}
 	// what was never the Family's is as it was
 	if r, ok := get(e.d1.ID, own); !ok || r.via != 0 || r.pos != 10_000 {
