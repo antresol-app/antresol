@@ -2,6 +2,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-3h);
+  /* held to the column it stands in: a long button («Вернуться к своей
+     отметке …») is cut by its ellipsis, not widening the page past a narrow phone */
+  max-width: 100%;
 }
 .bar {
   display: flex;
