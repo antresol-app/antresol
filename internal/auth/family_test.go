@@ -520,11 +520,13 @@ func TestFamilyDeleteDropsStalePointers(t *testing.T) {
 }
 
 // A Family's «unwatched» takes its rows away and leaves the members' own
-// marks, to be restored (a mark with no row). With the Family deleted there
-// is nothing left to restore them from: they and the series pointers to them
-// go, unless the member is in another Family too (it may be that one's doing).
-// Marks of rows that exist and pointers of series no Family touched stay.
-func TestFamilyDeleteClearsMarksWithNothingToRestore(t *testing.T) {
+// marks, to be restored (a mark with no row). With the Family deleted
+// nothing is left to restore them from, and the member keeps its place: each
+// such mark becomes the member's own row (position, «watched» and time as
+// the mark had them) and goes; the series pointers to them go too. Not for a
+// member of another Family as well (it may be that one's doing). A mark of
+// a row that exists and a pointer of a series no Family touched stay.
+func TestFamilyDeleteWritesBackMarksWithNoRow(t *testing.T) {
 	ctx := context.Background()
 	e := newFamEnv(t)
 	g := e.family("Дача")
@@ -537,9 +539,9 @@ func TestFamilyDeleteClearsMarksWithNothingToRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := func(s string) string { return "2026-12-0" + s + "T10:00:00.000000000Z" }
-	mark := func(user, item int64) {
+	mark := func(user, item int64, pos int64, played int) {
 		e.exec(`INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, locator, played, updated_at) VALUES(?,?,?,?,?,?,?)`,
-			user, item, 43_000, 6_000_000, "mine", 0, at("2"))
+			user, item, pos, 6_000_000, "mine", played, at("2"))
 	}
 	pointer := func(user, series, item int64) {
 		e.exec(`INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?,?,?,?)`, user, series, item, at("2"))
@@ -550,19 +552,21 @@ func TestFamilyDeleteClearsMarksWithNothingToRestore(t *testing.T) {
 		return series, e.item("episode", season, 1, 1), e.item("episode", season, 1, 2)
 	}
 	movie := e.item("movie", 0, 0, 0)
+	finished := e.item("movie", 0, 0, 0)
 	series, first, _ := show()
-	// the Family's «unwatched» took Anna's rows of the movie and of the episode: her marks and the pointer are all that is left
-	mark(e.d1.ID, movie)
-	mark(e.d1.ID, first)
+	// the Family's «unwatched» took Anna's rows of the movies and of the episode: her marks and the pointer are all that is left
+	mark(e.d1.ID, movie, 43_000, 0)
+	mark(e.d1.ID, finished, 5_900_000, 1)
+	mark(e.d1.ID, first, 43_000, 0)
 	pointer(e.d1.ID, series, first)
 	// Boris is in another Family too: the same, but not necessarily the deleted one's doing
-	mark(e.p.ID, movie)
-	mark(e.p.ID, first)
+	mark(e.p.ID, movie, 43_000, 0)
+	mark(e.p.ID, first, 43_000, 0)
 	pointer(e.p.ID, series, first)
 	// what has a row stays: Anna's mark of a movie she has her own row of, a series nobody touched
 	owned := e.item("movie", 0, 0, 0)
-	e.row(e.d1.ID, owned, 43_000, 6_000_000, 0, at("2"), 0)
-	mark(e.d1.ID, owned)
+	e.row(e.d1.ID, owned, 50_000, 6_000_000, 0, at("3"), 0)
+	mark(e.d1.ID, owned, 43_000, 0)
 	quiet, quietFirst, _ := show()
 	e.row(e.d1.ID, quietFirst, 43_000, 6_000_000, 0, at("2"), 0)
 	pointer(e.d1.ID, quiet, quietFirst)
@@ -576,14 +580,41 @@ func TestFamilyDeleteClearsMarksWithNothingToRestore(t *testing.T) {
 	pointers := func(user, series int64) int {
 		return e.count(`SELECT COUNT(*) FROM progress_own_last WHERE user_id=? AND series_id=?`, user, series)
 	}
-	if marks(e.d1.ID, movie)+marks(e.d1.ID, first)+pointers(e.d1.ID, series) != 0 {
-		t.Fatalf("Anna keeps what has nothing to restore: %d %d %d", marks(e.d1.ID, movie), marks(e.d1.ID, first), pointers(e.d1.ID, series))
+	rowOf := func(user, item int64) (pos, fin, via int64, loc, at string, n int) {
+		err := e.d.QueryRow(`SELECT position_ms, finished, via_family, locator, updated_at FROM progress WHERE user_id=? AND item_id=?`, user, item).
+			Scan(&pos, &fin, &via, &loc, &at)
+		if err == nil {
+			n = 1
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal(err)
+		}
+		return
 	}
+	// Anna: her own rows, as the marks had them; the marks and the pointer are gone
+	for item, want := range map[int64][2]int64{movie: {43_000, 0}, finished: {5_900_000, 1}, first: {43_000, 0}} {
+		pos, fin, via, loc, when, n := rowOf(e.d1.ID, item)
+		if n != 1 || pos != want[0] || fin != want[1] || via != 0 || loc != "mine" || when != at("2") {
+			t.Fatalf("Anna's row of %d: %d %d %d %q %q (%d)", item, pos, fin, via, loc, when, n)
+		}
+		if marks(e.d1.ID, item) != 0 {
+			t.Fatalf("Anna's mark of %d is left", item)
+		}
+	}
+	if pointers(e.d1.ID, series) != 0 {
+		t.Fatal("Anna's pointer to the marks is left")
+	}
+	// Boris is in another Family: marks and pointer stay, and no row is made of them
 	if marks(e.p.ID, movie) != 1 || marks(e.p.ID, first) != 1 || pointers(e.p.ID, series) != 1 {
 		t.Fatal("Boris is in another Family: his marks and pointer stay")
 	}
+	if _, _, _, _, _, n := rowOf(e.p.ID, movie); n != 0 {
+		t.Fatal("a row was written for Boris")
+	}
 	if marks(e.d1.ID, owned) != 1 || pointers(e.d1.ID, quiet) != 1 {
 		t.Fatal("a mark of an existing row, or a pointer of a series the Family never touched, is gone")
+	}
+	if pos, _, _, _, _, _ := rowOf(e.d1.ID, owned); pos != 50_000 {
+		t.Fatalf("Anna's existing row changed: %d", pos)
 	}
 }
 

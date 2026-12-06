@@ -164,9 +164,11 @@ func seedOwnMarks(ctx context.Context, tx *sql.Tx, userID int64) error {
 // they are kept. A member's series pointers (progress_own_last) of series
 // the Family wrote into, and no other Family did, are stale and dropped.
 // A Family's «unwatched» left the marks of its members with no row, to be
-// restored; with the Family gone nothing is left to restore them from: those
-// marks, and the pointers to them, go too, but not a member's of another
-// Family as well (it may be that one's «unwatched»).
+// restored; with the Family gone nothing is left to restore them from, and
+// the member must not lose its own place or «watched»: each such mark is
+// written back as the member's own row (its position, «watched» and time),
+// and then removed, together with the series pointers to them. Not for a
+// member of another Family as well (it may be that one's «unwatched»).
 // The memberships go with the profile (ON DELETE CASCADE).
 func releaseFamily(ctx context.Context, tx *sql.Tx, familyID int64) error {
 	// the members of the Family that are in no other
@@ -189,20 +191,47 @@ func releaseFamily(ctx context.Context, tx *sql.Tx, familyID int64) error {
 		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END)`,
 		`UPDATE progress SET via_family=0 WHERE via_family=?1`,
 		// the members' marks with no row: the pointers of series that have
-		// one, then the marks
+		// one (the marks follow, below)
 		`DELETE FROM progress_own_last WHERE user_id IN (` + onlyMembers + `) AND EXISTS (SELECT 1 FROM progress_own o
 		   JOIN items i ON i.id = o.item_id LEFT JOIN items se ON se.id = i.parent_id
 		   WHERE o.user_id=progress_own_last.user_id
 		     AND progress_own_last.series_id = CASE i.kind WHEN 'episode' THEN se.parent_id WHEN 'comic_volume' THEN i.parent_id END
 		     AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=o.user_id AND p.item_id=o.item_id))`,
-		`DELETE FROM progress_own WHERE user_id IN (` + onlyMembers + `)
-		   AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=progress_own.user_id AND p.item_id=progress_own.item_id)`,
-		// explicit, so that it never depends on the foreign_keys pragma
-		`DELETE FROM family_members WHERE family_id=?1 OR user_id=?1`,
 	} {
 		if _, err := tx.ExecContext(ctx, q, familyID); err != nil {
 			return err
 		}
 	}
-	return nil
+	// the marks with no row become the members' own rows
+	rows, err := tx.QueryContext(ctx, `SELECT user_id, item_id FROM progress_own WHERE user_id IN (`+onlyMembers+`)
+	  AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.user_id=progress_own.user_id AND p.item_id=progress_own.item_id)`, familyID)
+	if err != nil {
+		return err
+	}
+	var orphans [][2]int64
+	for rows.Next() {
+		var o [2]int64
+		if err := rows.Scan(&o[0], &o[1]); err != nil {
+			rows.Close()
+			return err
+		}
+		orphans = append(orphans, o)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, o := range orphans {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at, locator, via_family)
+		  SELECT user_id, item_id, position_ms, duration_ms, played, updated_at, locator, 0 FROM progress_own WHERE user_id=?1 AND item_id=?2`, o[0], o[1]); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM progress_own WHERE user_id=?1 AND item_id=?2`, o[0], o[1]); err != nil {
+			return err
+		}
+	}
+	// explicit, so that it never depends on the foreign_keys pragma
+	_, err = tx.ExecContext(ctx, `DELETE FROM family_members WHERE family_id=?1 OR user_id=?1`, familyID)
+	return err
 }

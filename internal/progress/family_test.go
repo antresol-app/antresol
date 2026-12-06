@@ -557,6 +557,41 @@ func TestStaleFamilyUnwatchKeepsNewerFannedRows(t *testing.T) {
 	}
 }
 
+// Anna finished the film herself; the Family watched it again, then marked
+// it unwatched (her row went, her mark stayed); the Family is deleted: Anna
+// has watched it again, as her own, at the time she finished it.
+func TestDeletedFamilyGivesBackOwnWatched(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.d, m, 99_000, 100_000, e.at(10)))
+	if g := e.get(e.d, m); !g.Finished || g.ViaFamily != 0 {
+		t.Fatalf("Anna did not finish: %+v", g)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, m, 5_000, 100_000, e.at(20)))
+	if g := e.get(e.d, m); g.Finished || g.ViaFamily != e.f {
+		t.Fatalf("the rewatch: %+v", g)
+	}
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, false, e.at(30)))
+	e.none(e.d, m)
+	if o, ok := e.own(e.d, m); !ok || !o.Played {
+		t.Fatalf("Anna's mark: %+v %v", o, ok)
+	}
+
+	e.must(e.users.Delete(ctx, e.f))
+
+	g := e.get(e.d, m)
+	if !g.Finished || g.ViaFamily != 0 || !g.UpdatedAt.Equal(e.at(10)) {
+		t.Fatalf("Anna after: %+v", g)
+	}
+	if e.markPos(e.d, m) != -1 {
+		t.Fatal("the mark is left")
+	}
+	if _, ok := e.own(e.d, m); ok {
+		t.Fatal("something is still offered to go back to")
+	}
+	e.none(e.p, m) // Boris had nothing of his own
+}
+
 func TestOwnMarkWatchedIsOwnWrite(t *testing.T) {
 	e := newFamilyEnv(t)
 	m, m2 := e.movie("Film"), e.movie("Other")
