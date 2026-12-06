@@ -87,6 +87,8 @@ export default {
   'comp.card.why.watchlist': 'In your Watchlist',
   'comp.card.why.here': 'Marked: {state}',
   'comp.card.why.list': '{list}: {state}',
+  // «Продолжить» of a Family profile: whose place the card shows, and where
+  'comp.card.viewerAt': '{name} · {time}',
   'comp.devices.title': 'Devices',
   'comp.devices.allTitle': 'Devices of All Profiles',
   'comp.devices.lastSeen': 'Last sign-in: {date}',

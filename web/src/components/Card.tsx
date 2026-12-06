@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { imageSrcSet, imageUrl } from '../api/client'
 import type { Card as CardData, FollowWhy } from '../api/types'
 import { useT, type Key, type TFunction } from '../i18n'
+import { clock } from '../player/timeline'
 import { Badges } from '../ui/Badge'
 import { Icon } from './Icon'
 import { PendingOverlay, pendingLabel } from './PendingOverlay'
@@ -140,6 +141,12 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
   const sub = own ? pendingLabel(t, pending) : secondaryLine(card)
   const href = own ? pendingHref(card) : cardHref(card)
   const why = own ? '' : whyLine(t, card.why)
+  const viewer = card.viewer
+  const viewerLine = viewer
+    ? viewer.positionMs > 0
+      ? t('comp.card.viewerAt', { name: viewer.name, time: clock(viewer.positionMs / 1000) })
+      : viewer.name
+    : ''
 
   const className = [
     styles.card,
@@ -205,6 +212,11 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
         {why && (
           <span className={styles.why} data-testid="card-why">
             {why}
+          </span>
+        )}
+        {viewerLine && (
+          <span className={styles.viewer} data-testid="card-viewer">
+            {viewerLine}
           </span>
         )}
         {!own && <Badges items={card.badges?.slice(0, 2)} className={styles.badges} />}

@@ -85,6 +85,8 @@ export default {
   'comp.card.why.watchlist': 'В списке «Хочу посмотреть»',
   'comp.card.why.here': 'Отметка: {state}',
   'comp.card.why.list': '{list}: {state}',
+  // «Продолжить» of a Family profile: whose place the card shows, and where
+  'comp.card.viewerAt': '{name} · {time}',
   'comp.devices.title': 'Устройства',
   'comp.devices.allTitle': 'Устройства всех профилей',
   'comp.devices.lastSeen': 'Последний вход: {date}',

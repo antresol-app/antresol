@@ -219,7 +219,13 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	entries, err := h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), shelfSize, false)
+	var entries []progress.Entry
+	var viewers map[int64]auth.User // «Продолжить» of a Family: whose place a card shows
+	if u.IsFamily {
+		entries, viewers, err = h.familyContinue(ctx, u, shelfSize)
+	} else {
+		entries, err = h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), shelfSize, false)
+	}
 	if err != nil {
 		internalErr(w, r, "home continue", err)
 		return
@@ -268,6 +274,10 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			c := h.card(ctx, auth.HistoryID(ctx), it)
 			c.Progress = ratio(e)
+			if v, ok := viewers[e.ItemID]; ok {
+				// a member's place: the Family's own «watched» says nothing of it
+				c.Viewer, c.Watched = &cardViewer{UserID: v.ID, Name: v.Name, Avatar: v.Avatar, Photo: v.Photo, PositionMs: e.PositionMs}, false
+			}
 			dated = append(dated, datedCard{e.UpdatedAt, c})
 		}
 	}

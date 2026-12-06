@@ -36,4 +36,22 @@ describe('Shelf', () => {
     )
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
+
+  it("«Продолжить» of a Family: a member's card names whose place it is and where", () => {
+    const viewer = { userId: 2, name: 'Anna', avatar: 'grad-1', positionMs: 43000 }
+    render(
+      <MemoryRouter>
+        <Shelf
+          title="Продолжить"
+          variant="wide"
+          cards={[card(1, { progress: 0.43, viewer }), card(2, { viewer: { ...viewer, positionMs: 0 } }), card(3, { progress: 0.2 })]}
+        />
+      </MemoryRouter>,
+    )
+    const lines = screen.getAllByTestId('card-viewer')
+    expect(lines).toHaveLength(2) // the Family's own card has none
+    expect(lines[0]).toHaveTextContent('Anna · 0:43')
+    expect(lines[1]).toHaveTextContent(/^Anna$/) // not started: the card is the next episode
+    expect(within(screen.getByRole('link', { name: /Фильм 3/ })).queryByTestId('card-viewer')).toBeNull()
+  })
 })

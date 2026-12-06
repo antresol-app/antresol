@@ -157,8 +157,10 @@
   font: var(--t-footnote);
   color: var(--label-2);
 }
-/* «Вышло новое»: why the title is followed, quieter than the subtitle. */
-.why {
+/* «Вышло новое»: why the title is followed, quieter than the subtitle.
+   «Продолжить» of a Family profile: whose place the card shows. */
+.why,
+.viewer {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -522,3 +522,194 @@ func TestOwnMarkAPI(t *testing.T) {
 		t.Fatalf("movie after: %+v", p)
 	}
 }
+
+// homeShelf is the shelf id of GET /api/home+query for c (nil: no such shelf).
+func (e *libEnv) homeShelf(c *http.Cookie, query, id string) *shelf {
+	e.t.Helper()
+	w := e.do("GET", "/api/home"+query, "", c)
+	if w.Code != 200 {
+		e.t.Fatalf("home: %d %s", w.Code, w.Body)
+	}
+	var home struct {
+		Shelves []shelf `json:"shelves"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &home); err != nil {
+		e.t.Fatal(err)
+	}
+	for i := range home.Shelves {
+		if home.Shelves[i].ID == id {
+			return &home.Shelves[i]
+		}
+	}
+	return nil
+}
+
+// What only the Family watched is the Family's in every family view: on the
+// title page and on «Семья смотрит» of a profile that is not a member, not
+// the place of a member the row was carried to.
+func TestFamilyShelfSkipsFannedRows(t *testing.T) {
+	e := newLibEnv(t)
+	film, _ := e.movie("Film A", "16+", "0123456789")
+	series, eps := e.series("Show", "16+", 3)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	boris, _ := e.profile(`{"name":"Boris"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(boris), "", e.admin)
+
+	e.put("/api/progress/"+itoa(film), `{"positionMs":65000,"durationMs":100000,"updatedAt":"2026-12-01T10:00:00.000Z"}`, fam)
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":30000,"durationMs":100000,"updatedAt":"2026-12-01T09:00:00.000Z"}`, fam)
+
+	s := e.homeShelf(anna, "?family=1", "family")
+	if s == nil || len(s.Cards) != 2 {
+		t.Fatalf("shelf: %+v", s)
+	}
+	by := map[int64]Card{}
+	for _, c := range s.Cards {
+		by[c.ID] = c
+	}
+	if c := by[film]; c.Subtitle != "Family" {
+		t.Fatalf("the film's card: %+v", c)
+	}
+	if c := by[series]; c.Subtitle != "Family · С1 Э2" {
+		t.Fatalf("the series' card: %+v", c)
+	}
+	// the title pages: one place, the Family's
+	for _, id := range []int64{film, eps[1], series} {
+		ms := e.familyOf(id, anna).Members
+		if len(ms) != 1 || ms[0].UserID != famID || ms[0].Name != "Family" {
+			t.Fatalf("item %d: %+v", id, ms)
+		}
+	}
+	// Anna is no member: her own «Продолжить» has none of it
+	if c := e.homeShelf(anna, "", "continue"); c == nil || len(c.Cards) != 0 {
+		t.Fatalf("Anna's continue: %+v", c)
+	}
+	_ = annaID
+}
+
+// «Продолжить» of a Family profile is its own watching and its members':
+// a member's own place carries the member (viewer), one card a title, the
+// newest; what the Family wrote into a member is the Family's, not theirs.
+func TestFamilyContinueShowsMembers(t *testing.T) {
+	e := newLibEnv(t)
+	filmA, _ := e.movie("Film A", "16+", "0123456789")
+	filmB, _ := e.movie("Film B", "16+", "0123456789")
+	filmC, _ := e.movie("Film C", "16+", "0123456789")
+	filmE, _ := e.movie("Film E", "16+", "0123456789")
+	filmG, _ := e.movie("Film G", "16+", "0123456789")
+	filmH, _ := e.movie("Film H", "16+", "0123456789")
+	filmR, _ := e.movie("Film R", "18+", "0123456789")
+	filmF, _ := e.movie("Film F", "16+", "0123456789")
+	series, eps := e.series("Show", "16+", 3)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	borisID, boris := e.profile(`{"name":"Boris"}`)
+	_, clara := e.profile(`{"name":"Clara"}`)
+	dmitriID, dmitri := e.profile(`{"name":"Dmitri"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true,"maxRating":"16+"}`)
+	for _, id := range []int64{annaID, borisID, dmitriID} {
+		e.put("/api/users/"+itoa(famID)+"/members/"+itoa(id), "", e.admin)
+	}
+	if w := e.do("PATCH", "/api/users/"+itoa(dmitriID), `{"hideProgress":true}`, e.admin); w.Code != 200 && w.Code != 204 {
+		t.Fatalf("hide: %d %s", w.Code, w.Body)
+	}
+	pos := func(ms int64, at string) string {
+		return `{"positionMs":` + itoa(ms) + `,"durationMs":100000,"updatedAt":"2026-12-01T` + at + `:00.000Z"}`
+	}
+	// Anna by herself: A (0:43), G (12:00, after the Family's, 11:00) and an 18+ title
+	e.put("/api/progress/"+itoa(filmA), pos(43000, "10:00"), anna)
+	e.put("/api/progress/"+itoa(filmG), pos(30000, "12:00"), anna)
+	e.put("/api/progress/"+itoa(filmR), pos(30000, "10:30"), anna)
+	e.put("/api/progress/"+itoa(filmH), pos(20000, "09:00"), anna)
+	e.put("/api/progress/"+itoa(eps[0]), pos(20000, "09:10"), anna)
+	e.put("/api/progress/"+itoa(filmG), pos(10000, "11:00"), fam) // older than Anna's: hers stays the newest
+	// the Family, later than Anna's own, on H and on the series' second episode
+	e.put("/api/progress/"+itoa(filmH), pos(50000, "13:00"), fam)
+	e.put("/api/progress/"+itoa(eps[1]), pos(40000, "13:30"), fam)
+	e.put("/api/progress/"+itoa(filmF), pos(5000, "08:00"), fam) // the Family alone
+	// B finished by Boris; C by Clara (no member); E by Dmitri (hides his progress)
+	e.put("/api/progress/"+itoa(filmB), pos(100000, "10:00"), boris)
+	e.put("/api/progress/"+itoa(filmC), pos(10000, "10:00"), clara)
+	e.put("/api/progress/"+itoa(filmE), pos(10000, "10:00"), dmitri)
+
+	s := e.homeShelf(fam, "", "continue")
+	if s == nil {
+		t.Fatal("no shelf")
+	}
+	by := map[int64]Card{}
+	var ids []int64
+	for _, c := range s.Cards {
+		if _, dup := by[c.ID]; dup {
+			t.Fatalf("a card twice: %+v", s.Cards)
+		}
+		by[c.ID] = c
+		ids = append(ids, c.ID)
+	}
+	// newest first: the series' episode (13:30), H (13:00), G (12:00), A (10:00), F (08:00)
+	want := []int64{eps[1], filmH, filmG, filmA, filmF}
+	if len(ids) != len(want) {
+		t.Fatalf("cards %v want %v: %+v", ids, want, s.Cards)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("cards %v want %v", ids, want)
+		}
+	}
+	for _, c := range []Card{by[filmA], by[filmG]} {
+		if c.Viewer == nil || c.Viewer.Name != "Anna" || c.Viewer.UserID != annaID {
+			t.Fatalf("%s: viewer %+v", c.Title, c.Viewer)
+		}
+	}
+	if v := by[filmA].Viewer; v.PositionMs != 43000 || by[filmA].Progress != 0.43 {
+		t.Fatalf("A: %+v progress %v", v, by[filmA].Progress)
+	}
+	if v := by[filmG].Viewer; v.PositionMs != 30000 {
+		t.Fatalf("G: %+v", v)
+	}
+	// the Family's: newer than Anna's own or the only one, no viewer
+	for _, id := range []int64{eps[1], filmH, filmF} {
+		if v := by[id].Viewer; v != nil {
+			t.Fatalf("item %d: viewer %+v", id, v)
+		}
+	}
+	// the card is the Family's place in H: its position, not Anna's older one
+	if by[filmH].Progress != 0.5 {
+		t.Fatalf("H: %+v", by[filmH])
+	}
+	// the one title (the series), the newer place: the Family's second episode, not Anna's first
+	if _, ok := by[eps[0]]; ok {
+		t.Fatal("two cards of one series")
+	}
+	_ = series
+}
+
+// What a Family wrote into its members is the Family's: «Продолжить» of
+// the Family shows it without a viewer, and a member's carried row gives no
+// card of its own.
+func TestFamilyContinueNoViewerForOwnFanout(t *testing.T) {
+	e := newLibEnv(t)
+	film, _ := e.movie("Film A", "16+", "0123456789")
+	_, eps := e.series("Show", "16+", 3)
+	annaID, _ := e.profile(`{"name":"Anna"}`)
+	borisID, _ := e.profile(`{"name":"Boris"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(annaID), "", e.admin)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(borisID), "", e.admin)
+
+	e.put("/api/progress/"+itoa(film), `{"positionMs":65000,"durationMs":100000,"updatedAt":"2026-12-01T10:00:00.000Z"}`, fam)
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":30000,"durationMs":100000,"updatedAt":"2026-12-01T11:00:00.000Z"}`, fam)
+	// another Family Anna is a member of watched a title too: it is that Family's, not Anna's
+	other, _ := e.movie("Film Z", "16+", "0123456789")
+	otherID, otherFam := e.profile(`{"name":"Family Two","family":true}`)
+	e.put("/api/users/"+itoa(otherID)+"/members/"+itoa(annaID), "", e.admin)
+	e.put("/api/progress/"+itoa(other), `{"positionMs":20000,"durationMs":100000,"updatedAt":"2026-12-01T12:00:00.000Z"}`, otherFam)
+
+	s := e.homeShelf(fam, "", "continue")
+	if s == nil || len(s.Cards) != 2 || s.Cards[0].ID != eps[1] || s.Cards[1].ID != film {
+		t.Fatalf("%+v", s)
+	}
+	for _, c := range s.Cards {
+		if c.Viewer != nil {
+			t.Fatalf("%s: viewer %+v", c.Title, c.Viewer)
+		}
+	}
+}

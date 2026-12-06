@@ -226,6 +226,17 @@ export interface Card {
   pending?: PendingState
   /** «Вышло новое»: why the profile follows the title (its mark and the list that set it, or its watchlist). */
   why?: FollowWhy
+  /** «Продолжить» of a Family profile: the member whose own place the card shows; absent on the Family's own. */
+  viewer?: CardViewer
+}
+
+/** A Family member whose place a «Продолжить» card shows; positionMs 0: not started (the card is the next episode). */
+export interface CardViewer {
+  userId: number
+  name: string
+  avatar: string
+  photo?: string
+  positionMs: number
 }
 
 /**

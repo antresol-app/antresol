@@ -63,6 +63,21 @@ type Card struct {
 	// Why: on a «Вышло новое» card, why the profile follows the title (its
 	// mark and the list that set it, or its watchlist).
 	Why *whyOut `json:"why,omitempty"`
+	// Viewer: on a «Продолжить» card of a Family profile, the member whose
+	// own watching it is (their place, not the Family's); absent on what
+	// the Family itself watched.
+	Viewer *cardViewer `json:"viewer,omitempty"`
+}
+
+// cardViewer is a Family member whose own place a «Продолжить» card shows:
+// the member's profile and where in the card's item they are (0: they have
+// not started it, the card is the one after what they finished).
+type cardViewer struct {
+	UserID     int64  `json:"userId"`
+	Name       string `json:"name"`
+	Avatar     string `json:"avatar"`
+	Photo      string `json:"photo,omitempty"`
+	PositionMs int64  `json:"positionMs"`
 }
 
 // cacheName is a file of the image cache (metadata.Images.Fetch).

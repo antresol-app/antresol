@@ -466,6 +466,75 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 	return out, nil
 }
 
+// familyContinue is «Продолжить» of the Family profile f: what f itself is
+// in the middle of, and what its members are in the middle of by
+// themselves (their own rows only: what f wrote into them is f's, and shows
+// once, as f's). One entry a title (a series: its entry of the newest
+// watching), newest first, at most limit. The second answer names the
+// member of an entry that is a member's, by the entry's item; f's own have
+// none. A member that hides its progress (users.hide_progress) is not read.
+func (h *lib) familyContinue(ctx context.Context, f auth.User, limit int) ([]progress.Entry, map[int64]auth.User, error) {
+	viewers := map[int64]auth.User{}
+	own, err := h.Progress.ContinueWatching(ctx, f.ID, limit, false)
+	if err != nil || h.Users == nil {
+		return own, viewers, err
+	}
+	ids, err := h.Users.FamilyMembers(ctx, f.ID)
+	if err != nil || len(ids) == 0 {
+		return own, viewers, err
+	}
+	all, err := h.Users.ListAll(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	type pick struct {
+		e  progress.Entry
+		by *auth.User // nil: f's own
+	}
+	var order []int64 // the titles, as met
+	best := map[int64]pick{}
+	take := func(e progress.Entry, by *auth.User) {
+		top := e.ItemID
+		if e.SeriesID != 0 {
+			top = e.SeriesID
+		}
+		if cur, ok := best[top]; !ok {
+			order = append(order, top)
+		} else if !e.UpdatedAt.After(cur.e.UpdatedAt) {
+			return // a tie keeps the earlier: f's own first
+		}
+		best[top] = pick{e, by}
+	}
+	for _, e := range own {
+		take(e, nil)
+	}
+	for _, m := range all {
+		if !containsID(ids, m.ID) || m.HideProgress {
+			continue
+		}
+		es, err := h.Progress.ContinueWatching(ctx, m.ID, limit, true)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, e := range es {
+			take(e, &m)
+		}
+	}
+	out := make([]progress.Entry, 0, len(order))
+	for _, top := range order {
+		p := best[top]
+		out = append(out, p.e)
+		if p.by != nil {
+			viewers[p.e.ItemID] = *p.by
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, viewers, nil
+}
+
 func containsStr(ss []string, s string) bool {
 	for _, x := range ss {
 		if x == s {
