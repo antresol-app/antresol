@@ -192,7 +192,7 @@ it is not installed), and the app shows it as locked.
 | `web` | optional; no web part when absent |
 | `permissions` | any of `events`, `library.read`, `library.write`, `files.holds`, `metadata`, `images`, `play`, `notify`, `users.read`, `tracking`, `imports`, `requests`, `voiceover`, `progress`, each at most once; an unknown or repeated one is refused |
 | `access` | optional: `admins` (default) or `adults` - who may open the addon's UI and proxy (see [Who gets an addon](#who-gets-an-addon)); anything else is refused |
-| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
+| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
 | `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience", "personal"? }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults`, `personal` is an optional boolean (default `false`), see [Notifications](#notifications); a server older than `personal` refuses a manifest that has it |
 | `helpers` | optional list of [helper services](#helper-services-helpers) the addon needs beside the server: `{ "name", "image", "port", "health", "title"?, "limits"? }`, at most 4, names unique; anything wrong in it is refused («Неверный манифест расширения: неверная служба») |
 | `author`, `homepage` | free text, shown before install |
@@ -1509,8 +1509,8 @@ hook has nothing to send).
   `tracking.titles`, `tracking.watched`, `notify.interest`,
   `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`,
   `import.resolve`, `import.search`, `migrate.leftovers`,
-  `library.afterScan`, `home.continue`, the `channels.*` and
-  `helpers.status`: every
+  `library.afterScan`, `home.continue`, the `channels.*`,
+  `helpers.status` and `family.adopt`: every
   hook a manifest may declare.
 - **One call per addon per operation.** Work for many keys comes in one body
   (`{"keys": [...]}`), not one call per key.
@@ -1518,7 +1518,7 @@ hook has nothing to send).
   10 s, `library.pending` and `disk.usage` 2 s, `tracking.scan:<kind>`
   120 s, `library.afterScan` 60 s, `home.continue` 500 ms, `channels.ready`
   2 s, `channels.candidates` 30 s, `channels.resolve` 60 s,
-  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s). The `files.*` hooks of one file operation share the operation's
+  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` 3 s). The `files.*` hooks of one file operation share the operation's
   deadline. A hook called on several addons runs on all of them in parallel
   under one deadline; the 200 answers are taken in addon-id order, and
   every addon that gives no 200 (down, failed, refused, timed out, or 204
@@ -1570,6 +1570,7 @@ channels.resolve
 channels.release
 channels.fetch
 helpers.status
+family.adopt
 ```
 
 ### File hooks
@@ -1745,6 +1746,32 @@ itself: no outside call fits in the deadline.
 - `updatedAt` is when the profile last watched it: the server merges the
   cards with its own «Продолжить» by it, newest first, and cuts the shelf
   to its size. Of one addon's cards it looks at its 40 newest.
+
+### `family.adopt`
+
+| Hook | Body → answer | When |
+| --- | --- | --- |
+| `family.adopt` | `FamilyAdoptRequest` → 204 | A TV accepts «Продолжить на TV» of the addon's title (`POST /api/sendto/{id}/accept`) |
+
+The profile of the `X-Antresol-User` header (the TV's) takes over a place in
+a title of the addon: from then on it resumes there as if it had watched it
+itself. Called on that one addon, under **3 s**; a `409 {"error"}` is shown
+to the TV, any other failure is «Расширение не ответило» and the offer stays.
+
+```json
+{"kind": "series", "tmdbId": 1399, "season": 1, "episode": 2,
+ "positionSec": 43.5, "ref": "<play.ref of x/app/run>"}
+```
+
+- `kind` is `movie` or `series`, `tmdbId` the title's TMDB id, `season` and
+  `episode` the episode of a series (0 for a movie).
+- `positionSec` is the position, `ref` the `play.ref` the sender's
+  `x/app/run` gave: the addon takes the source, voice and quality from it.
+  No other form of `ref` is sent.
+- `fromUid` is empty for «Продолжить на TV».
+- The server checks first that the profile may play it: never a kid's
+  profile, an addon the profile has access to, and the title within the
+  profile's `maxRating` (TMDB's rating).
 
 ### «ТВ»: titles outside the library: `channels.*`
 

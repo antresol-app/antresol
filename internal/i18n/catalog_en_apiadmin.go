@@ -116,6 +116,18 @@ func init() {
 		"Неизвестная платформа":                "Unknown platform",
 		"Платформу сообщает только приложение": "Only an app can declare its platform",
 
+		// «Продолжить на TV» (sendto)
+		"Укажите что-то одно: item или online": "Give exactly one of item and online",
+		"Это нельзя продолжить на TV":          "This can’t be continued on a TV",
+		"Это доступно только на ТВ":            "This is only available on a TV",
+		"Предложение не найдено":               "Offer not found",
+		"На «%s» нельзя: %s":                   "Can’t play on “%s”: %s",
+		"детский профиль":                      "a kid profile",
+		"не подходит по возрасту":              "not suitable for this age",
+		"нет доступа к папке":                  "no access to the folder",
+		"детскому профилю недоступно":          "not available to a kid profile",
+		"расширение недоступно этому профилю":  "the addon isn’t available to this profile",
+
 		// media optimizer
 		"Неизвестное состояние задачи": "Unknown job state",
 		"Задача не найдена":            "Job not found",

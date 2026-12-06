@@ -242,3 +242,35 @@ func TestPairingCarriesPlatform(t *testing.T) {
 		t.Fatalf("unknown platform: %v", err)
 	}
 }
+
+// A profile switch on the TV names the TV's profile at once: a new sign-in
+// is used now, and so is a kept session that says its platform again.
+func TestTVsProfileSwitchIsImmediate(t *testing.T) {
+	ctx := context.Background()
+	s, ss, d := newStoresDB(t)
+	papa, _ := s.CreateFirstAdmin(ctx, "Papa", "secret-pass")
+	anna, _ := s.CreateUser(ctx, NewUser{Name: "Anna"})
+	tv := DeviceInfo{ID: "tv-living-1", Platform: "tvos"}
+	papaSess := signInDevice(t, ss, papa.ID, tv)
+	// Papa's session was used a minute ago (inside the 5-min throttle)
+	ago := func(id int64, d0 time.Duration) {
+		t.Helper()
+		if _, err := d.Exec(`UPDATE sessions SET last_seen=? WHERE rowid=?`, time.Now().Add(-d0).UTC().Format(time.RFC3339), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ago(papaSess.ID, time.Minute)
+	// switch to Anna: a new sign-in
+	annaSess := signInDevice(t, ss, anna.ID, tv)
+	if got, err := ss.TVs(ctx, time.Time{}); err != nil || len(got) != 1 || got[0].UserID != anna.ID {
+		t.Fatalf("after Anna signs in: %+v %v", got, err)
+	}
+	// back to Papa with the token the TV kept: the app says its platform
+	ago(annaSess.ID, 30*time.Second)
+	if err := ss.SetPlatform(ctx, papa.ID, papaSess.ID, "tvos"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ss.TVs(ctx, time.Time{}); err != nil || len(got) != 1 || got[0].UserID != papa.ID {
+		t.Fatalf("after Papa's kept session says it: %+v %v", got, err)
+	}
+}

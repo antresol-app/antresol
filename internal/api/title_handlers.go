@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/go-chi/chi/v5"
@@ -102,7 +103,7 @@ func (h *lib) titlePage(w http.ResponseWriter, r *http.Request) {
 	if u.IsKid {
 		h.requests.ratings.put(kind, id, t.Rating, t.Adult)
 	}
-	if ratingLimit(u) != "" && !kidMaySee(ctx, u, t.Rating, t.Adult) {
+	if !titleAllowed(ctx, u, t) {
 		// over the limit, unrated or adult: nothing of it (title, poster) goes out
 		writeErr(w, r, http.StatusForbidden, "Недоступно для этого профиля")
 		return
@@ -111,6 +112,33 @@ func (h *lib) titlePage(w http.ResponseWriter, r *http.Request) {
 		t.KidRequest = h.requests.titleState(ctx, u, h.requests.mineByKey(ctx, u.ID), kind, id, "", t.Title, "", "")
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// titleAllowed: a profile may see the title t (the rule of titlePage): no
+// limit, or kidMaySee (within the limit, rated, not adult).
+func titleAllowed(ctx context.Context, u auth.User, t TitleInfo) bool {
+	return ratingLimit(u) == "" || kidMaySee(ctx, u, t.Rating, t.Adult)
+}
+
+// titleAllowedFor is titleAllowed of the TMDB title kind (movie | series)
+// and id: a profile without a limit may see any; for a limited one TMDB
+// tells the rating, and without TMDB (no key) or a TMDB id nothing can be
+// checked, so it may not.
+func (h *lib) titleAllowedFor(ctx context.Context, u auth.User, kind string, id int64) (bool, error) {
+	if ratingLimit(u) == "" {
+		return true, nil
+	}
+	if h.Titles == nil || id <= 0 || (kind != library.KindMovie && kind != library.KindSeries) {
+		return false, nil
+	}
+	t, err := h.title(ctx, kind, int(id))
+	if errors.Is(err, tmdb.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return titleAllowed(ctx, u, t), nil
 }
 
 // title is TMDB's details of a movie or series with the library's copy.

@@ -198,6 +198,29 @@ func (h *lib) allowed(ctx context.Context, u auth.User, it library.Item) (bool, 
 	return library.RatingAllowed(limit, root), nil
 }
 
+// allowedFor is allowed with the reason a profile may not play it: «нет
+// доступа к папке» for a title of an adults-only folder, «детский профиль»
+// for a kid's profile, «не подходит по возрасту» for an adult's limit.
+func (h *lib) allowedFor(ctx context.Context, u auth.User, it library.Item) (bool, string, error) {
+	limit := ratingLimit(u)
+	if limit == "" {
+		return true, "", nil
+	}
+	root, err := h.root(ctx, it)
+	if err != nil {
+		return false, "", err
+	}
+	switch {
+	case library.RatingAllowed(limit, root):
+		return true, "", nil
+	case root.Adult || it.Adult:
+		return false, "нет доступа к папке", nil
+	case u.IsKid:
+		return false, "детский профиль", nil
+	}
+	return false, "не подходит по возрасту", nil
+}
+
 // item loads an item visible to the user, or writes 404/500 and returns false.
 func (h *lib) item(w http.ResponseWriter, r *http.Request, id int64) (library.Item, bool) {
 	it, err := h.Library.Item(r.Context(), id)

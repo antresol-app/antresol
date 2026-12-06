@@ -432,6 +432,23 @@ type ContinueAnswer struct {
 	Cards []ContinueCard `json:"cards"`
 }
 
+// FamilyAdoptRequest is the family.adopt hook's body: the profile of the
+// X-Antresol-User header takes over a place in the title Kind ("movie" or
+// "series") and TMDBID, Season and Episode for a series. FromUID is the
+// profile whose own record is copied; it is empty when the place was sent
+// to a TV («Продолжить на TV»): then PositionSec is the position and Ref the
+// x/app play ref (x/app/run's play.ref) the addon takes the source, voice
+// and quality from.
+type FamilyAdoptRequest struct {
+	Kind        string   `json:"kind"`
+	TMDBID      int64    `json:"tmdbId"`
+	FromUID     string   `json:"fromUid,omitempty"`
+	Season      int      `json:"season"`
+	Episode     int      `json:"episode"`
+	PositionSec *float64 `json:"positionSec,omitempty"`
+	Ref         string   `json:"ref,omitempty"`
+}
+
 // ContinueCard is a title the profile was watching through the addon, for
 // «Продолжить» on Home. Key is the addon's own (the core namespaces it
 // "addon:<id>:<key>"); a card without one is dropped. Kind is "movie" or

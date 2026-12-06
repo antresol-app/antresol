@@ -548,6 +548,9 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 			mountRequestLists(r, &kidRequests{db: deps.DB})
 		}
 		mountTitle(r, h)
+		if deps.DB != nil && deps.Users != nil {
+			mountSendto(r, h) // «Продолжить на TV»: sessions only (API keys: keyForbidden)
+		}
 		if deps.Channels != nil && deps.DB != nil {
 			ca = newChannelsAPI(deps, h)
 			if deps.Translations != nil {

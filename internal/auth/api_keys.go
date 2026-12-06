@@ -342,15 +342,19 @@ const MCPPath = "/mcp"
 
 // keyForbidden: what no API key may do, whatever its scope: manage
 // credentials (other keys, app passwords, sign-ins and devices, an app's
-// push device included) or profiles. A key is for using the library, not
-// for minting access.
+// push device and its platform included) or profiles, or reach the TVs of
+// the house («Продолжить на TV», /api/sendto: a signed-in app's alone, its
+// reads too). A key is for using the library, not for minting access.
 func keyForbidden(r *http.Request) bool {
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/api/me/api-keys") || strings.HasPrefix(p, "/api/auth/") || slices.Contains(strings.Split(p, "/"), "app-password") {
 		return true
 	}
+	if p == "/api/sendto" || strings.HasPrefix(p, "/api/sendto/") {
+		return true
+	}
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead
-	if write && (strings.HasPrefix(p, "/api/me/devices") || strings.HasPrefix(p, "/api/me/push/device")) {
+	if write && (p == "/api/me/device" || strings.HasPrefix(p, "/api/me/devices") || strings.HasPrefix(p, "/api/me/push/device")) {
 		return true
 	}
 	if write && (p == "/api/users" || (strings.HasPrefix(p, "/api/users/") && !strings.Contains(strings.TrimPrefix(p, "/api/users/"), "/"))) {

@@ -194,6 +194,7 @@ var hookTimeouts = map[string]time.Duration{
 	"channels.release":    5 * time.Second,
 	"channels.fetch":      15 * time.Second,
 	"helpers.status":      12 * time.Second,
+	"family.adopt":        3 * time.Second,
 }
 
 // HookTimeout is the hook's own timeout. files.* other than files.plan

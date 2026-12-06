@@ -29,8 +29,13 @@ var adminEvents = map[string]bool{
 // request.changed (a kid's request made or answered) reaches the admins
 // and the kid whose request it is only; an addon's events
 // (addon.<id>.<name>) never reach kids, and addon.<id>.admin.<name>
-// reaches admins only; addons.changed never reaches kids.
-func eventVisible(u auth.User, typ string, data any) bool {
+// reaches admins only; addons.changed never reaches kids; sendto.* reach
+// only the sessions of the TV they name (s: the subscriber's session).
+func eventVisible(u auth.User, s auth.Session, typ string, data any) bool {
+	if typ == events.SendtoOffered || typ == events.SendtoCleared {
+		ev, ok := data.(events.Sendto)
+		return ok && auth.IsTV(s) && s.Device.ID != "" && auth.DeviceKey(s.Device.ID) == ev.DeviceKey
+	}
 	if typ == events.AddonsChanged {
 		return !u.IsKid // kids load no addons
 	}
@@ -73,6 +78,7 @@ func addonEventFor(ctx context.Context, u auth.User, typ string, forAdults addon
 func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus, forAdults addonForAdults) {
 	rc := http.NewResponseController(w)
 	u := userOf(r)
+	ss, _ := auth.SessionFrom(r.Context()) // an API key's request has none
 	// library.updated names what was added; a rating-limited profile could
 	// learn titles it may not see, so it gets a bare "reload" instead.
 	limited := ratingLimit(u) != ""
@@ -108,7 +114,7 @@ func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus, forAdu
 			if !ok {
 				return
 			}
-			if !eventVisible(u, ev.Type, ev.Data) || !addonEventFor(r.Context(), u, ev.Type, forAdults) {
+			if !eventVisible(u, ss, ev.Type, ev.Data) || !addonEventFor(r.Context(), u, ev.Type, forAdults) {
 				continue
 			}
 			payload := ev.Data

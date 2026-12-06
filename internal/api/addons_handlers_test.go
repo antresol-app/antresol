@@ -792,7 +792,7 @@ func TestEventVisibilityAddons(t *testing.T) {
 		{user, "addon.hello.administer", true},
 		{kid, events.LibraryUpdated, true},
 	} {
-		if got := eventVisible(c.u, c.typ, nil); got != c.want {
+		if got := eventVisible(c.u, auth.Session{}, c.typ, nil); got != c.want {
 			t.Errorf("%+v %s: %v, want %v", c.u, c.typ, got, c.want)
 		}
 	}

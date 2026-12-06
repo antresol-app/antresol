@@ -28,6 +28,15 @@ func TestKeyForbiddenPaths(t *testing.T) {
 		{"DELETE", "/api/me/push/devices/0123456789abcdef", true},
 		{"GET", "/api/me/push/config", false},
 		{"GET", "/api/me/push/feed", false},
+		// the platform an app declares is its own sign-in's
+		{"PATCH", "/api/me/device", true},
+		// «Продолжить на TV»: a signed-in app's alone
+		{"POST", "/api/sendto", true},
+		{"POST", "/api/sendto/5/accept", true},
+		{"POST", "/api/sendto/5/decline", true},
+		{"GET", "/api/sendto/targets", true},
+		{"GET", "/api/sendto/pending", true},
+		{"GET", "/api/sendtomorrow", false},
 		{"GET", "/api/me/badge", false},
 		{"POST", "/api/me/badge/seen", false},
 	} {

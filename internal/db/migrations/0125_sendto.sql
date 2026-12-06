@@ -1,7 +1,7 @@
 ALTER TABLE sessions ADD COLUMN platform TEXT NOT NULL DEFAULT '';
 ALTER TABLE device_pairings ADD COLUMN platform TEXT NOT NULL DEFAULT '';
 CREATE TABLE sendto_offers (
-  id           INTEGER PRIMARY KEY,
+  id           INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused: a stale accept cannot take a newer offer
   device_id    TEXT NOT NULL UNIQUE,      -- one offer per TV
   from_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   payload      TEXT NOT NULL,             -- JSON: {"item":{"id"}} | {"online":{...}}

@@ -46,12 +46,15 @@ func DeviceKey(deviceID string) string {
 
 // SetPlatform records the platform the app of the native session id of
 // userID says it runs on ("" clears it); ErrBadPlatform for an unknown one,
-// ErrNotFound for another profile's session or a browser's.
+// ErrNotFound for another profile's session or a browser's. The app says it
+// on start and when it switches to a profile it kept the token of, so the
+// session counts as used now (last_seen, not throttled): TVs names the
+// TV's profile at once.
 func (s *Sessions) SetPlatform(ctx context.Context, userID, id int64, platform string) error {
 	if !ValidPlatform(platform) {
 		return ErrBadPlatform
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET platform=? WHERE rowid=? AND user_id=? AND kind=?`, platform, id, userID, KindNative)
+	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET platform=?, last_seen=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE rowid=? AND user_id=? AND kind=?`, platform, id, userID, KindNative)
 	if err != nil {
 		return err
 	}
