@@ -637,6 +637,112 @@ func TestWorkerPassWaitsForWindow(t *testing.T) {
 	released(t, q)
 }
 
+// «Когда» of the settings: the library's work waits for the shared window
+// (inherit, the default), goes at any time nobody watches (now), or waits for
+// the windows of its own, whatever the shared window says.
+func TestWorkerWhenModes(t *testing.T) {
+	shared := nightly("01:00", "05:00")
+	for name, c := range map[string]struct {
+		when     When
+		start    time.Time
+		runsNow  bool      // the job goes at once
+		opensAt  string    // else: the queue says when the window opens
+		later    time.Time // and then it goes
+		sharedAt []schedule.Window
+	}{
+		"inherit: the shared window, shut at noon": {When{Mode: WhenInherit}, at(12, 0), false, "01:00", at(1, 0).AddDate(0, 0, 1), []schedule.Window{shared}},
+		"inherit: the shared window, open at 2":    {When{Mode: WhenInherit, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(2, 0), true, "", time.Time{}, []schedule.Window{shared}},
+		"now: any time, with the shared one shut":  {When{Mode: WhenNow}, at(12, 0), true, "", time.Time{}, []schedule.Window{shared}},
+		"windows: its own, the shared one open":    {When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(2, 0), false, "14:00", at(15, 0), []schedule.Window{shared}},
+		"windows: its own, open at 3 pm":           {When{Mode: WhenWindows, Windows: []schedule.Window{nightly("14:00", "16:00")}}, at(15, 0), true, "", time.Time{}, []schedule.Window{shared}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newWfx(t)
+			x.settings(func(s *Settings) { s.When = c.when })
+			s, q := x.scheduler(c.start, c.sharedAt...)
+			_, _, j := x.film("pass")
+			_, done := x.start()
+			if c.runsNow {
+				ended(t, done)
+				if got := x.job(j.ID); got.State != StateDone {
+					t.Fatalf("job %+v; log %s", got, x.log)
+				}
+				released(t, q)
+				return
+			}
+			x.waitState(s, "window")
+			if st := s.State(heavy.Optimize); st.StartsAt != c.opensAt {
+				t.Errorf("state %+v, want the window to open at %s", st, c.opensAt)
+			}
+			if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+				t.Fatalf("job %+v, %d encodes", got, x.encodes())
+			}
+			x.setNow(c.later)
+			ended(t, done)
+			if got := x.job(j.ID); got.State != StateDone {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			released(t, q)
+		})
+	}
+}
+
+// Nobody watching is the guard in every mode: at any time (now) the encode
+// stands while someone watches and goes on after.
+func TestWorkerWhenNowStillWaitsForViewers(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) { s.When = When{Mode: WhenNow} })
+	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
+	x.busy.Store(true)
+	_, _, j := x.film("pass")
+	_, done := x.start()
+	x.waitState(s, "playback")
+	if got := x.job(j.ID); got.State != StateQueued || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes", got, x.encodes())
+	}
+	x.busy.Store(false)
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// A job asked for by hand is not held to the optimizer's windows either.
+func TestWorkerManualIgnoresTheOwnWindows(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "05:00")}}
+	})
+	_, q := x.scheduler(at(12, 0))
+	_, _, j := x.film("manual")
+	_, done := x.start()
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	released(t, q)
+}
+
+// An old encode that does not fit the longest window of its own is skipped,
+// as one that does not fit the shared window is.
+func TestWorkerOwnWindowTooShort(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "01:10")}}
+	})
+	// the shared window is the night; the job's own is ten minutes, for a film that needs a quarter of an hour
+	_, q := x.scheduler(at(1, 0), nightly("00:00", "23:59"))
+	id, j := x.add("Long.mp4", "pass", time.Hour, 2*time.Hour, false)
+	_, done := x.start()
+	ended(t, done)
+	if got := x.job(j.ID); got.State != StateSkipped || got.Reason != "window_too_short" || x.encodes() != 0 {
+		t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
+	}
+	_ = id
+	released(t, q)
+}
+
 // While the worker waits for the night with an old file, new work is done at
 // once: a hand pick, and a file the auto mode finds.
 func TestWorkerManualJobWhileWaitingForWindow(t *testing.T) {

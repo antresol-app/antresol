@@ -216,6 +216,42 @@ func TestOptimizeSettings(t *testing.T) {
 	}
 }
 
+// «Когда сжимать»: the library's switch and its window are the settings' own,
+// the shared window is the default, and a window that is wrong is refused.
+func TestOptimizeWhen(t *testing.T) {
+	x := newOptimizeEnv(t)
+	first := x.call("GET", "/api/settings/optimize", "")
+	if !strings.Contains(first.Body.String(), `"autoLibrary":false`) || !strings.Contains(first.Body.String(), `"when":{"mode":"inherit","windows":[]}`) {
+		t.Errorf("a fresh install: %s", first.Body)
+	}
+	body := `{"autoLibrary":true,"when":{"mode":"windows","windows":[{"days":[6,0],"from":"01:00","to":"07:00"}]}}`
+	saved := optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", body), 200)
+	if !saved.AutoLibrary || saved.When.Mode != "windows" || len(saved.When.Windows) != 1 || saved.When.Windows[0].To != "07:00" {
+		t.Fatalf("saved %+v", saved)
+	}
+	if x.kicked != 1 {
+		t.Errorf("the worker was kicked %d times: it looks at the library when the switch is on", x.kicked)
+	}
+	// a partial body keeps them; the windows stay when another mode is chosen
+	got := optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"keepDays":5,"when":{"mode":"now","windows":[{"days":[6,0],"from":"01:00","to":"07:00"}]}}`), 200)
+	if !got.AutoLibrary || got.When.Mode != "now" || len(got.When.Windows) != 1 || got.KeepDays != 5 {
+		t.Errorf("partial %+v", got)
+	}
+	for _, bad := range []string{
+		`{"when":{"mode":"always"}}`,
+		`{"when":{"mode":"windows","windows":[]}}`,
+		`{"when":{"mode":"windows","windows":[{"days":[],"from":"01:00","to":"07:00"}]}}`,
+		`{"when":{"mode":"now","windows":[{"days":[1],"from":"25:00","to":"07:00"}]}}`,
+	} {
+		if w := x.call("PUT", "/api/settings/optimize", bad); w.Code != 400 {
+			t.Errorf("%s: %d %s", bad, w.Code, w.Body)
+		}
+	}
+	if v := optJSON[struct{ Settings optimize.Settings }](t, x.call("GET", "/api/settings/optimize", ""), 200); v.Settings.When.Mode != "now" {
+		t.Errorf("a refused PUT changed the window: %+v", v.Settings.When)
+	}
+}
+
 func TestOptimizeEstimateAndEnqueue(t *testing.T) {
 	x := newOptimizeEnv(t)
 	a, _ := x.video("a.mkv", optGiB)

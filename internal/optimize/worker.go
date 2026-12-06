@@ -21,6 +21,7 @@ import (
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
+	"github.com/antresol-app/antresol/internal/schedule"
 )
 
 // Worker runs the queued jobs, one at a time, each in its turn of the queue
@@ -221,10 +222,14 @@ const (
 	jobDeferred                // queued again after a failure: not before the next pass
 )
 
-// upkeep queues the auto mode's new files and purges the due originals.
+// upkeep queues the auto mode's new files and, once a day, the library's own,
+// and purges the due originals.
 func (w *Worker) upkeep(ctx context.Context) {
 	if err := w.Svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto queue", "err", err)
+	}
+	if err := w.Svc.AutoLibraryEnqueue(ctx); err != nil && ctx.Err() == nil {
+		w.Log.Warn("optimize: auto library queue", "err", err)
 	}
 	if err := w.Svc.Purge(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: purge", "err", err)
@@ -356,8 +361,11 @@ func (w *Worker) lowSpace(j Job, st Settings) bool {
 // ask is the job as it asks the queue for its turn. A hand pick and a job to
 // start now are asked for; a pass is the old library however new the file.
 // The one video encoder does not run beside a viewer, whatever the class.
-func (p Pending) ask() heavy.Job {
-	j := heavy.Job{Task: heavy.Optimize, Item: p.Item, Added: p.Added, Bulk: p.Source == "pass" && !p.Now, Yields: true}
+//
+// window is the optimizer's own window (Settings.When), nil when the shared one
+// is: old work waits for it, a job that is new or asked for does not.
+func (p Pending) ask(window *schedule.Schedule) heavy.Job {
+	j := heavy.Job{Task: heavy.Optimize, Item: p.Item, Added: p.Added, Bulk: p.Source == "pass" && !p.Now, Yields: true, Window: window}
 	if p.Source == "manual" || p.Now {
 		j.Asked = p.CreatedAt
 	}
@@ -376,9 +384,14 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 	if err != nil {
 		return Job{}, heavy.Job{}, false, err
 	}
+	st, err := Load(ctx, w.Svc.DB)
+	if err != nil {
+		return Job{}, heavy.Job{}, false, err
+	}
 	list = slices.DeleteFunc(list, func(p Pending) bool { return later[p.ID] })
-	places := heavy.Sort(q, list, Pending.ask)
-	window, now := q.Window(), w.Now()
+	own := st.When.Own()
+	places := heavy.Sort(q, list, func(p Pending) heavy.Job { return p.ask(own) })
+	window, now := st.When.Window(q.Window()), w.Now()
 	longest := window.Longest()
 	left := time.Duration(0)
 	if window.Open(now) {
@@ -387,7 +400,7 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 	var first *Job // the first old job, when none fits
 	var firstBid heavy.Job
 	for i, p := range list {
-		bid := p.ask()
+		bid := p.ask(own)
 		if places[i].Class != heavy.Backlog {
 			return p.Job, bid, true, nil // new work is at the head of the list
 		}
@@ -590,7 +603,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		if j.EncodeMs > 0 {
 			need = time.Duration(j.EncodeMs) * time.Millisecond
 		}
-		window, now := w.gate().Window(), w.Now()
+		window, now := st.When.Window(w.gate().Window()), w.Now()
 		if l := window.Longest(); l > 0 && need > l {
 			w.skip(ctx, j, reasonTooShort, true)
 			return jobEnded
@@ -632,7 +645,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 		if errors.Is(err, errWindowClosed) {
 			if backlog {
-				w.windowKilled(ctx, j, pr, ran, need)
+				w.windowKilled(ctx, j, pr, ran, need, st)
 			} else {
 				// «Back to Schedule» outside the window: the window's end
 				// did not stop it, so nothing is counted against the file
@@ -698,7 +711,7 @@ type encodeRun struct {
 // how long the whole encode would take at the speed it ran, and one more kill.
 // An encode that would be longer than the longest window, or that was killed
 // maxWindowKills times, is skipped; any other waits for a window it fits.
-func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need time.Duration) {
+func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need time.Duration, st Settings) {
 	if need > 0 && ran.ran < need {
 		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
 		w.requeue(ctx, j)
@@ -714,7 +727,7 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 		ms := int64(float64(pr.DurationMs) * float64(ran.ran.Microseconds()) / float64(ran.mediaUs))
 		j.EncodeMs = max(j.EncodeMs, ms)
 	}
-	longest := w.gate().Window().Longest()
+	longest := st.When.Window(w.gate().Window()).Longest()
 	if longest > 0 && time.Duration(j.EncodeMs)*time.Millisecond > longest || j.Kills >= maxWindowKills {
 		w.Log.Info("optimize: the encode does not fit any window", "job", j.ID, "encodeMs", j.EncodeMs, "kills", j.Kills)
 		w.skip(ctx, j, reasonTooShort, true)

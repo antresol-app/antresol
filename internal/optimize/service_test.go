@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -524,5 +525,140 @@ func TestCancelAndRetry(t *testing.T) {
 	}
 	if err := x.svc.Retry(ctx, r.ID); !errors.Is(err, ErrNotRetryable) {
 		t.Errorf("Retry of a done job: %v", err)
+	}
+}
+
+// «Сжимать медиатеку автоматически»: the library's suggestions are queued as
+// a pass would queue them, at most once a day, and a file that is queued,
+// reverted, cancelled or failed is not queued again.
+func TestAutoLibraryEnqueue(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = func() time.Time { return now }
+	a, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
+	b, _ := x.video("b.mkv", 6*gib, 2*time.Hour)
+	x.video("tiny.mkv", 200<<20, 30*time.Minute) // nothing to win: not queued
+	queued := func() []int64 {
+		jobs, err := x.svc.Store.InState(ctx, StateQueued, StateRunning)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, j := range jobs {
+			ids = append(ids, j.FileID)
+		}
+		return ids
+	}
+	run := func() {
+		t.Helper()
+		if err := x.svc.AutoLibraryEnqueue(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// off, nothing happens, though a rule is on
+	x.settings(nil)
+	run()
+	if got := queued(); len(got) != 0 {
+		t.Fatalf("the switch is off: %v", got)
+	}
+
+	// on: what the library pass would queue (and nothing else), as jobs of the pass
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	est, err := x.svc.Estimate(ctx, Scope{Library: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run()
+	got := queued()
+	if len(got) != est.Files || !slices.Contains(got, a) || !slices.Contains(got, b) || len(got) != 2 {
+		t.Fatalf("queued %v, the pass would queue %d files", got, est.Files)
+	}
+	jobs, _ := x.svc.Store.InState(ctx, StateQueued)
+	for _, j := range jobs {
+		if j.Source != "pass" || j.Now {
+			t.Errorf("job %+v is not a job of the pass", j)
+		}
+	}
+
+	// once a day: a file that came in the next hour waits for the day to pass
+	c, _ := x.video("c.mkv", 9*gib, 2*time.Hour)
+	now = t0.Add(time.Hour)
+	run()
+	if got := queued(); slices.Contains(got, c) {
+		t.Fatalf("looked at the library again within the day: %v", got)
+	}
+	now = t0.Add(25 * time.Hour)
+	run()
+	if got := queued(); !slices.Contains(got, c) || len(got) != 3 {
+		t.Fatalf("a day later: %v", got)
+	}
+
+	// what is queued is not queued twice, what was reverted, cancelled or failed is left alone
+	all, _ := x.svc.Store.InState(ctx, StateQueued)
+	byFile := map[int64]Job{}
+	for _, j := range all {
+		byFile[j.FileID] = j
+	}
+	if err := x.svc.Cancel(ctx, byFile[a].ID); err != nil { // cancelled: remembered
+		t.Fatal(err)
+	}
+	failed := byFile[b]
+	failed.State, failed.Reason, failed.Error = StateFailed, "ffmpeg", "boom"
+	if err := x.svc.Store.Set(ctx, failed); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.svc.Store.Skip(ctx, b, failed.Stamp, "failed"); err != nil {
+		t.Fatal(err)
+	}
+	now = t0.Add(50 * time.Hour)
+	run()
+	if got := queued(); len(got) != 1 || got[0] != c {
+		t.Fatalf("after a cancel and a failure: %v, want only the queued %d once", got, c)
+	}
+	var n int
+	if err := x.db.QueryRow(`SELECT COUNT(*) FROM optimize_jobs WHERE file_id=? AND state='queued'`, c).Scan(&n); err != nil || n != 1 {
+		t.Errorf("file %d is queued %d times (%v)", c, n, err)
+	}
+}
+
+// Switching it off and on again looks at the library at once; with no rule
+// there is nothing to look for.
+func TestAutoLibraryEnqueueSwitchedOnLooksAtOnce(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = func() time.Time { return now }
+	x.video("a.mkv", 8*gib, 2*time.Hour)
+	count := func() int {
+		jobs, _ := x.svc.Store.List(ctx, "", nil, 0, 0)
+		return len(jobs)
+	}
+
+	// no rule at all: nothing to queue, and the day does not start
+	x.settings(func(s *Settings) { s.AutoLibrary = true; s.Video.HEVC = false })
+	if err := x.svc.AutoLibraryEnqueue(ctx); err != nil || count() != 0 {
+		t.Fatalf("without a rule: %d %v", count(), err)
+	}
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	if err := x.svc.AutoLibraryEnqueue(ctx); err != nil || count() != 1 {
+		t.Fatalf("with the rule: %d %v", count(), err)
+	}
+	// off and on within the day: the library is looked at again, a new file is found
+	x.video("b.mkv", 7*gib, 2*time.Hour)
+	x.settings(func(s *Settings) { s.AutoLibrary = false })
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	now = t0.Add(time.Hour)
+	if err := x.svc.AutoLibraryEnqueue(ctx); err != nil || count() != 2 {
+		t.Fatalf("switched on again: %d %v", count(), err)
+	}
+	// a clock set back is no reason to wait
+	now = t0.Add(-48 * time.Hour)
+	x.video("c.mkv", 7*gib, 2*time.Hour)
+	if err := x.svc.AutoLibraryEnqueue(ctx); err != nil || count() != 3 {
+		t.Fatalf("clock set back: %d %v", count(), err)
 	}
 }

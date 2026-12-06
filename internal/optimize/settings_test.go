@@ -278,3 +278,105 @@ func TestScheduleIsAlwaysNow(t *testing.T) {
 		}
 	}
 }
+
+// «Когда» is the shared window until it is chosen: a row from before the
+// setting, and one with a null list, read as that.
+func TestWhenDefaultsAndLoad(t *testing.T) {
+	ctx := context.Background()
+	d := openDB(t)
+	check := func(what string, s Settings, mode string) {
+		t.Helper()
+		if s.When.Mode != mode || s.When.Windows == nil || s.AutoLibrary {
+			t.Errorf("%s: when %+v, autoLibrary %v", what, s.When, s.AutoLibrary)
+		}
+		if b, _ := json.Marshal(s.When); !strings.Contains(string(b), `"windows":[`) {
+			t.Errorf("%s: %s: the windows are a list", what, b)
+		}
+	}
+	check("defaults", Defaults(), WhenInherit)
+	s, err := Load(ctx, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("nothing stored", s, WhenInherit)
+	for what, stored := range map[string]any{
+		"a row from before": map[string]any{"keepDays": 3},
+		"a null list":       map[string]any{"keepDays": 3, "when": map[string]any{"mode": "now", "windows": nil}},
+	} {
+		if err := db.PutJSON(ctx, d, settingsKey, stored); err != nil {
+			t.Fatal(err)
+		}
+		s, err = Load(ctx, d)
+		if err != nil || s.KeepDays != 3 {
+			t.Fatalf("%s: %+v %v", what, s, err)
+		}
+		mode := WhenInherit
+		if what == "a null list" {
+			mode = WhenNow
+		}
+		check(what, s, mode)
+	}
+}
+
+func TestWhenValidates(t *testing.T) {
+	win := []schedule.Window{{Days: []int{1, 2}, From: "22:00", To: "06:00"}}
+	for what, w := range map[string]When{
+		"inherit":                       {Mode: WhenInherit, Windows: []schedule.Window{}},
+		"now":                           {Mode: WhenNow},
+		"windows":                       {Mode: WhenWindows, Windows: win},
+		"windows kept while not in use": {Mode: WhenNow, Windows: win},
+	} {
+		if err := w.Validate(); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	for what, w := range map[string]When{
+		"no mode":              {},
+		"an unknown mode":      {Mode: "always"},
+		"windows with none":    {Mode: WhenWindows},
+		"a window with no day": {Mode: WhenWindows, Windows: []schedule.Window{{From: "22:00", To: "06:00"}}},
+		"a broken time":        {Mode: WhenNow, Windows: []schedule.Window{{Days: []int{1}, From: "25:00", To: "06:00"}}},
+	} {
+		if err := w.Validate(); err == nil {
+			t.Errorf("%s: accepted", what)
+		}
+		s := Defaults()
+		s.When = w
+		if _, err := Save(context.Background(), openDB(t), s); err == nil {
+			t.Errorf("%s: saved", what)
+		}
+	}
+}
+
+// The window the optimizer's old work waits for.
+func TestWhenWindow(t *testing.T) {
+	shared := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{{Days: []int{0}, From: "01:00", To: "05:00"}}}
+	own := []schedule.Window{{Days: []int{1}, From: "22:00", To: "06:00"}}
+	if got := (When{Mode: WhenInherit, Windows: own}).Window(shared); got.Mode != "windows" || got.Windows[0].From != "01:00" {
+		t.Errorf("inherit: %+v", got)
+	}
+	if (When{Mode: WhenInherit}).Own() != nil {
+		t.Error("inherit has no window of its own")
+	}
+	if got := (When{Mode: WhenNow, Windows: own}).Window(shared); got.Mode != "now" || got.Windows == nil {
+		t.Errorf("now: %+v", got)
+	}
+	if got := (When{Mode: WhenWindows, Windows: own}).Window(shared); got.Mode != "windows" || got.Windows[0].From != "22:00" {
+		t.Errorf("windows: %+v", got)
+	}
+}
+
+func TestSaveKeepsWhatWhenWasChosen(t *testing.T) {
+	ctx := context.Background()
+	d := openDB(t)
+	s := Defaults()
+	s.AutoLibrary = true
+	s.When = When{Mode: WhenWindows, Windows: []schedule.Window{{Days: []int{6, 0}, From: "01:00", To: "07:00"}}}
+	if _, err := Save(ctx, d, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(ctx, d)
+	if err != nil || !got.AutoLibrary || got.When.Mode != WhenWindows || len(got.When.Windows) != 1 || got.When.Windows[0].To != "07:00" {
+		t.Errorf("%+v %v", got, err)
+	}
+}

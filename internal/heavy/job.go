@@ -68,6 +68,12 @@ type Job struct {
 	// from watch progress passes Recent(at, now): it lapses with age.
 	Asked time.Time
 	Bulk  bool // part of a whole-library request: backlog however new
+	// Window, when set, is the window the job waits for as old work, in
+	// place of the shared one: a task that has a setting of its own for when
+	// its library work runs (mode now: any time nobody watches). The job's
+	// class is what it was; only the wait for a window and the window's end
+	// follow it.
+	Window *schedule.Schedule
 	// Yields: the job stands still while someone watches even as class Viewer
 	// or Hurried (the one video encoder: compression).
 	Yields bool

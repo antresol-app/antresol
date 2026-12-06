@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -246,6 +247,45 @@ func (s *Service) AutoEnqueue(ctx context.Context) error {
 	}
 	_, err = s.Enqueue(ctx, Scope{Library: true, Auto: true, AutoSince: st.AutoSince}, nil, "auto", false)
 	return err
+}
+
+// libraryCheckKey is the settings row that holds when the AutoLibrary pass
+// last looked at the library, and libraryEvery how long it leaves it alone.
+const (
+	libraryCheckKey = "optimize_library_check"
+	libraryEvery    = 24 * time.Hour
+)
+
+type libraryCheck struct {
+	At time.Time `json:"at"`
+}
+
+// AutoLibraryEnqueue queues what a full pass («Проверить медиатеку») would
+// queue, when AutoLibrary is on and the library was not looked at in the last
+// day: the same files by the same rules (a file that is queued, reverted,
+// cancelled or failed is not among them), as jobs of the pass, which run when
+// the settings' window says. Switching AutoLibrary on forgets the last look.
+func (s *Service) AutoLibraryEnqueue(ctx context.Context) error {
+	st, err := Load(ctx, s.DB)
+	if err != nil {
+		return err
+	}
+	if !st.AutoLibrary || !st.AnyRule() {
+		return nil
+	}
+	var last libraryCheck
+	if _, err := db.GetJSON(ctx, s.DB, libraryCheckKey, &last); err != nil {
+		return err
+	}
+	now := s.now()
+	// a clock that was set back is no reason to wait
+	if !last.At.IsZero() && !last.At.After(now) && now.Sub(last.At) < libraryEvery {
+		return nil
+	}
+	if _, err := s.Enqueue(ctx, Scope{Library: true}, nil, "pass", false); err != nil {
+		return err
+	}
+	return db.PutJSON(ctx, s.DB, libraryCheckKey, libraryCheck{At: now})
 }
 
 // Revert puts the original back in the place of the optimized file, for the
