@@ -65,6 +65,9 @@ type Totals struct {
 	// NextPurge: when the first kept original may go; nil when none is kept.
 	NextPurge *time.Time
 	Queued    int
+	// Files is how many files have a finished job (a file compressed twice
+	// counts once).
+	Files int
 }
 
 // Store keeps the jobs and the skipped files in the database. Now is the
@@ -373,8 +376,9 @@ func (s Store) Totals(ctx context.Context) (Totals, error) {
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before END), 0),
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before - size_after END), 0),
 		MIN(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN orig_until END),
-		COALESCE(SUM(state='queued'), 0)
-		FROM optimize_jobs`).Scan(&t.Freed, &t.PendingOriginals, &t.PendingSaving, &next, &t.Queued)
+		COALESCE(SUM(state='queued'), 0),
+		COUNT(DISTINCT CASE WHEN state='done' THEN file_id END)
+		FROM optimize_jobs`).Scan(&t.Freed, &t.PendingOriginals, &t.PendingSaving, &next, &t.Queued, &t.Files)
 	if err != nil {
 		return Totals{}, err
 	}
@@ -383,6 +387,40 @@ func (s Store) Totals(ctx context.Context) (Totals, error) {
 		t.NextPurge = &u
 	}
 	return t, nil
+}
+
+// Freed is what one finished job gave back for good: its original is gone.
+// Path is where its result lives (the source's, when the job has no result
+// path).
+type Freed struct {
+	FileID int64
+	Path   string
+	Bytes  int64
+	At     time.Time // when the job finished; zero when it did not say
+}
+
+// FreedJobs returns the finished jobs whose original is gone, the same ones
+// Totals.Freed sums.
+func (s Store) FreedJobs(ctx context.Context) ([]Freed, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT file_id, CASE WHEN out_path<>'' THEN out_path ELSE src_path END, size_before - size_after, finished_at
+		FROM optimize_jobs WHERE state='done' AND NOT (orig_path<>'' AND orig_until IS NOT NULL) ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Freed
+	for rows.Next() {
+		var f Freed
+		var at sql.NullString
+		if err := rows.Scan(&f.FileID, &f.Path, &f.Bytes, &at); err != nil {
+			return nil, err
+		}
+		if at.Valid {
+			f.At, _ = time.Parse(timeLayout, at.String) // none: old
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
 }
 
 // DueOriginals returns the finished jobs whose kept original may be deleted

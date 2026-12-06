@@ -33,6 +33,32 @@ export interface OptimizeTotals {
   queued: number
 }
 
+/** One disk of the library (GET /api/admin/optimize/savings): how full it is and what compression saved on it. */
+export interface OptimizeDiskSavings {
+  /** the library's video and music folders on the disk */
+  roots: string[]
+  total: number
+  used: number
+  /** what the disk has free now (total − used) */
+  free: number
+  /** what the finished jobs of the disk's folders saved, never cut to the room there is: used + saved may be more than total */
+  saved: number
+}
+
+/** GET /api/admin/optimize/savings: what compression gave back, in all and per disk. */
+export interface OptimizeSavings {
+  disks: OptimizeDiskSavings[]
+  /** the saving of the finished jobs whose original is gone */
+  saved: number
+  /** the saving of the jobs whose original is still kept: freed when the purge takes it */
+  pending: number
+  /** when the first kept original may go; null when none is kept */
+  pendingDate: string | null
+  /** how many files were compressed */
+  files: number
+  savedLast30Days: number
+}
+
 export type OptimizeEncoder = 'qsv' | 'vaapi' | 'software'
 
 /** GET /api/settings/optimize; the zone is the one the windows' times of day are in. */
@@ -183,6 +209,7 @@ export const getOptimizeSuggestions = (signal?: AbortSignal) => request<Optimize
 /** The files left out under the reason codes (none: any), the biggest first. */
 export const getOptimizeSkipped = (reasons: string[], limit?: number, signal?: AbortSignal) =>
   request<OptimizeSkippedList>('GET', `/api/admin/optimize/skipped${qs({ reasons: reasons.join(','), limit })}`, undefined, signal)
+export const getOptimizeSavings = (signal?: AbortSignal) => request<OptimizeSavings>('GET', '/api/admin/optimize/savings', undefined, signal)
 export const enqueueOptimize = (r: OptimizeRequest) => request<{ queued: number }>('POST', '/api/admin/optimize/jobs', r)
 /** `state` is a job state, or "active" for the jobs that are not over: the running ones, then the queue in its order. */
 export const listOptimizeJobs = (q: { state?: string; fileIds?: number[]; limit?: number; offset?: number } = {}, signal?: AbortSignal) =>

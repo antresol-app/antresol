@@ -36,6 +36,7 @@ func mountOptimize(r chi.Router, deps Deps) {
 		r.Post("/api/admin/optimize/estimate", o.estimate)
 		r.Get("/api/admin/optimize/suggestions", o.suggestions)
 		r.Get("/api/admin/optimize/skipped", o.skipped)
+		r.Get("/api/admin/optimize/savings", o.savings)
 		r.Post("/api/admin/optimize/jobs", o.enqueue)
 		r.Get("/api/admin/optimize/jobs", o.list)
 		r.Post("/api/admin/optimize/jobs/{id}/revert", o.revert)
@@ -221,6 +222,19 @@ func (o *optimizeAPI) suggestions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sg)
+}
+
+// savings answers what compression has given back: in all, and on each disk
+// of the library's video and music folders, with how full the disk is, and
+// what is still to come when the kept originals go. Read-only: it looks at
+// the disks and sums the finished jobs.
+func (o *optimizeAPI) savings(w http.ResponseWriter, r *http.Request) {
+	sv, err := o.svc.Savings(r.Context())
+	if err != nil {
+		internalErr(w, r, "optimize savings", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sv)
 }
 
 // skipped answers which files the suggestions leave out under the reasons of

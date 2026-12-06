@@ -448,6 +448,10 @@ func run() error {
 		}},
 		Abort: optWorker.Abort, Kick: optWorker.Kick, Running: optWorker.Running, Order: optWorker.Order, Log: slog.Default().With("component", "optimize")}
 	optWorker.Svc = optSvc
+	if cfg.LibraryOnly {
+		// as for /api/disk: a library-only server shows nobody its disks
+		optSvc.Volumes = func() []disk.Volume { return nil }
+	}
 	// scrub previews of the library's videos (DataDir/trickplay), a file at
 	// a time, at the lowest priority; «Превью при перемотке» (on by default)
 	// turns them off and deletes them, «Место для превью» bounds them; a file

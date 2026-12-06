@@ -1,6 +1,6 @@
 // What GET /api/settings/optimize and the jobs answer, for the optimizer's screens' tests.
 import { vi } from 'vitest'
-import type { OptimizeJob, OptimizeSettings, OptimizeSuggestion, OptimizeSuggestions, OptimizeView } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeSavings, OptimizeSettings, OptimizeSuggestion, OptimizeSuggestions, OptimizeView } from '../../../api/optimize'
 
 export const GB = 2 ** 30
 
@@ -24,6 +24,19 @@ export const view = (patch: Partial<OptimizeView> = {}): OptimizeView => ({
   timeZone: 'Europe/Moscow',
   utcOffset: 'UTC+3',
   totals: { freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0 },
+  ...patch,
+})
+
+export const SAVINGS_PATH = '/api/admin/optimize/savings'
+
+/** What GET /api/admin/optimize/savings answers: one disk, 5 GB saved, 2 GB still to come. */
+export const savings = (patch: Partial<OptimizeSavings> = {}): OptimizeSavings => ({
+  disks: [{ roots: ['/media/movies'], total: 100 * GB, used: 60 * GB, free: 40 * GB, saved: 5 * GB }],
+  saved: 5 * GB,
+  pending: 2 * GB,
+  pendingDate: '2026-12-04T12:00:00Z',
+  files: 3,
+  savedLast30Days: 5 * GB,
   ...patch,
 })
 

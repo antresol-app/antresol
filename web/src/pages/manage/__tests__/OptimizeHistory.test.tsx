@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { OptimizeJob } from '../../../api/optimize'
 import { OptimizeHistory } from '../OptimizeHistory'
-import { GB, job, json, stubFetch } from './optimizeFixtures'
+import { GB, job, json, SAVINGS_PATH, savings, stubFetch } from './optimizeFixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -15,6 +15,7 @@ const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB,
 
 function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 })) {
   const calls = stubFetch((c) => {
+    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(savings())
     if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) return json({ jobs: jobs(), totals })
     if (c.method === 'POST') return onPost(c.path)
     return undefined
@@ -39,7 +40,11 @@ describe('«История сжатия»', () => {
     expect(screen.getByText(/4,0 ГБ → 2,0 ГБ · −50 % · Готово/)).toBeInTheDocument()
     expect(screen.getByText(/Пропущено · Dolby Vision не трогаем/)).toBeInTheDocument()
     expect(screen.getByText(/Не удалось · Результат не прошёл проверку · ffmpeg: exit 1/)).toBeInTheDocument()
-    expect(screen.getByTestId('optimize-totals')).toHaveTextContent('Освобождено 5,0 ГБ · ещё 2,0 ГБ освободится 4 декабря')
+    // what was freed is the card over the list, not a grey line
+    const card = await screen.findByTestId('optimize-savings')
+    expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
+    expect(within(card).getByText('+ 2,0 ГБ освободится 4 декабря')).toBeInTheDocument()
+    expect(screen.queryByTestId('optimize-totals')).toBeNull()
     // the buttons fit the state
     expect(screen.getAllByRole('button', { name: 'Вернуть оригинал' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Повторить' })).toHaveLength(2)

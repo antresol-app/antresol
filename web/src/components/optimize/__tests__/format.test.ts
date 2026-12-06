@@ -1,9 +1,9 @@
 // The totals line counts only space that is or will be free: a 10 GB file
 // squeezed to 5 GB, original still kept, has freed nothing yet.
 import { describe, expect, it } from 'vitest'
-import type { OptimizeTotals } from '../../../api/optimize'
+import type { OptimizeDiskSavings, OptimizeTotals } from '../../../api/optimize'
 import { t } from '../../../i18n'
-import { bitrateText, codecName, skipGroups, totalsLine } from '../format'
+import { bitrateText, codecName, diskFigures, skipGroups, totalsLine } from '../format'
 
 const GB = 2 ** 30
 const totals = (patch: Partial<OptimizeTotals>): OptimizeTotals => ({ freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0, ...patch })
@@ -56,5 +56,27 @@ describe('codecName and bitrateText', () => {
     expect(bitrateText(11_300_000, t)).toBe('11,3 Мбит/с')
     expect(bitrateText(900_000, t)).toBe('900 кбит/с')
     expect(bitrateText(0, t)).toBe('')
+  })
+})
+
+describe('diskFigures', () => {
+  const disk = (patch: Partial<OptimizeDiskSavings>): OptimizeDiskSavings => ({ roots: [], total: 1000, used: 600, free: 400, saved: 0, ...patch })
+
+  it('used, saved and the rest add up to the disk', () => {
+    expect(diskFigures(disk({ saved: 160 }))).toEqual({ used: 600, saved: 160, rest: 240, capped: false, now: 60, without: 76 })
+  })
+
+  it('a saving that fills the disk exactly is not cut', () => {
+    expect(diskFigures(disk({ saved: 400 }))).toEqual({ used: 600, saved: 400, rest: 0, capped: false, now: 60, without: 100 })
+  })
+
+  it('a saving past the room is cut to it; the percent without compression still says how far over', () => {
+    expect(diskFigures(disk({ saved: 700 }))).toEqual({ used: 600, saved: 400, rest: 0, capped: true, now: 60, without: 130 })
+  })
+
+  it('no saving, a disk of no size and numbers that make no sense', () => {
+    expect(diskFigures(disk({ saved: 0 })).capped).toBe(false)
+    expect(diskFigures(disk({ total: 0, used: 0, saved: 5 }))).toEqual({ used: 0, saved: 0, rest: 0, capped: true, now: 0, without: 0 })
+    expect(diskFigures(disk({ used: 1500, saved: -5 }))).toEqual({ used: 1000, saved: 0, rest: 0, capped: false, now: 100, without: 100 })
   })
 })

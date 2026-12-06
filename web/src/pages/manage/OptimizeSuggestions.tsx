@@ -7,9 +7,11 @@
 // many files are left out and why, in a few groups; a group opens the files in
 // it, each with its reason (OptimizeSkipped). Over the list, «В очереди»: the
 // jobs queued or running, as cards with the running one's progress
-// (OptimizeQueue). With the video rule off nothing is taken by itself, so the
-// list says it is an offer (what re-encoding to HEVC would give) and the queue
-// names that choice. Its own endpoint (/api/admin/optimize/suggestions).
+// (OptimizeQueue). At the very top, «Сжатие сэкономило …»: what compression
+// has given back, per disk (components/optimize/SavingsCard.tsx). With the
+// video rule off nothing is taken by itself, so the list says it is an offer
+// (what re-encoding to HEVC would give) and the queue names that choice.
+// Its own endpoint (/api/admin/optimize/suggestions).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
@@ -18,6 +20,7 @@ import { enqueueOptimize, getOptimizeSuggestions, type OptimizeSuggestion, type 
 import { Icon } from '../../components/Icon'
 import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
 import { reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
+import { SavingsCard } from '../../components/optimize/SavingsCard'
 import { useT, type Key } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { Button } from '../../ui/Button'
@@ -138,6 +141,7 @@ export function OptimizeSuggestions() {
           </Button>
         </div>
       </header>
+      <SavingsCard />
       {(error || problem) && (
         <Notice tone="destructive" className={styles.notice} actions={error ? <Button size="small" variant="secondary" onClick={() => void load()}>{t('optimize.history.retry')}</Button> : undefined}>
           {problem || error}

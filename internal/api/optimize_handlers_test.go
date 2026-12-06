@@ -13,6 +13,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/disk"
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/optimize"
 )
@@ -125,6 +126,7 @@ func TestOptimizeAdminOnly(t *testing.T) {
 		{"POST", "/api/admin/optimize/estimate", `{"scope":{"library":true}}`},
 		{"GET", "/api/admin/optimize/suggestions", ""},
 		{"GET", "/api/admin/optimize/skipped?reasons=addon", ""},
+		{"GET", "/api/admin/optimize/savings", ""},
 		{"POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`},
 		{"GET", "/api/admin/optimize/jobs", ""},
 		{"POST", "/api/admin/optimize/jobs/1/revert", ""},
@@ -687,5 +689,156 @@ func TestServerZone(t *testing.T) {
 	}
 	if n, _ := serverZone(local, "not/a-zone", winter); n != "" {
 		t.Errorf("a bad TZ was taken as a name: %q", n)
+	}
+}
+
+// optSavings is GET /api/admin/optimize/savings as the web app reads it.
+type optSavings struct {
+	Disks []struct {
+		Roots []string `json:"roots"`
+		Total int64    `json:"total"`
+		Used  int64    `json:"used"`
+		Free  int64    `json:"free"`
+		Saved int64    `json:"saved"`
+	} `json:"disks"`
+	Saved           int64      `json:"saved"`
+	Pending         int64      `json:"pending"`
+	PendingDate     *time.Time `json:"pendingDate"`
+	Files           int        `json:"files"`
+	SavedLast30Days int64      `json:"savedLast30Days"`
+}
+
+// finished stores a finished job of a new file at path: the original of
+// before bytes became after bytes `ago` ago; until is when its kept original
+// may go (nil: the original is gone).
+func (x *optEnv) finished(path string, before, after int64, ago time.Duration, until *time.Time) {
+	x.t.Helper()
+	ctx := context.Background()
+	res, err := x.db.Exec(`INSERT INTO items(kind, title) VALUES('movie', ?)`, path)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	item, _ := res.LastInsertId()
+	res, err = x.db.Exec(`INSERT INTO files(item_id, path, size, mtime) VALUES(?,?,?,1)`, item, path, after)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	file, _ := res.LastInsertId()
+	if _, err := x.svc.Store.Enqueue(ctx, []optimize.Job{{FileID: file, Source: "auto", SrcPath: path, SizeBefore: before}}); err != nil {
+		x.t.Fatal(err)
+	}
+	jobs, err := x.svc.Store.InState(ctx, optimize.StateQueued)
+	if err != nil || len(jobs) != 1 {
+		x.t.Fatal(jobs, err)
+	}
+	j := jobs[0]
+	at := time.Now().Add(-ago)
+	j.State, j.OutPath, j.SizeAfter, j.FinishedAt = optimize.StateDone, path, after, &at
+	if until != nil {
+		j.OrigPath, j.OrigUntil = filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".vault-optimized-"+itoa(j.ID)), until
+	}
+	if err := x.svc.Store.Set(ctx, j); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+func (x *optEnv) savings() optSavings {
+	x.t.Helper()
+	return optJSON[optSavings](x.t, x.call("GET", "/api/admin/optimize/savings", ""), 200)
+}
+
+// Before the first compression finishes there is nothing to add up, and the
+// answer says so in plain zeros and an empty list (never null).
+func TestOptimizeSavingsEmpty(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.svc.Volumes = func() []disk.Volume { return nil }
+	sv := x.savings()
+	if sv.Files != 0 || sv.Saved != 0 || sv.Pending != 0 || sv.PendingDate != nil || sv.SavedLast30Days != 0 || sv.Disks == nil || len(sv.Disks) != 0 {
+		t.Errorf("empty: %+v", sv)
+	}
+	if raw := x.call("GET", "/api/admin/optimize/savings", "").Body.String(); strings.Contains(raw, `"disks":null`) {
+		t.Errorf("a list, not null: %s", raw)
+	}
+	// a job that is queued, running or failed has saved nothing either
+	x.video("q.mkv", optGiB)
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`)
+	if sv := x.savings(); sv.Files != 0 || sv.Saved != 0 {
+		t.Errorf("queued: %+v", sv)
+	}
+}
+
+func TestOptimizeSavingsOneDisk(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.svc.Volumes = func() []disk.Volume {
+		return []disk.Volume{{Roots: []string{x.dir}, Used: 30 * optGiB, Total: 40 * optGiB}}
+	}
+	x.finished(filepath.Join(x.dir, "a.mkv"), 10*optGiB, 4*optGiB, 2*24*time.Hour, nil)
+	x.finished(filepath.Join(x.dir, "b.mkv"), 8*optGiB, 5*optGiB, 45*24*time.Hour, nil)
+	sv := x.savings()
+	if sv.Saved != 9*optGiB || sv.SavedLast30Days != 6*optGiB || sv.Files != 2 || sv.Pending != 0 || sv.PendingDate != nil {
+		t.Errorf("overall: %+v", sv)
+	}
+	if len(sv.Disks) != 1 {
+		t.Fatalf("disks: %+v", sv.Disks)
+	}
+	if d := sv.Disks[0]; d.Total != 40*optGiB || d.Used != 30*optGiB || d.Free != 10*optGiB || d.Saved != 9*optGiB || len(d.Roots) != 1 {
+		t.Errorf("disk: %+v", d)
+	}
+}
+
+func TestOptimizeSavingsTwoDisks(t *testing.T) {
+	x := newOptimizeEnv(t)
+	a, b := filepath.Join(x.dir, "a"), filepath.Join(x.dir, "b")
+	x.svc.Volumes = func() []disk.Volume {
+		return []disk.Volume{{Roots: []string{a}, Used: 100 * optGiB, Total: 400 * optGiB}, {Roots: []string{b}, Used: 50 * optGiB, Total: 200 * optGiB}}
+	}
+	x.finished(filepath.Join(a, "1.mkv"), 10*optGiB, 4*optGiB, time.Hour, nil)
+	x.finished(filepath.Join(b, "2.mkv"), 6*optGiB, 5*optGiB, time.Hour, nil)
+	x.finished(filepath.Join(b, "3.mkv"), 6*optGiB, 2*optGiB, time.Hour, nil)
+	// a result outside both folders is in the total, on no disk
+	x.finished(filepath.Join(x.dir, "elsewhere", "4.mkv"), 3*optGiB, optGiB, time.Hour, nil)
+	sv := x.savings()
+	if sv.Saved != 13*optGiB || sv.Files != 4 || len(sv.Disks) != 2 {
+		t.Fatalf("overall: %+v", sv)
+	}
+	if da, db := sv.Disks[0], sv.Disks[1]; da.Saved != 6*optGiB || da.Free != 300*optGiB || db.Saved != 5*optGiB || db.Free != 150*optGiB {
+		t.Errorf("per disk: %+v %+v", da, db)
+	}
+}
+
+// The numbers are the disk's true ones: when the disk would have been over
+// full without compression, Used and Saved add up to more than Total, and the
+// answer does not cut them (the web app draws the cap and says it).
+func TestOptimizeSavingsMoreThanTheDiskHolds(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.svc.Volumes = func() []disk.Volume {
+		return []disk.Volume{{Roots: []string{x.dir}, Used: 90 * optGiB, Total: 100 * optGiB}}
+	}
+	x.finished(filepath.Join(x.dir, "a.mkv"), 40*optGiB, 10*optGiB, time.Hour, nil)
+	sv := x.savings()
+	if d := sv.Disks[0]; d.Saved != 30*optGiB || d.Free != 10*optGiB || d.Used+d.Saved <= d.Total {
+		t.Errorf("not cut: %+v", d)
+	}
+}
+
+func TestOptimizeSavingsPending(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.svc.Volumes = func() []disk.Volume {
+		return []disk.Volume{{Roots: []string{x.dir}, Used: 60 * optGiB, Total: 100 * optGiB}}
+	}
+	soon, later := time.Now().Add(48*time.Hour).Truncate(time.Second), time.Now().Add(96*time.Hour).Truncate(time.Second)
+	x.finished(filepath.Join(x.dir, "a.mkv"), 10*optGiB, 4*optGiB, time.Hour, nil)
+	x.finished(filepath.Join(x.dir, "b.mkv"), 10*optGiB, 6*optGiB, time.Hour, &later)
+	x.finished(filepath.Join(x.dir, "c.mkv"), 10*optGiB, 5*optGiB, time.Hour, &soon)
+	sv := x.savings()
+	if sv.Saved != 6*optGiB || sv.Disks[0].Saved != 6*optGiB || sv.Files != 3 {
+		t.Errorf("a kept original has freed nothing yet: %+v", sv)
+	}
+	if sv.Pending != 9*optGiB || sv.PendingDate == nil || !sv.PendingDate.Equal(soon) {
+		t.Errorf("pending: %+v", sv)
+	}
+	if raw := x.call("GET", "/api/admin/optimize/savings", "").Body.String(); !strings.Contains(raw, `"pendingDate":"`) {
+		t.Errorf("the date is a time: %s", raw)
 	}
 }

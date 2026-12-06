@@ -3,8 +3,9 @@
 // reason it was left alone or failed, and when. A finished job whose original
 // is still kept has «Вернуть оригинал»; a failed, skipped or cancelled one
 // «Повторить»; a queued or running one «Отменить». At the top: what has been
-// freed and «Удалить сохранённые оригиналы сейчас» (it gives up every undo at
-// once, so it asks). Read again while the page is open (the queue moves).
+// freed (the card of components/optimize/SavingsCard.tsx) and «Удалить
+// сохранённые оригиналы сейчас» (it gives up every undo at once, so it asks).
+// Read again while the page is open (the queue moves).
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -20,7 +21,8 @@ import {
   type OptimizeJobs,
 } from '../../api/optimize'
 import { Icon } from '../../components/Icon'
-import { actionError, reasonText, totalsLine } from '../../components/optimize/format'
+import { actionError, reasonText } from '../../components/optimize/format'
+import { SavingsCard } from '../../components/optimize/SavingsCard'
 import { locale, useT, type Key } from '../../i18n'
 import { ago, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
@@ -132,6 +134,7 @@ export function OptimizeHistory() {
           </Button>
         </div>
       </header>
+      <SavingsCard />
       {(error || problem) && <Notice tone="destructive">{problem || error}</Notice>}
       {done && (
         <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">
@@ -142,11 +145,6 @@ export function OptimizeHistory() {
         <div className={m.spinnerRow} role="status">
           <Spinner track className={m.spinner} /> {t('optimize.history.loading')}
         </div>
-      )}
-      {data && totals && (
-        <p className={m.groupFoot} data-testid="optimize-totals">
-          {totalsLine(totals, t)}
-        </p>
       )}
       {data && data.jobs.length === 0 && <p className={m.groupFoot}>{t('optimize.history.empty')}</p>}
       {data && data.jobs.length > 0 && (

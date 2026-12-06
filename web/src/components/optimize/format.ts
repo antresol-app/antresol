@@ -1,7 +1,7 @@
 // How the optimizer's numbers and codes read. The totals as one line: «Освобождено 12 ГБ · ещё 3 ГБ освободится 5 декабря».
 // Only the saving counts, never an original's whole size: while the original is kept the disk holds both files.
 import { ApiError, errorText } from '../../api/client'
-import { OPTIMIZE_CONFLICTS, type OptimizeTotals } from '../../api/optimize'
+import { OPTIMIZE_CONFLICTS, type OptimizeDiskSavings, type OptimizeTotals } from '../../api/optimize'
 import { locale, type Key, type TFunction } from '../../i18n'
 import { formatSize } from '../../state/format'
 
@@ -15,6 +15,34 @@ export function totalsLine(totals: OptimizeTotals, t: TFunction): string {
     return freed > 0 ? t('optimize.totals.pending', { freed: formatSize(freed), pending, date }) : t('optimize.totals.soon', { pending, date })
   }
   return t('optimize.totals', { freed: formatSize(freed) })
+}
+
+/** A day as people say it: «8 декабря». */
+export const dayText = (iso: string): string => new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'long' })
+
+/** What a disk's bar draws, in bytes and whole percents. */
+export interface DiskFigures {
+  used: number
+  /** the saving as the bar draws it: cut to the room the disk has */
+  saved: number
+  /** what is left of the disk after both: the bar's free part */
+  rest: number
+  /** the saving was more than the disk has room for: without compression the data would not have fitted */
+  capped: boolean
+  /** how full the disk is, and how full it would be without compression (percent; `without` may be over 100) */
+  now: number
+  without: number
+}
+
+/** The bar of a disk: used, then what compression saved (cut to what fits), then the rest. */
+export function diskFigures(d: OptimizeDiskSavings): DiskFigures {
+  const total = Math.max(d.total, 0)
+  const used = Math.min(Math.max(d.used, 0), total)
+  const room = total - used
+  const want = Math.max(d.saved, 0)
+  const saved = Math.min(want, room)
+  const pct = (n: number) => (total > 0 ? Math.round((n * 100) / total) : 0)
+  return { used, saved, rest: room - saved, capped: want > room, now: pct(used), without: pct(used + want) }
 }
 
 /** A skip or failure code in words; a code this app does not know yet is shown as it is. */

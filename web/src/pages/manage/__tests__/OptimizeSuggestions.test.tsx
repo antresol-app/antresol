@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { OptimizeJob, OptimizeSkippedFile, OptimizeSkippedList, OptimizeSuggestions as Suggestions } from '../../../api/optimize'
 import { OptimizeSuggestions } from '../OptimizeSuggestions'
-import { GB, job, json, stubFetch, suggestion, suggestions } from './optimizeFixtures'
+import { GB, job, json, SAVINGS_PATH, savings, stubFetch, suggestion, suggestions } from './optimizeFixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -22,6 +22,7 @@ function mount(
   skipped: (reasons: string[]) => OptimizeSkippedList | Response = () => ({ files: [], total: 0, bytes: 0 }),
 ) {
   const calls = stubFetch((c) => {
+    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(savings())
     if (c.method === 'GET' && c.path === '/api/admin/optimize/suggestions') {
       const a = answer()
       return a instanceof Response ? a : json(a)
@@ -54,6 +55,17 @@ const two = () =>
   })
 
 describe('«Предложения для сжатия»', () => {
+  it('the card of what compression saved is the first thing under the title', async () => {
+    mount(two)
+    const card = await screen.findByTestId('optimize-savings')
+    expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
+    const title = screen.getByRole('heading', { level: 2, name: 'Предложения для сжатия' })
+    // after the title, before the queue and the list
+    expect(title.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await screen.findByText('Дюна')).toBeInTheDocument()
+    expect(card.compareDocumentPosition(screen.getByText('Дюна')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('lists the files with what they are and become, and the total saving', async () => {
     mount(two)
     expect(await screen.findByText('Дюна')).toBeInTheDocument()

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/disk"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/schedule"
@@ -64,6 +65,10 @@ type Service struct {
 	Order func(ctx context.Context) ([]Job, error)
 	Log   *slog.Logger
 	Now   func() time.Time
+	// Volumes are the disks the library's video and music folders lie on,
+	// with their use (nil: read them from the Scanner's folders); tests set
+	// it.
+	Volumes func() []disk.Volume
 
 	// swapMu is held by the worker from its last look at a file until the
 	// job is marked done, and by Revert throughout: a revert of a file's
