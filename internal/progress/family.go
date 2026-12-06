@@ -78,6 +78,14 @@ type ownRow struct {
 // follows it (writeOwn); a Family's write is applied to each member's row
 // too, tagged with the Family (apply(member, family)). The rows changed of
 // the writer's own row.
+//
+// A Family's write reaches a member only when it is newer than the
+// member's row (apply's stale-write rule), its tombstones and its
+// progress_family_cleared time (the Family's «unwatched» took the row back,
+// or the member went back to its own place). A write stale for the Family
+// itself reaches no member: the members' rows were written with the
+// Family's own, so it is stale for them too (a late report after the
+// Family's «unwatched» does not bring their rows back).
 func fanWrite(ctx context.Context, tx *sql.Tx, role famRole, userID, itemID int64, ts string, own ownRow, apply func(uid, via int64) (int64, error)) (int64, error) {
 	n, err := apply(userID, 0)
 	if err != nil {
@@ -88,8 +96,11 @@ func fanWrite(ctx context.Context, tx *sql.Tx, role famRole, userID, itemID int6
 			return 0, err
 		}
 	}
-	if role.family {
-		members, err := queryIDs(ctx, tx, `SELECT user_id FROM family_members WHERE family_id=? ORDER BY user_id`, userID)
+	if role.family && n > 0 {
+		// the members with no later tombstone against the Family's writes
+		members, err := queryIDs(ctx, tx, `SELECT m.user_id FROM family_members m WHERE m.family_id=?1
+		  AND NOT EXISTS (SELECT 1 FROM progress_family_cleared c WHERE c.user_id=m.user_id AND c.item_id=?2 AND c.cleared_at>=?3)
+		  ORDER BY m.user_id`, userID, itemID, ts)
 		if err != nil {
 			return 0, err
 		}
@@ -200,8 +211,27 @@ func unwatchOwn(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string
 // Family's own row). The members' own marks are left as they are (going back
 // to one, RestoreOwn, brings the member's own place or «watched» back), and
 // no tombstone is left with a member: its own next report is not refused.
+//
+// The members whose rows it takes get a tombstone against the Family's
+// writes only (progress_family_cleared): a Family's report older than ts
+// that arrives later is not carried to them again.
 func unwatchFanned(ctx context.Context, tx *sql.Tx, familyID, itemID int64, ts string) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO progress_family_cleared(user_id,item_id,cleared_at)
+	  SELECT user_id, item_id, ?3 FROM progress WHERE item_id=?1 AND via_family=?2 AND updated_at<=?3
+	  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_family_cleared.cleared_at < excluded.cleared_at`,
+		itemID, familyID, ts); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE item_id=? AND via_family=? AND updated_at<=?`, itemID, familyID, ts)
+	return err
+}
+
+// familyCleared records the member's tombstone against the Family's writes
+// of the item as of ts (see unwatchFanned).
+func familyCleared(ctx context.Context, tx *sql.Tx, userID, itemID int64, ts string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO progress_family_cleared(user_id,item_id,cleared_at) VALUES(?,?,?)
+	  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_family_cleared.cleared_at < excluded.cleared_at`,
+		userID, itemID, ts)
 	return err
 }
 
@@ -404,7 +434,8 @@ func (s *Store) OwnFor(ctx context.Context, userID, itemID int64) (OwnMark, bool
 // RestoreOwn takes the member back to its own place in an item: a movie (a
 // book) or, for an episode, a season or a series, the whole series (comic).
 // Each of its rows there that a Family wrote goes back to its own mark (as
-// its own, as of now) or, with no mark, is deleted (without a tombstone);
+// its own, as of now) or, with no mark, is deleted (with a tombstone
+// against the Family's writes only, progress_family_cleared);
 // a mark whose row a Family's «unwatched» took away writes the row back.
 // The marks and the series pointer are spent. Returns the row of the place
 // (the movie, the series' own last episode). OnWatchedChange is called for
@@ -464,6 +495,10 @@ func (s *Store) RestoreOwn(ctx context.Context, userID, itemID int64) (Entry, er
 			}
 		case had:
 			if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=?`, userID, it); err != nil {
+				return Entry{}, err
+			}
+			// a late report of the Family does not write it back
+			if err := familyCleared(ctx, tx, userID, it, now); err != nil {
 				return Entry{}, err
 			}
 		case marked:

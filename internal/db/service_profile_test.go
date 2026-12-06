@@ -12,17 +12,18 @@ import (
 // has a BEFORE INSERT trigger (migration 0119) that drops the row without
 // an error, and a statement here that inserts one row for the user ?.
 var serviceSilent = map[string]string{
-	"progress":          `INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(?, 1, 5, 10, 0, 't')`,
-	"progress_cleared":  `INSERT INTO progress_cleared(user_id, item_id, cleared_at) VALUES(?, 1, 't')`,
-	"watchlist":         `INSERT INTO watchlist(user_id, item_id, added_at) VALUES(?, 1, 't')`,
-	"annotations":       `INSERT INTO annotations(user_id, item_id, id, kind, locator, created_at, updated_at, rev) VALUES(?, 1, 'a', 'note', 'l', 't', 't', 1)`,
-	"watch_time":        `INSERT INTO watch_time(user_id, item_id, day, ms) VALUES(?, 1, '2026-01-01', 5)`,
-	"plays":             `INSERT INTO plays(user_id, item_id, played_at) VALUES(?, 1, 't')`,
-	"screen_time_usage": `INSERT INTO screen_time_usage(user_id, day, category, item_id, seconds) VALUES(?, '2026-01-01', 'video', 1, 5)`,
-	"channel_last":      `INSERT INTO channel_last(user_id, channel_id) VALUES(?, 1)`,
-	"title_marks":       `INSERT INTO title_marks(user_id, title_id, state, updated_at) VALUES(?, 1, 'planned', 't')`,
-	"progress_own":      `INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, updated_at) VALUES(?, 1, 5, 10, 't')`,
-	"progress_own_last": `INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?, 1, 1, 't')`,
+	"progress":                `INSERT INTO progress(user_id, item_id, position_ms, duration_ms, finished, updated_at) VALUES(?, 1, 5, 10, 0, 't')`,
+	"progress_cleared":        `INSERT INTO progress_cleared(user_id, item_id, cleared_at) VALUES(?, 1, 't')`,
+	"watchlist":               `INSERT INTO watchlist(user_id, item_id, added_at) VALUES(?, 1, 't')`,
+	"annotations":             `INSERT INTO annotations(user_id, item_id, id, kind, locator, created_at, updated_at, rev) VALUES(?, 1, 'a', 'note', 'l', 't', 't', 1)`,
+	"watch_time":              `INSERT INTO watch_time(user_id, item_id, day, ms) VALUES(?, 1, '2026-01-01', 5)`,
+	"plays":                   `INSERT INTO plays(user_id, item_id, played_at) VALUES(?, 1, 't')`,
+	"screen_time_usage":       `INSERT INTO screen_time_usage(user_id, day, category, item_id, seconds) VALUES(?, '2026-01-01', 'video', 1, 5)`,
+	"channel_last":            `INSERT INTO channel_last(user_id, channel_id) VALUES(?, 1)`,
+	"title_marks":             `INSERT INTO title_marks(user_id, title_id, state, updated_at) VALUES(?, 1, 'planned', 't')`,
+	"progress_own":            `INSERT INTO progress_own(user_id, item_id, position_ms, duration_ms, updated_at) VALUES(?, 1, 5, 10, 't')`,
+	"progress_own_last":       `INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?, 1, 1, 't')`,
+	"progress_family_cleared": `INSERT INTO progress_family_cleared(user_id, item_id, cleared_at) VALUES(?, 1, 't')`,
 }
 
 // serviceKept: the other tables with a user_id, decided on: a profile's

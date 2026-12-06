@@ -789,3 +789,58 @@ func TestAdoptSkipsFamilyRows(t *testing.T) {
 		t.Fatalf("Clara after Anna: %+v", g)
 	}
 }
+
+// The Family reports at t = 40, marks the film unwatched at t = 50, and a
+// report of t = 45 (an offline queue) arrives after: no row comes back, the
+// Family's or a member's. The same for a late «watched» of t = 45.
+func TestLateFamilyReportAfterUnwatch(t *testing.T) {
+	e := newFamilyEnv(t)
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.f, m, 40_000, 100_000, e.at(40)))
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, false, e.at(50)))
+	e.must(e.s.SaveAt(ctx, e.f, m, 70_000, 100_000, e.at(45)))
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, true, e.at(45)))
+	for _, u := range []int64{e.f, e.d, e.p} {
+		e.none(u, m)
+	}
+	// a newer report of the Family is carried again
+	e.must(e.s.SaveAt(ctx, e.f, m, 80_000, 100_000, e.at(60)))
+	for _, u := range []int64{e.f, e.d, e.p} {
+		if g := e.get(u, m); g.PositionMs != 80_000 {
+			t.Fatalf("user %d: %+v", u, g)
+		}
+	}
+}
+
+// Anna has her own place in episode 1; the Family watched episode 2 (Anna
+// has no mark there). She goes back to her own place: episode 2's row is
+// deleted. A Family report of episode 2 older than the restore arrives
+// after it: Anna's row does not come back; Boris's row takes it, and the
+// Family's next newer report reaches Anna again.
+func TestLateFamilyReportAfterRestore(t *testing.T) {
+	e := newFamilyEnv(t)
+	ep1, ep2 := e.ep("Show", 1, 1), e.ep("Show", 1, 2)
+	series := e.seriesOf(ep1)
+	e.must(e.s.SaveAt(ctx, e.d, ep1, 30_000, 100_000, e.at(0)))
+	e.must(e.s.SaveAt(ctx, e.f, ep2, 40_000, 100_000, e.at(40)))
+	if _, err := e.s.RestoreOwn(ctx, e.d, series); err != nil {
+		t.Fatal(err)
+	}
+	e.none(e.d, ep2)
+	e.must(e.s.SaveAt(ctx, e.f, ep2, 70_000, 100_000, e.at(45)))
+	e.must(e.s.MarkWatchedAt(ctx, e.f, ep2, true, e.at(46)))
+	e.none(e.d, ep2)
+	if g := e.get(e.p, ep2); !g.Finished || g.ViaFamily != e.f {
+		t.Fatalf("Boris: %+v", g)
+	}
+	// Anna's own report is not refused by it
+	e.must(e.s.SaveAt(ctx, e.d, ep2, 5_000, 100_000, e.at(47)))
+	if g := e.get(e.d, ep2); g.PositionMs != 5_000 || g.ViaFamily != 0 {
+		t.Fatalf("Anna's own: %+v", g)
+	}
+	// the Family's report after the restore is carried
+	e.must(e.s.SaveAt(ctx, e.f, ep2, 20_000, 100_000, e.clock.Add(time.Minute)))
+	if g := e.get(e.d, ep2); g.PositionMs != 20_000 || g.ViaFamily != e.f {
+		t.Fatalf("Anna after a newer Family report: %+v", g)
+	}
+}
