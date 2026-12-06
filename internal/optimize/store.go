@@ -368,11 +368,20 @@ func (s Store) NewestDone(ctx context.Context, fileIDs []int64) (map[int64]int64
 	return out, rows.Err()
 }
 
+// queryer is what a database and a transaction both do: the reads of a
+// summary may run on either.
+type queryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
 // Totals sums up the finished jobs and the queue.
-func (s Store) Totals(ctx context.Context) (Totals, error) {
+func (s Store) Totals(ctx context.Context) (Totals, error) { return totals(ctx, s.DB) }
+
+func totals(ctx context.Context, q queryer) (Totals, error) {
 	var t Totals
 	var next, last sql.NullInt64
-	err := s.DB.QueryRowContext(ctx, `SELECT
+	err := q.QueryRowContext(ctx, `SELECT
 		COALESCE(SUM(CASE WHEN state='done' AND NOT (orig_path<>'' AND orig_until IS NOT NULL) THEN size_before - size_after END), 0),
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before END), 0),
 		COALESCE(SUM(CASE WHEN state='done' AND orig_path<>'' AND orig_until IS NOT NULL THEN size_before - size_after END), 0),
@@ -396,20 +405,28 @@ func (s Store) Totals(ctx context.Context) (Totals, error) {
 }
 
 // Freed is what one finished job gave back for good: its original is gone.
-// Path is where its result lives (the source's, when the job has no result
-// path).
+// Present says the job's file is still in the library (by its id, or by the
+// path of the result); Path is then where the file is now, which is not where
+// the job put it when the file was moved. A file that was deleted is not
+// Present: the saving is history, there is nothing on any disk for it.
 type Freed struct {
-	FileID int64
-	Path   string
-	Bytes  int64
-	At     time.Time // when the job finished; zero when it did not say
+	FileID  int64
+	Path    string
+	Present bool
+	Bytes   int64
+	At      time.Time // when the job finished; zero when it did not say
 }
 
 // FreedJobs returns the finished jobs whose original is gone, the same ones
 // Totals.Freed sums.
-func (s Store) FreedJobs(ctx context.Context) ([]Freed, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT file_id, CASE WHEN out_path<>'' THEN out_path ELSE src_path END, size_before - size_after, finished_at
-		FROM optimize_jobs WHERE state='done' AND NOT (orig_path<>'' AND orig_until IS NOT NULL) ORDER BY id`)
+func (s Store) FreedJobs(ctx context.Context) ([]Freed, error) { return freedJobs(ctx, s.DB) }
+
+func freedJobs(ctx context.Context, q queryer) ([]Freed, error) {
+	rows, err := q.QueryContext(ctx, `SELECT j.file_id, COALESCE(f.path, g.path), j.size_before - j.size_after, j.finished_at
+		FROM optimize_jobs j
+		LEFT JOIN files f ON f.id=j.file_id AND f.missing_since IS NULL
+		LEFT JOIN files g ON j.out_path<>'' AND g.path=j.out_path AND g.missing_since IS NULL
+		WHERE j.state='done' AND NOT (j.orig_path<>'' AND j.orig_until IS NOT NULL) ORDER BY j.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -417,16 +434,34 @@ func (s Store) FreedJobs(ctx context.Context) ([]Freed, error) {
 	var out []Freed
 	for rows.Next() {
 		var f Freed
-		var at sql.NullString
-		if err := rows.Scan(&f.FileID, &f.Path, &f.Bytes, &at); err != nil {
+		var path, at sql.NullString
+		if err := rows.Scan(&f.FileID, &path, &f.Bytes, &at); err != nil {
 			return nil, err
 		}
+		f.Path, f.Present = path.String, path.Valid
 		if at.Valid {
 			f.At, _ = time.Parse(timeLayout, at.String) // none: old
 		}
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// Snapshot is Totals and FreedJobs read in one read transaction: the two see
+// the same jobs, even when a job finishes or an original is purged between
+// the reads.
+func (s Store) Snapshot(ctx context.Context) (Totals, []Freed, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Totals{}, nil, err
+	}
+	defer tx.Rollback()
+	t, err := totals(ctx, tx)
+	if err != nil {
+		return Totals{}, nil, err
+	}
+	f, err := freedJobs(ctx, tx)
+	return t, f, err
 }
 
 // DueOriginals returns the finished jobs whose kept original may be deleted

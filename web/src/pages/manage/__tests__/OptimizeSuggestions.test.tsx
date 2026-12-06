@@ -108,6 +108,16 @@ describe('«Предложения для сжатия»', () => {
     expect(screen.getByText('Уже в очереди — 1')).toBeInTheDocument()
   })
 
+  it('queueing reads the card of what compression saved again, with the list', async () => {
+    const calls = mount(two)
+    await screen.findByText('Дюна')
+    await screen.findByTestId('optimize-savings')
+    const before = calls.filter((c) => c.path === SAVINGS_PATH).length
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать «Дюна»' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Сжать выбранные (1)' }))
+    await waitFor(() => expect(calls.filter((c) => c.path === SAVINGS_PATH).length).toBeGreaterThan(before))
+  })
+
   it('«Выбрать все» picks every file, also the ones not shown yet', async () => {
     const files = Array.from({ length: 130 }, (_, i) => suggestion({ fileId: i + 1, title: `Фильм ${i + 1}` }))
     let posted: { scope: { fileIds: number[] } } | undefined

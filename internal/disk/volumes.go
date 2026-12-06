@@ -7,16 +7,19 @@ import (
 )
 
 // Volume is one file system that holds some of the library's folders: the
-// folders on it and how full it is.
+// folders on it and how full it is. A folder that is not there, or whose file
+// system cannot be read, is a volume of its own with Away set and no use to
+// show: it stays in the list so that what lies under it is never taken for
+// what lies under another disk.
 type Volume struct {
 	Roots       []string
 	Used, Total int64
+	Away        bool
 }
 
-// Volumes groups the folders by the file system that holds each one, in the
-// order a file system's first folder came, with its use (as Stat counts it).
-// A folder that is not there, or whose file system cannot be read, is left
-// out: a disk that is away has no use to show.
+// Volumes groups the folders (each once) by the file system that holds it, in
+// the order a file system's first folder came, with its use (as Stat counts
+// it). A folder that cannot be read is an Away volume of its own.
 func Volumes(roots []string) []Volume { return volumes(roots, deviceOf, nil) }
 
 // deviceOf is the number of the file system holding path.
@@ -32,9 +35,16 @@ func deviceOf(path string) (uint64, error) {
 func volumes(roots []string, dev func(string) (uint64, error), f func(string) (int64, int64, error)) []Volume {
 	var out []Volume
 	at := map[uint64]int{}
+	seen := map[string]bool{}
 	for _, r := range roots {
+		c := filepath.Clean(r)
+		if r == "" || seen[c] {
+			continue
+		}
+		seen[c] = true
 		d, err := dev(r)
 		if err != nil {
+			out = append(out, Volume{Roots: []string{r}, Away: true})
 			continue
 		}
 		if i, ok := at[d]; ok {
@@ -43,6 +53,7 @@ func volumes(roots []string, dev func(string) (uint64, error), f func(string) (i
 		}
 		used, total, err := stat(r, f)
 		if err != nil {
+			out = append(out, Volume{Roots: []string{r}, Away: true})
 			continue
 		}
 		at[d] = len(out)

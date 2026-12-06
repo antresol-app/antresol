@@ -47,11 +47,17 @@ export function diskFigures(d: OptimizeDiskSavings): DiskFigures {
   return { used, free: room, saved, rest: room - saved, capped: want > room, now: pct(used), without: pct(used + want) }
 }
 
-/** When the kept originals go, as the card says it: «освободится 8 декабря» when it is one day, «освободится до 12 декабря» when the purges fall on several (the last one's day). */
-export function pendingLine(pending: number, first: string, last: string | null | undefined, t: TFunction): string {
+/**
+ * When the kept originals go, as the card says it: «освободится 8 декабря» when it is one day, «освободится до 12 декабря» when the
+ * purges fall on several (the last one's day), «освободится скоро» when that day is already past (the purge has not come round yet).
+ */
+export function pendingLine(pending: number, first: string, last: string | null | undefined, t: TFunction, now = Date.now()): string {
+  const size = formatSize(pending)
+  const end = last || first
+  if (new Date(end).getTime() <= now) return t('optimize.savings.pendingSoon', { pending: size })
   const from = dayText(first)
-  const to = last ? dayText(last) : from
-  return to === from ? t('optimize.savings.pending', { pending: formatSize(pending), date: from }) : t('optimize.savings.pendingUntil', { pending: formatSize(pending), date: to })
+  const to = dayText(end)
+  return to === from ? t('optimize.savings.pending', { pending: size, date: from }) : t('optimize.savings.pendingUntil', { pending: size, date: to })
 }
 
 /** A skip or failure code in words; a code this app does not know yet is shown as it is. */

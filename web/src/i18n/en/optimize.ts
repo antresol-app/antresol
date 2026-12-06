@@ -66,6 +66,7 @@ export default {
   'optimize.savings.capped': 'Without compression the data would not have fitted on the disk. The bar shows only the part of the saving that fits.',
   'optimize.savings.pending': '+ {pending} frees up on {date}',
   'optimize.savings.pendingUntil': '+ {pending} frees up by {date}',
+  'optimize.savings.pendingSoon': '+ {pending} frees up soon',
   'optimize.savings.files': { one: '{count} file compressed', other: '{count} files compressed' },
   'optimize.savings.month': '{saved} in the last 30 days',
   'optimize.check': 'Check Library',

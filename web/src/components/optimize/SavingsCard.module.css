@@ -112,3 +112,38 @@
   font: var(--t-headline);
   color: var(--label);
 }
+
+/* the placeholder of the card (SavingsPlaceholder): every block is a line of the type it stands for */
+.skHeadline {
+  width: 45%;
+  height: 1lh;
+  font: var(--t-title-3);
+}
+.skTitle {
+  width: 20%;
+  height: 1lh;
+  font: var(--t-headline);
+}
+.skBar {
+  height: var(--s-4);
+}
+.skLegend {
+  width: 55%;
+  height: 1lh;
+  font: var(--t-footnote);
+}
+.skNote {
+  width: 70%;
+  height: 1lh;
+  font: var(--t-footnote);
+}
+.skPending {
+  width: 35%;
+  height: 1lh;
+  font: var(--t-subhead);
+}
+.skFacts {
+  width: 40%;
+  height: 1lh;
+  font: var(--t-footnote);
+}

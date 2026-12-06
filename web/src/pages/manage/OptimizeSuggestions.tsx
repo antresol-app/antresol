@@ -141,7 +141,7 @@ export function OptimizeSuggestions() {
           </Button>
         </div>
       </header>
-      <SavingsCard />
+      <SavingsCard refreshKey={queueTick} />
       {(error || problem) && (
         <Notice tone="destructive" className={styles.notice} actions={error ? <Button size="small" variant="secondary" onClick={() => void load()}>{t('optimize.history.retry')}</Button> : undefined}>
           {problem || error}

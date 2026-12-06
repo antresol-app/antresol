@@ -28,23 +28,32 @@ func fakeStatfs(m map[string][2]int64) func(string) (int64, int64, error) {
 func TestVolumesGroupFoldersByFileSystem(t *testing.T) {
 	devs := fakeDevs(map[string]uint64{"/m/movies": 1, "/m/series": 1, "/n/music": 2, "/n/broken": 3})
 	st := fakeStatfs(map[string][2]int64{"/m/movies": {1000, 400}, "/n/music": {500, 500}})
-	got := volumes([]string{"/m/movies", "/m/series", "/n/music", "/gone", "/n/broken"}, devs, st)
-	if len(got) != 2 {
-		t.Fatalf("%d volumes, want 2 (a missing folder and an unreadable disk are left out): %+v", len(got), got)
+	got := volumes([]string{"/m/movies", "/m/series", "/n/music", "/gone", "/n/broken", "/m/movies/"}, devs, st)
+	// a folder given twice is one; a missing folder and an unreadable disk are volumes that are away
+	if len(got) != 4 {
+		t.Fatalf("%d volumes, want 4: %+v", len(got), got)
 	}
-	if v := got[0]; v.Total != 1000 || v.Used != 600 || len(v.Roots) != 2 || v.Roots[0] != "/m/movies" || v.Roots[1] != "/m/series" {
+	if v := got[0]; v.Away || v.Total != 1000 || v.Used != 600 || len(v.Roots) != 2 || v.Roots[0] != "/m/movies" || v.Roots[1] != "/m/series" {
 		t.Errorf("first: %+v", v)
 	}
-	if v := got[1]; v.Total != 500 || v.Used != 0 || len(v.Roots) != 1 || v.Roots[0] != "/n/music" {
+	if v := got[1]; v.Away || v.Total != 500 || v.Used != 0 || len(v.Roots) != 1 || v.Roots[0] != "/n/music" {
 		t.Errorf("second: %+v", v)
+	}
+	for i, root := range []string{"/gone", "/n/broken"} {
+		if v := got[2+i]; !v.Away || v.Total != 0 || len(v.Roots) != 1 || v.Roots[0] != root {
+			t.Errorf("away %s: %+v", root, v)
+		}
 	}
 }
 
 func TestVolumesReadsTheRealDisk(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	got := Volumes([]string{a, b, filepath.Join(a, "missing")})
-	if len(got) != 1 || len(got[0].Roots) != 2 || got[0].Total <= 0 || got[0].Used < 0 || got[0].Used > got[0].Total {
+	if len(got) != 2 || got[0].Away || len(got[0].Roots) != 2 || got[0].Total <= 0 || got[0].Used < 0 || got[0].Used > got[0].Total {
 		t.Fatalf("two folders of one disk: %+v", got)
+	}
+	if !got[1].Away || got[1].Roots[0] != filepath.Join(a, "missing") {
+		t.Errorf("the folder that is not there is away: %+v", got[1])
 	}
 }
 

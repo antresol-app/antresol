@@ -66,7 +66,7 @@ func TestSavingsOneDisk(t *testing.T) {
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m/movies"}, Used: 600, Total: 1000})
 	x.done("/m/movies/a.mkv", 100, 40, t0.Add(-24*time.Hour), nil)
 	x.done("/m/movies/b.mkv", 50, 30, t0.Add(-40*24*time.Hour), nil)
-	// a file whose result is outside the folders still counts: the only disk is its disk
+	// a file under no folder is on no disk, even when there is only one: the headline has it
 	x.done("/elsewhere/c.mkv", 10, 5, t0.Add(-time.Hour), nil)
 	// a failed job saved nothing
 	x.exec(`INSERT INTO optimize_jobs(file_id, source, params_json, state, src_path, size_before, size_after, created_at) VALUES(99, 'auto', '{}', 'failed', '/m/movies/x.mkv', 900, 1, '2026-11-01T00:00:00Z')`)
@@ -77,8 +77,92 @@ func TestSavingsOneDisk(t *testing.T) {
 	if got.Saved != 85 || got.Files != 3 || got.SavedLast30Days != 65 || got.Pending != 0 || got.PendingDate != nil {
 		t.Errorf("overall: %+v", got)
 	}
-	if len(got.Disks) != 1 || got.Disks[0].Saved != 85 {
-		t.Errorf("the only disk gets all of it: %+v", got.Disks)
+	if len(got.Disks) != 1 || got.Disks[0].Saved != 80 {
+		t.Errorf("the disk gets what is under its folder: %+v", got.Disks)
+	}
+}
+
+// A job that was reverted or cancelled saved nothing: it is in no sum, and not
+// among the files compressed.
+func TestSavingsRevertedJobIsNotCounted(t *testing.T) {
+	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
+	x.done("/m/a.mkv", 100, 40, t0, nil)
+	x.done("/m/b.mkv", 200, 50, t0, nil)
+	x.done("/m/c.mkv", 300, 100, t0, nil)
+	x.exec(`UPDATE optimize_jobs SET state='reverted' WHERE id=2`)
+	x.exec(`UPDATE optimize_jobs SET state='cancelled' WHERE id=3`)
+	got, err := x.svc.Savings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Saved != 60 || got.Files != 1 || got.SavedLast30Days != 60 || got.Disks[0].Saved != 60 {
+		t.Errorf("only the finished job counts: %+v", got)
+	}
+}
+
+// A file that was deleted keeps its saving in the headline (the history) and
+// leaves the disk's bar: there is nothing on the disk for it. A file that the
+// library marked missing is the same.
+func TestSavingsDeletedFileIsOnNoDisk(t *testing.T) {
+	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
+	x.done("/m/kept.mkv", 100, 40, t0, nil)
+	x.done("/m/deleted.mkv", 200, 50, t0, nil)
+	x.done("/m/trashed.mkv", 300, 100, t0, nil)
+	x.exec(`DELETE FROM files WHERE path='/m/deleted.mkv'`)
+	x.exec(`UPDATE files SET missing_since='2026-11-28T00:00:00Z' WHERE path='/m/trashed.mkv'`)
+	got, err := x.svc.Savings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Saved != 60+150+200 || got.Files != 3 || got.SavedLast30Days != 410 {
+		t.Errorf("the headline is the history: %+v", got)
+	}
+	if got.Disks[0].Saved != 60 {
+		t.Errorf("the bar has only what is still there: %+v", got.Disks)
+	}
+}
+
+// A file that was moved is put on the disk of the folder it is in now.
+func TestSavingsMovedFileFollowsItsPath(t *testing.T) {
+	x := newSavingsFx(t,
+		disk.Volume{Roots: []string{"/a"}, Used: 600, Total: 1000},
+		disk.Volume{Roots: []string{"/b"}, Used: 100, Total: 2000})
+	x.done("/a/1.mkv", 100, 40, t0, nil)
+	x.done("/a/2.mkv", 200, 50, t0, nil)
+	x.exec(`UPDATE files SET path='/b/sub/2.mkv' WHERE path='/a/2.mkv'`) // its row moved; the job still names /a
+	got, err := x.svc.Savings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Saved != 210 || got.Disks[0].Saved != 60 || got.Disks[1].Saved != 150 {
+		t.Errorf("by the current path: %+v", got)
+	}
+	// moved out of every folder: on no disk
+	x.exec(`UPDATE files SET path='/elsewhere/2.mkv' WHERE path='/b/sub/2.mkv'`)
+	if got, _ = x.svc.Savings(context.Background()); got.Saved != 210 || got.Disks[0].Saved != 60 || got.Disks[1].Saved != 0 {
+		t.Errorf("under no folder: %+v", got)
+	}
+}
+
+// What lies under the folder of a disk that is away is never put on another
+// disk's bar: it is in the headline only.
+func TestSavingsAwayDiskIsNotAnotherDisk(t *testing.T) {
+	x := newSavingsFx(t,
+		disk.Volume{Roots: []string{"/a"}, Used: 600, Total: 1000},
+		disk.Volume{Roots: []string{"/b"}, Away: true})
+	x.done("/a/1.mkv", 100, 40, t0, nil)
+	x.done("/b/2.mkv", 500, 100, t0, nil)
+	got, err := x.svc.Savings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Saved != 460 || len(got.Disks) != 1 || got.Disks[0].Saved != 60 {
+		t.Errorf("one bar, with its own files only: %+v", got)
+	}
+	// the same with the away disk alone: no bar, the headline stands
+	x.vols = []disk.Volume{{Roots: []string{"/b"}, Away: true}}
+	if got, _ = x.svc.Savings(context.Background()); got.Saved != 460 || got.Disks == nil || len(got.Disks) != 0 {
+		t.Errorf("no disk to draw: %+v", got)
 	}
 }
 

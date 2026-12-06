@@ -70,6 +70,7 @@ export default {
   'optimize.savings.capped': 'Без сжатия данные не поместились бы на диск. На полосе показана только та часть сэкономленного, что помещается.',
   'optimize.savings.pending': '+ {pending} освободится {date}',
   'optimize.savings.pendingUntil': '+ {pending} освободится до {date}',
+  'optimize.savings.pendingSoon': '+ {pending} освободится скоро',
   'optimize.savings.files': { one: '{count} файл сжат', few: '{count} файла сжато', many: '{count} файлов сжато' },
   'optimize.savings.month': 'за 30 дней {saved}',
   'optimize.check': 'Проверить медиатеку',

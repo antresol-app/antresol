@@ -387,3 +387,39 @@ func TestUndoneFiles(t *testing.T) {
 		}
 	}
 }
+
+// The summary is read in one transaction: Snapshot gives what Totals and
+// FreedJobs do, with the files as they are now.
+func TestSnapshot(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	a, b := addFile(t, s.DB, "/m/a.mkv"), addFile(t, s.DB, "/m/b.mkv")
+	s.Enqueue(ctx, []Job{job(a, "auto"), job(b, "auto")})
+	until := t0.Add(time.Hour)
+	j, _ := s.Get(ctx, 1)
+	j.State, j.SizeBefore, j.SizeAfter, j.OutPath = "done", 1000, 400, "/m/a.mkv"
+	s.Set(ctx, j)
+	j, _ = s.Get(ctx, 2)
+	j.State, j.SizeBefore, j.SizeAfter, j.OrigPath, j.OrigUntil = "done", 500, 300, "/m/.b", &until
+	s.Set(ctx, j)
+	if _, err := s.DB.Exec(`UPDATE files SET path='/n/a.mkv' WHERE id=?`, a); err != nil {
+		t.Fatal(err)
+	}
+	tot, freed, err := s.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := s.Totals(ctx); tot.Freed != want.Freed || tot.PendingSaving != want.PendingSaving || tot.Files != 2 || tot.Freed != 600 || tot.PendingSaving != 200 {
+		t.Errorf("totals: %+v", tot)
+	}
+	// only the job whose original is gone, at the path its file has now
+	if len(freed) != 1 || freed[0].Bytes != 600 || !freed[0].Present || freed[0].Path != "/n/a.mkv" || freed[0].FileID != a {
+		t.Errorf("freed: %+v", freed)
+	}
+	if _, err := s.DB.Exec(`DELETE FROM files WHERE id=?`, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, freed, _ = s.Snapshot(ctx); len(freed) != 1 || freed[0].Present || freed[0].Path != "" {
+		t.Errorf("a deleted file is not present: %+v", freed)
+	}
+}

@@ -1,5 +1,5 @@
-// «Сжатие сэкономило 412 ГБ»: what compression gave back, as the owner's card
-// at the top of the compression pages. One bar per disk of the library, over
+// «Сжатие сэкономило 412 ГБ»: what compression gave back, as the card at the
+// top of the compression pages. One bar per disk of the library, over
 // the whole disk: what is used now, what compression saved (the space the data
 // would also hold without it) and the rest. The saving is part of the free
 // space, so the legend gives the disk's real free space and says how much of
@@ -10,13 +10,16 @@
 // empty state, not zeros.
 // SavingsView is the card for the numbers it is given; SavingsCard asks the
 // server for them (GET /api/admin/optimize/savings) and reads them again while
-// the page is open.
+// the page is open and whenever the page's `refreshKey` changes (its own
+// actions finished: a revert, a purge), so the card moves with the list. While
+// the numbers are on their way a placeholder holds the card's place.
 import { useState } from 'react'
 import { getOptimizeSavings, type OptimizeDiskSavings, type OptimizeSavings } from '../../api/optimize'
 import { useT } from '../../i18n'
 import { usePolling } from '../../state/usePolling'
 import { Card } from '../../ui/Card'
 import { Notice } from '../../ui/Notice'
+import { Skeleton } from '../../ui/Skeleton'
 import { formatSize } from '../../state/format'
 import { UsageBar, type DiskSegment } from '../DiskMeter'
 import { Icon } from '../Icon'
@@ -26,8 +29,8 @@ import styles from './SavingsCard.module.css'
 /** How often the numbers are read again while the page is open: a compression ends every few minutes at best. */
 export const SAVINGS_POLL_MS = 30_000
 
-/** The bar's colours, from the palette: the fill of a progress bar for what is used, the palette's green for what compression gave back. */
-const USED = 'var(--accent)'
+/** The bar's colours, from the palette: the data colours of the disk meter, blue for what is used, green for what compression gave back. */
+const USED = 'var(--blue)'
 const SAVED = 'var(--green)'
 
 type T = ReturnType<typeof useT>
@@ -113,22 +116,48 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
   )
 }
 
-/** The card with its own numbers: asked at once and again while the page is open. Nothing shows until they are in; a failure shows only when there is nothing older to show. */
-export function SavingsCard() {
+/** What stands where the card will be: as tall as a card of one disk (each block is a line of the type it stands for), so the page below does not jump. */
+function SavingsPlaceholder() {
+  return (
+    <Card className={styles.card} aria-busy="true" data-testid="optimize-savings-loading">
+      <Skeleton className={styles.skHeadline} />
+      <div className={styles.disks}>
+        <div className={styles.disk}>
+          <Skeleton className={styles.skTitle} />
+          <Skeleton className={styles.skBar} />
+          <Skeleton className={styles.skLegend} />
+          <Skeleton className={styles.skNote} />
+        </div>
+      </div>
+      <Skeleton className={styles.skPending} />
+      <Skeleton className={styles.skFacts} />
+    </Card>
+  )
+}
+
+/**
+ * The card with its own numbers: asked at once, again while the page is open, and again when `refreshKey` changes. A failure shows
+ * only when there is nothing older to show.
+ */
+export function SavingsCard({ refreshKey }: { refreshKey?: string | number }) {
   const t = useT()
   const [data, setData] = useState<OptimizeSavings | null>(null)
   const [failed, setFailed] = useState(false)
-  usePolling(async (signal) => {
-    try {
-      const v = await getOptimizeSavings(signal)
-      // an answer that is not the savings (a proxy's page) is no savings
-      if (!Array.isArray(v?.disks)) throw new Error('not the savings')
-      setData(v)
-      setFailed(false)
-    } catch {
-      if (!signal.aborted) setFailed(true)
-    }
-  }, SAVINGS_POLL_MS)
+  usePolling(
+    async (signal) => {
+      try {
+        const v = await getOptimizeSavings(signal)
+        // an answer that is not the savings (a proxy's page) is no savings
+        if (!Array.isArray(v?.disks)) throw new Error('not the savings')
+        setData(v)
+        setFailed(false)
+      } catch {
+        if (!signal.aborted) setFailed(true)
+      }
+    },
+    SAVINGS_POLL_MS,
+    { key: refreshKey },
+  )
   if (data) return <SavingsView savings={data} />
-  return failed ? <Notice tone="destructive">{t('optimize.savings.loadFailed')}</Notice> : null
+  return failed ? <Notice tone="destructive">{t('optimize.savings.loadFailed')}</Notice> : <SavingsPlaceholder />
 }

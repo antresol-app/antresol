@@ -7,7 +7,7 @@
 // сохранённые оригиналы сейчас» (it gives up every undo at once, so it asks).
 // Read again while the page is open (the queue moves).
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
@@ -68,6 +68,8 @@ export function OptimizeHistory() {
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(0)
   const [confirm, setConfirm] = useState(false)
+  // the card of what compression saved is read again when an action of this page is done, with the list
+  const [savingsTick, setSavingsTick] = useState(0)
 
   useEffect(() => {
     document.title = `${t('optimize.history.title')} — ${APP_NAME}`
@@ -98,6 +100,7 @@ export function OptimizeHistory() {
       void load()
     } finally {
       setBusy(0)
+      setSavingsTick((n) => n + 1)
     }
   }
 
@@ -114,11 +117,19 @@ export function OptimizeHistory() {
       setProblem(errorText(e, t('optimize.history.deleteFailed')))
     } finally {
       setBusy(0)
+      setSavingsTick((n) => n + 1)
     }
   }
 
   const totals = data?.totals
   const pending = totals?.pendingOriginals ?? 0
+  // a job that finished, or an original that went, while the page is open moves the totals: the card follows the list
+  const seen = totals ? `${totals.freed}:${totals.pendingSaving}:${totals.nextPurge}` : ''
+  const lastSeen = useRef('')
+  useEffect(() => {
+    if (seen && lastSeen.current && lastSeen.current !== seen) setSavingsTick((n) => n + 1)
+    if (seen) lastSeen.current = seen
+  }, [seen])
   return (
     <section aria-labelledby="optimize-title">
       <header className={m.header}>
@@ -134,7 +145,7 @@ export function OptimizeHistory() {
           </Button>
         </div>
       </header>
-      <SavingsCard />
+      <SavingsCard refreshKey={savingsTick} />
       {(error || problem) && <Notice tone="destructive">{problem || error}</Notice>}
       {done && (
         <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import type { OptimizeJob } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeSavings } from '../../../api/optimize'
 import { OptimizeHistory } from '../OptimizeHistory'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch } from './optimizeFixtures'
 
@@ -13,9 +13,9 @@ afterEach(() => vi.unstubAllGlobals())
 
 const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB, nextPurge: '2026-12-04T12:00:00Z', queued: 1 }
 
-function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 })) {
+function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 }), card: () => OptimizeSavings = () => savings()) {
   const calls = stubFetch((c) => {
-    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(savings())
+    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(card())
     if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) return json({ jobs: jobs(), totals })
     if (c.method === 'POST') return onPost(c.path)
     return undefined
@@ -64,6 +64,40 @@ describe('«История сжатия»', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/1/revert')).toBe(true))
     expect(await screen.findByText(/Оригинал возвращён/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Вернуть оригинал' })).toBeNull()
+  })
+
+  it('a revert reads the card again with the list: the saving that went back is gone from it', async () => {
+    let reverted = false
+    const calls = mount(
+      () => [job({ state: reverted ? 'reverted' : 'done', canRevert: !reverted })],
+      (path) => {
+        if (path.endsWith('/jobs/1/revert')) reverted = true
+        return new Response(null, { status: 204 })
+      },
+      () => (reverted ? savings({ disks: [], saved: 0, pending: 0, pendingDate: null, pendingLastDate: null, files: 0, savedLast30Days: 0 }) : savings()),
+    )
+    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
+    const before = calls.filter((c) => c.path === SAVINGS_PATH).length
+    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
+    expect(await screen.findByRole('heading', { name: 'Пока ничего не сжато' })).toBeInTheDocument()
+    expect(calls.filter((c) => c.path === SAVINGS_PATH).length).toBeGreaterThan(before)
+  })
+
+  it('deleting the kept originals reads the card again: what was pending is saved', async () => {
+    let purged = false
+    mount(
+      () => [job()],
+      (path) => {
+        if (path.endsWith('/originals/delete')) purged = true
+        return path.endsWith('/originals/delete') ? json({ freed: 2 * GB }) : new Response(null, { status: 204 })
+      },
+      () => (purged ? savings({ saved: 7 * GB, pending: 0, pendingDate: null, pendingLastDate: null }) : savings()),
+    )
+    expect(await screen.findByText('+ 2,0 ГБ освободится 4 декабря')).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Удалить' }))
+    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 7,0 ГБ' })).toBeInTheDocument()
+    expect(screen.queryByText(/освободится/)).toBeNull()
   })
 
   it('retry and cancel post to their job', async () => {

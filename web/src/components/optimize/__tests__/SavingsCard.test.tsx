@@ -15,8 +15,9 @@ const savings = (patch: Partial<OptimizeSavings> = {}): OptimizeSavings => ({
   disks: [disk()],
   saved: 412 * GB,
   pending: 20 * GB,
-  pendingDate: '2026-12-08T12:00:00Z',
-  pendingLastDate: '2026-12-08T12:00:00Z',
+  // far ahead: the clock never makes the day «скоро»
+  pendingDate: '2099-12-08T12:00:00Z',
+  pendingLastDate: '2099-12-08T12:00:00Z',
   files: 128,
   savedLast30Days: 96 * GB,
   ...patch,
@@ -43,7 +44,7 @@ describe('SavingsView', () => {
     expect(usedItem).toHaveTextContent(/^Занято 2,8 ТБ$/)
     expect(freeItem).toHaveTextContent(/^Свободно 1,2 ТБ, из них 412 ГБ — благодаря сжатию$/)
     // blue is used, green is the saving; the free dot is the track's
-    expect(usedItem!.querySelector<HTMLElement>('[style]')!.style.background).toBe('var(--accent)')
+    expect(usedItem!.querySelector<HTMLElement>('[style]')!.style.background).toBe('var(--blue)')
     expect(freeItem!.querySelectorAll('span')).toHaveLength(2)
     expect(freeItem!.querySelector<HTMLElement>('[style]')!.style.background).toBe('var(--green)')
     expect(screen.getByText('Без сжатия диск был бы заполнен на 81 % вместо 71 %')).toBeInTheDocument()
@@ -58,7 +59,7 @@ describe('SavingsView', () => {
     const colours = [...container.querySelectorAll<HTMLElement>('[style*="background"]')].map((e) => e.style.background)
     expect(colours).toHaveLength(4) // two segments, two dots
     for (const c of colours) expect(c).toMatch(/^var\(--[a-z-]+\)$/)
-    expect(new Set(colours)).toEqual(new Set(['var(--accent)', 'var(--green)']))
+    expect(new Set(colours)).toEqual(new Set(['var(--blue)', 'var(--green)']))
   })
 
   it('two disks: a bar for each, with its own folders and its own numbers', () => {
@@ -125,14 +126,25 @@ describe('SavingsView', () => {
   })
 
   it('purges on one day: «освободится 8 декабря», even when they are hours apart', () => {
-    render(<SavingsView savings={savings({ pendingDate: '2026-12-08T11:00:00Z', pendingLastDate: '2026-12-08T12:00:00Z' })} />)
+    render(<SavingsView savings={savings({ pendingDate: '2099-12-08T11:00:00Z', pendingLastDate: '2099-12-08T12:00:00Z' })} />)
     expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
   })
 
   it('purges on several days: «освободится до 12 декабря», the last one’s day', () => {
-    render(<SavingsView savings={savings({ pendingDate: '2026-12-08T12:00:00Z', pendingLastDate: '2026-12-12T12:00:00Z' })} />)
+    render(<SavingsView savings={savings({ pendingDate: '2099-12-08T12:00:00Z', pendingLastDate: '2099-12-12T12:00:00Z' })} />)
     expect(screen.getByText('+ 20,0 ГБ освободится до 12 декабря')).toBeInTheDocument()
     expect(screen.queryByText(/8 декабря/)).toBeNull()
+  })
+
+  it('a day that is past reads «скоро»: the purge has not come round yet', () => {
+    const { rerender } = render(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: '2020-12-08T12:00:00Z' })} />)
+    expect(screen.getByText('+ 20,0 ГБ освободится скоро')).toBeInTheDocument()
+    // the first is past and the last is not: all of it is freed by the last day
+    rerender(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: '2099-12-12T12:00:00Z' })} />)
+    expect(screen.getByText('+ 20,0 ГБ освободится до 12 декабря')).toBeInTheDocument()
+    // no last day: the first one's
+    rerender(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: null })} />)
+    expect(screen.getByText('+ 20,0 ГБ освободится скоро')).toBeInTheDocument()
   })
 
   it('an answer without the last day is read as one day', () => {
@@ -196,10 +208,42 @@ describe('SavingsCard', () => {
     expect(String(fetch.mock.calls[0]?.[0])).toBe('/api/admin/optimize/savings')
   })
 
-  it('draws nothing while the numbers are on their way', () => {
+  it('holds the card’s place with a placeholder while the numbers are on their way', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)))
     const { container } = render(<SavingsCard />)
-    expect(container).toBeEmptyDOMElement()
+    const holder = screen.getByTestId('optimize-savings-loading')
+    expect(holder).toHaveAttribute('aria-busy', 'true')
+    expect(holder.querySelectorAll('[aria-hidden]').length).toBeGreaterThanOrEqual(5)
+    expect(container).not.toHaveTextContent(/\d/)
+    expect(screen.queryByTestId('optimize-savings')).toBeNull()
+  })
+
+  it('the placeholder gives way to the card, and to the message when there are no numbers', async () => {
+    vi.stubGlobal('fetch', answer(savings()))
+    const { unmount } = render(<SavingsCard />)
+    expect(await screen.findByTestId('optimize-savings')).toBeInTheDocument()
+    expect(screen.queryByTestId('optimize-savings-loading')).toBeNull()
+    unmount()
+    vi.stubGlobal('fetch', answer({ error: 'x' }, 500))
+    render(<SavingsCard />)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByTestId('optimize-savings-loading')).toBeNull()
+  })
+
+  it('reads the numbers again when the refresh key changes, and keeps the card while it does', async () => {
+    let answerNow = savings()
+    const fetch = vi.fn(async (_url?: RequestInfo | URL) => new Response(JSON.stringify(answerNow), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetch)
+    const { rerender } = render(<SavingsCard refreshKey={0} />)
+    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 412 ГБ' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    answerNow = savings({ saved: 500 * GB })
+    rerender(<SavingsCard refreshKey={1} />)
+    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 500 ГБ' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+    // the same key is not a reason to ask again
+    rerender(<SavingsCard refreshKey={1} />)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('says it could not, and does not draw an answer that is not the savings', async () => {

@@ -66,8 +66,8 @@ type Service struct {
 	Log   *slog.Logger
 	Now   func() time.Time
 	// Volumes are the disks the library's video and music folders lie on,
-	// with their use (nil: read them from the Scanner's folders); tests set
-	// it.
+	// with their use, a folder whose disk is away included as a volume that
+	// is Away (nil: read them from the Scanner's folders); tests set it.
 	Volumes func() []disk.Volume
 
 	// swapMu is held by the worker from its last look at a file until the

@@ -847,3 +847,26 @@ func TestOptimizeSavingsPending(t *testing.T) {
 		t.Errorf("the date is a time: %s", raw)
 	}
 }
+
+// The headline is the history: a file that was deleted, or that lies under the
+// folder of a disk that is away, is in it, and on no disk's bar.
+func TestOptimizeSavingsDeletedFileAndAwayDisk(t *testing.T) {
+	x := newOptimizeEnv(t)
+	a, gone := filepath.Join(x.dir, "a"), filepath.Join(x.dir, "gone")
+	x.svc.Volumes = func() []disk.Volume {
+		return []disk.Volume{{Roots: []string{a}, Used: 10 * optGiB, Total: 100 * optGiB}, {Roots: []string{gone}, Away: true}}
+	}
+	x.finished(filepath.Join(a, "kept.mkv"), 10*optGiB, 4*optGiB, time.Hour, nil)
+	x.finished(filepath.Join(a, "deleted.mkv"), 10*optGiB, 2*optGiB, time.Hour, nil)
+	x.finished(filepath.Join(gone, "x.mkv"), 5*optGiB, optGiB, time.Hour, nil)
+	if _, err := x.db.Exec(`DELETE FROM files WHERE path=?`, filepath.Join(a, "deleted.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	sv := x.savings()
+	if sv.Saved != (6+8+4)*optGiB || sv.Files != 3 {
+		t.Errorf("headline: %+v", sv)
+	}
+	if len(sv.Disks) != 1 || sv.Disks[0].Saved != 6*optGiB {
+		t.Errorf("the bar of the disk that is there: %+v", sv.Disks)
+	}
+}
