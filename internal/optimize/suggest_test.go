@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -435,7 +437,7 @@ func TestDescribeJobsAsSuggestions(t *testing.T) {
 	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{movie}}, nil, "manual", false); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	jobs, err := x.svc.Store.Active(ctx, 0, 0)
+	jobs, err := x.svc.Active(ctx, 0, 0)
 	if err != nil || len(jobs) != 2 {
 		t.Fatal(jobs, err)
 	}
@@ -464,5 +466,85 @@ func TestDescribeJobsAsSuggestions(t *testing.T) {
 	got, err = x.svc.Describe(ctx, jobs[1:])
 	if err != nil || got[jobs[1].ID].Size != 8*gib || got[jobs[1].ID].Codec != "" {
 		t.Errorf("no probe: %+v %v", got, err)
+	}
+}
+
+// A pass never looks at the disk for a file the database already objects to:
+// its size is the list's business (Skipped), not that of the passes (the
+// suggestions, the estimate, the queueing), which may run over a library of
+// thousands such files, some on a mount that hangs.
+func TestJudgedLeavesTheDiskAloneForWhatTheDatabaseRejects(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(nil)
+	id, path := x.video("owned.mkv", 9*gib, time.Hour)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, id)
+	_, left, err := x.svc.Checker.Judged(ctx, Scope{Library: true}, anyParams)
+	if err != nil || len(left) != 1 || left[0].Reason != skipAddon || left[0].Size != 0 {
+		t.Fatalf("judged: %+v %v", left, err)
+	}
+	// Suggest is a pass too
+	if got := x.suggest(); got.Skipped[skipAddon] != 1 {
+		t.Errorf("suggest: %+v", got.Skipped)
+	}
+	// the list of the files left out is where the disk is looked at
+	if got := x.skipped([]string{skipAddon}, 0); len(got.Files) != 1 || got.Files[0].Size != 9*gib || got.Bytes != 9*gib {
+		t.Errorf("the list: %+v (%s)", got, path)
+	}
+}
+
+// The list of the files left out is a full pass: one runs at a time, however
+// many callers come, and its result is kept for a minute, unless the queue
+// changes under it.
+func TestSkippedIsOnePassAtATimeAndKeptForAMinute(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(nil)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	var passes atomic.Int32
+	x.svc.Checker.Held = func(string) bool { passes.Add(1); return false } // asked once of the offered file in each pass
+	offered, _ := x.video("a.mkv", 4*gib, time.Hour)
+	owned, _ := x.video("owned.mkv", 9*gib, time.Hour)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, owned)
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if got, err := x.svc.Skipped(ctx, nil, 0); err != nil || got.Total != 1 || got.Files[0].FileID != owned {
+				t.Errorf("a caller of eight: %+v %v", got, err)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := passes.Load(); n != 1 {
+		t.Fatalf("%d passes for eight callers at once", n)
+	}
+	now = t0.Add(59 * time.Second)
+	x.skipped(nil, 0)
+	x.skipped([]string{skipAddon}, 1) // another group of the same pass
+	if n := passes.Load(); n != 1 {
+		t.Fatalf("%d passes within the minute", n)
+	}
+	now = t0.Add(61 * time.Second)
+	x.skipped(nil, 0)
+	if n := passes.Load(); n != 2 {
+		t.Fatalf("%d passes after the minute", n)
+	}
+	// a job queued: the file moves to "queued", and the list says so at once
+	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{offered}}, nil, "manual", false); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	passes.Store(0)
+	got := x.skipped([]string{skipQueued}, 0)
+	if passes.Load() != 1 || len(got.Files) != 1 || got.Files[0].FileID != offered {
+		t.Errorf("after queueing: %d passes, %+v", passes.Load(), got)
+	}
+	// the answer is a copy: naming a page leaves the kept list alone
+	got.Files[0].Title = "changed"
+	if again := x.skipped([]string{skipQueued}, 0); again.Files[0].Title == "changed" || passes.Load() != 1 {
+		t.Errorf("the kept list was written to: %+v", again.Files[0])
 	}
 }

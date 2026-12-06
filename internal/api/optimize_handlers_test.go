@@ -470,6 +470,33 @@ func TestOptimizeActiveJobsAsCards(t *testing.T) {
 	}
 }
 
+// The cards stand in the order the worker takes the jobs: a file picked by
+// hand after a library pass runs next, so it is the first card, not the last
+// of the pass's jobs.
+func TestOptimizeActiveJobsInTheOrderTheWorkerTakes(t *testing.T) {
+	x := newOptimizeEnv(t)
+	for i := 0; i < 3; i++ {
+		x.video("m"+itoa(int64(i))+".mkv", optGiB*int64(i+2))
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 3 {
+		t.Fatalf("queued %+v", q)
+	}
+	pick, _ := x.video("pick.mkv", optGiB)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"fileIds":[`+itoa(pick)+`]}}`), 200); q.Queued != 1 {
+		t.Fatalf("queued %+v", q)
+	}
+	list := optJSON[struct{ Jobs []optJob }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200)
+	if len(list.Jobs) != 4 || list.Jobs[0].FileID != pick || list.Jobs[0].Source != "manual" {
+		t.Fatalf("the cards: %+v", list.Jobs)
+	}
+	for i, j := range list.Jobs[1:] {
+		if j.Source != "pass" {
+			t.Errorf("card %d is of source %s", i+1, j.Source)
+		}
+	}
+}
+
 func TestEtaSeconds(t *testing.T) {
 	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct {

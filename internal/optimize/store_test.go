@@ -329,26 +329,19 @@ func TestStampChangesWithParams(t *testing.T) {
 	}
 }
 
-// Active is what is not over: the running first, the queued in the queue's
-// order, paged.
-func TestActive(t *testing.T) {
+// InFlight is what is being encoded or swapped, the older first.
+func TestInFlight(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)
-	var files []int64
 	for i := 0; i < 5; i++ {
-		files = append(files, addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"))
-		j := job(files[i], "pass")
-		if i == 3 {
-			j.Priority = 9 // before the others of the queue
-		}
-		s.Enqueue(ctx, []Job{j})
+		s.Enqueue(ctx, []Job{job(addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"), "pass")})
 	}
 	for id, state := range map[int64]string{1: "running", 2: "done", 5: "swapping"} {
 		j, _ := s.Get(ctx, id)
 		j.State = state
 		s.Set(ctx, j)
 	}
-	got, err := s.Active(ctx, 0, 0)
+	got, err := s.InFlight(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,11 +349,38 @@ func TestActive(t *testing.T) {
 	for _, j := range got {
 		ids = append(ids, j.ID)
 	}
-	// 1 runs, 5 swaps; 4 (priority 9) goes before 3 of the queued; 2 is done
-	if want := []int64{1, 5, 4, 3}; !slices.Equal(ids, want) {
-		t.Errorf("active %v, want %v", ids, want)
+	if want := []int64{1, 5}; !slices.Equal(ids, want) {
+		t.Errorf("in flight %v, want %v", ids, want)
 	}
-	if page, _ := s.Active(ctx, 1, 2); len(page) != 2 || page[0].ID != 5 || page[1].ID != 4 {
-		t.Errorf("a page: %+v", page)
+}
+
+// UndoneFiles are the files with a job that was reverted, cancelled or failed,
+// whatever the job's parameters.
+func TestUndoneFiles(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	want := map[int64]bool{}
+	for _, state := range []string{"reverted", "cancelled", "failed", "done", "skipped", "queued"} {
+		id := addFile(t, s.DB, "/m/"+state+".mkv")
+		j := job(id, "pass")
+		j.Params.Quality = state // another choice for each
+		s.Enqueue(ctx, []Job{j})
+		got, _ := s.InState(ctx, StateQueued)
+		for _, g := range got {
+			if g.FileID == id {
+				g.State = state
+				s.Set(ctx, g)
+			}
+		}
+		want[id] = state == "reverted" || state == "cancelled" || state == "failed"
+	}
+	got, err := s.UndoneFiles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, undone := range want {
+		if got[id] != undone {
+			t.Errorf("file %d: undone %v, want %v", id, got[id], undone)
+		}
 	}
 }

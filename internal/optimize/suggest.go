@@ -3,8 +3,10 @@ package optimize
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/media"
 )
@@ -114,18 +116,58 @@ func (s *Service) Suggest(ctx context.Context) (Suggestions, error) {
 	return out, err
 }
 
+// skippedKeep is how long Skipped keeps the result of a pass: opening the
+// list of one group after another is one pass, not one for each.
+const skippedKeep = time.Minute
+
 // Skipped lists the files Suggest leaves out under the reasons (the keys of
 // Suggestions.Skipped; none: any), the biggest first and at most limit of
 // them (0 or more than MaxSkippedList: MaxSkippedList). It is Suggest's own
-// pass: the reason of a file is the one it is counted under there.
+// pass: the reason of a file is the one it is counted under there. The pass
+// is a full library pass that looks at the disk for the files the database
+// knows nothing of, so one runs at a time, and its result is kept for a
+// minute: a caller that comes while it runs, or soon after, takes that.
 func (s *Service) Skipped(ctx context.Context, reasons []string, limit int) (SkippedList, error) {
 	if limit <= 0 || limit > MaxSkippedList {
 		limit = MaxSkippedList
 	}
-	want := func(reason string) bool { return len(reasons) == 0 || slices.Contains(reasons, reason) }
-	_, files, err := s.suggest(ctx, want)
+	all, err := s.skippedFiles(ctx)
 	if err != nil {
 		return SkippedList{}, err
+	}
+	var files []SkippedFile
+	for _, f := range all {
+		if len(reasons) == 0 || slices.Contains(reasons, f.Reason) {
+			files = append(files, f)
+		}
+	}
+	out := SkippedList{Files: []SkippedFile{}, Total: len(files)}
+	for _, f := range files {
+		out.Bytes += f.Size
+	}
+	// the kept list is shared: the page is a copy, named in place
+	page := slices.Clone(files[:min(len(files), limit)])
+	if err := s.nameSkipped(ctx, page); err != nil {
+		return SkippedList{}, err
+	}
+	out.Files = append(out.Files, page...)
+	return out, nil
+}
+
+// skippedFiles is every file Suggest leaves out, the biggest first: one
+// pass at a time, kept for skippedKeep unless a job was queued, cancelled or
+// reverted since it began.
+func (s *Service) skippedFiles(ctx context.Context) ([]SkippedFile, error) {
+	s.skippedMu.Lock()
+	defer s.skippedMu.Unlock()
+	now := s.now()
+	if gen := s.skippedGen.Load(); s.skippedAll != nil && s.skippedMade == gen && !s.skippedAt.After(now) && now.Sub(s.skippedAt) < skippedKeep {
+		return s.skippedAll, nil
+	}
+	gen := s.skippedGen.Load()
+	_, files, err := s.suggest(ctx, func(string) bool { return true })
+	if err != nil {
+		return nil, err
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		if files[i].Size != files[j].Size {
@@ -133,19 +175,16 @@ func (s *Service) Skipped(ctx context.Context, reasons []string, limit int) (Ski
 		}
 		return files[i].FileID < files[j].FileID
 	})
-	out := SkippedList{Files: []SkippedFile{}, Total: len(files)}
-	for _, f := range files {
-		out.Bytes += f.Size
+	if files == nil {
+		files = []SkippedFile{}
 	}
-	if len(files) > limit {
-		files = files[:limit]
-	}
-	if err := s.nameSkipped(ctx, files); err != nil {
-		return SkippedList{}, err
-	}
-	out.Files = append(out.Files, files...)
-	return out, nil
+	s.skippedAll, s.skippedAt, s.skippedMade = files, now, gen
+	return files, nil
 }
+
+// forgetSkipped drops the kept result of Skipped (a pass that is running
+// now is not kept either): the queue changed under it.
+func (s *Service) forgetSkipped() { s.skippedGen.Add(1) }
 
 // suggest is Suggest, which also lists the files left out whose reason
 // `list` accepts (nil: none are listed).
@@ -182,7 +221,15 @@ func (s *Service) suggest(ctx context.Context, list func(reason string) bool) (S
 	var skipped []SkippedFile
 	leave := func(c Candidate, reason, detail string) {
 		counts[reason]++
-		if list != nil && list(reason) {
+		if list != nil && list(reason) && ctx.Err() == nil {
+			// a file the database already objected to was not looked at on the
+			// disk (a pass never touches it): a list of them is ordered by
+			// size, so it is looked at here, and only here
+			if c.Size == 0 {
+				if fi, err := os.Stat(c.Path); err == nil && fi.Mode().IsRegular() {
+					c.Size = fi.Size()
+				}
+			}
 			skipped = append(skipped, skippedOf(c, reason, detail))
 		}
 	}
@@ -218,6 +265,12 @@ func (s *Service) suggest(ctx context.Context, list func(reason string) bool) (S
 		out.EstBytes += pl.dec.EstBytes
 	}
 	out.Skipped = counts
+	if err := ctx.Err(); err != nil {
+		return Suggestions{}, nil, err
+	}
+	if list != nil {
+		return out, skipped, nil // the files left out were asked for, not the offer
+	}
 	sort.SliceStable(out.Files, func(i, j int) bool {
 		a, b := out.Files[i], out.Files[j]
 		if sa, sb := a.Size-a.EstBytes, b.Size-b.EstBytes; sa != sb {

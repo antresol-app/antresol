@@ -3,6 +3,7 @@ package optimize
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -1296,4 +1297,78 @@ func TestWorkerHungProbeOfTheSourceFails(t *testing.T) {
 			released(t, q)
 		})
 	}
+}
+
+// The window of «Когда» closing while an encode runs puts the job back, as the
+// shared window's end does: the job's own window is the one it keeps to.
+func TestWorkerOwnWindowClosesMidEncode(t *testing.T) {
+	x := newWfx(t)
+	x.settings(func(s *Settings) {
+		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "04:00")}}
+	})
+	// the shared window stays open all day: only the job's own one can end the encode
+	s, q := x.scheduler(at(3, 0), nightly("00:00", "23:59"))
+	x.probe.DurationMs = 8000
+	x.hang()
+	_, _, j := x.film("pass")
+	stop, done := x.start()
+	x.encoding(1, 12)
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 1 || x.encodes() != 1 {
+		t.Errorf("kills %d, %d encodes", got.Kills, x.encodes())
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// The queue as the API lists it is the order the worker takes the jobs in:
+// the same ranking, not a copy of it. A hand pick queued after a library pass
+// is next to run, so it is first on the list.
+func TestWorkerOrderIsTheOrderItTakes(t *testing.T) {
+	ctx := context.Background()
+	x := newWfx(t)
+	x.settings(nil)
+	_, q := x.scheduler(at(3, 0), nightly("00:00", "23:59"))
+	var pass []int64
+	for i := range 3 {
+		_, j := x.add(fmt.Sprintf("pass%d.mp4", i), "pass", time.Hour, 2*time.Hour, false)
+		pass = append(pass, j.ID)
+	}
+	_, hand := x.add("hand.mp4", "manual", time.Hour, 2*time.Hour, false)
+	list, err := x.w.Order(ctx)
+	if err != nil || len(list) != 4 {
+		t.Fatalf("order: %+v %v", list, err)
+	}
+	if list[0].ID != hand.ID {
+		t.Errorf("the hand pick is %d on the list: %v", slices.Index(jobIDs(list), hand.ID), jobIDs(list))
+	}
+	next, _, ok, err := x.w.next(ctx, q, map[int64]bool{})
+	if err != nil || !ok || next.ID != list[0].ID {
+		t.Errorf("the worker takes %d (%v %v), the list starts with %d", next.ID, ok, err, list[0].ID)
+	}
+	// the service lists it so, the running one first
+	x.svc.Order = x.w.Order
+	run, _ := x.svc.Store.Get(ctx, pass[2])
+	run.State = StateRunning
+	if err := x.svc.Store.Set(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+	active, err := x.svc.Active(ctx, 0, 0)
+	if err != nil || len(active) != 4 || active[0].ID != pass[2] || active[1].ID != hand.ID {
+		t.Fatalf("active: %v %v", jobIDs(active), err)
+	}
+	if page, _ := x.svc.Active(ctx, 1, 2); !slices.Equal(jobIDs(page), jobIDs(active[1:3])) {
+		t.Errorf("a page: %v", jobIDs(page))
+	}
+}
+
+func jobIDs(jobs []Job) []int64 {
+	out := make([]int64, len(jobs))
+	for i, j := range jobs {
+		out[i] = j.ID
+	}
+	return out
 }

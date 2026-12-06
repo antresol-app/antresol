@@ -341,7 +341,7 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 	var jobs []optimize.Job
 	var err error
 	if state == optimizeActive {
-		jobs, err = o.svc.Store.Active(r.Context(), offset, limit)
+		jobs, err = o.svc.Active(r.Context(), offset, limit)
 	} else {
 		jobs, err = o.svc.Store.List(r.Context(), state, fileIDs, offset, limit)
 	}

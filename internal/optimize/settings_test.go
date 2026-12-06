@@ -380,3 +380,47 @@ func TestSaveKeepsWhatWhenWasChosen(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 }
+
+// A film judged too long for the windows of that time is looked at again when
+// «Когда» changes, and left alone while it does not.
+func TestSaveForgetsFilmsTooLongForTheWindowsWhenTheyChange(t *testing.T) {
+	ctx := context.Background()
+	d := openDB(t)
+	st := Defaults()
+	st.Video.HEVC = true
+	st.When = When{Mode: WhenWindows, Windows: []schedule.Window{{Days: []int{0, 1, 2, 3, 4, 5, 6}, From: "01:00", To: "01:10"}}}
+	if _, err := Save(ctx, d, st); err != nil {
+		t.Fatal(err)
+	}
+	s := Store{DB: d}
+	long, other := addFile(t, d, "/m/long.mkv"), addFile(t, d, "/m/other.mkv")
+	if err := s.Skip(ctx, long, "stamp", reasonTooShort); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Skip(ctx, other, "stamp", "failed"); err != nil {
+		t.Fatal(err)
+	}
+	reasons := func() map[int64]string {
+		r, err := s.SkipReasons(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// another setting: the verdict stands
+	st.Auto = true
+	if _, err := Save(ctx, d, st); err != nil {
+		t.Fatal(err)
+	}
+	if r := reasons(); r[long] != reasonTooShort || r[other] != "failed" {
+		t.Fatalf("an unrelated change: %v", r)
+	}
+	// another mode: the long film comes back, a failure does not
+	st.When = When{Mode: WhenNow, Windows: []schedule.Window{}}
+	if _, err := Save(ctx, d, st); err != nil {
+		t.Fatal(err)
+	}
+	if r := reasons(); r[long] != "" || r[other] != "failed" {
+		t.Fatalf("after the mode changed: %v", r)
+	}
+}

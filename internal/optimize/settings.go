@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/antresol-app/antresol/internal/db"
@@ -244,6 +245,13 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 	// last look
 	if s.AutoLibrary && !prev.AutoLibrary {
 		if err := db.DeleteSetting(ctx, tx, libraryCheckKey); err != nil {
+			return Settings{}, err
+		}
+	}
+	// a film judged too long for the windows was judged by the windows of
+	// that time: with others it may fit, so it is looked at again
+	if !reflect.DeepEqual(s.When, prev.When) {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM optimize_skip WHERE reason = ?`, reasonTooShort); err != nil {
 			return Settings{}, err
 		}
 	}

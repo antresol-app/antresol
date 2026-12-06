@@ -228,7 +228,7 @@ func (w *Worker) upkeep(ctx context.Context) {
 	if err := w.Svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto queue", "err", err)
 	}
-	if err := w.Svc.AutoLibraryEnqueue(ctx); err != nil && ctx.Err() == nil {
+	if err := w.Svc.AutoLibraryEnqueue(ctx, w.gate().Window(), w.busy); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto library queue", "err", err)
 	}
 	if err := w.Svc.Purge(ctx); err != nil && ctx.Err() == nil {
@@ -363,13 +363,43 @@ func (w *Worker) lowSpace(j Job, st Settings) bool {
 // The one video encoder does not run beside a viewer, whatever the class.
 //
 // window is the optimizer's own window (Settings.When), nil when the shared one
-// is: old work waits for it, a job that is new or asked for does not.
+// is: old work waits for it, a job that is new or asked for does not. It is
+// taken when the job bids: a window changed while the job's encode runs
+// takes effect from the next job, not on that one.
 func (p Pending) ask(window *schedule.Schedule) heavy.Job {
 	j := heavy.Job{Task: heavy.Optimize, Item: p.Item, Added: p.Added, Bulk: p.Source == "pass" && !p.Now, Yields: true, Window: window}
 	if p.Source == "manual" || p.Now {
 		j.Asked = p.CreatedAt
 	}
 	return j
+}
+
+// rank puts the queued jobs in the queue's order, which is the order the
+// worker takes them in (new work before old, the newest first, then the
+// greater saving): list is reordered in place, and the places are those of
+// the jobs in their new order. own is the settings' own window, nil when the
+// shared one is. The worker bids from it (next) and the API lists by it
+// (Order): one function, so that the cards stand as the jobs run.
+func rank(q heavy.Gate, list []Pending, own *schedule.Schedule) []heavy.Place {
+	return heavy.Sort(q, list, func(p Pending) heavy.Job { return p.ask(own) })
+}
+
+// Order lists the queued jobs in the order the worker takes them (rank).
+func (w *Worker) Order(ctx context.Context) ([]Job, error) {
+	list, err := w.Svc.Store.Queued(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st, err := Load(ctx, w.Svc.DB)
+	if err != nil {
+		return nil, err
+	}
+	rank(w.gate(), list, st.When.Own())
+	out := make([]Job, len(list))
+	for i, p := range list {
+		out[i] = p.Job
+	}
+	return out, nil
 }
 
 // next picks the queued job to bid for, and its bid: the first of the queue's
@@ -390,7 +420,7 @@ func (w *Worker) next(ctx context.Context, q heavy.Gate, later map[int64]bool) (
 	}
 	list = slices.DeleteFunc(list, func(p Pending) bool { return later[p.ID] })
 	own := st.When.Own()
-	places := heavy.Sort(q, list, func(p Pending) heavy.Job { return p.ask(own) })
+	places := rank(q, list, own)
 	window, now := st.When.Window(q.Window()), w.Now()
 	longest := window.Longest()
 	left := time.Duration(0)

@@ -31,6 +31,11 @@ type Scope struct {
 	Auto      bool    `json:"-"`
 	AutoSince int64   `json:"-"`
 	Manual    bool    `json:"-"`
+	// Untouched leaves out every file that has, or ever had, a job reverted,
+	// cancelled or failed, whatever parameters the job had (the "tried" rule
+	// only knows the parameters it was judged under). The automatic library
+	// pass asks for it.
+	Untouched bool `json:"-"`
 }
 
 // Candidate is a library file the optimizer may take. Probe is the cached
@@ -64,7 +69,7 @@ const (
 	skipHardlink  = "hardlink"         // another name links the file: a copy would double the space
 	skipTransport = "transport_stream" // the Repacker turns it into Matroska first
 	skipRepack    = "repack_pending"   // a Repacker original still lies beside it
-	skipTried     = "tried"            // judged before and neither file nor rule changed since
+	skipTried     = "tried"            // judged before and neither file nor rule changed since; for the automatic pass also: a job of it was reverted, cancelled or failed
 )
 
 // repackOriginalsKey and repackOriginalSuffix are the Repacker's (internal/
@@ -137,7 +142,8 @@ func jsonIDs(ids []int64) string {
 // Left is a file the safety rules leave out of the optimizer's reach, with
 // the first rule that did (the codes of skipReasons, or skipTried). Candidate
 // is what could be read of it: the probe when the database has one, the size
-// when the disk was looked at.
+// when the disk was looked at (a file the database already objects to is not
+// looked at: a pass never touches the disk for it).
 type Left struct {
 	Candidate
 	Reason string
@@ -178,6 +184,12 @@ func (c Checker) Judged(ctx context.Context, sc Scope, p func(kind string) Param
 	if err != nil {
 		return nil, nil, err
 	}
+	var undone map[int64]bool
+	if sc.Untouched && !sc.Manual {
+		if undone, err = (Store{DB: c.DB}).UndoneFiles(ctx); err != nil {
+			return nil, nil, err
+		}
+	}
 	var out []Candidate
 	var left []Left
 	for _, r := range rows {
@@ -185,17 +197,13 @@ func (c Checker) Judged(ctx context.Context, sc Scope, p func(kind string) Param
 			return nil, nil, ctx.Err()
 		}
 		cand, reason := c.judge(r, originals)
+		if reason == "" && undone[r.id] {
+			reason = skipTried
+		}
 		if reason == "" && !sc.Manual && tried[r.id] == Stamp(cand.Size, cand.MTime, p(cand.Kind)) {
 			reason = skipTried
 		}
 		if reason != "" {
-			// a file the database has an objection to was not looked at on the
-			// disk: its size is what a list of the left-out files is ordered by
-			if cand.Size == 0 {
-				if fi, err := os.Stat(r.path); err == nil && fi.Mode().IsRegular() {
-					cand.Size, cand.MTime = fi.Size(), fi.ModTime()
-				}
-			}
 			left = append(left, Left{Candidate: cand, Reason: reason})
 			continue
 		}
