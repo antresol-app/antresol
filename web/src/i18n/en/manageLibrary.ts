@@ -162,8 +162,6 @@ export default {
   'profiles.role.noPassword': 'No password · home network only',
   'profiles.lanOnlyHint': 'Without a password, the profile opens only from your home network.',
   'profiles.devices': 'Devices of All Profiles',
-  'profiles.service': 'Service',
-  'profiles.service.hint': 'Hidden from the family; no watch history.',
   'profiles.new': 'New Profile',
   'profiles.you': 'you',
   'profiles.actions': 'Actions for {name}',

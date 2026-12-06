@@ -164,8 +164,6 @@ export default {
   'profiles.role.noPassword': 'Без пароля · вход только из дома',
   'profiles.lanOnlyHint': 'Без пароля профиль открывается только из домашней сети.',
   'profiles.devices': 'Устройства всех профилей',
-  'profiles.service': 'Служебные',
-  'profiles.service.hint': 'Не видны семье, история не пишется.',
   'profiles.new': 'Новый профиль',
   'profiles.you': 'это вы',
   'profiles.actions': 'Действия: {name}',
