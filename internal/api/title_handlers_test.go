@@ -556,7 +556,7 @@ func memberNames(ms []FamilyMember) string {
 func TestTitleFamilyUsesFamilyRules(t *testing.T) {
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
 	adminID := e.meID(e.admin)
-	dariaID, daria := e.profile(`{"name":"Daria"}`)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
 	borisID, _ := e.profile(`{"name":"Boris"}`)
 	petyaID, petya := e.profile(`{"name":"Petya","isKid":true}`)
 	claraID, _ := e.profile(`{"name":"Clara"}`)
@@ -564,23 +564,23 @@ func TestTitleFamilyUsesFamilyRules(t *testing.T) {
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	// an addon that misbehaves: it sends the places of everyone, the hidden and the kid too
 	var all []addonkit.FamilyPlace
-	for i, id := range []int64{adminID, dariaID, borisID, petyaID, claraID} {
+	for i, id := range []int64{adminID, annaID, borisID, petyaID, claraID} {
 		all = append(all, addonkit.FamilyPlace{UID: e.uid(id), PositionMs: 43000 + int64(i)*1000, DurationMs: 3000000,
 			UpdatedAt: at.Add(time.Duration(i) * time.Minute)})
 	}
 	e.addon("seed", "adults", map[string]hookReply{"family.of": placesReply(all...)})
 
-	// the admin: Daria and Clara (Clara watched it last), nobody else
+	// the admin: Anna and Clara (Clara watched it last), nobody else
 	got := e.titleFamily(e.admin, "movie", 7, 200)
-	if memberNames(got.Members) != "Clara,Daria" {
+	if memberNames(got.Members) != "Clara,Anna" {
 		t.Fatalf("members %+v", got.Members)
 	}
 	d := got.Members[1]
-	if d.UserID != dariaID || d.ItemID != 0 || d.AddonID != "seed" || d.PositionMs != 44000 || d.DurationMs != 3000000 ||
+	if d.UserID != annaID || d.ItemID != 0 || d.AddonID != "seed" || d.PositionMs != 44000 || d.DurationMs != 3000000 ||
 		d.Finished || d.Season != 0 || d.UpdatedAt != at.Add(time.Minute).Format(wireTime) {
-		t.Fatalf("Daria's place %+v", d)
+		t.Fatalf("Anna's place %+v", d)
 	}
-	if want := e.uids(dariaID, claraID); !slices.Equal(e.asked("seed", "family.of"), want) {
+	if want := e.uids(annaID, claraID); !slices.Equal(e.asked("seed", "family.of"), want) {
 		t.Fatalf("asked %v, want %v", e.asked("seed", "family.of"), want)
 	}
 	var req addonkit.FamilyOfRequest
@@ -609,14 +609,14 @@ func TestTitleFamilyUsesFamilyRules(t *testing.T) {
 	}
 
 	// a Family profile: its members only, and not the hidden or the kid among them
-	_, fam := e.family("Family", dariaID, borisID, petyaID)
-	if got := e.titleFamily(fam, "movie", 7, 200); memberNames(got.Members) != "Daria" {
+	_, fam := e.family("Family", annaID, borisID, petyaID)
+	if got := e.titleFamily(fam, "movie", 7, 200); memberNames(got.Members) != "Anna" {
 		t.Fatalf("Family %+v", got.Members)
 	}
-	if want := e.uids(dariaID); !slices.Equal(e.asked("seed", "family.of"), want) {
+	if want := e.uids(annaID); !slices.Equal(e.asked("seed", "family.of"), want) {
 		t.Fatalf("Family asked %v, want %v", e.asked("seed", "family.of"), want)
 	}
-	_ = daria
+	_ = anna
 
 	// not a title
 	e.titleFamily(e.admin, "book", 7, 404)
@@ -627,11 +627,11 @@ func TestTitleFamilyUsesFamilyRules(t *testing.T) {
 // library's own family view: the addon is not asked.
 func TestTitleFamilySeriesAndLibrary(t *testing.T) {
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
-	dariaID, _ := e.profile(`{"name":"Daria"}`)
+	annaID, _ := e.profile(`{"name":"Anna"}`)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	e.addon("seed", "adults", map[string]hookReply{"family.of": placesReply(
-		addonkit.FamilyPlace{UID: e.uid(dariaID), Season: 1, Episode: 2, PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at},
-		addonkit.FamilyPlace{UID: e.uid(dariaID), Season: 1, Episode: 1, Finished: true, UpdatedAt: at.Add(-time.Hour)})})
+		addonkit.FamilyPlace{UID: e.uid(annaID), Season: 1, Episode: 2, PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at},
+		addonkit.FamilyPlace{UID: e.uid(annaID), Season: 1, Episode: 1, Finished: true, UpdatedAt: at.Add(-time.Hour)})})
 	got := e.titleFamily(e.admin, "series", 42, 200)
 	if len(got.Members) != 1 || got.Members[0].Season != 1 || got.Members[0].Episode != 2 || got.Members[0].PositionMs != 43000 {
 		t.Fatalf("series %+v", got.Members)
@@ -655,11 +655,11 @@ func TestTitleFamilySeriesAndLibrary(t *testing.T) {
 // asked for an adult who is not one.
 func TestTitleFamilyAsksOnlyAddonsTheViewerGets(t *testing.T) {
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
-	dariaID, _ := e.profile(`{"name":"Daria"}`)
+	claraID, _ := e.profile(`{"name":"Clara"}`)
 	_, anna := e.profile(`{"name":"Anna"}`)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	place := func(min int) hookReply {
-		return placesReply(addonkit.FamilyPlace{UID: e.uid(dariaID), PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at.Add(time.Duration(min) * time.Minute)})
+		return placesReply(addonkit.FamilyPlace{UID: e.uid(claraID), PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at.Add(time.Duration(min) * time.Minute)})
 	}
 	e.addon("seed", "adults", map[string]hookReply{"family.of": place(0)})
 	e.addon("secret", "", map[string]hookReply{"family.of": place(5)}) // admins only
@@ -690,7 +690,7 @@ func TestTitleFamilyAsksOnlyAddonsTheViewerGets(t *testing.T) {
 			t.Errorf("%s was asked %d times", id, n)
 		}
 	}
-	// the admin: the admins' addon too; Daria's newest place is the one shown
+	// the admin: the admins' addon too; Clara's newest place is the one shown
 	got = e.titleFamily(e.admin, "movie", 7, 200)
 	if len(got.Members) != 1 || got.Members[0].AddonID != "secret" {
 		t.Fatalf("admin %+v", got.Members)
@@ -718,20 +718,20 @@ func (e *famEnv) adopt(c *http.Cookie, kind string, id int, body string, code in
 // the limit, a place with nothing to continue from: refused, the hook not run.
 func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
-	dariaID, _ := e.profile(`{"name":"Daria"}`)
+	annaID, _ := e.profile(`{"name":"Anna"}`)
 	borisID, _ := e.profile(`{"name":"Boris"}`)
 	petyaID, petya := e.profile(`{"name":"Petya","isKid":true}`)
 	claraID, clara := e.profile(`{"name":"Clara"}`)
 	e.hide(borisID)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
-	stopped := addonkit.FamilyPlace{UID: e.uid(dariaID), Season: 1, Episode: 2, PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at}
+	stopped := addonkit.FamilyPlace{UID: e.uid(annaID), Season: 1, Episode: 2, PositionMs: 43000, DurationMs: 3000000, UpdatedAt: at}
 	e.addon("seed", "adults", map[string]hookReply{"family.of": placesReply(stopped), "family.adopt": emptyReply})
 	e.addon("secret", "", map[string]hookReply{"family.of": placesReply(stopped), "family.adopt": emptyReply})
 	e.addon("half", "adults", map[string]hookReply{"family.of": placesReply(stopped)})
 	body := func(id int64, addon string) string { return `{"userId":` + itoa(id) + `,"addonId":"` + addon + `"}` }
 	adopts := func(id string) int { return len(e.callsOf(id, "family.adopt")) }
 
-	e.adopt(clara, "series", 42, body(dariaID, "seed"), 204)
+	e.adopt(clara, "series", 42, body(annaID, "seed"), 204)
 	calls := e.callsOf("seed", "family.adopt")
 	if len(calls) != 1 {
 		t.Fatalf("adopt calls %d", len(calls))
@@ -740,7 +740,7 @@ func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 	if err := json.Unmarshal(calls[0].body, &req); err != nil {
 		t.Fatal(err)
 	}
-	if req.Kind != "series" || req.TMDBID != 42 || req.FromUID != e.uid(dariaID) || req.Season != 1 || req.Episode != 2 ||
+	if req.Kind != "series" || req.TMDBID != 42 || req.FromUID != e.uid(annaID) || req.Season != 1 || req.Episode != 2 ||
 		req.PositionSec != nil || req.Ref != "" {
 		t.Fatalf("request %+v", req)
 	}
@@ -751,23 +751,23 @@ func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 	if who.ID != claraID || who.UID != e.uid(claraID) || who.Name != "Clara" || who.IsAdmin {
 		t.Fatalf("header %+v", who)
 	}
-	if want := e.uids(dariaID); !slices.Equal(e.asked("seed", "family.of"), want) {
-		t.Fatalf("family.of asked %v, want only Daria %v", e.asked("seed", "family.of"), want)
+	if want := e.uids(annaID); !slices.Equal(e.asked("seed", "family.of"), want) {
+		t.Fatalf("family.of asked %v, want only Anna %v", e.asked("seed", "family.of"), want)
 	}
 
 	// refused: nothing reaches family.adopt
-	e.adopt(clara, "series", 42, body(borisID, "seed"), 404)   // hides its progress
-	e.adopt(clara, "series", 42, body(petyaID, "seed"), 404)   // a kid
-	e.adopt(clara, "series", 42, body(claraID, "seed"), 404)   // oneself
-	e.adopt(clara, "series", 42, body(9999, "seed"), 404)      // nobody
-	e.adopt(petya, "series", 42, body(dariaID, "seed"), 403)   // a kid does not play online
-	e.adopt(clara, "series", 42, body(dariaID, "secret"), 403) // admins only
-	e.adopt(clara, "series", 42, body(dariaID, "half"), 403)   // takes no place over
-	e.adopt(clara, "series", 42, body(dariaID, "nope"), 403)   // no such addon
-	e.adopt(clara, "book", 42, body(dariaID, "seed"), 404)
-	e.adopt(clara, "series", 42, `{"userId":`+itoa(dariaID)+`}`, 403)
+	e.adopt(clara, "series", 42, body(borisID, "seed"), 404)  // hides its progress
+	e.adopt(clara, "series", 42, body(petyaID, "seed"), 404)  // a kid
+	e.adopt(clara, "series", 42, body(claraID, "seed"), 404)  // oneself
+	e.adopt(clara, "series", 42, body(9999, "seed"), 404)     // nobody
+	e.adopt(petya, "series", 42, body(annaID, "seed"), 403)   // a kid does not play online
+	e.adopt(clara, "series", 42, body(annaID, "secret"), 403) // admins only
+	e.adopt(clara, "series", 42, body(annaID, "half"), 403)   // takes no place over
+	e.adopt(clara, "series", 42, body(annaID, "nope"), 403)   // no such addon
+	e.adopt(clara, "book", 42, body(annaID, "seed"), 404)
+	e.adopt(clara, "series", 42, `{"userId":`+itoa(annaID)+`}`, 403)
 	lena := e.login(`{"name":"Lena","maxRating":"6+"}`)
-	e.adopt(lena, "series", 42, body(dariaID, "seed"), 404) // over the limit
+	e.adopt(lena, "series", 42, body(annaID, "seed"), 404) // over the limit
 	if adopts("seed") != 1 || adopts("secret") != 0 || adopts("half") != 0 {
 		t.Fatalf("adopt calls: seed %d secret %d half %d", adopts("seed"), adopts("secret"), adopts("half"))
 	}
@@ -775,8 +775,8 @@ func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 	// a place with nothing to continue from
 	for name, p := range map[string]addonkit.FamilyPlace{
 		"none":     {},
-		"finished": {UID: e.uid(dariaID), Season: 1, Episode: 2, PositionMs: 3000000, DurationMs: 3000000, Finished: true, UpdatedAt: at},
-		"next":     {UID: e.uid(dariaID), Season: 1, Episode: 3, Next: true, UpdatedAt: at},
+		"finished": {UID: e.uid(annaID), Season: 1, Episode: 2, PositionMs: 3000000, DurationMs: 3000000, Finished: true, UpdatedAt: at},
+		"next":     {UID: e.uid(annaID), Season: 1, Episode: 3, Next: true, UpdatedAt: at},
 		"foreign":  {UID: e.uid(petyaID), Season: 1, Episode: 2, PositionMs: 5000, UpdatedAt: at},
 	} {
 		if name == "none" {
@@ -784,7 +784,7 @@ func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 		} else {
 			e.reply("seed", "family.of", placesReply(p))
 		}
-		e.adopt(clara, "series", 42, body(dariaID, "seed"), 404)
+		e.adopt(clara, "series", 42, body(annaID, "seed"), 404)
 	}
 	if adopts("seed") != 1 {
 		t.Fatalf("adopt ran for a place with nothing to continue from")
@@ -793,11 +793,11 @@ func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
 	// the addon refuses: its text; it fails: «Расширение не ответило»
 	e.reply("seed", "family.of", placesReply(stopped))
 	e.reply("seed", "family.adopt", refuseReply("Серия недоступна"))
-	if out := e.adopt(clara, "series", 42, body(dariaID, "seed"), 409); !strings.Contains(out, "Серия недоступна") {
+	if out := e.adopt(clara, "series", 42, body(annaID, "seed"), 409); !strings.Contains(out, "Серия недоступна") {
 		t.Fatalf("refusal %s", out)
 	}
 	e.reply("seed", "family.adopt", func(w http.ResponseWriter, _ []byte) { http.Error(w, "boom", 500) })
-	e.adopt(clara, "series", 42, body(dariaID, "seed"), 502)
+	e.adopt(clara, "series", 42, body(annaID, "seed"), 502)
 }
 
 // famCard is a shelf card of an addon.
@@ -863,7 +863,7 @@ func rcard(uid, key string, tmdbID int64, rating string, at time.Time) addonkit.
 func TestHomeFamilyShelfAddsAddonCards(t *testing.T) {
 	e := newFamEnv(t, nil)
 	adminID := e.meID(e.admin)
-	dariaID, _ := e.profile(`{"name":"Daria"}`)
+	annaID, _ := e.profile(`{"name":"Anna"}`)
 	borisID, _ := e.profile(`{"name":"Boris"}`)
 	petyaID, petya := e.profile(`{"name":"Petya","isKid":true}`)
 	_, lena := e.profile(`{"name":"Lena","maxRating":"12+"}`)
@@ -878,22 +878,22 @@ func TestHomeFamilyShelfAddsAddonCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	daria, admin := e.uid(dariaID), e.uid(adminID)
-	good := rcard(daria, "k1", 11, "12+", now.Add(-time.Hour))
+	anna, admin := e.uid(annaID), e.uid(adminID)
+	good := rcard(anna, "k1", 11, "12+", now.Add(-time.Hour))
 	good.Poster = "0123456789abcdef0123456789abcdef01234567.jpg"
 	shared := rcard(admin, "k1", 11, "12+", now.Add(-5*time.Hour)) // the same title, an older viewer
-	bad := rcard(daria, "k2", 12, "12+", now.Add(-2*time.Hour))
+	bad := rcard(anna, "k2", 12, "12+", now.Add(-2*time.Hour))
 	bad.Poster, bad.Href = "https://example.org/p.jpg", "//x.example"
 	e.addon("seed", "adults", map[string]hookReply{"family.recent": cardsReply(
 		good, shared, bad,
-		rcard(daria, "k3", 13, "16+", now),                   // over Lena's limit
-		rcard(daria, "k4", 99, "6+", now),                    // the library says 16+
-		rcard(daria, "", 14, "12+", now),                     // no key
-		rcard(e.uid(borisID), "k5", 15, "12+", now),          // hides its progress
-		rcard(e.uid(petyaID), "k6", 16, "12+", now),          // a kid
-		rcard(e.uid(e.meID(lena)), "k7", 17, "12+", now),     // the viewer itself
-		rcard("nobody", "k8", 18, "12+", now),                // not a profile of the house
-		rcard(daria, "k9", 19, "12+", now.Add(-3*time.Hour)), // one more of Daria
+		rcard(anna, "k3", 13, "16+", now),                   // over Lena's limit
+		rcard(anna, "k4", 99, "6+", now),                    // the library says 16+
+		rcard(anna, "", 14, "12+", now),                     // no key
+		rcard(e.uid(borisID), "k5", 15, "12+", now),         // hides its progress
+		rcard(e.uid(petyaID), "k6", 16, "12+", now),         // a kid
+		rcard(e.uid(e.meID(lena)), "k7", 17, "12+", now),    // the viewer itself
+		rcard("nobody", "k8", 18, "12+", now),               // not a profile of the house
+		rcard(anna, "k9", 19, "12+", now.Add(-3*time.Hour)), // one more of Anna
 	)})
 
 	got := e.shelfCards(lena, "?addons=1&family=1", "family")
@@ -906,13 +906,13 @@ func TestHomeFamilyShelfAddsAddonCards(t *testing.T) {
 		adminName = u.Name
 	}
 	if c.ID != 0 || c.AddonID != "seed" || c.Poster != "/api/images/"+good.Poster || c.Href != "/addons/seed/watch/k1" ||
-		c.Progress != 0.5 || c.ResumeSec != 600 || c.Subtitle != "Daria, "+adminName+" · С1 Э2" {
+		c.Progress != 0.5 || c.ResumeSec != 600 || c.Subtitle != "Anna, "+adminName+" · С1 Э2" {
 		t.Fatalf("card %+v", c)
 	}
-	if got[1].Poster != "" || got[1].Href != "" || got[1].Subtitle != "Daria · С1 Э2" {
+	if got[1].Poster != "" || got[1].Href != "" || got[1].Subtitle != "Anna · С1 Э2" {
 		t.Fatalf("an addon's own poster and href were kept: %+v", got[1])
 	}
-	if want := e.uids(dariaID, adminID); !slices.Equal(e.asked("seed", "family.recent"), want) {
+	if want := e.uids(annaID, adminID); !slices.Equal(e.asked("seed", "family.recent"), want) {
 		t.Fatalf("asked %v, want %v", e.asked("seed", "family.recent"), want)
 	}
 	call := e.callsOf("seed", "family.recent")[0]

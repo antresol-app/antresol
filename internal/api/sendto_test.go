@@ -169,16 +169,16 @@ func (e *sendEnv) accept(tok string, id int64) (int, string) {
 func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "6+", "0123456789")
-	dariaID, daria := e.profile(`{"name":"Daria"}`)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
 	kidID, kid := e.profile(`{"name":"Kira","isKid":true}`)
 	famID, _ := e.profile(`{"name":"Family","family":true}`)
 	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(kidID), "", e.admin)
 	e.tv(1, "tv-living", "Living room")
-	e.tv(dariaID, "tv-bedroom", "Bedroom")
+	e.tv(annaID, "tv-bedroom", "Bedroom")
 	e.tv(kidID, "tv-kids", "Kids room")
 	e.tv(famID, "tv-hall", "Hall")
 	// a phone is not a TV
-	if _, err := e.ss.CreateDevice(context.Background(), dariaID, auth.DeviceInfo{ID: "phone-1", Name: "Phone", Platform: auth.PlatformIOS}); err != nil {
+	if _, err := e.ss.CreateDevice(context.Background(), annaID, auth.DeviceInfo{ID: "phone-1", Name: "Phone", Platform: auth.PlatformIOS}); err != nil {
 		t.Fatal(err)
 	}
 	type target struct {
@@ -206,10 +206,10 @@ func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 		}
 		return strings.Join(s, ",")
 	}
-	if w := e.do("GET", "/api/sendto/targets", "", daria); strings.Contains(w.Body.String(), `"tv-`) {
+	if w := e.do("GET", "/api/sendto/targets", "", anna); strings.Contains(w.Body.String(), `"tv-`) {
 		t.Fatalf("a raw device id went out: %s", w.Body)
 	}
-	all := targets(daria)
+	all := targets(anna)
 	if len(all) != 4 {
 		t.Fatalf("adult: %s", names(all))
 	}
@@ -222,8 +222,8 @@ func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 		t.Fatalf("kid: %s", got)
 	}
 	// the last one sent to comes first
-	e.send(daria, itemBody("tv-living", film, 1000), 200)
-	if ts := targets(daria); ts[0].Name != "Living room" || ts[0].LastUsed == nil || ts[0].Profile.ID != 1 {
+	e.send(anna, itemBody("tv-living", film, 1000), 200)
+	if ts := targets(anna); ts[0].Name != "Living room" || ts[0].LastUsed == nil || ts[0].Profile.ID != 1 {
 		t.Fatalf("after a send: %+v", ts)
 	}
 	// the living-room TV switches to the kid: the kid sees it now, at once
@@ -241,16 +241,16 @@ func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 func TestSendtoOfferAndAccept(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
-	_, daria := e.profile(`{"name":"Daria"}`)
-	e.put("/api/progress/"+itoa(film), `{"positionMs":10000,"durationMs":100000}`, daria)
+	_, anna := e.profile(`{"name":"Anna"}`)
+	e.put("/api/progress/"+itoa(film), `{"positionMs":10000,"durationMs":100000}`, anna)
 	tv := e.tv(1, "tv-living", "Living room")
 
-	res := e.send(daria, itemBody("tv-living", film, 43000), 200)
+	res := e.send(anna, itemBody("tv-living", film, 43000), 200)
 	if res.ID == 0 || res.DeviceName != "Living room" || res.ExpiresAt.Before(time.Now().Add(29*time.Minute)) {
 		t.Fatalf("send %+v", res)
 	}
 	p := e.pending(tv)
-	if p == nil || p.ID != res.ID || p.From.Name != "Daria" || p.Title != "Film A" || p.Item == nil || p.Item.ID != film || p.PositionMs != 43000 {
+	if p == nil || p.ID != res.ID || p.From.Name != "Anna" || p.Title != "Film A" || p.Item == nil || p.Item.ID != film || p.PositionMs != 43000 {
 		t.Fatalf("pending %+v", p)
 	}
 	code, body := e.accept(tv, res.ID)
@@ -260,8 +260,8 @@ func TestSendtoOfferAndAccept(t *testing.T) {
 	if got := e.myProgress(film, e.admin); got.PositionMs != 43000 {
 		t.Fatalf("the TV's profile: %+v", got)
 	}
-	if got := e.myProgress(film, daria); got.PositionMs != 10000 {
-		t.Fatalf("Daria's row changed: %+v", got)
+	if got := e.myProgress(film, anna); got.PositionMs != 10000 {
+		t.Fatalf("Anna's row changed: %+v", got)
 	}
 	if code, body := e.accept(tv, res.ID); code != 404 {
 		t.Fatalf("second accept: %d %s", code, body)
@@ -275,11 +275,11 @@ func TestSendtoReplacesPrevious(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	film2, _ := e.movie("Film B", "16+", "9876543210")
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, anna := e.profile(`{"name":"Anna"}`)
 	tv := e.tv(1, "tv-living", "Living room")
 	ch, cancel := e.bus.Subscribe()
 	defer cancel()
-	first := e.send(daria, itemBody("tv-living", film, 1000), 200)
+	first := e.send(anna, itemBody("tv-living", film, 1000), 200)
 	second := e.send(e.admin, itemBody("tv-living", film2, 2000), 200)
 	key := auth.DeviceKey("tv-living")
 	want := []events.Event{
@@ -369,14 +369,14 @@ func TestSendtoOnlineRefusedByRating(t *testing.T) {
 	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, clara := e.profile(`{"name":"Clara"}`)
 	e.tv(borisID, "tv-study", "Study")
 	e.tv(1, "tv-living", "Living room")
-	w := e.do("POST", "/api/sendto", onlineBody("tv-study", 7, 5000), daria)
+	w := e.do("POST", "/api/sendto", onlineBody("tv-study", 7, 5000), clara)
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "Study") || !strings.Contains(w.Body.String(), "не подходит по возрасту") {
 		t.Fatalf("18+ to a 12+ TV: %d %s", w.Code, w.Body)
 	}
-	e.send(daria, onlineBody("tv-living", 7, 5000), 200)
+	e.send(clara, onlineBody("tv-living", 7, 5000), 200)
 	// an addon for admins only is not the adult's
 	e.fake.mu.Lock()
 	in := e.fake.installed["seed"]
@@ -397,13 +397,13 @@ func TestSendtoAcceptRechecks(t *testing.T) {
 	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	film, _ := e.movie("Film A", "16+", "0123456789")
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, anna := e.profile(`{"name":"Anna"}`)
 	kidID, _ := e.profile(`{"name":"Kira","isKid":true}`)
 	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
 
 	// a library title; the TV switches to the kid
 	e.tv(1, "tv-living", "Living room")
-	res := e.send(daria, itemBody("tv-living", film, 43000), 200)
+	res := e.send(anna, itemBody("tv-living", film, 43000), 200)
 	kidTV := e.tv(kidID, "tv-living", "Living room")
 	if p := e.pending(kidTV); p != nil {
 		t.Fatalf("the kid is shown it: %+v", p)
@@ -414,13 +414,13 @@ func TestSendtoAcceptRechecks(t *testing.T) {
 	if got := e.myProgress(film, e.admin); got.UpdatedAt != nil {
 		t.Fatalf("written for the admin: %+v", got)
 	}
-	if w := e.do("POST", "/api/sendto", itemBody("tv-living", film, 43000), daria); w.Code != 403 || !strings.Contains(w.Body.String(), "детский профиль") {
+	if w := e.do("POST", "/api/sendto", itemBody("tv-living", film, 43000), anna); w.Code != 403 || !strings.Contains(w.Body.String(), "детский профиль") {
 		t.Fatalf("send to the kid now: %d %s", w.Code, w.Body)
 	}
 
 	// an addon's 18+ title; the TV switches to an adult limited to 12+
 	e.tv(1, "tv-study", "Study")
-	res = e.send(daria, onlineBody("tv-study", 7, 5000), 200)
+	res = e.send(anna, onlineBody("tv-study", 7, 5000), 200)
 	borisTV := e.tv(borisID, "tv-study", "Study")
 	if p := e.pending(borisTV); p != nil {
 		t.Fatalf("the 12+ profile is shown it: %+v", p)
@@ -443,13 +443,13 @@ func TestSendtoAcceptRechecks(t *testing.T) {
 func TestSendtoIgnoresHideProgress(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
-	_, daria := e.profile(`{"name":"Daria"}`)
-	if w := e.do("PATCH", "/api/me", `{"hideProgress":true}`, daria); w.Code != 200 && w.Code != 204 {
+	_, anna := e.profile(`{"name":"Anna"}`)
+	if w := e.do("PATCH", "/api/me", `{"hideProgress":true}`, anna); w.Code != 200 && w.Code != 204 {
 		t.Fatalf("hide: %d %s", w.Code, w.Body)
 	}
 	tv := e.tv(1, "tv-living", "Living room")
-	res := e.send(daria, itemBody("tv-living", film, 43000), 200)
-	if p := e.pending(tv); p == nil || p.From.Name != "Daria" {
+	res := e.send(anna, itemBody("tv-living", film, 43000), 200)
+	if p := e.pending(tv); p == nil || p.From.Name != "Anna" {
 		t.Fatalf("pending %+v", p)
 	}
 	if code, body := e.accept(tv, res.ID); code != 200 {
@@ -464,18 +464,18 @@ func TestSendtoIgnoresHideProgress(t *testing.T) {
 func TestSendtoAcceptAsFamilyFansOut(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
-	dariaID, daria := e.profile(`{"name":"Daria"}`)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
 	borisID, boris := e.profile(`{"name":"Boris"}`)
 	_, clara := e.profile(`{"name":"Clara"}`)
 	famID, fam := e.profile(`{"name":"Family","family":true}`)
-	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(dariaID), "", e.admin)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(annaID), "", e.admin)
 	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(borisID), "", e.admin)
 	tv := e.tv(famID, "tv-hall", "Hall")
 	res := e.send(clara, itemBody("tv-hall", film, 43000), 200)
 	if code, body := e.accept(tv, res.ID); code != 200 {
 		t.Fatalf("accept: %d %s", code, body)
 	}
-	for name, c := range map[string]*http.Cookie{"Family": fam, "Daria": daria, "Boris": boris} {
+	for name, c := range map[string]*http.Cookie{"Family": fam, "Anna": anna, "Boris": boris} {
 		if got := e.myProgress(film, c); got.PositionMs != 43000 {
 			t.Fatalf("%s: %+v", name, got)
 		}
@@ -488,9 +488,9 @@ func TestSendtoAcceptAsFamilyFansOut(t *testing.T) {
 func TestSendtoOnlineCallsFamilyAdopt(t *testing.T) {
 	e := newSendEnv(t, nil)
 	e.adoptAddon("seed")
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, anna := e.profile(`{"name":"Anna"}`)
 	tv := e.tv(1, "tv-living", "Living room")
-	res := e.send(daria, onlineBody("tv-living", 7, 43500), 200)
+	res := e.send(anna, onlineBody("tv-living", 7, 43500), 200)
 	p := e.pending(tv)
 	if p == nil || p.Title != "Film Online" || p.Poster != "/api/images/0123456789abcdef0123456789abcdef01234567.jpg" || !strings.Contains(string(p.Online), `"ref":"play-ref-1"`) {
 		t.Fatalf("pending %+v %s", p, p.Online)
@@ -516,7 +516,7 @@ func TestSendtoOnlineCallsFamilyAdopt(t *testing.T) {
 	if req.Kind != "movie" || req.TMDBID != 7 || req.FromUID != nil || req.PositionSec == nil || *req.PositionSec != 43.5 || req.Ref != "play-ref-1" {
 		t.Fatalf("body %s", calls[0].body)
 	}
-	if !strings.Contains(calls[0].user, `"id":1,`) || strings.Contains(calls[0].user, "Daria") {
+	if !strings.Contains(calls[0].user, `"id":1,`) || strings.Contains(calls[0].user, "Anna") {
 		t.Fatalf("header %s", calls[0].user)
 	}
 	if p := e.pending(tv); p != nil {
@@ -529,30 +529,30 @@ func TestSendtoOnlineCallsFamilyAdopt(t *testing.T) {
 		`{"deviceKey":"` + auth.DeviceKey("tv-living") + `","positionMs":1}`,
 		`{"deviceKey":"` + auth.DeviceKey("tv-living") + `","item":{"id":1},"online":{"addon":"seed","kind":"movie","ref":"r"},"positionMs":1}`,
 	} {
-		e.send(daria, b, 400)
+		e.send(anna, b, 400)
 	}
 	// an unknown TV
-	e.send(daria, onlineBody("tv-nowhere", 7, 1), 404)
+	e.send(anna, onlineBody("tv-nowhere", 7, 1), 404)
 }
 
 func TestSendtoPendingOnlyForTV(t *testing.T) {
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
-	dariaID, daria := e.profile(`{"name":"Daria"}`)
+	annaID, anna := e.profile(`{"name":"Anna"}`)
 	tv := e.tv(1, "tv-living", "Living room")
 	other := e.tv(1, "tv-study", "Study")
-	res := e.send(daria, itemBody("tv-living", film, 1000), 200)
-	phone, err := e.ss.CreateDevice(context.Background(), dariaID, auth.DeviceInfo{ID: "phone-1", Platform: auth.PlatformIOS})
+	res := e.send(anna, itemBody("tv-living", film, 1000), 200)
+	phone, err := e.ss.CreateDevice(context.Background(), annaID, auth.DeviceInfo{ID: "phone-1", Platform: auth.PlatformIOS})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// an old TV app that did not say it is one
-	oldTV, err := e.ss.CreateDevice(context.Background(), dariaID, auth.DeviceInfo{ID: "tv-old", Model: "AppleTV6,2"})
+	oldTV, err := e.ss.CreateDevice(context.Background(), annaID, auth.DeviceInfo{ID: "tv-old", Model: "AppleTV6,2"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, hdr := range map[string][]string{"web": nil, "phone": bearer(phone), "old tv": bearer(oldTV)} {
-		c := daria
+		c := anna
 		if hdr != nil {
 			c = nil
 		}
@@ -607,7 +607,7 @@ func TestSendtoRefusesAPIKey(t *testing.T) {
 func TestSendtoOnlineSenderMayUseAddon(t *testing.T) {
 	e := newSendEnv(t, nil)
 	e.adoptAddon("seed")
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, anna := e.profile(`{"name":"Anna"}`)
 	tv := e.tv(1, "tv-living", "Living room")
 	setAddon := func(f func(*addons.Installed)) {
 		e.fake.mu.Lock()
@@ -618,11 +618,11 @@ func TestSendtoOnlineSenderMayUseAddon(t *testing.T) {
 	}
 	// an addon for admins only: an adult may not drive it through an admin's TV
 	setAddon(func(in *addons.Installed) { in.Manifest.Access = "" })
-	w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria)
+	w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), anna)
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "Это расширение вам недоступно") {
 		t.Fatalf("admins' addon from an adult: %d %s", w.Code, w.Body)
 	}
-	w = e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria, "Accept-Language", "en")
+	w = e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), anna, "Accept-Language", "en")
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "This addon isn’t available to you") {
 		t.Fatalf("en: %d %s", w.Code, w.Body)
 	}
@@ -633,13 +633,13 @@ func TestSendtoOnlineSenderMayUseAddon(t *testing.T) {
 		t.Fatalf("an addon that is off: %d %s", w.Code, w.Body)
 	}
 	// an unknown addon
-	if w := e.do("POST", "/api/sendto", strings.Replace(onlineBody("tv-living", 7, 5000), `"seed"`, `"nobody"`, 1), daria); w.Code != 403 {
+	if w := e.do("POST", "/api/sendto", strings.Replace(onlineBody("tv-living", 7, 5000), `"seed"`, `"nobody"`, 1), anna); w.Code != 403 {
 		t.Fatalf("unknown addon: %d %s", w.Code, w.Body)
 	}
 	// an addon without family.adopt: every accept would fail, so no offer
 	setAddon(func(in *addons.Installed) { in.Enabled, in.Manifest.Hooks = true, nil })
 	for _, lang := range []string{"ru", "en"} {
-		w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria, "Accept-Language", lang)
+		w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), anna, "Accept-Language", lang)
 		want := map[string]string{"ru": "Это расширение не умеет продолжать на TV", "en": "This addon can’t continue on a TV"}[lang]
 		if w.Code != 403 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("no family.adopt (%s): %d %s", lang, w.Code, w.Body)
@@ -688,10 +688,10 @@ func TestSendtoOnlineRatingCachedAndTMDBDown(t *testing.T) {
 	e := newSendEnv(t, tm.client)
 	e.adoptAddon("seed")
 	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
-	_, daria := e.profile(`{"name":"Daria"}`)
+	_, anna := e.profile(`{"name":"Anna"}`)
 	tv := e.tv(borisID, "tv-study", "Study")
-	e.send(daria, onlineBody("tv-study", 7, 5000), 200)
-	res := e.send(daria, onlineBody("tv-study", 7, 6000), 200)
+	e.send(anna, onlineBody("tv-study", 7, 5000), 200)
+	res := e.send(anna, onlineBody("tv-study", 7, 6000), 200)
 	if p := e.pending(tv); p == nil || p.ID != res.ID {
 		t.Fatalf("pending %+v", p)
 	}
@@ -703,7 +703,7 @@ func TestSendtoOnlineRatingCachedAndTMDBDown(t *testing.T) {
 	}
 	tm.down.Store(true)
 	for lang, want := range map[string]string{"ru": "TMDB сейчас недоступен", "en": "TMDB is unavailable"} {
-		w := e.do("POST", "/api/sendto", onlineBody("tv-study", 8, 5000), daria, "Accept-Language", lang)
+		w := e.do("POST", "/api/sendto", onlineBody("tv-study", 8, 5000), anna, "Accept-Language", lang)
 		if w.Code != 503 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("TMDB down (%s): %d %s", lang, w.Code, w.Body)
 		}

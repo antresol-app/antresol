@@ -7,7 +7,7 @@ import { TitleFamily, useTitleFamily, titlePlayPath } from '../FamilyProgress'
 
 const member = (over: Partial<FamilyMember>): FamilyMember => ({
   userId: 2,
-  name: 'Daria',
+  name: 'Anna',
   avatar: 'grad-3',
   isKid: false,
   itemId: 0,
@@ -52,7 +52,7 @@ describe('TitleFamily', () => {
       }),
     )
     render(<Page kind="movie" members={[member({})]} />)
-    const line = screen.getByRole('button', { name: 'Daria: 0:43 — продолжить отсюда' })
+    const line = screen.getByRole('button', { name: 'Anna: 0:43 — продолжить отсюда' })
     await userEvent.click(line)
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/addons/seed/play/movie/7?s=0&e=0&t=43'))
     // only this profile's place is asked to be taken over: the server and the addon copy theirs
@@ -99,7 +99,7 @@ describe('useTitleFamily', () => {
     const fetch = vi.fn(async (_input: RequestInfo | URL) => json({ members: [member({}), member({ userId: 3, name: 'Boris' })] }))
     vi.stubGlobal('fetch', fetch)
     render(<Probe enabled />)
-    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('Daria,Boris'))
+    await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('Anna,Boris'))
     expect(fetch.mock.calls[0]?.[0]).toBe('/api/title/series/42/family')
   })
 

@@ -327,7 +327,7 @@ export const titlePlayPath = (kind: TitleKind, tmdbId: number, m: FamilyMember) 
 
 /**
  * «Семья» on the page of a title outside the library: a quiet line for each
- * profile that stopped there, «Daria: 0:43 — продолжить отсюда». Pressing it
+ * profile that stopped there, «Анна: 0:43 — продолжить отсюда». Pressing it
  * has the server copy their place into this profile's own history (the
  * addon does; theirs is never written), then opens the addon's player there.
  * Nothing is shown when nobody can be continued from.

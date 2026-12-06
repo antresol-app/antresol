@@ -448,9 +448,9 @@ func TestClient_Users(t *testing.T) {
 // GET /family/write-targets?userId= (permission progress): the Family's
 // members the addon may write to, as profiles; none is [], never nil.
 func TestClientFamilyWriteTargets(t *testing.T) {
-	c, got := fakeCore(t, 200, `{"members":[{"id":2,"uid":"u2","name":"Daria","isAdmin":false,"isKid":false,"lang":"ru"}]}`)
+	c, got := fakeCore(t, 200, `{"members":[{"id":2,"uid":"u2","name":"Anna","isAdmin":false,"isKid":false,"lang":"ru"}]}`)
 	us, err := c.FamilyWriteTargets(ctx, 9)
-	if err != nil || len(us) != 1 || us[0].ID != 2 || us[0].UID != "u2" || us[0].Name != "Daria" {
+	if err != nil || len(us) != 1 || us[0].ID != 2 || us[0].UID != "u2" || us[0].Name != "Anna" {
 		t.Fatalf("%+v %v", us, err)
 	}
 	one(t, got, "GET", "/family/write-targets", "userId=9")
