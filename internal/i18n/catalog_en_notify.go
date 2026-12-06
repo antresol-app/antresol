@@ -47,7 +47,7 @@ func init() {
 		"Неизвестная платформа push-уведомлений":                  "Unknown push notification platform",
 		"Ключ push-уведомлений — 32 байта в base64":               "The push notification key is 32 bytes in base64",
 		"Не указан токен push-уведомлений или он слишком длинный": "The push notification token is missing or too long",
-		"Укажите одно из двух: itemId или group":                  "Give one of the two: itemId or group",
+		"Укажите одно из трёх: itemId, group или topic":           "Give one of the three: itemId, group or topic",
 		// the admins' push topics: kids' requests waiting, server trouble
 		"Запросы детей":          "Kids’ Requests",
 		"Состояние сервера":      "Server Health",
