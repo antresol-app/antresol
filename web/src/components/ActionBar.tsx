@@ -6,11 +6,11 @@
 // watched) live in the «Ещё» menu. The addons' actions follow the core
 // round buttons (AddonItemActions).
 import { useEffect, useState, type ReactNode } from 'react'
-import { addToWatchlist, downloadUrl, removeFromWatchlist, setWatched, errorText } from '../api/client'
-import type { Episode, ItemDetail, MediaFile, Trailer } from '../api/types'
+import { addToWatchlist, downloadUrl, getProgress, removeFromWatchlist, restoreOwnMark, setWatched, errorText } from '../api/client'
+import type { Episode, ItemDetail, ItemProgress, MediaFile, OwnMark, Trailer } from '../api/types'
 import { clock, durationSec, FINISHED, humanMinutes, isMultiPart, langBadge, partNumber, playbackParts, resumeSec } from '../player/timeline'
 import { ActionTiles } from '../ui/ActionTiles'
-import { MaterialContext } from '../ui/Button'
+import { Button, MaterialContext } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { ProgressBar } from '../ui/ProgressBar'
 import { DeleteItem, DeleteItemSheet, type Deleted } from './DeleteItem'
@@ -90,6 +90,16 @@ export function episodeToPlay(item: ItemDetail): Episode | undefined {
   return regular.find((e) => !e.watched) ?? regular[0] ?? all[0]
 }
 
+/** Kinds whose page can offer going back to the member's own mark (a «Семья» writes into their progress). */
+const OWN_MARK_KINDS = new Set(['movie', 'series', 'season', 'episode'])
+
+/** Where a member's own mark is: «С1 Э2 0:43», «0:43» for a movie, «С1 Э2 просмотрено» when it is finished. */
+export function ownPlace(own: OwnMark): string {
+  const code = own.episode ? episodeCode({ seasonNo: own.season ?? 0, episodeNo: own.episode }) : ''
+  const where = own.played ? t('comp.action.ownWatched') : clock(own.positionMs / 1000)
+  return [code, where].filter(Boolean).join(' ')
+}
+
 function totalSeconds(item: ItemDetail): number {
   const parts = playbackParts(item.files)
   const files = parts.reduce((a, f) => a + durationSec(f), 0)
@@ -129,21 +139,50 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
   const [trailer, setTrailer] = useState<Trailer | null>(null)
   const compact = useIsCompact()
   useEffect(() => setInList(item.inWatchlist), [item.inWatchlist])
+  // a member of a «Семья»: where the place comes from, and its own mark to go back to
+  const [place, setPlace] = useState<ItemProgress | null>(null)
+  // the place after going back (the page's own copy of the item is reloaded after it)
+  const [back, setBack] = useState<ItemProgress | null>(null)
+  const offersOwn = item.id > 0 && item.actions.play && OWN_MARK_KINDS.has(item.kind)
+  useEffect(() => {
+    setPlace(null)
+    setBack(null)
+  }, [item.id])
+  // asked again when the item's progress moved (the page reloaded it)
+  const progressKey = `${item.progress}:${item.next?.id ?? 0}:${item.next?.progress ?? 0}`
+  useEffect(() => {
+    if (!offersOwn) return
+    const ac = new AbortController()
+    getProgress(item.id, ac.signal).then(
+      (p) => {
+        setPlace(p)
+        setBack(null)
+      },
+      () => {}, // an older server, offline: the plain button
+    )
+    return () => ac.abort()
+  }, [item.id, offersOwn, progressKey])
   const hasMore = item.actions.play || item.files.length > 0
   const deleteInMenu = !!deletion && compact && hasMore
 
   const isShow = item.kind === 'series' || item.kind === 'season'
   const ep = isShow ? episodeToPlay(item) : undefined
   const total = isShow ? (ep?.durationMs ?? 0) / 1000 : totalSeconds(item)
-  const progress = isShow ? (ep?.progress ?? 0) : item.progress
+  const progress = isShow ? (ep?.progress ?? 0) : (back?.fraction ?? item.progress)
   const resume = resumeSec(progress, total)
+  const via = place?.viaFamily ?? null
+  const own = offersOwn && !primary ? (place?.own ?? null) : null
   const watched = isShow
     ? item.seasons.length > 0 && item.seasons.every((s) => s.episodes.every((e) => e.watched))
     : item.progress >= FINISHED
 
   let playLabel = t('comp.action.watch')
-  if (isShow && ep) playLabel = t(resume > 0 ? 'comp.action.resumeEpisode' : 'comp.action.watchEpisode', { code: episodeCode(ep) })
-  else if (resume > 0) playLabel = t('comp.action.resumeFrom', { time: clock(resume) })
+  if (isShow && ep) {
+    playLabel = t(resume > 0 ? 'comp.action.resumeEpisode' : 'comp.action.watchEpisode', { code: episodeCode(ep) })
+    if (via && resume > 0) playLabel = t('comp.action.withFamily', { label: playLabel, family: via.name })
+  } else if (resume > 0) {
+    playLabel = via ? t('comp.action.resumeFromFamily', { time: clock(resume), family: via.name }) : t('comp.action.resumeFrom', { time: clock(resume) })
+  }
 
   const multiPart = isMultiPart(item.files)
   const versions = multiPart ? [] : item.files
@@ -213,6 +252,22 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
     }
   }
 
+  // «Вернуться к своей отметке»: what the Family wrote over the member's own place goes back to it
+  const backToOwn = async () => {
+    setBusy(true)
+    setProblem('')
+    try {
+      const p = await restoreOwnMark(item.id)
+      setPlace(p)
+      setBack(p)
+      onChanged?.()
+    } catch (e) {
+      setProblem(errorText(e, t('comp.action.failed')))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const toggleWatched = async () => {
     setBusy(true)
     setProblem('')
@@ -245,6 +300,11 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
             )}
             {dl}
           </div>
+        )}
+        {own && (
+          <Button variant="secondary" size="large" disabled={busy} onClick={() => void backToOwn()}>
+            {t('comp.action.backToOwn', { place: ownPlace(own) })}
+          </Button>
         )}
         {/* Secondary actions: a row of equal tiles on phones. */}
         <ActionTiles>

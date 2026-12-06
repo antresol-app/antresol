@@ -86,6 +86,7 @@ import type {
   Home,
   ItemDetail,
   FamilyMember,
+  ItemProgress,
   Ratings,
   RelatedRows,
   CollectionRow,
@@ -312,6 +313,10 @@ export const getFamily = (id: number, signal?: AbortSignal) =>
   request<{ members?: FamilyMember[] }>('GET', `/api/items/${id}/family`, undefined, signal).then((r) => r?.members ?? [])
 /** «Продолжить с места …»: another profile's position in an item becomes this profile's own (theirs is never written). */
 export const adoptProgress = (itemId: number, userId: number) => request<unknown>('POST', `/api/progress/${itemId}/adopt`, { userId })
+/** The profile's place in an item, with the Family it comes from and its own mark there (ItemProgress). */
+export const getProgress = (itemId: number, signal?: AbortSignal) => request<ItemProgress>('GET', `/api/progress/${itemId}`, undefined, signal)
+/** «Вернуться к своей отметке»: what a Family wrote over the member's own place in the item (a series: in the whole series) goes back to it; 404: no mark. */
+export const restoreOwnMark = (itemId: number) => request<ItemProgress>('POST', `/api/progress/${itemId}/own`)
 /** IMDb and Rotten Tomatoes ratings of a movie or series ({} when nothing is known). */
 export const getRatings = (imdbId: string, signal?: AbortSignal) =>
   request<Ratings>('GET', `/api/ratings/${encodeURIComponent(imdbId)}`, undefined, signal)

@@ -174,6 +174,7 @@ export default {
   'player.page.fileMissing': 'The file isn’t on the server.',
   'player.page.openFailedDot': 'Couldn’t open the video.',
   'player.page.openFailed': 'Couldn’t open the video',
+  'player.ownChoice.title': 'Continue from where?',
   // an addon's video (/play/input/:id)
   'player.input.loading': 'Loading…',
   'player.input.gone': 'This video is no longer available',

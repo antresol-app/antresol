@@ -187,6 +187,7 @@ func mountLibrary(r chi.Router, h *lib) {
 	r.Post("/api/items/{id}/watched", h.watched)
 	r.Get("/api/items/{id}/family", h.familyProgress)
 	r.Post("/api/progress/{itemId}/adopt", h.adoptProgress)
+	r.Post("/api/progress/{itemId}/own", h.restoreOwn)
 	r.Post("/api/watchlist/{itemId}", h.watchlist(true))
 	r.Delete("/api/watchlist/{itemId}", h.watchlist(false))
 }
@@ -692,6 +693,36 @@ func localizedScan(r *http.Request, st library.JobStatus) library.JobStatus {
 // wireTime is how times go to the native app: RFC 3339, UTC, milliseconds.
 const wireTime = "2006-01-02T15:04:05.000Z07:00"
 
+// progressView is GET /api/progress/{itemId}: where the caller is in an item.
+// Own and ViaFamily are for a member of a Family: ViaFamily is the Family
+// whose watching the place comes from (null: its own), Own the member's own
+// place to go back to (POST …/own); both null otherwise.
+type progressView struct {
+	PositionMs int64      `json:"positionMs"`
+	DurationMs int64      `json:"durationMs"`
+	Finished   bool       `json:"finished"`
+	Locator    string     `json:"locator"`
+	Fraction   float64    `json:"fraction"`
+	UpdatedAt  *string    `json:"updatedAt"`
+	Own        *ownPlace  `json:"own"`
+	ViaFamily  *familyRef `json:"viaFamily"`
+}
+
+// ownPlace is a member's own mark: of an episode with its season and episode
+// number (a series' or a season's is the episode it left off at).
+type ownPlace struct {
+	ItemID     int64 `json:"itemId"`
+	Season     int   `json:"season,omitempty"`
+	Episode    int   `json:"episode,omitempty"`
+	PositionMs int64 `json:"positionMs"`
+	Played     bool  `json:"played"`
+}
+
+type familyRef struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
 // getProgress is the caller's position in an item, with the time it was
 // recorded (the app reconciles its offline queue against it); without a
 // row: zeros and updatedAt null.
@@ -700,19 +731,13 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e, err := h.Progress.Get(r.Context(), auth.HistoryID(r.Context()), it.ID)
+	ctx, uid := r.Context(), auth.HistoryID(r.Context())
+	e, err := h.Progress.Get(ctx, uid, it.ID)
 	if err != nil && !errors.Is(err, progress.ErrNotFound) {
 		internalErr(w, r, "progress get", err)
 		return
 	}
-	out := struct {
-		PositionMs int64   `json:"positionMs"`
-		DurationMs int64   `json:"durationMs"`
-		Finished   bool    `json:"finished"`
-		Locator    string  `json:"locator"`
-		Fraction   float64 `json:"fraction"`
-		UpdatedAt  *string `json:"updatedAt"`
-	}{PositionMs: e.PositionMs, DurationMs: e.DurationMs, Finished: e.Finished, Locator: e.Locator}
+	out := progressView{PositionMs: e.PositionMs, DurationMs: e.DurationMs, Finished: e.Finished, Locator: e.Locator}
 	switch {
 	case e.Locator != "":
 		out.Fraction = float64(e.PositionMs) / progress.FractionScale
@@ -725,7 +750,7 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// marked unwatched: no position, as of that time (a client compares
 		// its queued writes with it)
-		at, ok, cerr := h.Progress.ClearedAt(r.Context(), auth.HistoryID(r.Context()), it.ID)
+		at, ok, cerr := h.Progress.ClearedAt(ctx, uid, it.ID)
 		if cerr != nil {
 			internalErr(w, r, "progress get", cerr)
 			return
@@ -735,8 +760,63 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 			out.UpdatedAt = &t
 		}
 	}
+	if out.ViaFamily, out.Own, err = h.familyPlace(ctx, uid, it.ID); err != nil {
+		internalErr(w, r, "progress get", err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// familyPlace is the Family the user's place in an item comes from and its
+// own mark there to go back to (nil, nil for a user in no Family).
+func (h *lib) familyPlace(ctx context.Context, uid, itemID int64) (*familyRef, *ownPlace, error) {
+	var via *familyRef
+	id, err := h.Progress.ViaFamilyOf(ctx, uid, itemID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if id != 0 && h.Users != nil {
+		f, err := h.Users.Get(ctx, id)
+		if err != nil && !errors.Is(err, auth.ErrNotFound) {
+			return nil, nil, err
+		}
+		if err == nil {
+			via = &familyRef{ID: f.ID, Name: f.Name}
+		}
+	}
+	m, ok, err := h.Progress.OwnFor(ctx, uid, itemID)
+	if err != nil || !ok {
+		return via, nil, err
+	}
+	own := &ownPlace{ItemID: m.ItemID, PositionMs: m.PositionMs, Played: m.Played}
+	mi, err := h.Library.Item(ctx, m.ItemID)
+	if err != nil && !errors.Is(err, library.ErrNotFound) {
+		return nil, nil, err
+	}
+	if err == nil && mi.Kind == library.KindEpisode {
+		own.Season, own.Episode = mi.SeasonNo, mi.EpisodeNo
+	}
+	return via, own, nil
+}
+
+// restoreOwn: POST /api/progress/{itemId}/own, «Вернуться к своей отметке»:
+// the member's rows that a Family wrote in the item (a series, a season: in
+// the whole series) go back to its own mark. Answers like GET
+// /api/progress/{itemId}; 404 when there is no mark.
+func (h *lib) restoreOwn(w http.ResponseWriter, r *http.Request) {
+	it, ok := h.itemParam(w, r, "itemId")
+	if !ok {
+		return
+	}
+	if _, err := h.Progress.RestoreOwn(r.Context(), auth.HistoryID(r.Context()), it.ID); errors.Is(err, progress.ErrNotFound) {
+		writeErr(w, r, http.StatusNotFound, "Не найдено")
+		return
+	} else if err != nil {
+		internalErr(w, r, "progress restore own", err)
+		return
+	}
+	h.getProgress(w, r)
 }
 
 func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {

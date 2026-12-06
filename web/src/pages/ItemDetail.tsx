@@ -314,7 +314,8 @@ export function ItemDetail() {
     if (opts.fromStart) qs.set('t', '0')
     if (opts.fileId) qs.set('file', String(opts.fileId))
     const target = isShow && next ? next.id : it.id
-    navigate(`/watch/${target}${qs.size ? `?${qs}` : ''}`)
+    // «Смотреть» here already was the choice between the Family's place and the own mark
+    navigate(`/watch/${target}${qs.size ? `?${qs}` : ''}`, { state: { ownChosen: true } })
   }
 
   const audioLangs = uniqueLangs(it.files.flatMap((f) => f.audio.map((a) => a.lang)))

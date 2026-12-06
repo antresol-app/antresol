@@ -1851,6 +1851,35 @@ export interface FamilyMember {
 }
 
 /**
+ * GET /api/progress/{itemId}: the profile's place in an item. A member of a
+ * «Семья» also learns where the place comes from: `viaFamily` is the Family
+ * whose watching it is (null: its own) and `own` the member's own place to go
+ * back to (POST /api/progress/{itemId}/own); for a series or a season it is
+ * the episode the member left off at. Both null for everyone else.
+ */
+export interface ItemProgress {
+  positionMs: number
+  durationMs: number
+  finished: boolean
+  locator: string
+  /** 0..1 */
+  fraction: number
+  /** RFC 3339; null: no row. */
+  updatedAt: string | null
+  own: OwnMark | null
+  viaFamily: { id: number; name: string } | null
+}
+
+/** A member's own place in an item (an episode names its season and number). */
+export interface OwnMark {
+  itemId: number
+  season?: number
+  episode?: number
+  positionMs: number
+  played: boolean
+}
+
+/**
  * GET /api/items/{id}/related: the «Похожие» and «Коллекция» rows of a movie's
  * or series' page. The library's cards come first; in the sources build an adult
  * also gets a few TMDB titles the library lacks (id 0, onServer false,

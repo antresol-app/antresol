@@ -307,6 +307,31 @@ func rowOf(ctx context.Context, q querier, userID, itemID int64) (OwnMark, int64
 	return m, via, err == nil, err
 }
 
+// ViaFamilyOf is the Family whose watching the user's place in an item
+// comes from, 0 for the user's own: by the item's own row; for a series, a
+// season or a comic by the newest row of its episodes (volumes), which is
+// the place it resumes at.
+func (s *Store) ViaFamilyOf(ctx context.Context, userID, itemID int64) (int64, error) {
+	series, kind, err := seriesOfItem(ctx, s.db, itemID)
+	if errors.Is(err, ErrNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var via int64
+	if series == 0 || kind == "episode" || kind == "comic_volume" {
+		err = s.db.QueryRowContext(ctx, `SELECT via_family FROM progress WHERE user_id=? AND item_id=?`, userID, itemID).Scan(&via)
+	} else {
+		err = s.db.QueryRowContext(ctx, `SELECT via_family FROM progress WHERE user_id=?2 AND item_id IN (`+seriesItemsSQL+`)
+		  ORDER BY updated_at DESC, rowid DESC LIMIT 1`, series, userID).Scan(&via)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return via, err
+}
+
 // OwnFor is the member's own place to offer going back to in an item: for
 // a movie (or a book, an episode, a volume) its mark of that item; for a
 // series, a season or a comic the mark of its own last episode (volume) of

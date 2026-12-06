@@ -410,3 +410,115 @@ func TestFamilyViewNextEpisodeIsOwn(t *testing.T) {
 		t.Fatalf("Anna: %+v", m)
 	}
 }
+
+// ownOut is the member's own mark in GET /api/progress/{itemId}.
+type ownOut struct {
+	ItemID     int64 `json:"itemId"`
+	Season     int   `json:"season"`
+	Episode    int   `json:"episode"`
+	PositionMs int64 `json:"positionMs"`
+	Played     bool  `json:"played"`
+}
+
+type ownProgress struct {
+	famProgress
+	Own       *ownOut `json:"own"`
+	ViaFamily *struct {
+		ID   int64  `json:"id"`
+		Name string `json:"name"`
+	} `json:"viaFamily"`
+}
+
+func (e *libEnv) ownProgress(method string, id int64, c *http.Cookie, want int) ownProgress {
+	e.t.Helper()
+	path := "/api/progress/" + itoa(id)
+	if method == "POST" {
+		path += "/own"
+	}
+	w := e.do(method, path, "", c)
+	if w.Code != want {
+		e.t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body)
+	}
+	if want != 200 {
+		return ownProgress{}
+	}
+	return decodeJSON[ownProgress](e.t, w.Body.Bytes())
+}
+
+// A member who watched with the Family goes back to its own place: the
+// progress of an item says where the Family took it from (viaFamily) and
+// what the member's own mark is; the restore gives the mark back.
+func TestOwnMarkAPI(t *testing.T) {
+	e := newLibEnv(t)
+	series, eps := e.series("Show", "16+", 3)
+	movie, _ := e.movie("Film", "16+", "0123456789")
+	played, _ := e.movie("Other Film", "16+", "abcdefghij")
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	boris, borisC := e.profile(`{"name":"Boris"}`)
+	famID, fam := e.profile(`{"name":"Семья","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(annaID), "", e.admin)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(boris), "", e.admin)
+
+	// Anna's own second episode, then the Family's at 65 s; Boris never watches by himself
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":43000,"durationMs":100000,"updatedAt":"2026-12-01T10:00:00.000Z"}`, anna)
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":65000,"durationMs":100000,"updatedAt":"2026-12-01T11:00:00.000Z"}`, fam)
+
+	for _, id := range []int64{eps[1], series} {
+		p := e.ownProgress("GET", id, anna, 200)
+		if p.ViaFamily == nil || p.ViaFamily.ID != famID || p.ViaFamily.Name != "Семья" {
+			t.Fatalf("item %d: viaFamily %+v", id, p.ViaFamily)
+		}
+		if p.Own == nil || p.Own.ItemID != eps[1] || p.Own.Season != 1 || p.Own.Episode != 2 || p.Own.PositionMs != 43000 || p.Own.Played {
+			t.Fatalf("item %d: own %+v", id, p.Own)
+		}
+	}
+	// the episode's row is the Family's place; the series has none of its own
+	if p := e.ownProgress("GET", eps[1], anna, 200); p.PositionMs != 65000 {
+		t.Fatalf("episode: %+v", p)
+	}
+	// the Family has no mark of its own, and its rows are its own; Boris has no mark of his own
+	for _, id := range []int64{eps[1], series} {
+		if p := e.ownProgress("GET", id, fam, 200); p.Own != nil || p.ViaFamily != nil {
+			t.Fatalf("the Family, item %d: %+v %+v", id, p.Own, p.ViaFamily)
+		}
+		if p := e.ownProgress("GET", id, borisC, 200); p.Own != nil || p.ViaFamily == nil {
+			t.Fatalf("Boris, item %d: own %+v via %+v", id, p.Own, p.ViaFamily)
+		}
+	}
+	// an item the Family did not touch has neither
+	if p := e.ownProgress("GET", movie, anna, 200); p.Own != nil || p.ViaFamily != nil {
+		t.Fatalf("movie: %+v %+v", p.Own, p.ViaFamily)
+	}
+	// no mark, nothing to go back to; Boris has none, the Family neither
+	e.ownProgress("POST", movie, anna, 404)
+	e.ownProgress("POST", series, borisC, 404)
+	e.ownProgress("POST", series, fam, 404)
+	if p := e.ownProgress("GET", series, anna, 200); p.Own == nil {
+		t.Fatal("their failed restores spent Anna's mark")
+	}
+
+	// back to the mark: by the series; the answer is the series' progress as GET gives it
+	p := e.ownProgress("POST", series, anna, 200)
+	if p.Own != nil || p.ViaFamily != nil {
+		t.Fatalf("after: %+v %+v", p.Own, p.ViaFamily)
+	}
+	e.ownProgress("POST", series, anna, 404)
+	e.ownProgress("POST", eps[1], anna, 404)
+	if p := e.ownProgress("GET", eps[1], anna, 200); p.PositionMs != 43000 || p.Own != nil || p.ViaFamily != nil {
+		t.Fatalf("episode after: %+v", p)
+	}
+	// Boris's row is still the Family's: his own mark never existed
+	if p := e.ownProgress("GET", eps[1], borisC, 200); p.PositionMs != 65000 || p.ViaFamily == nil {
+		t.Fatalf("Boris after: %+v", p)
+	}
+	// a movie: the mark has no episode, and going back brings the row back
+	e.put("/api/progress/"+itoa(played), `{"positionMs":20000,"durationMs":100000,"updatedAt":"2026-12-02T10:00:00.000Z"}`, anna)
+	e.put("/api/progress/"+itoa(played), `{"positionMs":50000,"durationMs":100000,"updatedAt":"2026-12-02T11:00:00.000Z"}`, fam)
+	p = e.ownProgress("GET", played, anna, 200)
+	if p.ViaFamily == nil || p.Own == nil || p.Own.ItemID != played || p.Own.Episode != 0 || p.Own.Season != 0 || p.Own.PositionMs != 20000 {
+		t.Fatalf("movie: %+v %+v", p.ViaFamily, p.Own)
+	}
+	if p = e.ownProgress("POST", played, anna, 200); p.PositionMs != 20000 || p.Own != nil || p.ViaFamily != nil {
+		t.Fatalf("movie after: %+v", p)
+	}
+}
