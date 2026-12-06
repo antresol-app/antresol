@@ -79,8 +79,11 @@ func (d PushDevice) check() error {
 // in hex. It replaces the session's earlier registration, and takes the
 // token over from any other row, of any profile: an install keeps one
 // token, so after another profile signs in on it only that profile hears.
-// A poll device has no token to take. The session must be uid's
-// (auth.ErrNotFound otherwise); nothing changes then, nor when d is refused.
+// A poll device has no token to take. A session that registers again keeps
+// the moment it first registered (CreatedAt: what its poll feed starts
+// from), so a refreshed token or key loses no message it has not fetched.
+// The session must be uid's (auth.ErrNotFound otherwise); nothing changes
+// then, nor when d is refused.
 // A profile the token is taken from that is left without a device is done
 // with what waited for push (pushGone; a failure there is only logged).
 func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid int64, d PushDevice) (kid string, err error) {
@@ -97,6 +100,10 @@ func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid
 		return "", err
 	}
 	defer tx.Rollback()
+	created := s.now().Unix()
+	if err := tx.QueryRowContext(ctx, `SELECT created_at FROM push_devices WHERE session_token=? AND user_id=?`, sessionTokenHash, uid).Scan(&created); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
 	var others []int64
 	if d.Token != "" {
 		if others, err = pushOwners(ctx, tx, `platform=? AND token=? AND user_id<>?`, d.Platform, d.Token, uid); err != nil {
@@ -111,7 +118,7 @@ func (s *Service) RegisterPush(ctx context.Context, sessionTokenHash string, uid
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO push_devices(session_token, user_id, kid, platform, token, key, lang, created_at)
 		SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM sessions WHERE token=? AND user_id=?)`,
-		sessionTokenHash, uid, kid, d.Platform, d.Token, d.Key, d.Lang, s.now().Unix(), sessionTokenHash, uid)
+		sessionTokenHash, uid, kid, d.Platform, d.Token, d.Key, d.Lang, created, sessionTokenHash, uid)
 	if err != nil {
 		return "", err
 	}

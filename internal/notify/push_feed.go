@@ -19,10 +19,13 @@ type FeedItem struct {
 }
 
 // PushFeed is uid's messages in push_outbox after the id after, the oldest
-// first, at most MaxFeed. A row that is not a message is passed over.
-func (s *Service) PushFeed(ctx context.Context, uid, after int64) ([]FeedItem, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, json, created_at FROM push_outbox WHERE user_id=? AND id>? ORDER BY id LIMIT ?`,
-		uid, after, MaxFeed)
+// first, at most MaxFeed. A row that is not a message is passed over. Only
+// what was made at or after since comes: the moment the asking device was
+// registered, so a new app (or a reinstalled one) starts clean instead of
+// receiving the week of messages the profile's other devices have read.
+func (s *Service) PushFeed(ctx context.Context, uid, after int64, since time.Time) ([]FeedItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, json, created_at FROM push_outbox WHERE user_id=? AND id>? AND created_at>=? ORDER BY id LIMIT ?`,
+		uid, after, since.Unix(), MaxFeed)
 	if err != nil {
 		return nil, err
 	}

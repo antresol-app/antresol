@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
 )
@@ -70,6 +71,34 @@ func TestRegisterPushReplacesSameSession(t *testing.T) {
 	}
 	if !d.CreatedAt.Equal(f.clock) {
 		t.Errorf("created at %v, want the service clock %v", d.CreatedAt, f.clock)
+	}
+}
+
+// A session that registers again (a refreshed token or key) keeps the moment
+// it first registered, which its poll feed starts from; another session's
+// device has its own.
+func TestRegisterPushKeepsCreatedAtOfTheSession(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	sess := f.session(t, u, "dev1")
+	first := f.clock
+	if _, err := f.svc.RegisterPush(f.ctx, sess, u.ID, PushDevice{Platform: "fcm", Token: "tok-1", Key: pushKey(1)}); err != nil {
+		t.Fatal(err)
+	}
+	f.clock = f.clock.Add(3 * time.Hour)
+	if _, err := f.svc.RegisterPush(f.ctx, sess, u.ID, PushDevice{Platform: "fcm", Token: "tok-1", Key: pushKey(2)}); err != nil {
+		t.Fatal(err)
+	}
+	other := f.session(t, u, "dev2")
+	if _, err := f.svc.RegisterPush(f.ctx, other, u.ID, PushDevice{Platform: PushPoll, Key: pushKey(3)}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.pushDevices(t, u.ID)
+	if len(got) != 2 || !got[0].CreatedAt.Equal(first) || !got[1].CreatedAt.Equal(f.clock) {
+		t.Fatalf("devices created at %v and %v, want %v (kept) and %v (new)", got[0].CreatedAt, got[1].CreatedAt, first, f.clock)
+	}
+	if !bytes.Equal(got[0].Key, pushKey(2)) {
+		t.Errorf("the first device's key %x is not the second registration's", got[0].Key)
 	}
 }
 

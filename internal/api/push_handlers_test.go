@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/notify"
@@ -484,10 +485,15 @@ type pushFeedOut struct {
 	Badge int `json:"badge"`
 }
 
+// outbox adds a message of uid made now; outboxAt one made at (Unix seconds).
 func (e *libEnv) outbox(uid int64, title string) int64 {
+	return e.outboxAt(uid, title, time.Now().Unix())
+}
+
+func (e *libEnv) outboxAt(uid int64, title string, at int64) int64 {
 	e.t.Helper()
 	res, err := e.db.Exec(`INSERT INTO push_outbox(user_id, json, created_at) VALUES(?,?,?)`, uid,
-		`{"title":"`+title+`","body":"b","link":"/","group":"g1","category":"","requestId":0,"threadId":"t","poster":""}`, 1700000000)
+		`{"title":"`+title+`","body":"b","link":"/","group":"g1","category":"","requestId":0,"threadId":"t","poster":""}`, at)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -522,8 +528,11 @@ func TestPushFeed(t *testing.T) {
 		t.Fatalf("feed: %d %+v", code, got)
 	}
 	m := got.Items[0].Message
-	if m.Title != "one" || m.Body != "b" || m.Link != "/" || m.Group != "g1" || m.ThreadID != "t" || got.Items[0].CreatedAt != "2023-11-14T22:13:20Z" {
+	if m.Title != "one" || m.Body != "b" || m.Link != "/" || m.Group != "g1" || m.ThreadID != "t" {
 		t.Fatalf("first item %+v", got.Items[0])
+	}
+	if at, err := time.Parse(time.RFC3339, got.Items[0].CreatedAt); err != nil || time.Since(at) > time.Minute || time.Since(at) < -time.Minute {
+		t.Fatalf("first item made at %q (%v), want about now", got.Items[0].CreatedAt, err)
 	}
 	// after: what came later, oldest first
 	code, got = e.feed("/api/me/push/feed?after="+itoa(id1), tok)
@@ -542,6 +551,49 @@ func TestPushFeed(t *testing.T) {
 		if w := e.do("GET", "/api/me/push/feed?after="+bad, "", nil, bearer(tok)...); w.Code != http.StatusBadRequest {
 			t.Errorf("after=%s: %d %s", bad, w.Code, w.Body)
 		}
+	}
+}
+
+// A device is told of what came after it registered: an app installed today
+// does not get the week of messages other devices have already read, and
+// one that registers again with the same session keeps what it has not
+// fetched. (The registration moment is set by hand: a test cannot wait for
+// the clock's second to turn.)
+func TestPushFeedStartsAtTheDevice(t *testing.T) {
+	e, _ := newPushEnv(t)
+	now := time.Now().Unix()
+	e.outboxAt(1, "last week", now-6*24*3600)
+	e.outboxAt(1, "an hour ago", now-3600)
+	tok := e.app(1, "phone-0001")
+	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
+	if code, got := e.feed("/api/me/push/feed", tok); code != 200 || len(got.Items) != 0 {
+		t.Fatalf("a new device got the old messages: %d %+v", code, got)
+	}
+	setCreated := func(token string, at int64) {
+		t.Helper()
+		if _, err := e.db.Exec(`UPDATE push_devices SET created_at=? WHERE session_token=?`, at, auth.TokenHash(token)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the device registered two hours ago (the week-old message is before it,
+	// the one of an hour ago after it); another message came after
+	setCreated(tok, now-7200)
+	kept := e.outboxAt(1, "came after it registered", now-3600)
+	// it registers again (a new key, the same session): what it did not
+	// fetch yet is still there
+	e.register(tok, pushBody("poll", "", pushKeyB64(2), "ru"))
+	_, got := e.feed("/api/me/push/feed", tok)
+	if len(got.Items) != 2 || got.Items[0].Message.Title != "an hour ago" || got.Items[1].ID != kept {
+		t.Fatalf("after registering again: %+v", got)
+	}
+	// another device of the profile registers later, and starts from its
+	// own moment
+	late := e.app(1, "phone-0002")
+	e.register(late, pushBody("poll", "", pushKeyB64(3), "ru"))
+	setCreated(late, now-1800)
+	newer := e.outboxAt(1, "newer", now-600)
+	if _, got = e.feed("/api/me/push/feed", late); len(got.Items) != 1 || got.Items[0].ID != newer {
+		t.Fatalf("the second device: %+v, want only the newer message", got)
 	}
 }
 
@@ -565,7 +617,9 @@ func TestPushFeedHoldsFifty(t *testing.T) {
 
 func TestPushFeedOnlyForAPollApp(t *testing.T) {
 	e, svc := newPushEnv(t)
-	e.outbox(1, "one")
+	// made after every app below registers (a device is told only of what
+	// came after it)
+	e.outboxAt(1, "one", time.Now().Unix()+3600)
 	// the session of a browser, and an app with no device
 	if w := e.do("GET", "/api/me/push/feed", "", e.admin); w.Code != 200 || !strings.Contains(w.Body.String(), `"items":[]`) {
 		t.Fatalf("web: %d %s", w.Code, w.Body)

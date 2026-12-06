@@ -39,7 +39,9 @@ import (
 //   - GET /api/me/push/feed?after=<id>: {items: [{id, message, createdAt}],
 //     badge}: the messages that wait for this session's poll device after
 //     that id, the oldest first, at most notify.MaxFeed (the app asks again
-//     from the last id); no items for a session without a poll device.
+//     from the last id); only those made since the device was registered (a
+//     new install starts clean); no items for a session without a poll
+//     device.
 //   - GET /api/me/badge: {count}, the number on the app icon; POST
 //     /api/me/badge/seen {itemId} (the app played the title), {group} (the
 //     notification was opened) or {topic} (the page that shows the events of
@@ -190,10 +192,11 @@ func (h *lib) pushFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := []notify.FeedItem{}
-	if hash := sessionHash(r); hash != "" && slices.ContainsFunc(devs, func(d notify.PushDevice) bool {
-		return d.Platform == notify.PushPoll && d.SessionToken == hash
-	}) {
-		if items, err = h.Notify.PushFeed(ctx, uid, after); err != nil {
+	hash := sessionHash(r)
+	if i := slices.IndexFunc(devs, func(d notify.PushDevice) bool {
+		return hash != "" && d.Platform == notify.PushPoll && d.SessionToken == hash
+	}); i >= 0 {
+		if items, err = h.Notify.PushFeed(ctx, uid, after, devs[i].CreatedAt); err != nil {
 			internalErr(w, r, "push feed", err)
 			return
 		}
