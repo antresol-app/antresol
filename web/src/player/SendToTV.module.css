@@ -1,0 +1,10 @@
+/* The wrapper only marks where the player's layer is (the toast stands in it);
+   it takes no room in the bar. */
+.anchor {
+  display: contents;
+}
+
+/* The confirmation stands above the controls (scrubber and tools), not over them. */
+.toast {
+  --toast-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--s-16) + var(--s-12));
+}

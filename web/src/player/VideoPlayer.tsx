@@ -12,11 +12,12 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { getItem, getPlaybackPrefs, imageUrl, setSubtitleOffset } from '../api/client'
 import { queueRemember } from './rememberQueue'
 import type { TrackActionItem } from '../addons/registry'
-import type { MediaFile, PlaybackPrefs, PlayRequest, PlayResponse, SubTrack, TrackChoice, TrackPrefs } from '../api/types'
+import type { MediaFile, PlaybackPrefs, PlayRequest, PlayResponse, SendToPayload, SubTrack, TrackChoice, TrackPrefs } from '../api/types'
 import { Icon } from '../components/Icon'
 import { FamilyMarks, ReturnPill } from '../components/FamilyMarks'
 import { useFamily } from '../components/FamilyProgress'
 import { Scrubber } from './Scrubber'
+import { SendToTV } from './SendToTV'
 import { useTrickplay } from './trickplay'
 import { hasPlace, useReturnPoint, type FamilyPlace, type Hold } from './familyMarks'
 import { activeCues, clock, langKey, type Cue } from './timeline'
@@ -109,6 +110,12 @@ export interface VideoPlayerProps {
    * addon's input: its own route, which saves the item's progress itself).
    */
   saveProgress?: (positionMs: number, durationMs: number, keepalive: boolean) => Promise<void>
+  /**
+   * What «Продолжить на TV» sends: a library movie or episode, or an addon's
+   * title (its x/app play ref). Without it the player has no such button; with
+   * it the button is there while the profile has a TV to send to.
+   */
+  sendTo?: SendToPayload
 }
 
 export interface StreamPlayback {
@@ -204,6 +211,7 @@ export function VideoPlayer({
   tracks,
   trackActionItem,
   saveProgress,
+  sendTo,
 }: VideoPlayerProps) {
   const t = useT()
   const caps = useCaps()
@@ -756,6 +764,15 @@ export function VideoPlayer({
                 onClick={showAirplayPicker}
                 aria-pressed={wireless}
                 data-active={wireless || undefined}
+              />
+            )}
+            {sendTo && (
+              <SendToTV
+                what={sendTo}
+                // the profile's own place (not the one held during a family jump)
+                position={() => holdRef.current?.pos ?? p.absRef.current}
+                onSent={() => videoRef.current?.pause()}
+                onMenuOpenChange={setMenuOpen}
               />
             )}
             {pipSupported && (

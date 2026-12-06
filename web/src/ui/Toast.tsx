@@ -6,7 +6,9 @@
 // The live region is always mounted (a region inserted together with its
 // text is often not read), so pass no children to keep it empty. `live`
 // false hides it from assistive tech when another live region already
-// reads the same words (the player bar's own status).
+// reads the same words (the player bar's own status). `container` is the
+// layer it stands in when <body> is covered (the video player, which stands
+// above the page and is the only thing a full screen shows).
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import styles from './Toast.module.css'
@@ -21,10 +23,12 @@ export interface ToastProps {
   live?: boolean
   /** error: an alert, the text in the warning tone («Не удалось…»). */
   tone?: 'default' | 'error'
+  /** Where it is drawn: <body> by default; a layer that covers the page (the player) takes its own. */
+  container?: HTMLElement | null
   className?: string
 }
 
-export function Toast({ children, action, messageKey, live = true, tone = 'default', className }: ToastProps) {
+export function Toast({ children, action, messageKey, live = true, tone = 'default', container, className }: ToastProps) {
   const shown = children != null && children !== false && children !== ''
   return createPortal(
     <div
@@ -45,6 +49,6 @@ export function Toast({ children, action, messageKey, live = true, tone = 'defau
         </div>
       )}
     </div>,
-    document.body,
+    container ?? document.body,
   )
 }

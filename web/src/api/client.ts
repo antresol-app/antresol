@@ -101,6 +101,9 @@ import type {
   ScreenReport,
   ScreenStatus,
   SearchResult,
+  SendTarget,
+  SendToPayload,
+  SendToReply,
   SetupState,
   SourceChoice,
   SubtitleResult,
@@ -363,6 +366,12 @@ export const stopHls = (session: string, keepalive = false) => {
 }
 /** A 12-hour key for media URLs (`mk=`): an AirPlay receiver fetches the stream without the cookie. */
 export const getMediaKey = () => request<{ key: string; expiresAt: string }>('POST', '/api/auth/media-key')
+/** The TVs this profile may send the place it is watching to, the last used first (an older server has none: 404). */
+export const getSendTargets = (signal?: AbortSignal) =>
+  request<{ targets: SendTarget[] }>('GET', '/api/sendto/targets', undefined, signal).then((r) => r.targets)
+/** «Продолжить на TV»: offers the title and the place (`positionMs` on its whole timeline) to the TV `deviceKey`. */
+export const sendTo = (deviceKey: string, what: SendToPayload, positionMs: number) =>
+  request<SendToReply>('POST', '/api/sendto', { deviceKey, ...what, positionMs })
 /** `updatedAt` (RFC 3339): when the position was reached (a save queued offline); the server keeps the newer one. */
 export const saveProgress = (itemId: number, positionMs: number, durationMs: number, keepalive = false, updatedAt?: string) =>
   request<void>('PUT', `/api/progress/${itemId}`, updatedAt ? { positionMs, durationMs, updatedAt } : { positionMs, durationMs }, undefined, keepalive)

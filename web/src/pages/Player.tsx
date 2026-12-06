@@ -223,6 +223,8 @@ export function Player() {
       tracks={tracks}
       // the addons' track actions are of the movie, or of the series of an episode
       trackActionItem={trackActionItem}
+      // «Продолжить на TV»: this movie or episode, from where it is now
+      sendTo={{ item: { id: item.id } }}
     />
   )
 }

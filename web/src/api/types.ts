@@ -2223,3 +2223,48 @@ export interface AddonPreview {
   /** The version already installed, '' when it is not. */
   installed: string
 }
+
+// --- «Продолжить на TV» (sendto) ---
+
+/** A TV of the house a profile may send to (GET /api/sendto/targets), the one used last first. */
+export interface SendTarget {
+  /** Names the TV in a send; never its device id. */
+  deviceKey: string
+  /** What people call it: its name, else its model. */
+  name: string
+  model: string
+  platform: string
+  /** The profile that is on that TV now. */
+  profile: { id: number; name: string; avatar: string; photo?: string }
+  lastSeen: string
+  /** When this profile last sent to it (RFC 3339), null: never. */
+  lastUsed: string | null
+}
+
+/**
+ * What a send carries: a library movie or episode, or an addon's title
+ * (`ref` is the play ref the addon's x/app routes gave).
+ */
+export type SendToPayload =
+  | { item: { id: number } }
+  | {
+      online: {
+        addon: string
+        way: string
+        kind: 'movie' | 'series'
+        tmdbId: number
+        season?: number
+        episode?: number
+        ref: string
+        title?: string
+        poster?: string
+      }
+    }
+
+/** The offer that went out (POST /api/sendto). */
+export interface SendToReply {
+  id: number
+  /** The TV's name as the server calls it. */
+  deviceName: string
+  expiresAt: string
+}

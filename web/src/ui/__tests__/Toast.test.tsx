@@ -30,6 +30,14 @@ describe('Toast', () => {
     expect(screen.getByTestId('toast-region')).toHaveAttribute('aria-hidden', 'true')
   })
 
+  it('stands in the layer it is given when <body> is covered (the player)', () => {
+    const layer = document.createElement('div')
+    document.body.append(layer)
+    render(<Toast container={layer}>Отправлено на Проектор</Toast>)
+    expect(screen.getByRole('status').parentElement).toBe(layer)
+    layer.remove()
+  })
+
   it('an error is an alert, in the warning tone', () => {
     render(<Toast tone="error">Не удалось добавить</Toast>)
     const region = screen.getByRole('alert')

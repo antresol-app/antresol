@@ -268,6 +268,15 @@ const paths = {
       <path d="M12 14.5 17 20.5H7z" fill="currentColor" stroke="none" />
     </>
   ),
+  // «Продолжить на TV»: a screen on a stand with an arrow leaving to the right
+  // (the place goes on to a TV of the house); 1.8 like the tab bar's glyphs
+  sendTV: (
+    <>
+      <rect x="2.5" y="4" width="19" height="13" rx="2" strokeWidth={1.8} />
+      <path d="M8 21h8" strokeWidth={1.8} />
+      <path d="M9 10.5h6 M12.5 8l2.5 2.5-2.5 2.5" strokeWidth={1.8} />
+    </>
+  ),
   // sound to another device: two arcs over the triangle (the screen one above is video's)
   airplayAudio: (
     <>

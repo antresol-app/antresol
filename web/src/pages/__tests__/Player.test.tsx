@@ -6,13 +6,16 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { TrackActionItem } from '../../addons/registry'
+import type { SendToPayload } from '../../api/types'
 import { session } from '../../state/session'
 
 const seen: (TrackActionItem | undefined)[] = []
+const sends: (SendToPayload | undefined)[] = []
 const starts: number[] = []
 vi.mock('../../player/VideoPlayer', () => ({
-  VideoPlayer: (p: { trackActionItem?: TrackActionItem; startSec: number }) => {
+  VideoPlayer: (p: { trackActionItem?: TrackActionItem; startSec: number; sendTo?: SendToPayload }) => {
     seen.push(p.trackActionItem)
+    sends.push(p.sendTo)
     starts.push(p.startSec)
     return null
   },
@@ -63,6 +66,7 @@ describe('the player page’s track-action item', () => {
   beforeEach(() => {
     session.reset()
     seen.length = 0
+    sends.length = 0
     starts.length = 0
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -75,6 +79,17 @@ describe('the player page’s track-action item', () => {
   it('a movie passes itself', async () => {
     await play(7)
     expect(seen.at(-1)).toEqual({ id: 7, title: 'Дюна', kind: 'movie' })
+  })
+
+  // «Продолжить на TV» sends the title being watched: the movie, or the episode (not its series)
+  it('a movie is sent as itself', async () => {
+    await play(7)
+    expect(sends.at(-1)).toEqual({ item: { id: 7 } })
+  })
+
+  it('an episode is sent as the episode', async () => {
+    await play(41)
+    expect(sends.at(-1)).toEqual({ item: { id: 41 } })
   })
 })
 
@@ -90,6 +105,7 @@ describe('the player offers the member’s own mark', () => {
   beforeEach(() => {
     session.reset()
     seen.length = 0
+    sends.length = 0
     starts.length = 0
   })
   afterEach(() => vi.unstubAllGlobals())
