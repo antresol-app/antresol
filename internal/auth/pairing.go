@@ -135,9 +135,7 @@ func newPairingCode() (string, error) {
 // id ends: a TV that starts again replaces its code. ErrPairingBusy when
 // the client or the server has too many open requests.
 func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remote bool) (PairingStart, error) {
-	if !ValidPlatform(d.Platform) {
-		return PairingStart{}, ErrBadPlatform
-	}
+	d.Platform = NormalPlatform(d.Platform)
 	now := p.now()
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {

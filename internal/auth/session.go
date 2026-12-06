@@ -121,9 +121,7 @@ func newToken() (string, error) {
 // CreateDevice issues a native token for the device; an earlier token of the
 // same device for this profile ends (signing in again replaces it).
 func (s *Sessions) CreateDevice(ctx context.Context, userID int64, d DeviceInfo) (string, error) {
-	if !ValidPlatform(d.Platform) {
-		return "", ErrBadPlatform
-	}
+	d.Platform = NormalPlatform(d.Platform)
 	tok, err := newToken()
 	if err != nil {
 		return "", err

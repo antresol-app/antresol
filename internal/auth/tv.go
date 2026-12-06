@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"slices"
 	"time"
 )
@@ -17,19 +16,27 @@ const (
 	PlatformTVOS      = "tvos"
 	PlatformAndroidTV = "androidtv"
 	PlatformWeb       = "web"
+	// PlatformOther is kept for any other value an app names (a platform
+	// newer than this server): it is accepted, and is never a TV.
+	PlatformOther = "other"
 )
 
-// platforms are the values a device may name; "" (not said) is one too.
+// platforms are the values kept as named; "" (not said) is one too.
 var platforms = []string{"", PlatformIOS, PlatformIPadOS, PlatformAndroid, PlatformTVOS, PlatformAndroidTV, PlatformWeb}
 
 // tvPlatforms are the platforms of a TV, the targets of «Продолжить на TV».
 var tvPlatforms = []string{PlatformTVOS, PlatformAndroidTV}
 
-// ErrBadPlatform: the platform is not one of the Platform* values (or "").
-var ErrBadPlatform = errors.New("auth: unknown platform")
-
-// ValidPlatform: p is "" or one of the Platform* values.
-func ValidPlatform(p string) bool { return slices.Contains(platforms, p) }
+// NormalPlatform is the platform as it is kept: "" or one of the Platform*
+// values as named, PlatformOther for anything else. An app newer than the
+// server may name a platform the server does not know: it signs in and
+// pairs all the same, and is not taken for a TV.
+func NormalPlatform(p string) string {
+	if slices.Contains(platforms, p) {
+		return p
+	}
+	return PlatformOther
+}
 
 // IsTV: the session's app said it is a TV (tvOS or Android TV). A session
 // without a platform is never one, whatever its model says: an app older
@@ -45,15 +52,14 @@ func DeviceKey(deviceID string) string {
 }
 
 // SetPlatform records the platform the app of the native session id of
-// userID says it runs on ("" clears it); ErrBadPlatform for an unknown one,
+// userID says it runs on ("" clears it; an unknown one is kept as
+// PlatformOther, see NormalPlatform),
 // ErrNotFound for another profile's session or a browser's. The app says it
 // on start and when it switches to a profile it kept the token of, so the
 // session counts as used now (last_seen, not throttled): TVs names the
 // TV's profile at once.
 func (s *Sessions) SetPlatform(ctx context.Context, userID, id int64, platform string) error {
-	if !ValidPlatform(platform) {
-		return ErrBadPlatform
-	}
+	platform = NormalPlatform(platform)
 	res, err := s.db.ExecContext(ctx, `UPDATE sessions SET platform=?, last_seen=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE rowid=? AND user_id=? AND kind=?`, platform, id, userID, KindNative)
 	if err != nil {
 		return err

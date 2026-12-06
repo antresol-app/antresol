@@ -35,8 +35,8 @@ func TestPatchMeDevicePlatform(t *testing.T) {
 	if got := e.platformOf("tv-living-001"); got != "tvos" {
 		t.Fatalf("platform %q", got)
 	}
-	// unknown: 400 with a message, nothing changes
-	for _, body := range []string{`{"platform":"toaster"}`, `{"platform":"TVOS"}`, `{"platform":" tvos"}`, `{}`, `{"platform":null}`} {
+	// none named: 400 with a message, nothing changes
+	for _, body := range []string{`{}`, `{"platform":null}`} {
 		w := e.do("PATCH", "/api/me/device", body, nil, bearer(tok)...)
 		if w.Code != 400 || !strings.Contains(w.Body.String(), "Неизвестная платформа") {
 			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
@@ -44,6 +44,18 @@ func TestPatchMeDevicePlatform(t *testing.T) {
 	}
 	if got := e.platformOf("tv-living-001"); got != "tvos" {
 		t.Fatalf("platform after the refusals %q", got)
+	}
+	// unknown (a newer app): accepted, kept as "other", no longer a TV
+	for _, body := range []string{`{"platform":"visionos"}`, `{"platform":"TVOS"}`, `{"platform":" tvos"}`} {
+		if w := e.do("PATCH", "/api/me/device", body, nil, bearer(tok)...); w.Code != 204 {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body)
+		}
+		if got := e.platformOf("tv-living-001"); got != "other" {
+			t.Fatalf("%s: platform %q", body, got)
+		}
+	}
+	if w := e.do("PATCH", "/api/me/device", `{"platform":"tvos"}`, nil, bearer(tok)...); w.Code != 204 {
+		t.Fatalf("back to tvos: %d %s", w.Code, w.Body)
 	}
 	// a browser's session cannot say it, not even a valid one
 	if w := e.do("PATCH", "/api/me/device", `{"platform":"web"}`, admin); w.Code != 403 {
@@ -78,14 +90,12 @@ func TestTokenAndPairingCarryPlatform(t *testing.T) {
 	if got := e.platformOf("tv-token-001"); got != "androidtv" {
 		t.Fatalf("token platform %q", got)
 	}
-	// an unknown one is refused before the password is looked at, and no session is made
-	w := e.do("POST", "/api/auth/token", tokenBodyPlatform(1, "wrong-password", "tv-token-002", "toaster"), nil)
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "Неизвестная платформа") {
+	// an unknown one (a newer app) signs in, kept as "other"
+	if w := e.do("POST", "/api/auth/token", tokenBodyPlatform(1, adminPass, "mac-token-002", "macos"), nil); w.Code != 200 {
 		t.Fatalf("token, unknown platform: %d %s", w.Code, w.Body)
 	}
-	var n int
-	if err := e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE device_id='tv-token-002'`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("sessions of the refused sign-in: %d %v", n, err)
+	if got := e.platformOf("mac-token-002"); got != "other" {
+		t.Fatalf("token, unknown platform %q", got)
 	}
 	// a QR pairing carries it to the session it mints
 	st := e.pairStart(`{"device":{"id":"tv-pair-0001","name":"Гостиная","model":"AppleTV14,1","version":"2.0","platform":"tvos"}}`)
@@ -98,8 +108,11 @@ func TestTokenAndPairingCarryPlatform(t *testing.T) {
 	if got := e.platformOf("tv-pair-0001"); got != "tvos" {
 		t.Fatalf("pairing platform %q", got)
 	}
-	if w := e.do("POST", "/api/auth/pair/start", `{"device":{"id":"tv-pair-0002","platform":"toaster"}}`, nil); w.Code != 400 ||
-		!strings.Contains(w.Body.String(), "Неизвестная платформа") {
+	if w := e.do("POST", "/api/auth/pair/start", `{"device":{"id":"box-pair-0002","platform":"visionos"}}`, nil); w.Code != 200 {
 		t.Fatalf("pair start, unknown platform: %d %s", w.Code, w.Body)
+	}
+	var plat string
+	if err := e.db.QueryRow(`SELECT platform FROM device_pairings WHERE device_id='box-pair-0002'`).Scan(&plat); err != nil || plat != "other" {
+		t.Fatalf("pairing, unknown platform %q %v", plat, err)
 	}
 }

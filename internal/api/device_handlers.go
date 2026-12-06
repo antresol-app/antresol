@@ -40,18 +40,15 @@ func (d deviceBody) info() auth.DeviceInfo {
 	return auth.DeviceInfo{ID: d.ID, Name: clip(d.Name, 100), Model: clip(d.Model, 64), Version: clip(d.Version, 64), Platform: d.Platform}
 }
 
-// msgBadPlatform answers a platform that is none of auth.Platform*.
+// msgBadPlatform answers a request to set the platform that names none.
 const msgBadPlatform = "Неизвестная платформа"
 
-// checkDevice answers 400 for a device that names no usable id or an unknown
-// platform; it reports whether the request may go on.
+// checkDevice answers 400 for a device that names no usable id; it reports
+// whether the request may go on. Any platform is accepted (an unknown one
+// is kept as auth.PlatformOther, never a TV).
 func checkDevice(w http.ResponseWriter, r *http.Request, d deviceBody) bool {
 	if !deviceIDRe.MatchString(d.ID) {
 		writeErr(w, r, http.StatusBadRequest, "Не указано устройство")
-		return false
-	}
-	if !auth.ValidPlatform(d.Platform) {
-		writeErr(w, r, http.StatusBadRequest, msgBadPlatform)
 		return false
 	}
 	return true
@@ -143,8 +140,6 @@ func mountDevices(r chi.Router, sessions *auth.Sessions, keys *auth.MediaKeys) {
 			return
 		}
 		switch err := sessions.SetPlatform(r.Context(), userOf(r).ID, sess.ID, *in.Platform); {
-		case errors.Is(err, auth.ErrBadPlatform):
-			writeErr(w, r, http.StatusBadRequest, msgBadPlatform)
 		case errors.Is(err, auth.ErrNotFound):
 			writeErr(w, r, http.StatusNotFound, "Устройство не найдено")
 		case err != nil:

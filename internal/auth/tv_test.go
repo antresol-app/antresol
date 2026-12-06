@@ -80,14 +80,18 @@ func TestCreateDeviceKeepsPlatform(t *testing.T) {
 	if _, sess, err := ss.LookupSession(ctx, tok); err != nil || sess.Device.Platform != "androidtv" {
 		t.Fatalf("second sign-in %+v %v", sess, err)
 	}
-	// an unknown platform is refused, nothing is written
-	dev.Platform = "toaster"
-	if _, err := ss.CreateDevice(ctx, u.ID, dev); !errors.Is(err, ErrBadPlatform) {
+	// an unknown platform (a newer app) signs in, kept as "other": not a TV
+	dev.Platform = "macos"
+	tok, err = ss.CreateDevice(ctx, u.ID, dev)
+	if err != nil {
 		t.Fatalf("unknown platform: %v", err)
+	}
+	if _, sess, err := ss.LookupSession(ctx, tok); err != nil || sess.Device.Platform != PlatformOther || IsTV(sess) {
+		t.Fatalf("unknown platform session %+v %v", sess, err)
 	}
 	var n int
 	if err := d.QueryRow(`SELECT COUNT(*) FROM sessions WHERE device_id=?`, dev.ID).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("rows after the refusal: %d %v", n, err)
+		t.Fatalf("rows after the third sign-in: %d %v", n, err)
 	}
 	// a device that names none keeps "" (an older app)
 	if _, err := ss.CreateDevice(ctx, u.ID, DeviceInfo{ID: "old-000001", Name: "x"}); err != nil {
@@ -113,8 +117,11 @@ func TestSetPlatform(t *testing.T) {
 	if err := ss.SetPlatform(ctx, u.ID, sess.ID, ""); err != nil { // "" is a platform too
 		t.Fatalf("clear: %v", err)
 	}
-	if err := ss.SetPlatform(ctx, u.ID, sess.ID, "toaster"); !errors.Is(err, ErrBadPlatform) {
+	if err := ss.SetPlatform(ctx, u.ID, sess.ID, "visionos"); err != nil {
 		t.Fatalf("unknown: %v", err)
+	}
+	if list, _ := ss.Devices(ctx, u.ID); len(list) != 1 || list[0].Device.Platform != PlatformOther {
+		t.Fatalf("after an unknown one: %+v", list)
 	}
 	// somebody else's session, a browser's session: not found
 	if err := ss.SetPlatform(ctx, other.ID, sess.ID, "tvos"); !errors.Is(err, ErrNotFound) {
@@ -235,11 +242,16 @@ func TestPairingCarriesPlatform(t *testing.T) {
 	if err != nil || sess.Device != tv || !IsTV(sess) {
 		t.Fatalf("session %+v %v", sess, err)
 	}
-	// an unknown platform never opens a request
-	bad := tv
-	bad.Platform = "toaster"
-	if _, err := p.Start(ctx, bad, "192.168.1.30", false); !errors.Is(err, ErrBadPlatform) {
+	// an unknown platform opens a request too, kept as "other"
+	other := tv
+	other.ID, other.Platform = "box-0000001", "visionos"
+	st, err = p.Start(ctx, other, "192.168.1.30", false)
+	if err != nil {
 		t.Fatalf("unknown platform: %v", err)
+	}
+	var plat string
+	if err := p.db.QueryRowContext(ctx, `SELECT platform FROM device_pairings WHERE device_id=?`, other.ID).Scan(&plat); err != nil || plat != PlatformOther {
+		t.Fatalf("pairing platform %q %v", plat, err)
 	}
 }
 
