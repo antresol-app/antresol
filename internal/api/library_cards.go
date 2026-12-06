@@ -146,6 +146,10 @@ type lib struct {
 	// trailerKeys are the trailer keys the server listed (nil: no trailer
 	// provider, nothing to play)
 	trailerKeys *trailers.Listed
+	// titleRatings: the age ratings of TMDB titles (the kids' requests' cache
+	// when they are on, so the title page, the kids' search and «Продолжить
+	// на TV» share it)
+	titleRatings *ratingCache
 }
 
 func userOf(r *http.Request) auth.User {

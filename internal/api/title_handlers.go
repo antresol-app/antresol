@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -100,9 +101,7 @@ func (h *lib) titlePage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusServiceUnavailable, "TMDB сейчас недоступен. Попробуйте позже")
 		return
 	}
-	if u.IsKid {
-		h.requests.ratings.put(kind, id, t.Rating, t.Adult)
-	}
+	h.titleRatings.put(kind, id, t.Rating, t.Adult)
 	if !titleAllowed(ctx, u, t) {
 		// over the limit, unrated or adult: nothing of it (title, poster) goes out
 		writeErr(w, r, http.StatusForbidden, "Недоступно для этого профиля")
@@ -120,10 +119,14 @@ func titleAllowed(ctx context.Context, u auth.User, t TitleInfo) bool {
 	return ratingLimit(u) == "" || kidMaySee(ctx, u, t.Rating, t.Adult)
 }
 
+// errTMDBDown: TMDB could not be asked for a title's rating.
+var errTMDBDown = errors.New("api: TMDB unavailable")
+
 // titleAllowedFor is titleAllowed of the TMDB title kind (movie | series)
 // and id: a profile without a limit may see any; for a limited one TMDB
-// tells the rating, and without TMDB (no key) or a TMDB id nothing can be
-// checked, so it may not.
+// tells the rating (kept 24 h in the rating cache the kids' search and the
+// title page fill), and without TMDB (no key) or a TMDB id nothing can be
+// checked, so it may not. TMDB failing is errTMDBDown.
 func (h *lib) titleAllowedFor(ctx context.Context, u auth.User, kind string, id int64) (bool, error) {
 	if ratingLimit(u) == "" {
 		return true, nil
@@ -131,13 +134,17 @@ func (h *lib) titleAllowedFor(ctx context.Context, u auth.User, kind string, id 
 	if h.Titles == nil || id <= 0 || (kind != library.KindMovie && kind != library.KindSeries) {
 		return false, nil
 	}
+	if e, ok := h.titleRatings.get(kind, int(id)); ok {
+		return kidMaySee(ctx, u, e.rating, e.adult), nil
+	}
 	t, err := h.title(ctx, kind, int(id))
 	if errors.Is(err, tmdb.ErrNotFound) {
 		return false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %v", errTMDBDown, err)
 	}
+	h.titleRatings.put(kind, int(id), t.Rating, t.Adult)
 	return titleAllowed(ctx, u, t), nil
 }
 

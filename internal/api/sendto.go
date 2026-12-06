@@ -225,6 +225,32 @@ func (h *lib) canPlay(ctx context.Context, u auth.User, offer sendOffer) (bool, 
 	return true, "", nil
 }
 
+// msgSendtoNoRating: TMDB did not tell an addon title's rating, so whether
+// the TV's profile may play it is not known.
+const msgSendtoNoRating = "Не удалось проверить возрастной рейтинг: TMDB сейчас недоступен. Попробуйте позже"
+
+// senderAddon: may u send a title of addon id to a TV? The rule of the
+// addon's own x/app routes (mountAddons: never a kid; an admin, or an
+// adult for an addon with access "adults"), on an addon that is installed
+// and on, and one that takes a place over (declares family.adopt): else
+// the refusal ("" when it may).
+func (h *lib) senderAddon(ctx context.Context, u auth.User, id string) string {
+	if u.IsKid {
+		return msgAddonKid
+	}
+	if h.AddonHooks == nil || h.AddonHooks.T == nil {
+		return "Это расширение вам недоступно"
+	}
+	in, err := h.AddonHooks.T.Get(ctx, id)
+	if err != nil || !in.Enabled || !in.Manifest.OpenTo(u.IsAdmin) {
+		return "Это расширение вам недоступно"
+	}
+	if !in.Manifest.Answers("family.adopt") {
+		return "Это расширение не умеет продолжать на TV"
+	}
+	return ""
+}
+
 // refusedOn is the 403 text of a TV that may not play an offer.
 func refusedOn(ctx context.Context, device, reason string) string {
 	return i18n.T(ctx, "На «%s» нельзя: %s", device, i18n.T(ctx, reason))
@@ -305,8 +331,8 @@ func (h *lib) sendtoSend(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, r, http.StatusBadRequest, "Это нельзя продолжить на TV")
 			return
 		}
-	} else if u.IsKid {
-		writeErr(w, r, http.StatusForbidden, "Недоступно в детском профиле")
+	} else if msg := h.senderAddon(ctx, u, in.Online.Addon); msg != "" {
+		writeErr(w, r, http.StatusForbidden, msg)
 		return
 	}
 	tvs, err := h.sendtoTargets(ctx, u)
@@ -329,6 +355,11 @@ func (h *lib) sendtoSend(w http.ResponseWriter, r *http.Request) {
 	}
 	offer := sendOffer{Item: in.Item, Online: in.Online}
 	ok, reason, err := h.canPlay(ctx, tvUser, offer)
+	if errors.Is(err, errTMDBDown) {
+		log.Printf("api: sendto check: %v", err)
+		writeErr(w, r, http.StatusServiceUnavailable, msgSendtoNoRating)
+		return
+	}
 	if err != nil {
 		internalErr(w, r, "sendto check", err)
 		return
@@ -520,6 +551,11 @@ func (h *lib) sendtoAccept(w http.ResponseWriter, r *http.Request) {
 	ok, reason, err := h.canPlay(ctx, u, o.Offer)
 	if errors.Is(err, library.ErrNotFound) {
 		writeErr(w, r, http.StatusNotFound, "Не найдено")
+		return
+	}
+	if errors.Is(err, errTMDBDown) {
+		log.Printf("api: sendto accept check: %v", err)
+		writeErr(w, r, http.StatusServiceUnavailable, msgSendtoNoRating)
 		return
 	}
 	if err != nil {

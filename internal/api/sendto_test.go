@@ -3,21 +3,25 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/events"
+	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 )
 
 // sendEnv is a library with the offers' database, a bus, fake addons and
@@ -32,7 +36,7 @@ type sendEnv struct {
 	adopts []pendingCall // family.adopt calls
 }
 
-func newSendEnv(t *testing.T, tm *titleTMDB) *sendEnv {
+func newSendEnv(t *testing.T, titles *tmdb.Client) *sendEnv {
 	t.Helper()
 	e := &sendEnv{bus: &events.Bus{},
 		fake: &fakeAddons{installed: map[string]addons.Installed{}, status: map[string]addons.Status{},
@@ -40,8 +44,8 @@ func newSendEnv(t *testing.T, tm *titleTMDB) *sendEnv {
 	e.libEnv = newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB, d.Events = db, e.bus
 		d.AddonHooks = &addons.Hooks{T: e.fake, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-		if tm != nil {
-			d.Titles = tm.client
+		if titles != nil {
+			d.Titles = titles
 		}
 	})
 	e.ss = auth.NewSessions(e.db)
@@ -62,7 +66,7 @@ func (e *sendEnv) tv(userID int64, deviceID, name string) string {
 // adoptAddon starts addon id (access "adults") answering family.adopt with 204.
 func (e *sendEnv) adoptAddon(id string) {
 	e.t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "st")
+	dir, err := os.MkdirTemp("/tmp", "st") // short: a unix socket path is at most 104 bytes on macOS
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -201,6 +205,9 @@ func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 			s = append(s, x.Name)
 		}
 		return strings.Join(s, ",")
+	}
+	if w := e.do("GET", "/api/sendto/targets", "", daria); strings.Contains(w.Body.String(), `"tv-`) {
+		t.Fatalf("a raw device id went out: %s", w.Body)
 	}
 	all := targets(daria)
 	if len(all) != 4 {
@@ -359,7 +366,7 @@ func TestSendtoRefusedForKidTV(t *testing.T) {
 }
 
 func TestSendtoOnlineRefusedByRating(t *testing.T) {
-	e := newSendEnv(t, newTitleTMDB(t, "18+", false))
+	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
 	_, daria := e.profile(`{"name":"Daria"}`)
@@ -378,7 +385,7 @@ func TestSendtoOnlineRefusedByRating(t *testing.T) {
 	e.fake.mu.Unlock()
 	annaID, _ := e.profile(`{"name":"Anna"}`)
 	e.tv(annaID, "tv-den", "Den")
-	if w := e.do("POST", "/api/sendto", onlineBody("tv-den", 7, 5000), daria); w.Code != 403 || !strings.Contains(w.Body.String(), "расширение недоступно этому профилю") {
+	if w := e.do("POST", "/api/sendto", onlineBody("tv-den", 7, 5000), e.admin); w.Code != 403 || !strings.Contains(w.Body.String(), "расширение недоступно этому профилю") {
 		t.Fatalf("admins' addon to an adult's TV: %d %s", w.Code, w.Body)
 	}
 }
@@ -387,7 +394,7 @@ func TestSendtoOnlineRefusedByRating(t *testing.T) {
 // between the send and «Смотреть»: pending hides it, accept is 403 with the
 // reason; a new send to it is refused at once.
 func TestSendtoAcceptRechecks(t *testing.T) {
-	e := newSendEnv(t, newTitleTMDB(t, "18+", false))
+	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	_, daria := e.profile(`{"name":"Daria"}`)
@@ -591,5 +598,134 @@ func TestSendtoRefusesAPIKey(t *testing.T) {
 	var platform string
 	if err := e.db.QueryRow(`SELECT platform FROM sessions WHERE device_id='tv-living'`).Scan(&platform); err != nil || platform != "tvos" {
 		t.Fatalf("platform %q %v", platform, err)
+	}
+}
+
+// The sender must be one who may use the addon (the rule of its x/app
+// routes), and the addon must take a place over (family.adopt): else the
+// send is refused at once, whatever the TV's profile could do.
+func TestSendtoOnlineSenderMayUseAddon(t *testing.T) {
+	e := newSendEnv(t, nil)
+	e.adoptAddon("seed")
+	_, daria := e.profile(`{"name":"Daria"}`)
+	tv := e.tv(1, "tv-living", "Living room")
+	setAddon := func(f func(*addons.Installed)) {
+		e.fake.mu.Lock()
+		in := e.fake.installed["seed"]
+		f(&in)
+		e.fake.installed["seed"] = in
+		e.fake.mu.Unlock()
+	}
+	// an addon for admins only: an adult may not drive it through an admin's TV
+	setAddon(func(in *addons.Installed) { in.Manifest.Access = "" })
+	w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "Это расширение вам недоступно") {
+		t.Fatalf("admins' addon from an adult: %d %s", w.Code, w.Body)
+	}
+	w = e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria, "Accept-Language", "en")
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "This addon isn’t available to you") {
+		t.Fatalf("en: %d %s", w.Code, w.Body)
+	}
+	e.send(e.admin, onlineBody("tv-living", 7, 5000), 200) // the admin may
+	// an addon that is off
+	setAddon(func(in *addons.Installed) { in.Manifest.Access, in.Enabled = "adults", false })
+	if w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), e.admin); w.Code != 403 || !strings.Contains(w.Body.String(), "Это расширение вам недоступно") {
+		t.Fatalf("an addon that is off: %d %s", w.Code, w.Body)
+	}
+	// an unknown addon
+	if w := e.do("POST", "/api/sendto", strings.Replace(onlineBody("tv-living", 7, 5000), `"seed"`, `"nobody"`, 1), daria); w.Code != 403 {
+		t.Fatalf("unknown addon: %d %s", w.Code, w.Body)
+	}
+	// an addon without family.adopt: every accept would fail, so no offer
+	setAddon(func(in *addons.Installed) { in.Enabled, in.Manifest.Hooks = true, nil })
+	for _, lang := range []string{"ru", "en"} {
+		w := e.do("POST", "/api/sendto", onlineBody("tv-living", 7, 5000), daria, "Accept-Language", lang)
+		want := map[string]string{"ru": "Это расширение не умеет продолжать на TV", "en": "This addon can’t continue on a TV"}[lang]
+		if w.Code != 403 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("no family.adopt (%s): %d %s", lang, w.Code, w.Body)
+		}
+	}
+	// the admin's earlier offer is the TV's still: refusals replace nothing
+	if p := e.pending(tv); p == nil {
+		t.Fatal("a refused send cleared the offer")
+	}
+	if n := len(e.adoptCalls()); n != 0 {
+		t.Fatalf("family.adopt called %d times", n)
+	}
+}
+
+// countingTMDB answers the movie 7 (rated 12+) and counts the details
+// lookups; down: every request is 502.
+type countingTMDB struct {
+	details atomic.Int32
+	down    atomic.Bool
+	client  *tmdb.Client
+}
+
+func newCountingTMDB(t *testing.T) *countingTMDB {
+	f := &countingTMDB{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if f.down.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		if r.URL.Path == "/3/movie/7" {
+			f.details.Add(1)
+			w.Write([]byte(`{"id":7,"title":"Film","release_dates":{"results":[{"iso_3166_1":"RU","release_dates":[{"certification":"12+"}]}]}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	f.client = &tmdb.Client{Key: "k", BaseURL: srv.URL + "/3"}
+	return f
+}
+
+// The rating of an addon's title is asked of TMDB once (the 24 h rating
+// cache), and a TMDB that is down is a 503 with the reason, not a 500.
+func TestSendtoOnlineRatingCachedAndTMDBDown(t *testing.T) {
+	tm := newCountingTMDB(t)
+	e := newSendEnv(t, tm.client)
+	e.adoptAddon("seed")
+	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
+	_, daria := e.profile(`{"name":"Daria"}`)
+	tv := e.tv(borisID, "tv-study", "Study")
+	e.send(daria, onlineBody("tv-study", 7, 5000), 200)
+	res := e.send(daria, onlineBody("tv-study", 7, 6000), 200)
+	if p := e.pending(tv); p == nil || p.ID != res.ID {
+		t.Fatalf("pending %+v", p)
+	}
+	if code, body := e.accept(tv, res.ID); code != 200 {
+		t.Fatalf("accept %d %s", code, body)
+	}
+	if n := tm.details.Load(); n != 1 {
+		t.Fatalf("TMDB asked %d times", n)
+	}
+	tm.down.Store(true)
+	for lang, want := range map[string]string{"ru": "TMDB сейчас недоступен", "en": "TMDB is unavailable"} {
+		w := e.do("POST", "/api/sendto", onlineBody("tv-study", 8, 5000), daria, "Accept-Language", lang)
+		if w.Code != 503 || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("TMDB down (%s): %d %s", lang, w.Code, w.Body)
+		}
+	}
+}
+
+// App passwords (Subsonic, OPDS, Jellyfin clients) are not sessions: they
+// do not reach /api/sendto.
+func TestSendtoRefusesAppPassword(t *testing.T) {
+	e := newSendEnv(t, nil)
+	e.tv(1, "tv-living", "Living room")
+	w := e.do("POST", "/api/me/app-password", "", e.admin)
+	if w.Code != 200 {
+		t.Fatalf("app password: %d %s", w.Code, w.Body)
+	}
+	pw := decodeJSON[struct{ Password string }](t, w.Body.Bytes()).Password
+	basic := "Basic " + base64.StdEncoding.EncodeToString([]byte("Папа:"+pw))
+	for _, auth := range []string{"Bearer " + pw, basic} {
+		for _, q := range [][2]string{{"GET", "/api/sendto/targets"}, {"GET", "/api/sendto/pending"}, {"POST", "/api/sendto"}} {
+			if w := e.do(q[0], q[1], "", nil, "Authorization", auth); w.Code != 401 {
+				t.Fatalf("%s %s with %q: %d %s", q[0], q[1], auth[:6], w.Code, w.Body)
+			}
+		}
 	}
 }

@@ -1321,11 +1321,14 @@ func (a *iptvAdmin) deleteSet(w http.ResponseWriter, r *http.Request) {
 // ---- devices and links ----
 
 type deviceJSON struct {
-	UserID     int64      `json:"userId"`
-	Profile    string     `json:"profile"`
-	Kind       string     `json:"kind"`     // app | iptv | web (a browser: read-only, always «Все мои каналы»)
-	DeviceID   string     `json:"deviceId"` // app: its device id; iptv: ""
-	LinkID     string     `json:"linkId"`   // iptv: the link's id; app: ""
+	UserID  int64  `json:"userId"`
+	Profile string `json:"profile"`
+	Kind    string `json:"kind"` // app | iptv | web (a browser: read-only, always «Все мои каналы»)
+	// DeviceID: an app's device as auth.DeviceKey names it (its own id
+	// never leaves the server: the TVs of «Продолжить на TV» are known by
+	// it); iptv and web: "".
+	DeviceID   string     `json:"deviceId"`
+	LinkID     string     `json:"linkId"` // iptv: the link's id; app: ""
 	Name       string     `json:"name"`
 	Client     string     `json:"client"` // ios|ipados|tvos|macos|android|androidtv|web|iptv|other
 	ClientName string     `json:"clientName"`
@@ -1384,7 +1387,7 @@ func (a *iptvAdmin) devices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, s := range apps {
-		d := deviceJSON{UserID: s.UserID, Profile: s.Profile, Kind: "app", DeviceID: s.DeviceID, Name: s.Name, LastSeen: optTime(s.LastSeen),
+		d := deviceJSON{UserID: s.UserID, Profile: s.Profile, Kind: "app", DeviceID: auth.DeviceKey(s.DeviceID), Name: s.Name, LastSeen: optTime(s.LastSeen),
 			SetID: asg[s.UserID][s.DeviceID], DefaultSetID: asg[s.UserID][""]}
 		d.Client, d.ClientName = clientOf(s.Name, s.Model, "")
 		out = append(out, d)
@@ -1411,8 +1414,8 @@ func (a *iptvAdmin) devices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"devices": out})
 }
 
-// PUT /api/tv/devices/assign {userId, deviceId, setId} (deviceId "": the
-// profile's default) or {linkId, setId}: setId 0 is «Все мои каналы».
+// PUT /api/tv/devices/assign {userId, deviceId, setId} (deviceId: the key
+// GET /api/tv/devices gave; "": the profile's default) or {linkId, setId}: setId 0 is «Все мои каналы».
 func (a *iptvAdmin) assign(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		UserID   int64  `json:"userId"`
@@ -1451,7 +1454,23 @@ func (a *iptvAdmin) assign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusBadRequest, msgUnknownProfile)
 		return
 	}
-	if err := a.svc.Store.AssignSet(ctx, b.UserID, b.DeviceID, b.SetID); err != nil {
+	deviceID := ""
+	if b.DeviceID != "" {
+		apps, err := a.sessions.NativeDevices(ctx)
+		if err != nil {
+			internalErr(w, r, "iptv assign", err)
+			return
+		}
+		i := slices.IndexFunc(apps, func(s auth.ProfileDevice) bool {
+			return s.UserID == b.UserID && auth.DeviceKey(s.DeviceID) == b.DeviceID
+		})
+		if i < 0 {
+			writeErr(w, r, http.StatusNotFound, msgUnknownDevice)
+			return
+		}
+		deviceID = apps[i].DeviceID
+	}
+	if err := a.svc.Store.AssignSet(ctx, b.UserID, deviceID, b.SetID); err != nil {
 		internalErr(w, r, "iptv assign", err)
 		return
 	}

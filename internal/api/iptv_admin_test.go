@@ -320,20 +320,30 @@ func TestDevicesAndSets(t *testing.T) {
 	if _, err := auth.NewSessions(e.db).CreateDevice(context.Background(), uid, auth.DeviceInfo{ID: "dev-1", Name: "Гостиная", Model: "AppleTV14,1", Version: "1.2"}); err != nil {
 		t.Fatal(err)
 	}
-	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid)+`,"deviceId":"dev-1","setId":`+itoa(set.ID)+`}`, e.admin); w.Code != 204 {
+	// the device's own id never goes out: it is named by its key, and
+	// assigned by it
+	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid)+`,"deviceId":"dev-1","setId":`+itoa(set.ID)+`}`, e.admin); w.Code != 404 {
+		t.Fatalf("assign by the raw id %d %s", w.Code, w.Body)
+	}
+	key := auth.DeviceKey("dev-1")
+	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid)+`,"deviceId":"`+key+`","setId":`+itoa(set.ID)+`}`, e.admin); w.Code != 204 {
 		t.Fatalf("assign %d %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid+100)+`,"deviceId":"`+key+`","setId":`+itoa(set.ID)+`}`, e.admin); w.Code != 400 && w.Code != 404 {
+		t.Fatalf("assign to another profile's device %d %s", w.Code, w.Body)
 	}
 	w = e.do("GET", "/api/tv/devices", "", e.admin)
 	var d struct{ Devices []deviceJSON }
 	json.Unmarshal(w.Body.Bytes(), &d)
 	d.Devices = slices.DeleteFunc(d.Devices, func(x deviceJSON) bool { return x.Kind == "web" })
-	if len(d.Devices) != 1 || d.Devices[0].Client != "tvos" || d.Devices[0].SetID != set.ID || d.Devices[0].Kind != "app" || d.Devices[0].DeviceID != "dev-1" {
+	if len(d.Devices) != 1 || d.Devices[0].Client != "tvos" || d.Devices[0].SetID != set.ID || d.Devices[0].Kind != "app" || d.Devices[0].DeviceID != key ||
+		strings.Contains(w.Body.String(), "dev-1") {
 		t.Fatalf("devices %s", w.Body)
 	}
 	if e.tv.SetFor(context.Background(), uid, "dev-1", "") != set.ID {
 		t.Fatal("SetFor")
 	}
-	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid)+`,"deviceId":"dev-1","setId":999}`, e.admin); w.Code != 400 {
+	if w := e.do("PUT", "/api/tv/devices/assign", `{"userId":`+itoa(uid)+`,"deviceId":"`+key+`","setId":999}`, e.admin); w.Code != 400 {
 		t.Fatalf("unknown set %d", w.Code)
 	}
 	if w := e.do("DELETE", "/api/tv/sets/"+itoa(set.ID), "", e.admin); w.Code != 204 {
