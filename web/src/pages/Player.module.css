@@ -15,6 +15,10 @@
 .screen svg {
   color: var(--orange);
 }
+/* a button's own icon keeps the button's colour (the error screen's big icon stays orange) */
+.screen button svg {
+  color: inherit;
+}
 .screen h1 {
   font: var(--t-title-2);
   color: var(--label);
