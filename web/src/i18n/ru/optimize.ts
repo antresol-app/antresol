@@ -125,6 +125,10 @@ export default {
   'optimize.skip.interrupted': 'Прервано',
   'optimize.skip.verify': 'Результат не прошёл проверку',
   'optimize.skip.swap': 'Не удалось подменить файл',
+  'optimize.skip.reverted': 'Оригинал возвращён',
+  'optimize.skip.ffmpeg': 'Кодировщик не справился',
+  'optimize.skip.probe': 'Не удалось изучить файл',
+  'optimize.skip.exists': 'Имя для результата уже занято',
 
   'optimize.error.original_gone': 'Оригинал уже удалён',
   'optimize.error.not_latest': 'Файл сжимали ещё раз: вернуть можно только последнее сжатие',
@@ -160,6 +164,20 @@ export default {
   'optimize.suggest.group.unprobed.hint': 'Сведений о файле пока нет: они появятся после сканирования медиатеки',
   'optimize.suggest.group.other': 'Прочее',
   'optimize.skip.queued': 'Уже в очереди',
+
+  'optimize.queue.title': 'В очереди',
+  'optimize.queue.loadFailed': 'Не удалось получить очередь сжатия',
+  'optimize.queue.eta': 'осталось ≈{time}',
+  'optimize.queue.progress': 'Ход сжатия: {title}',
+  'optimize.queue.shown': 'Показано {shown} из {total}',
+
+  'optimize.skipped.open': 'Показать файлы группы «{group}»',
+  'optimize.skipped.summary': { one: '{count} файл · {size}', few: '{count} файла · {size}', many: '{count} файлов · {size}' },
+  'optimize.skipped.loading': 'Загружаем список файлов',
+  'optimize.skipped.loadFailed': 'Не удалось получить список файлов',
+  'optimize.skipped.empty': 'В этой группе файлов не осталось',
+  'optimize.skipped.shown': 'Показаны самые крупные: {shown} из {total}',
+  'optimize.skipped.tried': 'Раньше уже пробовали: {why}',
 
   'tasks.optimize': 'Сжатие медиатеки',
 }

@@ -44,7 +44,9 @@ const skipRuleOff = "rule_off"
 // Service is what the HTTP API and the worker ask of the optimizer: what a
 // request would save, queueing jobs, and the undo and clean-up of finished
 // ones. Abort stops a running job (the worker's); Kick wakes the worker
-// after jobs were queued or a queued one was cancelled. Both may be nil.
+// after jobs were queued or a queued one was cancelled; Running says which
+// job is being encoded and how far it is, in percent (0, 0: none). Each may
+// be nil.
 type Service struct {
 	DB      *sql.DB
 	Store   Store
@@ -52,6 +54,7 @@ type Service struct {
 	Scanner *library.Scanner
 	Abort   func(jobID int64)
 	Kick    func()
+	Running func() (jobID int64, percent int)
 	Log     *slog.Logger
 	Now     func() time.Time
 
@@ -110,6 +113,27 @@ func (s *Service) plan(ctx context.Context, sc Scope, p *Params, manual bool) ([
 // the stamp they were judged at. A hand pick does so anyway; recheck does
 // it without taking the looser rules of one.
 func (s *Service) planWith(ctx context.Context, sc Scope, p *Params, manual, recheck bool) ([]planned, map[string]int, error) {
+	plans, left, err := s.planLeft(ctx, sc, p, manual, recheck)
+	if err != nil {
+		return nil, nil, err
+	}
+	counts := map[string]int{}
+	for _, l := range left {
+		counts[l.Reason]++
+	}
+	for _, pl := range plans {
+		if !pl.dec.Do {
+			counts[pl.dec.Skip]++
+		}
+	}
+	return plans, counts, nil
+}
+
+// planLeft is planWith with the files left out themselves: the ones the
+// safety rules or a rule that is off kept from Decide (Left), next to the
+// ones Decide judged, whose verdict is in the plan. The counts of planWith
+// are these two lists counted.
+func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, recheck bool) ([]planned, []Left, error) {
 	st, err := Load(ctx, s.DB)
 	if err != nil {
 		return nil, nil, err
@@ -121,28 +145,24 @@ func (s *Service) planWith(ctx context.Context, sc Scope, p *Params, manual, rec
 		return ParamsFor(st, kind)
 	}
 	sc.Manual = manual || recheck
-	cands, skipped, err := s.Checker.Candidates(ctx, sc, paramsOf)
+	cands, left, err := s.Checker.Judged(ctx, sc, paramsOf)
 	if err != nil {
 		return nil, nil, err
 	}
-	counts := map[string]int(skipped)
 	var out []planned
 	for _, c := range cands {
 		params := paramsOf(c.Kind)
 		chosen := manual || p != nil && p.Kind == c.Kind
 		if !chosen && !ruleOn(st, c.Kind) {
-			counts[skipRuleOff]++
+			left = append(left, Left{Candidate: c, Reason: skipRuleOff})
 			continue
 		}
 		// a cached probe may lack the Dolby Vision flag or stream index: the
 		// estimate is approximate, and the worker probes again before it encodes
 		d := Decide(Input{Probe: c.Probe, Path: c.Path, Size: c.Size, CueSplit: c.CueSplit}, params, st.MinSavingPct, manual)
-		if !d.Do {
-			counts[d.Skip]++
-		}
 		out = append(out, planned{Candidate: c, params: params, stamp: Stamp(c.Size, c.MTime, params), dec: d})
 	}
-	return out, counts, nil
+	return out, left, nil
 }
 
 func ruleOn(st Settings, kind string) bool {

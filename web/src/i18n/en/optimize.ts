@@ -122,6 +122,10 @@ export default {
   'optimize.skip.interrupted': 'Interrupted',
   'optimize.skip.verify': 'The result failed the check',
   'optimize.skip.swap': 'Couldn’t swap the file in',
+  'optimize.skip.reverted': 'Original restored',
+  'optimize.skip.ffmpeg': 'The encoder failed',
+  'optimize.skip.probe': 'The file could not be analysed',
+  'optimize.skip.exists': 'The name for the result is taken',
 
   'optimize.error.original_gone': 'The original is already deleted',
   'optimize.error.not_latest': 'The file was compressed again: only the latest compression can be undone',
@@ -157,6 +161,20 @@ export default {
   'optimize.suggest.group.unprobed.hint': 'There is no information about the file yet: it comes with the next library scan',
   'optimize.suggest.group.other': 'Other',
   'optimize.skip.queued': 'Already queued',
+
+  'optimize.queue.title': 'In Queue',
+  'optimize.queue.loadFailed': 'Couldn’t get the compression queue',
+  'optimize.queue.eta': '≈{time} left',
+  'optimize.queue.progress': 'Compression progress: {title}',
+  'optimize.queue.shown': 'Showing {shown} of {total}',
+
+  'optimize.skipped.open': 'Show the files of “{group}”',
+  'optimize.skipped.summary': { one: '{count} file · {size}', other: '{count} files · {size}' },
+  'optimize.skipped.loading': 'Loading the list of files',
+  'optimize.skipped.loadFailed': 'Couldn’t get the list of files',
+  'optimize.skipped.empty': 'No files are left in this group',
+  'optimize.skipped.shown': 'Showing the biggest: {shown} of {total}',
+  'optimize.skipped.tried': 'Tried before: {why}',
 
   'tasks.optimize': 'Library Compression',
 } satisfies EnOf<typeof ru>

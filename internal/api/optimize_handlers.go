@@ -35,6 +35,7 @@ func mountOptimize(r chi.Router, deps Deps) {
 		r.Put("/api/settings/optimize", o.putSettings)
 		r.Post("/api/admin/optimize/estimate", o.estimate)
 		r.Get("/api/admin/optimize/suggestions", o.suggestions)
+		r.Get("/api/admin/optimize/skipped", o.skipped)
 		r.Post("/api/admin/optimize/jobs", o.enqueue)
 		r.Get("/api/admin/optimize/jobs", o.list)
 		r.Post("/api/admin/optimize/jobs/{id}/revert", o.revert)
@@ -222,6 +223,26 @@ func (o *optimizeAPI) suggestions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, sg)
 }
 
+// skipped answers which files the suggestions leave out under the reasons of
+// ?reasons=a,b (the keys of the suggestions' skipped counts; none: all of
+// them), the biggest first, at most ?limit= (up to 500) of them, each with the
+// reason it is counted under. The answer says how many match in all.
+func (o *optimizeAPI) skipped(w http.ResponseWriter, r *http.Request) {
+	var reasons []string
+	for _, c := range strings.Split(r.URL.Query().Get("reasons"), ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			reasons = append(reasons, c)
+		}
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := o.svc.Skipped(r.Context(), reasons, limit)
+	if err != nil {
+		internalErr(w, r, "optimize skipped", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 func (o *optimizeAPI) enqueue(w http.ResponseWriter, r *http.Request) {
 	in, ok := readRequest(w, r)
 	if !ok {
@@ -255,6 +276,25 @@ type optimizeJobView struct {
 	OrigUntil  *time.Time `json:"origUntil"`
 	CanRevert  bool       `json:"canRevert"`
 	Error      string     `json:"error"`
+	StartedAt  *time.Time `json:"startedAt"`
+	// Progress is how far the encode is, in percent, while it runs (else 0);
+	// Eta the seconds it still needs at the pace it kept so far (0: not
+	// known yet).
+	Progress int `json:"progress"`
+	Eta      int `json:"eta"`
+	// File, for a job that is not over, is what its file is and what the job
+	// makes of it, as a suggestion says it.
+	File *optimize.Suggestion `json:"file,omitempty"`
+}
+
+// etaSeconds is how long an encode that is pct percent done since started
+// still needs, at the pace it has kept (a stretch it was held for a viewer
+// counts as slow): 0 until a few percent are done to tell by, and when done.
+func etaSeconds(pct int, started, now time.Time) int {
+	if pct < 2 || pct >= 100 || started.IsZero() || !now.After(started) {
+		return 0
+	}
+	return int(now.Sub(started).Seconds() * float64(100-pct) / float64(pct))
 }
 
 // canRevert: the newest finished job of its file, with the original still
@@ -271,13 +311,17 @@ func canRevert(j optimize.Job, newestDone map[int64]int64) bool {
 	return err == nil
 }
 
+// optimizeActive is the state that asks for the jobs which are not over: the
+// running ones first, then the queued ones in the queue's order.
+const optimizeActive = "active"
+
 var optimizeStates = []string{optimize.StateQueued, optimize.StateRunning, optimize.StateSwapping, optimize.StateDone,
 	optimize.StateFailed, optimize.StateSkipped, optimize.StateReverted, optimize.StateCancelled}
 
 func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state := q.Get("state")
-	if state != "" && !slices.Contains(optimizeStates, state) {
+	if state != "" && state != optimizeActive && !slices.Contains(optimizeStates, state) {
 		writeErr(w, r, http.StatusBadRequest, "Неизвестное состояние задачи")
 		return
 	}
@@ -294,7 +338,13 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	limit, offset := pageParams(r, 100)
-	jobs, err := o.svc.Store.List(r.Context(), state, fileIDs, offset, limit)
+	var jobs []optimize.Job
+	var err error
+	if state == optimizeActive {
+		jobs, err = o.svc.Store.Active(r.Context(), offset, limit)
+	} else {
+		jobs, err = o.svc.Store.List(r.Context(), state, fileIDs, offset, limit)
+	}
 	if err != nil {
 		internalErr(w, r, "optimize jobs", err)
 		return
@@ -313,11 +363,40 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "optimize jobs", err)
 		return
 	}
+	// what the files of the jobs that are not over are: the page shows them as cards
+	var open []optimize.Job
+	for _, j := range jobs {
+		if j.State == optimize.StateQueued || j.State == optimize.StateRunning || j.State == optimize.StateSwapping {
+			open = append(open, j)
+		}
+	}
+	files, err := o.svc.Describe(r.Context(), open)
+	if err != nil {
+		internalErr(w, r, "optimize jobs", err)
+		return
+	}
+	var running int64
+	var pct int
+	if o.svc.Running != nil {
+		running, pct = o.svc.Running()
+	}
+	now := time.Now()
 	out := make([]optimizeJobView, 0, len(jobs))
 	for _, j := range jobs {
-		out = append(out, optimizeJobView{ID: j.ID, FileID: j.FileID, Title: j.Title, Source: j.Source, State: j.State,
+		v := optimizeJobView{ID: j.ID, FileID: j.FileID, Title: j.Title, Source: j.Source, State: j.State,
 			Reason: j.Reason, SizeBefore: j.SizeBefore, SizeAfter: j.SizeAfter, EstAfter: j.EstAfter,
-			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Error: j.Error})
+			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Error: j.Error,
+			StartedAt: j.StartedAt}
+		if sg, ok := files[j.ID]; ok {
+			v.File = &sg
+		}
+		if j.State == optimize.StateRunning && j.ID == running {
+			v.Progress = pct
+			if j.StartedAt != nil {
+				v.Eta = etaSeconds(pct, *j.StartedAt, now)
+			}
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": out, "totals": t})
 }

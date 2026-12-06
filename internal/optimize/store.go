@@ -302,6 +302,17 @@ func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, 
 	return s.query(ctx, where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
 }
 
+// Active returns a page of the jobs that are not over: the ones being
+// encoded or swapped first, then the queued ones in the order the queue
+// takes them (the greater priority first, then the one queued earlier).
+func (s Store) Active(ctx context.Context, offset, limit int) ([]Job, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	return s.query(ctx, `WHERE state IN ('queued', 'running', 'swapping')
+		ORDER BY state='queued', priority DESC, id LIMIT ? OFFSET ?`, limit, max(offset, 0))
+}
+
 // LatestDone returns the newest finished job of the file.
 func (s Store) LatestDone(ctx context.Context, fileID int64) (Job, bool, error) {
 	jobs, err := s.query(ctx, `WHERE file_id=? AND state='done' ORDER BY id DESC LIMIT 1`, fileID)

@@ -134,15 +134,37 @@ func jsonIDs(ids []int64) string {
 	return string(b)
 }
 
+// Left is a file the safety rules leave out of the optimizer's reach, with
+// the first rule that did (the codes of skipReasons, or skipTried). Candidate
+// is what could be read of it: the probe when the database has one, the size
+// when the disk was looked at.
+type Left struct {
+	Candidate
+	Reason string
+}
+
 // Candidates returns the files of the scope the optimizer may take, and
 // counts the ones it must leave alone by reason. p gives the parameters a
 // file of the kind would be encoded with: a file judged and skipped before
 // under the same parameters (its stamp is unchanged) is not offered again.
 func (c Checker) Candidates(ctx context.Context, sc Scope, p func(kind string) Params) ([]Candidate, Skipped, error) {
+	out, left, err := c.Judged(ctx, sc, p)
+	if err != nil {
+		return nil, nil, err
+	}
 	skipped := Skipped{}
+	for _, l := range left {
+		skipped[l.Reason]++
+	}
+	return out, skipped, nil
+}
+
+// Judged is Candidates with the left-out files themselves, not only their
+// counts: what a list of them (and the reason of each) is made of.
+func (c Checker) Judged(ctx context.Context, sc Scope, p func(kind string) Params) ([]Candidate, []Left, error) {
 	where, args := scopeWhere(sc)
 	if where == "" {
-		return nil, skipped, nil
+		return nil, nil, nil
 	}
 	rows, err := c.rows(ctx, where, args...)
 	if err != nil {
@@ -157,6 +179,7 @@ func (c Checker) Candidates(ctx context.Context, sc Scope, p func(kind string) P
 		return nil, nil, err
 	}
 	var out []Candidate
+	var left []Left
 	for _, r := range rows {
 		if ctx.Err() != nil {
 			return nil, nil, ctx.Err()
@@ -166,12 +189,19 @@ func (c Checker) Candidates(ctx context.Context, sc Scope, p func(kind string) P
 			reason = skipTried
 		}
 		if reason != "" {
-			skipped[reason]++
+			// a file the database has an objection to was not looked at on the
+			// disk: its size is what a list of the left-out files is ordered by
+			if cand.Size == 0 {
+				if fi, err := os.Stat(r.path); err == nil && fi.Mode().IsRegular() {
+					cand.Size, cand.MTime = fi.Size(), fi.ModTime()
+				}
+			}
+			left = append(left, Left{Candidate: cand, Reason: reason})
 			continue
 		}
 		out = append(out, cand)
 	}
-	return out, skipped, nil
+	return out, left, nil
 }
 
 // scopeWhere is the condition that picks the scope's files; "" when the

@@ -1189,3 +1189,25 @@ func TestWorkerAudioALACStreamLanguage(t *testing.T) {
 		t.Errorf("skip %q", r)
 	}
 }
+
+// Running says which job is being encoded and how far it is, for the page
+// that shows the queue.
+func TestWorkerRunning(t *testing.T) {
+	w := &Worker{}
+	if id, pct := w.Running(); id != 0 || pct != 0 {
+		t.Errorf("idle: %d %d", id, pct)
+	}
+	w.Progress.SetNow("A film", 42)
+	if id, pct := w.Running(); id != 0 || pct != 0 {
+		t.Errorf("no job is current: %d %d", id, pct)
+	}
+	w.setCurrent(7, func(error) {})
+	if id, pct := w.Running(); id != 7 || pct != 42 {
+		t.Errorf("running: %d %d", id, pct)
+	}
+	w.setCurrent(0, nil)
+	w.Progress.SetNow("", 0)
+	if id, pct := w.Running(); id != 0 || pct != 0 {
+		t.Errorf("over: %d %d", id, pct)
+	}
+}

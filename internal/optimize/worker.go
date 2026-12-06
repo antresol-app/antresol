@@ -173,6 +173,18 @@ func (w *Worker) Abort(jobID int64) {
 	}
 }
 
+// Running says which job is being encoded now and how far it is, in percent
+// of its duration; 0, 0 when none is.
+func (w *Worker) Running() (jobID int64, percent int) {
+	w.mu.Lock()
+	id := w.current
+	w.mu.Unlock()
+	if id == 0 {
+		return 0, 0
+	}
+	return id, w.Progress.Snapshot().NowPercent
+}
+
 func (w *Worker) setCurrent(id int64, abort context.CancelCauseFunc) {
 	w.mu.Lock()
 	defer w.mu.Unlock()

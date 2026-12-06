@@ -124,6 +124,7 @@ func TestOptimizeAdminOnly(t *testing.T) {
 		{"PUT", "/api/settings/optimize", `{}`},
 		{"POST", "/api/admin/optimize/estimate", `{"scope":{"library":true}}`},
 		{"GET", "/api/admin/optimize/suggestions", ""},
+		{"GET", "/api/admin/optimize/skipped?reasons=addon", ""},
 		{"POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`},
 		{"GET", "/api/admin/optimize/jobs", ""},
 		{"POST", "/api/admin/optimize/jobs/1/revert", ""},
@@ -305,6 +306,147 @@ func TestOptimizeSuggestions(t *testing.T) {
 	// the lists are lists, never null
 	if raw := x.call("GET", "/api/admin/optimize/suggestions", "").Body.String(); strings.Contains(raw, ":null") {
 		t.Errorf("null in %s", raw)
+	}
+}
+
+func TestOptimizeSkipped(t *testing.T) {
+	x := newOptimizeEnv(t)
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	ok, _ := x.video("ok.mkv", 4*optGiB)
+	owned, _ := x.video("owned.mkv", 3*optGiB)
+	if _, err := x.db.Exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, owned); err != nil {
+		t.Fatal(err)
+	}
+	linked, p := x.video("linked.mkv", 2*optGiB)
+	if err := os.Link(p, filepath.Join(x.dir, "second-name.mkv")); err != nil {
+		t.Fatal(err)
+	}
+	hevc, _ := x.video("hevc.mkv", optGiB)
+	if _, err := x.db.Exec(`UPDATE files SET probe_json=? WHERE id=?`, `{"DurationMs":600000,"Video":{"Codec":"hevc","Width":1920,"Height":1080},"Audio":[]}`, hevc); err != nil {
+		t.Fatal(err)
+	}
+
+	type skippedList struct {
+		Files []optimize.SkippedFile `json:"files"`
+		Total int                    `json:"total"`
+		Bytes int64                  `json:"bytes"`
+	}
+	sg := optJSON[optimize.Suggestions](t, x.call("GET", "/api/admin/optimize/suggestions", ""), 200)
+	all := optJSON[skippedList](t, x.call("GET", "/api/admin/optimize/skipped", ""), 200)
+	// the same files the counts say, the biggest first, each with the reason it is counted under
+	if all.Total != 3 || len(all.Files) != 3 || all.Bytes != 6*optGiB {
+		t.Fatalf("all %+v", all)
+	}
+	for i, want := range []struct {
+		id     int64
+		reason string
+	}{{owned, "addon"}, {linked, "hardlink"}, {hevc, "conforms"}} {
+		if f := all.Files[i]; f.FileID != want.id || f.Reason != want.reason || f.Size == 0 || f.Codec == "" {
+			t.Errorf("file %d: %+v, want %d under %s", i, f, want.id, want.reason)
+		}
+		if sg.Skipped[want.reason] != 1 {
+			t.Errorf("%s: counted %d", want.reason, sg.Skipped[want.reason])
+		}
+	}
+	for _, f := range all.Files {
+		if f.FileID == ok {
+			t.Errorf("the offered file is listed: %+v", f)
+		}
+	}
+	// a group is its codes
+	held := optJSON[skippedList](t, x.call("GET", "/api/admin/optimize/skipped?reasons=addon,hardlink,held", ""), 200)
+	if held.Total != 2 || len(held.Files) != 2 || held.Files[0].FileID != owned || held.Files[1].FileID != linked {
+		t.Errorf("held %+v", held)
+	}
+	if one := optJSON[skippedList](t, x.call("GET", "/api/admin/optimize/skipped?reasons=conforms&limit=1", ""), 200); one.Total != 1 || len(one.Files) != 1 || one.Files[0].FileID != hevc {
+		t.Errorf("conforms %+v", one)
+	}
+	if cut := optJSON[skippedList](t, x.call("GET", "/api/admin/optimize/skipped?limit=1", ""), 200); cut.Total != 3 || len(cut.Files) != 1 || cut.Files[0].FileID != owned {
+		t.Errorf("limit 1 %+v", cut)
+	}
+	// nothing under a reason: an empty list, never null
+	w := x.call("GET", "/api/admin/optimize/skipped?reasons=dolby_vision", "")
+	if none := optJSON[skippedList](t, w, 200); none.Total != 0 || none.Files == nil || strings.Contains(w.Body.String(), ":null") {
+		t.Errorf("empty: %s", w.Body)
+	}
+}
+
+// The queue as the page shows it: what is not over, the encode first with how
+// far it is, each job with its file told as a suggestion is.
+func TestOptimizeActiveJobsAsCards(t *testing.T) {
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	ids := make([]int64, 4)
+	for i := range ids {
+		ids[i], _ = x.video("m"+itoa(int64(i))+".mkv", optGiB*int64(i+1))
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 4 {
+		t.Fatalf("queued %+v", q)
+	}
+	all, _ := x.svc.Store.InState(ctx, optimize.StateQueued)
+	// job 3 is the one encoded (100 s ago, half way), job 4 is done
+	started := time.Now().Add(-100 * time.Second)
+	run, done := all[2], all[3]
+	run.State, run.StartedAt = optimize.StateRunning, &started
+	done.State = optimize.StateDone
+	for _, j := range []optimize.Job{run, done} {
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.svc.Running = func() (int64, int) { return run.ID, 50 }
+
+	type card struct {
+		optJob
+		SizeBefore int64                `json:"sizeBefore"`
+		Progress   int                  `json:"progress"`
+		Eta        int                  `json:"eta"`
+		File       *optimize.Suggestion `json:"file"`
+	}
+	list := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200)
+	if len(list.Jobs) != 3 || list.Jobs[0].ID != run.ID || list.Jobs[1].ID != all[1].ID || list.Jobs[2].ID != all[0].ID {
+		t.Fatalf("active jobs %+v", list.Jobs)
+	}
+	r := list.Jobs[0]
+	if r.State != "running" || r.Progress != 50 || r.Eta < 95 || r.Eta > 110 {
+		t.Errorf("the encode: state %s progress %d eta %d", r.State, r.Progress, r.Eta)
+	}
+	for _, c := range list.Jobs {
+		if c.File == nil || c.File.FileID != c.FileID || c.File.Codec != "h264" || c.File.Height != 1080 || c.File.Quality != "balanced" || c.File.Size != c.SizeBefore {
+			t.Errorf("job %d is not told as a suggestion: %+v", c.ID, c.File)
+		}
+		if c.ID != run.ID && (c.Progress != 0 || c.Eta != 0) {
+			t.Errorf("a queued job %d has progress %d eta %d", c.ID, c.Progress, c.Eta)
+		}
+	}
+	// the queued ones in the queue's order (the greater saving of a pass first); paged; a job that is over is told no file
+	if page := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=active&limit=1&offset=1", ""), 200); len(page.Jobs) != 1 || page.Jobs[0].ID != all[1].ID {
+		t.Errorf("page %+v", page.Jobs)
+	}
+	if d := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=done", ""), 200); len(d.Jobs) != 1 || d.Jobs[0].File != nil {
+		t.Errorf("done %+v", d.Jobs)
+	}
+	// the progress is the running job's alone: the worker says another one is going
+	x.svc.Running = func() (int64, int) { return 999, 80 }
+	if again := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200); again.Jobs[0].Progress != 0 || again.Jobs[0].Eta != 0 {
+		t.Errorf("progress of another job: %+v", again.Jobs[0])
+	}
+}
+
+func TestEtaSeconds(t *testing.T) {
+	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		pct  int
+		ran  time.Duration
+		want int
+	}{{50, 100 * time.Second, 100}, {25, 60 * time.Second, 180}, {1, time.Minute, 0}, {0, time.Minute, 0}, {100, time.Minute, 0}, {50, 0, 0}} {
+		if got := etaSeconds(c.pct, start, start.Add(c.ran)); got != c.want {
+			t.Errorf("%d%% after %v: %d, want %d", c.pct, c.ran, got, c.want)
+		}
+	}
+	if got := etaSeconds(50, time.Time{}, start); got != 0 {
+		t.Errorf("never started: %d", got)
 	}
 }
 

@@ -328,3 +328,39 @@ func TestStampChangesWithParams(t *testing.T) {
 		t.Errorf("format: %s", base)
 	}
 }
+
+// Active is what is not over: the running first, the queued in the queue's
+// order, paged.
+func TestActive(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	var files []int64
+	for i := 0; i < 5; i++ {
+		files = append(files, addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"))
+		j := job(files[i], "pass")
+		if i == 3 {
+			j.Priority = 9 // before the others of the queue
+		}
+		s.Enqueue(ctx, []Job{j})
+	}
+	for id, state := range map[int64]string{1: "running", 2: "done", 5: "swapping"} {
+		j, _ := s.Get(ctx, id)
+		j.State = state
+		s.Set(ctx, j)
+	}
+	got, err := s.Active(ctx, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, j := range got {
+		ids = append(ids, j.ID)
+	}
+	// 1 runs, 5 swaps; 4 (priority 9) goes before 3 of the queued; 2 is done
+	if want := []int64{1, 5, 4, 3}; !slices.Equal(ids, want) {
+		t.Errorf("active %v, want %v", ids, want)
+	}
+	if page, _ := s.Active(ctx, 1, 2); len(page) != 2 || page[0].ID != 5 || page[1].ID != 4 {
+		t.Errorf("a page: %+v", page)
+	}
+}
