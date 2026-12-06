@@ -76,7 +76,7 @@ func (h *Hooks) FamilyRecentCards(ctx context.Context, who addonkit.User, req ad
 				return
 			}
 			for _, c := range ans.Cards {
-				if slices.Contains(req.UIDs, c.UID) {
+				if c.UID != "" && slices.Contains(req.UIDs, c.UID) {
 					out = append(out, FamilyCard{AddonID: id, Card: c})
 				}
 			}

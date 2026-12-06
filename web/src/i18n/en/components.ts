@@ -325,6 +325,7 @@ export default {
   'comp.family.readAt': 'Read from {n}%',
   'comp.family.readVolume': 'Read {volume}',
   'comp.family.jumpAria': '{action} — from {name}’s place',
+  'comp.family.stoppedAt': '{name}: {time} — continue from here',
   'comp.family.note': 'Pick up where they are — the progress is saved to your profile.',
   'comp.family.tileAria': ', family here: {names}',
   'comp.family.markAria': 'Go to {name}’s place — {place}',

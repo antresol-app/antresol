@@ -57,6 +57,9 @@ type FamilyMember struct {
 	Next       bool    `json:"next,omitempty"`
 	Done       int     `json:"done,omitempty"`
 	Total      int     `json:"total,omitempty"`
+	// AddonID: the place of a title outside the library is the addon's (the
+	// title page's family.of); ItemID is 0 there.
+	AddonID string `json:"addonId,omitempty"`
 }
 
 // familyKinds are the kinds with a family view (everything with progress
@@ -90,6 +93,55 @@ func (h *lib) family(ctx context.Context, u auth.User) ([]auth.User, error) {
 		}
 	}
 	return out, nil
+}
+
+// onlineFamily is the profiles whose own records in an addon u may see
+// (family.of, family.recent): u's family view (family; for a Family profile
+// its members), without u itself, a profile that hides its progress, a kid
+// (online is closed to kids), a managed account (its history is never read),
+// a service profile and one without a uid. The caller names only these
+// profiles to an addon: what the addon sends for any other is dropped.
+func (h *lib) onlineFamily(ctx context.Context, u auth.User) ([]auth.User, error) {
+	if u.IsKid || h.Users == nil {
+		return nil, nil
+	}
+	var from []auth.User
+	if u.IsFamily {
+		ids, err := h.Users.FamilyMembers(ctx, u.ID)
+		if err != nil || len(ids) == 0 {
+			return nil, err
+		}
+		all, err := h.Users.ListAll(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range all {
+			if containsID(ids, o.ID) {
+				from = append(from, o)
+			}
+		}
+	} else {
+		var err error
+		if from, err = h.family(ctx, u); err != nil {
+			return nil, err
+		}
+	}
+	var out []auth.User
+	for _, o := range from {
+		if o.ID == u.ID || o.HideProgress || o.IsKid || o.OwnerID != 0 || o.Service || o.UID == "" {
+			continue
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
+func uidsOf(us []auth.User) []string {
+	out := make([]string, 0, len(us))
+	for _, u := range us {
+		out = append(out, u.UID)
+	}
+	return out
 }
 
 func userIDs(us []auth.User) []int64 {
@@ -376,9 +428,10 @@ const familyShelfDays = 30
 // familyShelf is «Семья смотрит»: movies and series other profiles are in
 // the middle of (newest first, one card per title), that u may see and is
 // not already watching (skip: the titles of u's «Продолжить»). The card's
-// progress and subtitle are the newest viewer's: «Мама · С2 Э5».
-func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, skip map[int64]bool) ([]Card, error) {
-	out := []Card{}
+// progress and subtitle are the newest viewer's: «Мама · С2 Э5». Each card
+// comes with when it was last watched.
+func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, skip map[int64]bool) ([]datedCard, error) {
+	out := []datedCard{}
 	fam, err := h.family(ctx, u)
 	if err != nil || len(fam) == 0 {
 		return out, err
@@ -411,6 +464,7 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 	ctx = h.withItems(ctx, auth.HistoryID(ctx), ids)
 	type title struct {
 		card  Card
+		at    time.Time
 		names []string
 	}
 	var titles []*title
@@ -450,7 +504,7 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 				code = i18n.T(ctx, "С%d Э%d", ep.SeasonNo, ep.EpisodeNo)
 			}
 		}
-		t := &title{card: c, names: []string{name}}
+		t := &title{card: c, at: e.UpdatedAt, names: []string{name}}
 		t.card.Subtitle = code
 		byTop[top] = t
 		titles = append(titles, t)
@@ -461,7 +515,7 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 			who += " · " + t.card.Subtitle
 		}
 		t.card.Subtitle = who
-		out = append(out, t.card)
+		out = append(out, datedCard{t.at, t.card})
 	}
 	return out, nil
 }
@@ -542,4 +596,80 @@ func containsStr(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// mergeFamilyContinue is the online part of a Family profile's «Продолжить»:
+// the Family's own cards (home.continue) and its members' (family.recent,
+// each with its viewer). One card a title (its key), the newest; a tie
+// keeps the Family's own. fam is newest first.
+func mergeFamilyContinue(own []datedCard, fam []familyCard) []datedCard {
+	type pick struct {
+		d  datedCard
+		by *auth.User // nil: the Family's own
+	}
+	var order []string // the titles, as met
+	best := map[string]pick{}
+	take := func(d datedCard, by *auth.User) {
+		k := d.card.Key
+		if cur, ok := best[k]; !ok {
+			order = append(order, k)
+		} else if !d.at.After(cur.d.at) {
+			return
+		}
+		best[k] = pick{d, by}
+	}
+	for _, d := range own {
+		take(d, nil)
+	}
+	for i := range fam {
+		take(fam[i].datedCard, &fam[i].by)
+	}
+	out := make([]datedCard, 0, len(order))
+	for _, k := range order {
+		p := best[k]
+		if p.by != nil {
+			// a member's place: where in the title they are, not the Family's
+			p.d.card.Viewer = &cardViewer{UserID: p.by.ID, Name: p.by.Name, Avatar: p.by.Avatar, Photo: p.by.Photo,
+				PositionMs: int64(p.d.card.ResumeSec * 1000)}
+		}
+		out = append(out, p.d)
+	}
+	return out
+}
+
+// familyOnlineShelf is the online part of «Семья смотрит»: one card a title
+// (the newest), «Мама, Папа · С2 Э5», leaving out what skip has (the keys
+// of the viewer's own «Продолжить»). fam is newest first.
+func familyOnlineShelf(fam []familyCard, skip map[string]bool) []datedCard {
+	type title struct {
+		d     datedCard
+		names []string
+	}
+	var titles []*title
+	byKey := map[string]*title{}
+	for _, f := range fam {
+		k := f.card.Key
+		if skip[k] {
+			continue
+		}
+		if t := byKey[k]; t != nil {
+			if !containsStr(t.names, f.by.Name) {
+				t.names = append(t.names, f.by.Name)
+			}
+			continue
+		}
+		t := &title{d: f.datedCard, names: []string{f.by.Name}}
+		byKey[k] = t
+		titles = append(titles, t)
+	}
+	out := make([]datedCard, 0, len(titles))
+	for _, t := range titles {
+		who := strings.Join(t.names, ", ")
+		if t.d.card.Subtitle != "" {
+			who += " · " + t.d.card.Subtitle
+		}
+		t.d.card.Subtitle = who
+		out = append(out, t.d)
+	}
+	return out
 }

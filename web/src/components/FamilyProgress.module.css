@@ -224,3 +224,24 @@
 .tileFaces .face {
   box-shadow: 0 0 0 2px var(--scrim-art-strong);
 }
+
+/* a title outside the library: a line a profile that can be continued from */
+.titleFamily {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: 520px;
+  margin-top: var(--s-4);
+}
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  max-width: 100%;
+}
+.titleFamily .note {
+  margin: 0;
+  color: var(--destructive);
+}

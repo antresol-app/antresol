@@ -313,6 +313,12 @@ export const getFamily = (id: number, signal?: AbortSignal) =>
   request<{ members?: FamilyMember[] }>('GET', `/api/items/${id}/family`, undefined, signal).then((r) => r?.members ?? [])
 /** «Продолжить с места …»: another profile's position in an item becomes this profile's own (theirs is never written). */
 export const adoptProgress = (itemId: number, userId: number) => request<unknown>('POST', `/api/progress/${itemId}/adopt`, { userId })
+/** «Семья» of a TMDB title outside the library: where the other profiles stopped in an addon's copy (itemId 0, `addonId`); none for a kid. */
+export const getTitleFamily = (kind: string, tmdbId: number, signal?: AbortSignal) =>
+  request<{ members?: FamilyMember[] }>('GET', `/api/title/${encodeURIComponent(kind)}/${tmdbId}/family`, undefined, signal).then((r) => r?.members ?? [])
+/** «Продолжить отсюда»: the place of a profile in the addon's title becomes this profile's own (theirs is never written); 204. */
+export const adoptTitle = (kind: string, tmdbId: number, userId: number, addonId: string) =>
+  request<void>('POST', `/api/title/${encodeURIComponent(kind)}/${tmdbId}/adopt`, { userId, addonId })
 /** The profile's place in an item, with the Family it comes from and its own mark there (ItemProgress). */
 export const getProgress = (itemId: number, signal?: AbortSignal) => request<ItemProgress>('GET', `/api/progress/${itemId}`, undefined, signal)
 /** «Вернуться к своей отметке»: what a Family wrote over the member's own place in the item (a series: in the whole series) goes back to it; 404: no mark. */

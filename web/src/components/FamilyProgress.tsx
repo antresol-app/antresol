@@ -7,7 +7,8 @@
 // theirs. Nothing is shown when nobody else has progress (or for a kid:
 // the server lists nobody).
 import { useEffect, useId, useRef, useState } from 'react'
-import { adoptProgress, getFamily } from '../api/client'
+import { useNavigate } from 'react-router'
+import { adoptProgress, adoptTitle, errorText, getFamily, getTitleFamily } from '../api/client'
 import type { BookChapter, FamilyMember } from '../api/types'
 import { chapterIndexAt } from '../player/audio/audiobook'
 import { clock, humanMinutes } from '../player/timeline'
@@ -290,5 +291,81 @@ export function TileFaces({ members, className }: { members: FamilyMember[]; cla
         <Avatar key={m.userId} name={m.name} avatar={m.avatar} photo={m.photo} size={20} className={styles.face} />
       ))}
     </span>
+  )
+}
+
+/** The kinds of a title outside the library. */
+export type TitleKind = 'movie' | 'series'
+
+/** The other profiles' places in a TMDB title outside the library, in the addons' copies (none while loading, on an error or when `enabled` is false). */
+export function useTitleFamily(kind: TitleKind, tmdbId: number, enabled = true): FamilyMember[] {
+  const [members, setMembers] = useState<FamilyMember[]>([])
+  useEffect(() => {
+    setMembers([])
+    if (!enabled || !(tmdbId > 0)) return
+    const ac = new AbortController()
+    getTitleFamily(kind, tmdbId, ac.signal)
+      .then((m) => !ac.signal.aborted && setMembers(Array.isArray(m) ? m : []))
+      .catch(() => {}) // the page works without it
+    return () => ac.abort()
+  }, [kind, tmdbId, enabled])
+  return members
+}
+
+/** Whether there is a place of m to continue from: started, not finished, not just the next episode, and an addon that has it. */
+export const continuableHere = (m: FamilyMember) => !m.finished && !m.next && m.positionMs > 0 && Boolean(m.addonId)
+
+/** Where m stopped: «0:43», a series': «С1 Э2 · 0:43». */
+export function stoppedPlace(kind: TitleKind, m: FamilyMember): string {
+  const at = clock(m.positionMs / 1000)
+  return kind === 'series' ? `${code(m)} · ${at}` : at
+}
+
+/** The addon's page that plays a title from m's place. */
+export const titlePlayPath = (kind: TitleKind, tmdbId: number, m: FamilyMember) =>
+  `/addons/${encodeURIComponent(m.addonId ?? '')}/play/${kind}/${tmdbId}?s=${m.season ?? 0}&e=${m.episode ?? 0}&t=${Math.floor(m.positionMs / 1000)}`
+
+/**
+ * «Семья» on the page of a title outside the library: a quiet line for each
+ * profile that stopped there, «Daria: 0:43 — продолжить отсюда». Pressing it
+ * has the server copy their place into this profile's own history (the
+ * addon does; theirs is never written), then opens the addon's player there.
+ * Nothing is shown when nobody can be continued from.
+ */
+export function TitleFamily({ kind, tmdbId, members }: { kind: TitleKind; tmdbId: number; members: FamilyMember[] }) {
+  const t = useT()
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState<number | null>(null)
+  const [error, setError] = useState('')
+  const rows = members.filter(continuableHere)
+  if (rows.length === 0) return null
+
+  const jump = (m: FamilyMember) => {
+    setBusy(m.userId)
+    setError('')
+    adoptTitle(kind, tmdbId, m.userId, m.addonId!)
+      .then(() => navigate(titlePlayPath(kind, tmdbId, m)))
+      .catch((e: unknown) => {
+        setError(errorText(e, t('comp.action.failed')))
+        setBusy(null)
+      })
+  }
+
+  return (
+    <section className={styles.titleFamily} aria-label={t('comp.family.title')}>
+      {rows.map((m) => (
+        <div key={m.userId} className={styles.titleRow}>
+          <RingAvatar m={{ ...m, ring: ringOf(m) }} size={28} />
+          <Button size="small" variant="secondary" icon="play" loading={busy === m.userId} disabled={busy !== null && busy !== m.userId} onClick={() => jump(m)}>
+            {t('comp.family.stoppedAt', { name: m.name, time: stoppedPlace(kind, m) })}
+          </Button>
+        </div>
+      ))}
+      {error && (
+        <p className={styles.note} role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }

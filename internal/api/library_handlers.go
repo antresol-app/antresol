@@ -198,6 +198,9 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 	// the addons' «Продолжить» (?addons=1) under its own 500 ms while the
 	// core's shelves are read
 	fromAddons := h.addonContinueAsync(r, u)
+	// the members' online places (family.recent) for a Family's «Продолжить»
+	// and the web's «Семья смотрит», under their own 500 ms too
+	fromFamily := h.familyRecentAsync(r, u)
 	// ?scope=mine: the hero and the «recently added» shelves keep the
 	// profile's own titles; «Продолжить», «Хочу посмотреть» and the
 	// played/reading shelves are the profile's already
@@ -281,11 +284,19 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 			dated = append(dated, datedCard{e.UpdatedAt, c})
 		}
 	}
-	dated = append(dated, <-fromAddons...)
+	own, online := <-fromAddons, <-fromFamily
+	if u.IsFamily {
+		own = mergeFamilyContinue(own, online) // the Family's cards and its members', one a title
+	}
+	dated = append(dated, own...)
 	sort.SliceStable(dated, func(i, j int) bool { return dated[i].at.After(dated[j].at) })
 	cont := []Card{}
+	shown := map[string]bool{} // the online titles of «Продолжить» («Семья смотрит» leaves them out)
 	for _, d := range dated[:min(len(dated), shelfSize)] {
 		cont = append(cont, d.card)
+		if d.card.Key != "" {
+			shown[d.card.Key] = true
+		}
 	}
 	watch, err := h.watchlistCards(ctx, r, isVideoKind)
 	if err != nil {
@@ -319,7 +330,13 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 			internalErr(w, r, "home family", err)
 			return
 		}
-		shelves = append(shelves, shelf{"family", i18n.T(ctx, "Семья смотрит"), fam})
+		fam = append(fam, familyOnlineShelf(online, shown)...)
+		sort.SliceStable(fam, func(i, j int) bool { return fam[i].at.After(fam[j].at) })
+		cards := []Card{}
+		for _, d := range fam[:min(len(fam), shelfSize)] {
+			cards = append(cards, d.card)
+		}
+		shelves = append(shelves, shelf{"family", i18n.T(ctx, "Семья смотрит"), cards})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"hero": hero,

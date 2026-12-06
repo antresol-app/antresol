@@ -21,7 +21,7 @@ import { fromTitle } from './titleDetail'
 import { TitleActionRow, useTitleWays } from './TitleActionRow'
 import { EpisodeList, episodesCount } from '../components/EpisodeList'
 import { EpisodeGuide } from '../components/episodes/EpisodeGuide'
-import { FamilyProgress, useFamily, type FamilyKind } from '../components/FamilyProgress'
+import { FamilyProgress, TitleFamily, useFamily, useTitleFamily, type FamilyKind, type TitleKind } from '../components/FamilyProgress'
 import { Icon } from '../components/Icon'
 import { useTrimmedLogo } from '../components/useTrimmedImage'
 import { durationSec, humanMinutes, isMultiPart, languageName, playbackParts } from '../player/timeline'
@@ -255,6 +255,9 @@ export function ItemDetail() {
   const ratings = useRatings(item && (item.kind === 'movie' || item.kind === 'series') ? item.imdbId : undefined)
   // «Семья»: where the other profiles are (the server lists nobody for a kid)
   const family = useFamily(item && VIDEO_KINDS.has(item.kind) ? item.id : 0, !isTitle && !user?.isKid)
+  // the same for a title outside the library: where they stopped in an addon's copy of it
+  const titleKind: TitleKind | undefined = tmdbKind === 'movie' || tmdbKind === 'series' ? tmdbKind : undefined
+  const titleFamily = useTitleFamily(titleKind ?? 'movie', tmdbId, isTitle && titleKind !== undefined && !user?.isKid)
   // «Коллекция» and «Похожие»: library movies and series, after the page
   const related = useRelated(item?.id ?? 0, !isTitle && (item?.kind === 'movie' || item?.kind === 'series'), item)
 
@@ -425,6 +428,7 @@ export function ItemDetail() {
           {isTitle ? (
             <>
               <TitleActionRow item={it} tmdbId={tmdbId} kidRequest={title?.kidRequest} guide={guide} />
+              {titleKind && <TitleFamily kind={titleKind} tmdbId={tmdbId} members={titleFamily} />}
               <ItemPanels item={it} title={title} />
             </>
           ) : (

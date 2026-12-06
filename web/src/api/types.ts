@@ -1865,6 +1865,8 @@ export interface FamilyMember {
   next?: boolean
   done?: number
   total?: number
+  /** A title outside the library (itemId 0): the addon that has the place. */
+  addonId?: string
 }
 
 /**

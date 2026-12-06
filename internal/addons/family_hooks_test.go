@@ -126,6 +126,11 @@ func TestFamilyRecentKeepsOnlyAskedProfiles(t *testing.T) {
 		t.Fatalf("an admins-only addon was asked for the Family: %+v", cs)
 	}
 
+	// a card of no profile is dropped even when the list names "" by mistake
+	if got := h.FamilyRecent(context.Background(), who, addonkit.FamilyRecentRequest{UIDs: []string{"", "a", "b"}}); len(got) != 2 {
+		t.Fatalf("an empty uid let a card through: %+v", got)
+	}
+
 	before := len(calls(t, tg, "alpha"))
 	if got := h.FamilyRecent(context.Background(), who, addonkit.FamilyRecentRequest{}); len(got) != 0 {
 		t.Fatalf("no profiles: %+v", got)

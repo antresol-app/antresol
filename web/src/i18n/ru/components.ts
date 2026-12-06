@@ -325,6 +325,7 @@ export default {
   'comp.family.readAt': 'Читать с {n} %',
   'comp.family.readVolume': 'Читать: {volume}',
   'comp.family.jumpAria': '{action} — с места профиля «{name}»',
+  'comp.family.stoppedAt': '{name}: {time} — продолжить отсюда',
   'comp.family.note': 'Продолжите с чужого места — прогресс сохранится в вашем профиле.',
   'comp.family.tileAria': ', здесь семья: {names}',
   'comp.family.markAria': 'Перейти на место профиля «{name}» — {place}',

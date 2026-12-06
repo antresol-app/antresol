@@ -1755,9 +1755,9 @@ itself: no outside call fits in the deadline.
 
 | Hook | Body → answer | When |
 | --- | --- | --- |
-| `family.of` | `FamilyOfRequest` → `FamilyOfAnswer` | a title page of the addon's title (outside the library) shows where the Family's members stopped |
-| `family.recent` | `FamilyRecentRequest` → `{"cards": [ContinueCard]}` | the Family's «Продолжить» (`GET /api/home?addons=1`) is drawn |
-| `family.adopt` | `FamilyAdoptRequest` → 204 | a profile takes a place over: «Продолжить отсюда» of a member's place, or a TV accepts «Продолжить на TV» (`POST /api/sendto/{id}/accept`) |
+| `family.of` | `FamilyOfRequest` → `FamilyOfAnswer` | the page of a title outside the library is opened (`GET /api/title/{kind}/{tmdbId}/family`), and a profile takes a place over (see `family.adopt`) |
+| `family.recent` | `FamilyRecentRequest` → `{"cards": [ContinueCard]}` | the Family profile's «Продолжить» and the web's «Семья смотрит» are drawn (`GET /api/home?addons=1`, the latter with `family=1`) |
+| `family.adopt` | `FamilyAdoptRequest` → 204 | a profile takes a place over: «Продолжить отсюда» of another profile's place (`POST /api/title/{kind}/{tmdbId}/adopt`), or a TV accepts «Продолжить на TV» (`POST /api/sendto/{id}/accept`) |
 
 The household has one shared profile, the **Family** (a profile the admin
 makes, with the members the admin names). It watches under its own uid and
@@ -1766,10 +1766,17 @@ library these hooks carry that; for the library the server does it itself.
 
 What the Family may read is the **server's** rule, not the addon's:
 
-- The server names the profiles. `uids` holds only members that do not hide
-  their progress («Скрывать мой прогресс от семьи»); a profile that does is
-  never named, and a place or card the addon sends for a profile that was not
-  named is dropped. With nobody to name, the addon is not called.
+- The server names the profiles. `uids` holds the profiles the viewer's
+  family view shows (for the Family profile: its members) that do not hide
+  their progress («Скрывать мой прогресс от семьи»), without the viewer, kids,
+  managed accounts and service profiles; a profile that is left out is never
+  named, and a place or card the addon sends for a profile that was not named
+  is dropped. A kid is shown nobody's. With nobody to name, the addon is not
+  called.
+- The server asks only the addons that declare the hook, are on and running
+  and that the viewer gets (see [Who gets an addon](#who-gets-an-addon)); the
+  title is checked against the viewer's `maxRating` first (a title over it is
+  not named: 404).
 - An addon reads, for the Family, **only the records the profiles made
   themselves**, from its own history: never one that the Family's watching
   carried in (the analogue of the server's `via_family` rows). Otherwise the
@@ -1785,8 +1792,13 @@ What the Family may read is the **server's** rule, not the addon's:
 #### `family.of`
 
 `FamilyOfRequest` `{"kind", "tmdbId", "uids"}` → `FamilyOfAnswer`
-`{"places": [FamilyPlace]}`. Called on that one addon, for no profile (no
-`X-Antresol-User` header), under **3 s**.
+`{"places": [FamilyPlace]}`. Called, for no profile (no `X-Antresol-User`
+header), under **3 s**, on every addon that declares it and that the viewer
+gets, in parallel, when the page of a title outside the library asks
+`GET /api/title/{kind}/{tmdbId}/family`, and on the one addon the profile
+takes a place over from (`POST /api/title/{kind}/{tmdbId}/adopt`, with the one
+profile it takes the place from in `uids`). A title that is in the library is
+not asked (the library has its own family view).
 
 ```json
 {"places": [{"uid": "…", "season": 1, "episode": 2, "positionMs": 43000,
@@ -1818,9 +1830,14 @@ viewer, the Family.
   unfinished titles the profiles watched at or after it. Answer from what the
   addon keeps itself: no outside call fits in the deadline.
 - The cards are `home.continue`'s, with the same rules (the server applies the
-  rating itself, namespaces the key, keeps only an image-cache poster and an
-  app `href`), and each has **`uid`**: the profile it is for. A card whose
-  `uid` is not one of `uids` is dropped.
+  viewer's rating limit itself, namespaces the key, keeps only an image-cache
+  poster and an app `href`; of one addon it looks at the 40 newest), and each
+  has **`uid`**: the profile it is for. A card whose `uid` is empty or not one
+  of `uids` is dropped.
+- `since` is 30 days back. For the Family profile the cards go into its
+  «Продолжить», each carrying the member it is for (`viewer`); for any other
+  adult into the web's «Семья смотрит». One card a title (its key), the
+  newest; what is in the viewer's own «Продолжить» is not repeated.
 
 #### `family.adopt`
 
@@ -1845,9 +1862,14 @@ had watched it itself. Called on that one addon, under **3 s**; a
 - `positionSec` is then the position, `ref` the `play.ref` the sender's
   `x/app/run` gave: the addon takes the source, voice and quality from it.
   No other form of `ref` is sent.
+- `POST /api/title/{kind}/{tmdbId}/adopt` is the first body: the server asks
+  `family.of` for that one profile first, and adopts only a place the profile
+  can continue from (started, not finished, not just the next episode); the
+  `season` and `episode` are the place's.
 - The server checks first that the profile may play it: never a kid's
-  profile, an addon the profile has access to, and the title within the
-  profile's `maxRating` (TMDB's rating).
+  profile, an addon the profile has access to (one that declares both
+  `family.adopt` and `family.of`, for a member's place), and the title within
+  the profile's `maxRating` (TMDB's rating).
 
 ### «ТВ»: titles outside the library: `channels.*`
 
@@ -2711,7 +2733,7 @@ contract yourself; it adds nothing the contract does not say.
   `FindAlbumByMBID`, `FindBook`, `HaveEpisodes`, `EpisodeItems`, `SeriesFolder`,
   `SeriesAudio`, `AlbumDir`, `AlbumTracks`, `FilesUnder`, `FileByPath`,
   `FileByID`, `FilePaths`, `SearchTitles`, `RefFiles`, `TracksOfRef`,
-  `Users`, `Watched`, `Progress`, `SaveProgress`, `Studios`, `Import`,
+  `Users`, `Watched`, `Progress`, `SaveProgress`, `FamilyWriteTargets`, `Studios`, `Import`,
   `BindRef`, `UnbindRef`, `BindRefs`, `ClaimOwner`, `CacheImage`,
   `PutHolds`, `Holds`, `RegisterInput`, `DropInput`, `Notify`, `ApproveRequests`,
   `EnsureTitle`, `TitleByTMDB`, `TitleByID`, `KickTitle`, `TitleEpisodes`,
