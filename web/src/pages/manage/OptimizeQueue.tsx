@@ -3,8 +3,11 @@
 // the sizes). The one being encoded has its progress bar, the percent and
 // what is left, as the server's worker reports them; «Отменить» drops a
 // queued job or stops the running one. Read again while the page is open
-// (the queue moves), as the history is. Nothing queued: nothing shown.
-import { useCallback, useState } from 'react'
+// (the queue moves), as the history is: a job that leaves it on its own
+// (finished, failed) tells the page, whose counts of what is «Уже в очереди»
+// change with it. A job cancelled shows «Отменяется…» until it is gone.
+// Nothing queued: nothing shown.
+import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
 import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs } from '../../api/optimize'
 import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
@@ -41,6 +44,12 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   const [error, setError] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(0)
+  // the jobs a cancel was sent for, until the queue no longer lists them (a running encode takes a moment to stop)
+  const [cancelled, setCancelled] = useState<Set<number>>(new Set())
+  // the jobs of the last answer: one that is missing from the next left the queue
+  const seen = useRef<Set<number> | null>(null)
+  const changed = useRef(onChanged)
+  changed.current = onChanged
 
   const load = useCallback(
     (signal?: AbortSignal) =>
@@ -48,6 +57,10 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
         (d) => {
           setData(d)
           setError('')
+          const ids = new Set(d.jobs.map((j) => j.id))
+          if (seen.current && [...seen.current].some((id) => !ids.has(id))) changed.current?.()
+          seen.current = ids
+          setCancelled((c) => (c.size === 0 ? c : new Set([...c].filter((id) => ids.has(id)))))
         },
         (e: unknown) => !signal?.aborted && setError(errorText(e, t('optimize.queue.loadFailed'))),
       ),
@@ -60,8 +73,8 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
     setProblem('')
     try {
       await cancelOptimizeJob(j.id)
+      setCancelled((c) => new Set(c).add(j.id))
       await load()
-      onChanged?.()
     } catch (e) {
       setProblem(actionError(e, t))
       // the job moved on (a 409): show it as it is now
@@ -71,9 +84,11 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
     }
   }
 
-  const jobs = data?.jobs ?? []
+  // a queued job that was cancelled is gone as far as the page is concerned, whatever an answer still in flight says
+  const jobs = (data?.jobs ?? []).filter((j) => !(j.state === 'queued' && cancelled.has(j.id)))
+  const dropped = (data?.jobs.length ?? 0) - jobs.length
   // the running ones are not in the queue's count
-  const total = (data?.totals.queued ?? 0) + jobs.filter((j) => j.state !== 'queued').length
+  const total = Math.max((data?.totals.queued ?? 0) - dropped, 0) + jobs.filter((j) => j.state !== 'queued').length
   return (
     <>
       {(error || problem) && (
@@ -86,8 +101,9 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
           {jobs.map((j) => {
             const f = j.file
             const label = f ? fileTitle(f) : j.title
+            const stopping = cancelled.has(j.id)
             return (
-              <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={jobStatus(j, t) || undefined}>
+              <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={(stopping ? t('optimize.queue.cancelling') : jobStatus(j, t)) || undefined}>
                 <div className={styles.nums}>
                   <span className={styles.after}>{t('optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(j.estAfter) })}</span>
                   {j.sizeBefore > 0 && j.estAfter > 0 && (
@@ -96,7 +112,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
                   {j.state === 'running' && <ProgressBar value={j.progress / 100} label={t('optimize.queue.progress', { title: label })} className={styles.jobProgress} />}
                 </div>
                 {(j.state === 'queued' || j.state === 'running') && (
-                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void cancel(j)}>
+                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => void cancel(j)}>
                     {t('optimize.history.cancel')}
                   </Button>
                 )}

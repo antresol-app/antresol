@@ -231,6 +231,37 @@ describe('«Предложения для сжатия»', () => {
       expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(1)
     })
 
+    it('a running job that is cancelled says «Отменяется…» until it leaves the queue, and cannot be cancelled twice', async () => {
+      let stopped = false
+      const calls = mount(
+        two,
+        undefined,
+        () => ({ jobs: stopped ? [] : [running()], totals: noQueue.totals }),
+        () => new Response(null, { status: 204 }),
+      )
+      await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/11/cancel')).toBe(true))
+      // the worker has not stopped yet: the card is still there, as a job being cancelled
+      const card = (await screen.findByText(/Лес · .*Дождь/, { selector: '[class*=label]' })).closest('li') as HTMLElement
+      await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Отменяется…'))
+      expect(within(card).getByRole('button', { name: 'Отменить' })).toBeDisabled()
+      // gone from the queue: gone from the page
+      stopped = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.queryByRole('heading', { name: 'В очереди' })).toBeNull())
+    })
+
+    it('a job that leaves the queue on its own reads the suggestions again', async () => {
+      let over = false
+      const calls = mount(two, undefined, () => ({ jobs: over ? [running()] : [running(), waiting()], totals }))
+      await screen.findByText('Брат', { selector: '[class*=label]' })
+      const before = calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length
+      over = true // the worker finished it
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.queryByText('Брат', { selector: '[class*=label]' })).toBeNull())
+      await waitFor(() => expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(before))
+    })
+
     it('says a refusal in words, and shows no section when nothing is queued', async () => {
       mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals }), () => json({ error: 'not_cancellable' }, 409))
       await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
@@ -332,10 +363,12 @@ describe('«Предложения для сжатия»', () => {
       await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
       const sheet = await screen.findByRole('dialog', { name: 'Уже экономные' })
       expect(await within(sheet).findByText('Файл 1')).toBeInTheDocument()
-      expect(within(sheet).getByText('Показаны самые крупные: 130 из 700')).toBeInTheDocument()
+      // the footer counts the rows on the screen, not the ones the server sent
+      expect(within(sheet).getByText('Показаны самые крупные: 100 из 700')).toBeInTheDocument()
       expect(within(sheet).queryByText('Файл 101')).toBeNull()
       await userEvent.click(within(sheet).getByRole('button', { name: 'Показать ещё' }))
       expect(within(sheet).getByText('Файл 130')).toBeInTheDocument()
+      expect(within(sheet).getByText('Показаны самые крупные: 130 из 700')).toBeInTheDocument()
       await userEvent.click(within(sheet).getByRole('button', { name: /Закрыть/ }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     })

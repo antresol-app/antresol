@@ -147,6 +147,18 @@ describe('«Сжатие медиатеки»: settings', () => {
       expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(2)
     })
 
+    it('keeps a window that has no day yet on the screen through another change', async () => {
+      const calls = mount({ ...defaults(), when: { mode: 'windows', windows: [{ days: [1], from: '01:00', to: '05:00' }] } })
+      await userEvent.click(await screen.findByRole('button', { name: 'Добавить окно' }))
+      expect(await screen.findByText('Выберите дни: без них окно не сохранится.')).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('switch', { name: 'Сжимать медиатеку автоматически' }))
+      await waitFor(() => expect(puts(calls).at(-1)).toMatchObject({ autoLibrary: true }))
+      // what is saved has the one window; the one being made is still being made
+      expect(puts(calls).at(-1)!.when.windows).toHaveLength(1)
+      expect(screen.getAllByRole('group', { name: /^Окно/ })).toHaveLength(2)
+      expect(screen.getByText('Выберите дни: без них окно не сохранится.')).toBeInTheDocument()
+    })
+
     it('shows the hours that are saved', async () => {
       const win = { days: [6, 0], from: '23:00', to: '06:00' }
       mount({ ...defaults(), autoLibrary: true, auto: true, when: { mode: 'windows', windows: [win] } })

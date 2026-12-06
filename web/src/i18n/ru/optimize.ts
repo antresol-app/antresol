@@ -179,9 +179,9 @@ export default {
   'optimize.queue.loadFailed': 'Не удалось получить очередь сжатия',
   'optimize.queue.eta': 'осталось ≈{time}',
   'optimize.queue.progress': 'Ход сжатия: {title}',
+  'optimize.queue.cancelling': 'Отменяется…',
   'optimize.queue.shown': 'Показано {shown} из {total}',
 
-  'optimize.skipped.open': 'Показать файлы группы «{group}»',
   'optimize.skipped.summary': { one: '{count} файл · {size}', few: '{count} файла · {size}', many: '{count} файлов · {size}' },
   'optimize.skipped.loading': 'Загружаем список файлов',
   'optimize.skipped.loadFailed': 'Не удалось получить список файлов',

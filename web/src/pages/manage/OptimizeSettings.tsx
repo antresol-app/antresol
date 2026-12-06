@@ -43,6 +43,8 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
   const [note, setNote] = useState('')
   // the settings as the last change left them: a quick second change builds on it, not on a stale render
   const latest = useRef<OptimizeSettings | null>(null)
+  // the hours as the editor has them: a window still without a day is not saved, and stays on screen through the other changes
+  const [editedWhen, setEditedWhen] = useState<OptimizeSettings['when'] | null>(null)
 
   useEffect(() => {
     const ac = new AbortController()
@@ -58,13 +60,12 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
     return () => ac.abort()
   }, [t])
 
-  /** `shown` is what the rows show when it is more than what is saved (a window still without a day stays on screen only). */
-  const change = (patch: Partial<OptimizeSettings>, shown: Partial<OptimizeSettings> = {}) => {
+  const change = (patch: Partial<OptimizeSettings>) => {
     const base = latest.current
     if (!base) return
     const next = { ...base, ...patch }
     latest.current = next
-    setView((v) => v && { ...v, settings: { ...next, ...shown } })
+    setView((v) => v && { ...v, settings: next })
     saveOptimize(next).then(
       () => setError(''),
       (e: unknown) => {
@@ -73,6 +74,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         getOptimize().then(
           (v) => {
             latest.current = v.settings
+            setEditedWhen(null)
             setView(v)
           },
           () => undefined,
@@ -200,11 +202,14 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         </ListRow>
         <ScheduleWindowsEditor
           label={t('optimize.when')}
-          value={s.when}
+          value={editedWhen ?? s.when}
           zone={view}
           names={{ now: { label: t('optimize.when.now'), short: t('optimize.when.now.short') }, windows: { label: t('optimize.when.windows') } }}
           inherit={{ label: t('optimize.when.inherit'), short: t('optimize.when.inherit.short') }}
-          onChange={(when) => change({ when: savable(when) }, { when })}
+          onChange={(when) => {
+            setEditedWhen(when)
+            change({ when: savable(when) })
+          }}
         />
       </GroupedSection>
     </>

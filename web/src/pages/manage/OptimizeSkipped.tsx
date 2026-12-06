@@ -58,7 +58,7 @@ export function OptimizeSkipped({ group, onClose }: { group: SkipGroup; onClose:
       )}
       {list && files.length === 0 && <p className={m.groupFoot}>{t('optimize.skipped.empty')}</p>}
       {files.length > 0 && (
-        <GroupedSection footer={list && list.total > files.length ? t('optimize.skipped.shown', { shown: files.length, total: list.total }) : undefined}>
+        <GroupedSection footer={list && list.total > Math.min(shown, files.length) ? t('optimize.skipped.shown', { shown: Math.min(shown, files.length), total: list.total }) : undefined}>
           {files.slice(0, shown).map((f) => (
             <ListRow
               key={f.fileId}

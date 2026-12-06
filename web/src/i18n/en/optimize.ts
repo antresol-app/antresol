@@ -176,9 +176,9 @@ export default {
   'optimize.queue.loadFailed': 'Couldn’t get the compression queue',
   'optimize.queue.eta': '≈{time} left',
   'optimize.queue.progress': 'Compression progress: {title}',
+  'optimize.queue.cancelling': 'Cancelling…',
   'optimize.queue.shown': 'Showing {shown} of {total}',
 
-  'optimize.skipped.open': 'Show the files of “{group}”',
   'optimize.skipped.summary': { one: '{count} file · {size}', other: '{count} files · {size}' },
   'optimize.skipped.loading': 'Loading the list of files',
   'optimize.skipped.loadFailed': 'Couldn’t get the list of files',
