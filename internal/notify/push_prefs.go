@@ -11,7 +11,7 @@ import (
 // Push is the third channel, beside mail and Telegram: a profile hears by
 // push while it has a registered app (push_devices), on topics of its own
 // (notify_push_prefs) that are chosen apart from the letters'. A topic with
-// no row takes its default (pushDefault), so registering writes no rows;
+// no row takes its default (Prefs.pushDefault), so registering writes no rows;
 // every topic is off while the profile has no device. Service profiles
 // never hear by push.
 //
@@ -24,19 +24,18 @@ import (
 // where no Go code runs: what waited for it is left, and the push sender
 // marks it done when it finds the profile has no device.
 
-// FilesMine is the files addon's «my downloads» topic, on for
-// push by default.
-const FilesMine = "addon:files:mine"
-
-// pushDefaultOn are the push topics on without a row; every other topic
-// (ServerHealth, the other addons' topics) is off.
+// pushDefaultOn are the core's push topics on without a row; every other
+// core topic (ServerHealth) is off. An addon's topic is on without a row only
+// when its manifest says it is personal (AddonTopic.Personal); any other
+// addon topic is off.
 var pushDefaultOn = map[string]bool{
-	Episodes: true, Available: true, Requests: true,
-	RequestPending: true, FilesMine: true,
+	Episodes: true, Available: true, Requests: true, RequestPending: true,
 }
 
 // pushDefault is topic's push choice when the profile made none.
-func pushDefault(topic string) bool { return pushDefaultOn[topic] }
+func (p Prefs) pushDefault(topic string) bool {
+	return pushDefaultOn[topic] || p.push.personal[topic]
+}
 
 // PushPrefs are a profile's push settings: its devices (answers only) and
 // its push topics. A save changes the topics it lists and no other.
@@ -64,6 +63,9 @@ type PushDeviceView struct {
 // pushState is what Prefs knows of push: the topic rows and the devices.
 type pushState struct {
 	rows map[string]pushRow
+	// personal: the addon topics the manifests declare personal (read with
+	// the rows, from the addons installed and on)
+	personal map[string]bool
 	// devices: how many the profile has; firstAt: when the first of them
 	// was registered (Unix seconds), what a default topic is on since
 	devices int
@@ -87,7 +89,7 @@ func (p Prefs) PushOn(topic string) bool {
 	if r, ok := p.push.rows[topic]; ok {
 		return r.on
 	}
-	return pushDefault(topic)
+	return p.pushDefault(topic)
 }
 
 // pushStored is topic's push choice whatever the devices (a row, else the
@@ -96,7 +98,7 @@ func (p Prefs) pushStored(topic string) (on bool, since int64) {
 	if r, ok := p.push.rows[topic]; ok {
 		return r.on, r.onAt
 	}
-	return pushDefault(topic), p.push.firstAt
+	return p.pushDefault(topic), p.push.firstAt
 }
 
 // mailWants, chatWants and pushWants: the channel works for the profile
@@ -113,7 +115,7 @@ func (p Prefs) wants(topic string) bool {
 // loadPush reads uid's push rows and devices into p. A service profile's
 // devices do not count.
 func (s *Service) loadPush(ctx context.Context, uid int64, p *Prefs) error {
-	p.push = pushState{rows: map[string]pushRow{}}
+	p.push = pushState{rows: map[string]pushRow{}, personal: s.personalTopics(ctx)}
 	p.Push = PushPrefs{Devices: []PushDeviceView{}, Topics: []PushTopic{}}
 	rows, err := s.DB.QueryContext(ctx, `SELECT topic, enabled, on_at FROM notify_push_prefs WHERE user_id=?`, uid)
 	if err != nil {

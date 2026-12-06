@@ -60,6 +60,7 @@ func TestParseManifest_Rejects(t *testing.T) {
 		{"bad topic", rep(`"permissions"`, `"notify":[{"topic":"Bad","title":{"ru":"т","en":"t"},"audience":"admins"}],"permissions"`), "неверная тема"},
 		{"duplicate topic", rep(`"permissions"`, `"notify":[{"topic":"a","title":{"ru":"т","en":"t"},"audience":"admins"},{"topic":"a","title":{"ru":"т","en":"t"},"audience":"adults"}],"permissions"`), "повторяется тема"},
 		{"bad audience", rep(`"permissions"`, `"notify":[{"topic":"a","title":{"ru":"т","en":"t"},"audience":"kids"}],"permissions"`), "неверная аудитория"},
+		{"personal not a bool", rep(`"permissions"`, `"notify":[{"topic":"a","title":{"ru":"т","en":"t"},"audience":"adults","personal":"yes"}],"permissions"`), "прочитать JSON"},
 		{"trailing brace", validJSON() + "}", "прочитать JSON"},
 		{"trailing value", validJSON() + " 1", "прочитать JSON"},
 		{"unknown platform", rep(`"linux/arm64"`, `"windows/amd64"`), "неизвестная платформа"},
@@ -106,6 +107,19 @@ func TestParseManifest_NameInOneLanguage(t *testing.T) {
 	in = strings.Replace(validJSON(), `"linux/arm64"`, `"darwin/arm64"`, 1)
 	if _, err := ParseManifest([]byte(in)); err != nil {
 		t.Fatalf("darwin/arm64 rejected: %v", err)
+	}
+}
+
+func TestParseManifest_PersonalTopic(t *testing.T) {
+	in := strings.Replace(validJSON(), `"permissions":["library.read","events"]`,
+		`"notify":[{"topic":"mine","title":{"ru":"Мои","en":"Mine"},"audience":"adults","personal":true},{"topic":"news","title":{"ru":"Новости","en":"News"},"audience":"adults"}],
+"permissions":["library.read","events","notify"]`, 1)
+	m, err := ParseManifest([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Notify) != 2 || !m.Notify[0].Personal || m.Notify[1].Personal {
+		t.Fatalf("notify %+v: want the first topic personal, the second not", m.Notify)
 	}
 }
 

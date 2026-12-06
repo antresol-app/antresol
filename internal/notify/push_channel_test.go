@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -203,8 +204,9 @@ func TestSetPrefsPushTopics(t *testing.T) {
 
 func TestPushDefaults(t *testing.T) {
 	f := newFixture(t)
+	f.personalTopic()
 	u := f.user(t, "Аня", true, false)
-	all := []string{Episodes, Available, Requests, RequestPending, FilesMine, ServerHealth, dlNews}
+	all := []string{Episodes, Available, Requests, RequestPending, filesMine, ServerHealth, dlNews}
 	p, _ := f.svc.Prefs(f.ctx, u.ID)
 	for _, topic := range all {
 		if p.PushOn(topic) {
@@ -213,7 +215,7 @@ func TestPushDefaults(t *testing.T) {
 	}
 	f.device(t, u, "dev1")
 	p, _ = f.svc.Prefs(f.ctx, u.ID)
-	want := map[string]bool{Episodes: true, Available: true, Requests: true, RequestPending: true, FilesMine: true,
+	want := map[string]bool{Episodes: true, Available: true, Requests: true, RequestPending: true, filesMine: true,
 		ServerHealth: false, dlNews: false}
 	for topic, on := range want {
 		if p.PushOn(topic) != on {
@@ -222,6 +224,51 @@ func TestPushDefaults(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM notify_push_prefs`); n != 0 {
 		t.Fatalf("registering wrote %d push rows", n)
+	}
+}
+
+// An addon's personal topic is on for push without a row while the addon
+// declares it; a topic of another addon, or one the addon no longer
+// declares, is off; the profile's own choice wins.
+func TestPushPersonalTopicDefault(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.device(t, u, "dev1")
+	p, _ := f.svc.Prefs(f.ctx, u.ID)
+	if p.PushOn(filesMine) {
+		t.Fatal("the topic is on while no addon declares it")
+	}
+	f.personalTopic()
+	p, _ = f.svc.Prefs(f.ctx, u.ID)
+	if !p.PushOn(filesMine) || p.PushOn("addon:tracker:updates") || p.PushOn(dlNews) {
+		t.Fatalf("on: personal %v, ordinary %v, undeclared %v; want true, false, false",
+			p.PushOn(filesMine), p.PushOn("addon:tracker:updates"), p.PushOn(dlNews))
+	}
+	if since, _ := f.svc.OnSince(f.ctx, u.ID, filesMine); since.IsZero() {
+		t.Fatal("a personal topic is on since the first device, not never")
+	}
+	// the profile turns it off, in the settings
+	if _, err := f.svc.SetPush(f.ctx, u, []PushTopic{{Topic: filesMine, On: false}}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ = f.svc.Prefs(f.ctx, u.ID)
+	if p.PushOn(filesMine) {
+		t.Fatal("a personal topic the profile turned off is on")
+	}
+	got := map[string]bool{}
+	for _, tp := range f.svc.PushTopics(f.ctx, u, p, "en") {
+		got[tp.Topic] = tp.On
+	}
+	if on, ok := got[filesMine]; !ok || on {
+		t.Fatalf("settings list: personal %v (listed %v), want off and listed", on, ok)
+	}
+	if on, ok := got["addon:tracker:updates"]; !ok || on {
+		t.Fatalf("settings list: ordinary %v (listed %v), want off and listed", on, ok)
+	}
+	// a kid never hears from addons, whatever the default
+	kid := f.user(t, "Кирилл", false, true)
+	if topics := f.svc.TopicsFor(f.ctx, kid); slices.Contains(topics, filesMine) {
+		t.Fatalf("a kid may turn on %v", topics)
 	}
 }
 

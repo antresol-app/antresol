@@ -22,13 +22,28 @@ const (
 )
 
 func (f *fixture) addonTopics() {
+	f.svc.SetAddonTopics(func(context.Context) []AddonTopic { return testAddonTopics() })
+}
+
+func testAddonTopics() []AddonTopic {
+	return []AddonTopic{
+		// out of id order on purpose: letters sort by addon id
+		{Addon: "hello", Topic: "greet", Title: map[string]string{"ru": "Приветы", "en": "Greetings"}, Audience: "adults"},
+		{Addon: "dl", Topic: "downloads", Title: map[string]string{"ru": "Загрузки", "en": "Downloads"}, Audience: "admins"},
+		{Addon: "dl", Topic: "news", Title: map[string]string{"ru": "Новости", "en": "News"}, Audience: "adults"},
+	}
+}
+
+// filesMine is the personal topic of the addon "files" (personalTopic).
+const filesMine = "addon:files:mine"
+
+// personalTopic declares the addons of addonTopics, the addon "files" with a
+// personal topic and the addon "tracker" with an ordinary one.
+func (f *fixture) personalTopic() {
 	f.svc.SetAddonTopics(func(context.Context) []AddonTopic {
-		return []AddonTopic{
-			// out of id order on purpose: letters sort by addon id
-			{Addon: "hello", Topic: "greet", Title: map[string]string{"ru": "Приветы", "en": "Greetings"}, Audience: "adults"},
-			{Addon: "dl", Topic: "downloads", Title: map[string]string{"ru": "Загрузки", "en": "Downloads"}, Audience: "admins"},
-			{Addon: "dl", Topic: "news", Title: map[string]string{"ru": "Новости", "en": "News"}, Audience: "adults"},
-		}
+		return append(testAddonTopics(),
+			AddonTopic{Addon: "files", Topic: "mine", Title: map[string]string{"ru": "Мои файлы", "en": "My files"}, Audience: "adults", Personal: true},
+			AddonTopic{Addon: "tracker", Topic: "updates", Title: map[string]string{"ru": "Обновления", "en": "Updates"}, Audience: "adults"})
 	})
 }
 

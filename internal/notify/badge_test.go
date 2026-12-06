@@ -267,10 +267,11 @@ func TestBadgeAdminPendingNeedsTopicAndDevice(t *testing.T) {
 // group, which the app sends back from the notification.
 func TestBadgeSeenGroup(t *testing.T) {
 	f := newFixture(t)
+	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
-	f.queuePush(t, Event{UserID: u.ID, Topic: FilesMine, Key: "dl:abc"})
-	f.queuePush(t, Event{UserID: u.ID, Topic: FilesMine, Key: "dl:def"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: filesMine, Key: "dl:abc"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: filesMine, Key: "dl:def"})
 	series, _ := f.newEpisodes(t, u.ID, "Тед Лассо", 2)
 	if n := f.badge(t, u.ID); n != 3 {
 		t.Fatalf("badge %d, want 3", n)
@@ -302,7 +303,7 @@ func TestBadgeSeenGroup(t *testing.T) {
 	// another profile's group is its own
 	other := f.user(t, "Боря", false, false)
 	f.device(t, other, "dev2")
-	f.queuePush(t, Event{UserID: other.ID, Topic: FilesMine, Key: "dl:abc"})
+	f.queuePush(t, Event{UserID: other.ID, Topic: filesMine, Key: "dl:abc"})
 	if err := f.svc.SeenGroup(f.ctx, u.ID, groupOf(0, 0, "dl:abc")); err != nil {
 		t.Fatal(err)
 	}
@@ -532,6 +533,7 @@ func TestSeenItemFindsEventsQueuedLater(t *testing.T) {
 // devices were told; takeDirtyBadges hands them over once.
 func TestBadgeDirtyMarks(t *testing.T) {
 	f := newFixture(t)
+	f.personalTopic()
 	a := f.user(t, "Аня", true, false)
 	b := f.user(t, "Боря", false, false)
 	idleAdmin := f.user(t, "Вера", true, false)
@@ -569,7 +571,7 @@ func TestBadgeDirtyMarks(t *testing.T) {
 	if got := taken(); !slices.Equal(got, []int64{b.ID}) {
 		t.Fatalf("dirty %v after b opened its event", got)
 	}
-	f.queuePush(t, Event{UserID: b.ID, Topic: FilesMine, Key: "dl:1"})
+	f.queuePush(t, Event{UserID: b.ID, Topic: filesMine, Key: "dl:1"})
 	taken()
 	if err := f.svc.SeenGroup(f.ctx, b.ID, groupOf(0, 0, "dl:1")); err != nil {
 		t.Fatal(err)
@@ -584,7 +586,7 @@ func TestBadgeDirtyMarks(t *testing.T) {
 		t.Fatalf("dirty %v: a group already seen is no change", got)
 	}
 	for _, u := range []int64{a.ID, b.ID} {
-		f.queuePush(t, Event{UserID: u, Topic: FilesMine, Key: "req:9"})
+		f.queuePush(t, Event{UserID: u, Topic: filesMine, Key: "req:9"})
 	}
 	taken()
 	if err := f.svc.SeenKeyAll(f.ctx, "req:9"); err != nil {
@@ -662,10 +664,11 @@ func TestSeenPlayedByManagedAccount(t *testing.T) {
 }
 
 // The badge counts the topics the spec names (episodes, available,
-// requests, the download one asked for); another addon's topic may be on
+// requests) and an addon's personal topic; another addon's topic may be on
 // for push and still not be on the badge.
 func TestBadgeCountsOnlyTheNamedTopics(t *testing.T) {
 	f := newFixture(t)
+	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
 	const other = "addon:tracker:updates"
@@ -677,7 +680,7 @@ func TestBadgeCountsOnlyTheNamedTopics(t *testing.T) {
 	if n := f.badge(t, u.ID); n != 0 {
 		t.Fatalf("badge %d: another addon's topic is not on it", n)
 	}
-	f.queuePush(t, Event{UserID: u.ID, Topic: FilesMine, Key: "dl:abc"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: filesMine, Key: "dl:abc"})
 	f.queuePush(t, Event{UserID: u.ID, Topic: Requests, Key: "req:5:approved"})
 	f.queuePush(t, Event{UserID: u.ID, Topic: Episodes, Key: "ep:1", ItemID: 12, GroupID: 12})
 	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", ItemID: 11})
@@ -690,13 +693,14 @@ func TestBadgeCountsOnlyTheNamedTopics(t *testing.T) {
 // that shows them was opened), nobody else's and no other topic's.
 func TestSeenTopic(t *testing.T) {
 	f := newFixture(t)
+	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
 	other := f.user(t, "Боря", false, false)
 	f.device(t, other, "dev2")
 	for _, v := range []auth.User{u, other} {
-		f.queuePush(t, Event{UserID: v.ID, Topic: FilesMine, Key: "dl:abc"})
-		f.queuePush(t, Event{UserID: v.ID, Topic: FilesMine, Key: "dl:def"})
+		f.queuePush(t, Event{UserID: v.ID, Topic: filesMine, Key: "dl:abc"})
+		f.queuePush(t, Event{UserID: v.ID, Topic: filesMine, Key: "dl:def"})
 		f.queuePush(t, Event{UserID: v.ID, Topic: Requests, Key: "req:5:approved"})
 	}
 	f.queuePush(t, Event{UserID: u.ID, Topic: Available, Key: "av:1", ItemID: 11})
@@ -704,7 +708,7 @@ func TestSeenTopic(t *testing.T) {
 	if n := f.badge(t, u.ID); n != 4 {
 		t.Fatalf("badge %d, want 4", n)
 	}
-	if err := f.svc.SeenTopic(f.ctx, u.ID, FilesMine); err != nil {
+	if err := f.svc.SeenTopic(f.ctx, u.ID, filesMine); err != nil {
 		t.Fatal(err)
 	}
 	if n := f.badge(t, u.ID); n != 2 {
@@ -720,7 +724,7 @@ func TestSeenTopic(t *testing.T) {
 		t.Fatalf("another profile's badge %d, want 3", n)
 	}
 	// nothing to mark, an unknown topic: no error, nothing changes
-	for _, topic := range []string{FilesMine, "nothing", ""} {
+	for _, topic := range []string{filesMine, "nothing", ""} {
 		if err := f.svc.SeenTopic(f.ctx, u.ID, topic); err != nil {
 			t.Fatalf("topic %q: %v", topic, err)
 		}
@@ -736,9 +740,26 @@ func TestSeenTopic(t *testing.T) {
 	}
 }
 
-// The files addon's topic is the one the manifest makes of its name.
-func TestFilesMineIsTheAddonTopic(t *testing.T) {
-	if FilesMine != AddonTopicKey("files", "mine") {
-		t.Fatalf("FilesMine = %q, the addon's key is %q", FilesMine, AddonTopicKey("files", "mine"))
+// A topic counts on the badge as a personal one only while its addon
+// declares it so.
+func TestBadgePersonalTopicNeedsTheDeclaration(t *testing.T) {
+	f := newFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.device(t, u, "dev1")
+	if ok, err := f.svc.Enqueue(f.ctx, Event{UserID: u.ID, Topic: filesMine, Key: "k:1", Data: Data{Title: "k:1"}}); err != nil || ok {
+		t.Fatalf("an event of a topic no addon declares: queued %v, %v; want it not wanted", ok, err)
+	}
+	f.personalTopic()
+	if _, err := f.db.Exec(`INSERT INTO notify_push_prefs(user_id, topic, enabled, on_at) VALUES(?, 'addon:tracker:updates', 1, 0)`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.queuePush(t, Event{UserID: u.ID, Topic: filesMine, Key: "k:2"})
+	f.queuePush(t, Event{UserID: u.ID, Topic: "addon:tracker:updates", Key: "up:1"})
+	if n := f.badge(t, u.ID); n != 1 {
+		t.Fatalf("badge %d, want 1 (the personal topic, not the ordinary one)", n)
+	}
+	f.svc.SetAddonTopics(nil)
+	if n := f.badge(t, u.ID); n != 0 {
+		t.Fatalf("badge %d after the addon went, want 0", n)
 	}
 }

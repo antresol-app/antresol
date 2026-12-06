@@ -16,21 +16,21 @@ import (
 )
 
 // The app badge is the number of things a profile has not opened yet: the
-// push events of the topics on the badge (badgeTopics) that are on for push
-// now (seen_at still empty, not older than badgeWindow), counted by group, so
-// five new episodes of one series are one thing, as the series is one thing
-// on the shelf. The badge of an admin who hears RequestPending by push (the
+// push events of the topics on the badge (badgeTopics, an addon's personal
+// topics) that are on for push now (seen_at still empty, not older than
+// badgeWindow), counted by group, so five new episodes of one series are one
+// thing, as the series is one thing on the shelf. The badge of an admin who hears RequestPending by push (the
 // topic on, an app) also counts the kids' requests waiting for an answer. An
 // event is seen when the profile plays its title (progress reports,
 // SeenPlayed), opens its notification (SeenGroup), opens the page that shows
-// events of its topic (SeenTopic: a download has no title to open) or the
-// thing is dealt with for everyone (SeenKeyAll).
+// events of its topic (SeenTopic: an addon's personal event has no title to
+// open) or the thing is dealt with for everyone (SeenKeyAll).
 //
-// What the events do not count: every topic not in badgeTopics (ServerHealth;
-// RequestPending, as the requests waiting are counted once, as requests, not
-// by their notifications; another addon's topic, which may be on for push and
-// still is no news for the icon), and what the push channel never waited for
-// (push_on 0).
+// What the events do not count: every topic not in badgeTopics and not an
+// addon's personal one (ServerHealth; RequestPending, as the requests waiting
+// are counted once, as requests, not by their notifications; an addon's other
+// topic, which may be on for push and still is no news for the icon), and
+// what the push channel never waited for (push_on 0).
 
 const (
 	// badgeWindow: an event older than this is no news for the badge.
@@ -47,10 +47,13 @@ const (
 	ownerCacheMax = 1024
 )
 
-// badgeTopics are the topics whose events the badge counts: new episodes,
-// a title available, a kid's request answered, and the download a profile
-// asked for.
-var badgeTopics = map[string]bool{Episodes: true, Available: true, Requests: true, FilesMine: true}
+// badgeTopics are the core topics whose events the badge counts: new
+// episodes, a title available, and a kid's request answered. An addon's
+// personal topic counts too (Prefs.onBadge).
+var badgeTopics = map[string]bool{Episodes: true, Available: true, Requests: true}
+
+// onBadge: the events of topic count on the app badge.
+func (p Prefs) onBadge(topic string) bool { return badgeTopics[topic] || p.push.personal[topic] }
 
 // groupOf names what an event is about, the unit the badge counts by and
 // the app sends back when the notification is opened: the group (the series
@@ -122,7 +125,7 @@ func (s *Service) Badge(ctx context.Context, uid int64) (int, error) {
 				rows.Close()
 				return 0, err
 			}
-			if badgeTopics[topic] && p.PushOn(topic) {
+			if p.onBadge(topic) && p.PushOn(topic) {
 				groups[groupOf(item, group, key)] = struct{}{}
 			}
 		}

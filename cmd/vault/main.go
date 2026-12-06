@@ -1568,7 +1568,7 @@ func notifyTopicsOf(list []addons.Installed) []notify.AddonTopic {
 			continue
 		}
 		for _, n := range in.Manifest.Notify {
-			out = append(out, notify.AddonTopic{Addon: in.ID, Topic: n.Topic, Audience: n.Audience,
+			out = append(out, notify.AddonTopic{Addon: in.ID, Topic: n.Topic, Audience: n.Audience, Personal: n.Personal,
 				Title: map[string]string{"ru": n.Title.RU, "en": n.Title.EN}})
 		}
 	}

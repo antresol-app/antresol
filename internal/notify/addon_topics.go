@@ -30,6 +30,10 @@ type AddonTopic struct {
 	Title map[string]string
 	// Audience: "admins" or "adults" (kids never hear from addons).
 	Audience string
+	// Personal: the topic is addressed to the profile that asked (UserIDs):
+	// its push is on until the profile turns it off, and it counts on the app
+	// badge (personalTopics).
+	Personal bool
 }
 
 // AddonTopics are the topics of the addons installed and on, in any order
@@ -168,6 +172,20 @@ func admits(audience string, u auth.User) bool {
 		return true
 	}
 	return false
+}
+
+// personalTopics are the keys of the declared topics that are personal.
+func (s *Service) personalTopics(ctx context.Context) map[string]bool {
+	var out map[string]bool
+	for _, t := range s.declared(ctx) {
+		if t.Personal {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[AddonTopicKey(t.Addon, t.Topic)] = true
+		}
+	}
+	return out
 }
 
 // addonTopicsFor are the addon topic keys u may turn on.

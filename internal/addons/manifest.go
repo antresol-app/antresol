@@ -32,6 +32,11 @@ type NotifyTopic struct {
 	Topic    string `json:"topic"`
 	Title    Text   `json:"title"`
 	Audience string `json:"audience"` // "admins" | "adults"
+	// Personal: the topic is addressed to the profile that asked for the
+	// thing (the addon names it in userIds); the server pushes it by default
+	// to adults and counts it on the app badge. An addition to contract 1:
+	// a server older than the field refuses a manifest that has it.
+	Personal bool `json:"personal,omitempty"`
 }
 
 // KnownHooks are the fixed hook names an addon may answer; additionally

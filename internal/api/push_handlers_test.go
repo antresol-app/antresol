@@ -351,6 +351,10 @@ func TestPushBadgeAndSeen(t *testing.T) {
 // answered request has no title to open.
 func TestPushBadgeSeenTopic(t *testing.T) {
 	e, svc := newPushEnv(t)
+	const mine = "addon:files:mine"
+	svc.SetAddonTopics(func(context.Context) []notify.AddonTopic {
+		return []notify.AddonTopic{{Addon: "files", Topic: "mine", Title: map[string]string{"en": "My files"}, Audience: "adults", Personal: true}}
+	})
 	tok := e.app(1, "phone-0001")
 	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
 	enqueue := func(uid int64, topic, key string) {
@@ -359,13 +363,13 @@ func TestPushBadgeSeenTopic(t *testing.T) {
 			t.Fatalf("enqueue %s: %v %v", key, ok, err)
 		}
 	}
-	enqueue(1, notify.FilesMine, "dl:abc")
-	enqueue(1, notify.FilesMine, "dl:def")
+	enqueue(1, mine, "dl:abc")
+	enqueue(1, mine, "dl:def")
 	enqueue(1, notify.Requests, "req:5:approved")
 	if n := e.badgeOf(e.admin); n != 3 {
 		t.Fatalf("badge %d, want 3", n)
 	}
-	if w := e.do("POST", "/api/me/badge/seen", `{"topic":" `+notify.FilesMine+` "}`, nil, bearer(tok)...); w.Code != http.StatusNoContent {
+	if w := e.do("POST", "/api/me/badge/seen", `{"topic":" `+mine+` "}`, nil, bearer(tok)...); w.Code != http.StatusNoContent {
 		t.Fatalf("seen topic: %d %s", w.Code, w.Body)
 	}
 	if n := e.badgeOf(e.admin); n != 1 {
