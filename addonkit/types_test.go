@@ -50,7 +50,9 @@ func TestDTO_CamelCase(t *testing.T) {
 		InputRequest{Title: &InputTitle{}, Slow: true, ItemID: 1, Meta: raw,
 			Sidecars: InputSidecars{Audio: []AudioSidecar{{}}, Subtitles: []SubtitleSidecar{{}}}},
 		InputCreated{}, PlayProgress{}, ProgressEntry{}, ProgressSave{At: time.Unix(1, 0)}, EpisodeItem{},
-		PendingCard{}, PendingQuery{}, PendingAnswer{Cards: []PendingCard{{}}}, ContinueAnswer{Cards: []ContinueCard{{}}},
+		PendingCard{}, PendingQuery{}, PendingAnswer{Cards: []PendingCard{{}}}, ContinueAnswer{Cards: []ContinueCard{{UID: "u"}}},
+		FamilyOfRequest{UIDs: []string{"u"}}, FamilyOfAnswer{Places: []FamilyPlace{{}}}, FamilyRecentRequest{UIDs: []string{"u"}},
+		FamilyAdoptRequest{FromUID: "u", Ref: "r"}, WriteTargets{Members: []User{{}}},
 		ChannelReady{}, ChannelCandidates{}, ChannelCandidatesAnswer{Titles: []ChannelTitle{{}}}, ChannelResolve{}, ChannelStream{}, ChannelRelease{},
 		TrackingTitle{}, TrackingEpisode{}, TrackingSource{Labels: []string{"x"}},
 		ImportJob{}, ImportGroup{Aliases: []string{}}, ImportTrack{}, ImportSnapshot{Tracks: []ImportSnapTrack{{}},
@@ -67,7 +69,7 @@ func TestDTO_CamelCase(t *testing.T) {
 			t.Errorf("key %q has an underscore", k)
 		}
 	}
-	for _, want := range []string{"tmdbId", "itemId", "durationMs", "publicUrl", "libraryRoots", "ffmpeg", "isAdmin", "endMs", "audioTitle", "userId", "expiresAt", "positionSec", "durationSec", "inputId", "ended", "sidecars", "subtitles", "audio", "season", "episode", "kind", "slow", "title", "meta", "lang", "card", "pending", "subtitle", "tmdbKind", "status", "done", "size", "scope", "cards", "imdbId", "cert", "titleId", "number", "airDate", "ref", "provider", "quality", "labels", "firstSeen", "lastSeen", "skipKey", "albumItemId", "runSec", "quietSec", "savedAlbumsMissing", "mbReleaseGroup", "groupId", "albumArtist", "entries", "positionMs", "watched", "updatedAt", "played", "at", "resumeSec", "rating", "href", "ready", "rules", "limit", "yearFrom", "yearTo", "countries", "languages", "keywords", "maxRating", "titles", "overview", "genres", "backdrop", "runtimeMs", "channelId", "path", "token"} {
+	for _, want := range []string{"tmdbId", "itemId", "durationMs", "publicUrl", "libraryRoots", "ffmpeg", "isAdmin", "endMs", "audioTitle", "userId", "expiresAt", "positionSec", "durationSec", "inputId", "ended", "sidecars", "subtitles", "audio", "season", "episode", "kind", "slow", "title", "meta", "lang", "card", "pending", "subtitle", "tmdbKind", "status", "done", "size", "scope", "cards", "imdbId", "cert", "titleId", "number", "airDate", "ref", "provider", "quality", "labels", "firstSeen", "lastSeen", "skipKey", "albumItemId", "runSec", "quietSec", "savedAlbumsMissing", "mbReleaseGroup", "groupId", "albumArtist", "entries", "positionMs", "watched", "updatedAt", "played", "at", "resumeSec", "rating", "href", "ready", "rules", "limit", "yearFrom", "yearTo", "countries", "languages", "keywords", "maxRating", "titles", "overview", "genres", "backdrop", "runtimeMs", "channelId", "path", "token", "uids", "places", "next", "since", "fromUid", "members"} {
 		if !have[want] {
 			t.Errorf("missing key %q", want)
 		}
@@ -237,6 +239,46 @@ func TestTrackingHookTypesJSON(t *testing.T) {
 		}
 		if b2, _ := json.Marshal(fresh); string(b2) != c.json {
 			t.Errorf("%s: round trip %s", c.name, b2)
+		}
+	}
+}
+
+// The family.* hooks' bodies and the write targets, as the core and the
+// addons read them.
+func TestDTO_FamilyShapes(t *testing.T) {
+	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name string
+		v    any
+		want string
+	}{
+		{"of", FamilyOfRequest{Kind: "series", TMDBID: 1399, UIDs: []string{"a", "b"}},
+			`{"kind":"series","tmdbId":1399,"uids":["a","b"]}`},
+		{"place", FamilyOfAnswer{Places: []FamilyPlace{{UID: "a", Season: 1, Episode: 2, PositionMs: 43000, DurationMs: 3000000, Next: true, UpdatedAt: at}}},
+			`{"places":[{"uid":"a","season":1,"episode":2,"positionMs":43000,"durationMs":3000000,"finished":false,"next":true,"updatedAt":"2026-12-06T10:00:00Z"}]}`},
+		{"recent", FamilyRecentRequest{UIDs: []string{"a"}, Since: at}, `{"uids":["a"],"since":"2026-12-06T10:00:00Z"}`},
+		{"adopt from a profile", FamilyAdoptRequest{Kind: "movie", TMDBID: 603, FromUID: "a"},
+			`{"kind":"movie","tmdbId":603,"fromUid":"a","season":0,"episode":0}`},
+		{"card without uid", ContinueCard{Key: "k"}, `"uid"`},
+		{"card with uid", ContinueCard{Key: "k", UID: "a"}, `"uid":"a"`},
+	} {
+		b, err := json.Marshal(c.v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch c.name {
+		case "card without uid":
+			if strings.Contains(string(b), c.want) {
+				t.Errorf("%s: uid not omitted: %s", c.name, b)
+			}
+		case "card with uid":
+			if !strings.Contains(string(b), c.want) {
+				t.Errorf("%s: %s lacks %s", c.name, b, c.want)
+			}
+		default:
+			if string(b) != c.want {
+				t.Errorf("%s:\ngot  %s\nwant %s", c.name, b, c.want)
+			}
 		}
 	}
 }

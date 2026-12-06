@@ -46,7 +46,7 @@ var KnownHooks = []string{"files.plan", "files.pause", "files.resume", "files.st
 	"notify.interest", "voiceover.origLang", "trailers.fetch", "import.services", "import.stop", "import.resolve", "import.search",
 	"migrate.leftovers", "library.afterScan", "home.continue",
 	"channels.ready", "channels.candidates", "channels.resolve", "channels.release", "channels.fetch", "helpers.status",
-	"family.adopt"}
+	"family.adopt", "family.of", "family.recent"}
 
 // ChannelHooks are the hooks of «ТВ» channels' titles outside the
 // library: a manifest declares all four or none.

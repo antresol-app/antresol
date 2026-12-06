@@ -510,6 +510,24 @@ func (c *Client) Users(ctx context.Context) ([]User, error) {
 	return us, err
 }
 
+// FamilyWriteTargets are the members of the Family profile userID that the
+// addon writes a watched place to, besides the Family's own history
+// (permission progress): the Family's members that are not kids and have no
+// separate history, with their own uid, name and the like. A profile that is
+// not a Family has none (not nil, empty); an unknown one is a 400 *APIError.
+// A hidden progress (hide_progress) is no reason to leave a member out: it
+// closes the Family's reading, not its writing.
+func (c *Client) FamilyWriteTargets(ctx context.Context, userID int64) ([]User, error) {
+	var out WriteTargets
+	if err := c.get(ctx, "/family/write-targets"+query(url.Values{"userId": {strconv.FormatInt(userID, 10)}}), &out); err != nil {
+		return nil, err
+	}
+	if out.Members == nil {
+		out.Members = []User{}
+	}
+	return out.Members, nil
+}
+
 // Studios is GET /settings/studios: the household's favourite studios
 // (the Settings screen's «Любимые озвучки»), best first; empty when none.
 func (c *Client) Studios(ctx context.Context) ([]string, error) {

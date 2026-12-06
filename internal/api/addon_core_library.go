@@ -18,6 +18,7 @@ import (
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/releaseprefs"
@@ -58,6 +59,7 @@ func mountAddonCoreLibrary(r chi.Router, a *addonsAPI) {
 	r.Get("/library/refs/{ref}", a.coreRefFiles)
 	r.Get("/library/tracks", a.coreRefTracks)
 	r.Get("/users", a.coreUsers)
+	r.Get("/family/write-targets", a.coreFamilyWriteTargets)
 	r.Get("/watched", a.coreWatched) // addon_core_watched.go
 	r.Get("/settings/studios", a.coreStudios)
 }
@@ -808,7 +810,7 @@ func (a *addonsAPI) coreUsers(w http.ResponseWriter, r *http.Request) {
 		libFail(w, r, err)
 		return
 	}
-	langs, lists, err := a.profileLanguages(r.Context())
+	book, err := a.languageBook(r.Context())
 	if err != nil {
 		libFail(w, r, err)
 		return
@@ -822,19 +824,108 @@ func (a *addonsAPI) coreUsers(w http.ResponseWriter, r *http.Request) {
 	for _, m := range managed {
 		histories[m.OwnerID] = append(histories[m.OwnerID], addonkit.History{ID: m.ID, UID: m.UID, Name: m.Name})
 	}
-	householdList := a.householdLanguages(r.Context())
-	household := cmp.Or(firstUILanguage(householdList), i18n.Default)
 	out := make([]addonkit.User, 0, len(list))
 	for _, u := range list {
-		l := cmp.Or(langs[u.ID], household)
-		ls := lists[u.ID]
-		if len(ls) == 0 {
-			ls = householdList
-		}
-		out = append(out, addonkit.User{ID: u.ID, UID: u.UID, Name: u.Name, IsAdmin: u.IsAdmin, IsKid: u.IsKid, Lang: l,
-			Languages: append([]string{}, ls...), MaxRating: ratingLimit(u), Histories: histories[u.ID]})
+		au := book.user(u)
+		au.Histories = histories[u.ID]
+		out = append(out, au)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// coreFamilyWriteTargets is GET /family/write-targets?userId= (progress): the
+// profiles an addon writes a watched place to when the Family profile userId
+// watches, besides the Family's own history: its members, but no kid (online
+// is closed to kids), no service profile (its writes are dropped), and no
+// managed account (their rows are neither written nor read). A member that
+// hides its progress is one: hiding closes the Family's reading, not its
+// writing. {"members": [User]}, [] for a profile that is not a Family or has
+// none; a missing or unknown profile is 400 «Нет такого профиля».
+func (a *addonsAPI) coreFamilyWriteTargets(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.callingAddon(w, r, "progress"); !ok {
+		return
+	}
+	if a.users == nil {
+		writeErr(w, r, http.StatusServiceUnavailable, "Профили недоступны")
+		return
+	}
+	ctx := r.Context()
+	id, _ := positiveID(r.URL.Query().Get("userId"))
+	if id <= 0 {
+		writeErr(w, r, http.StatusBadRequest, msgAddonNoUser)
+		return
+	}
+	family, err := a.users.Get(ctx, id)
+	if errors.Is(err, auth.ErrNotFound) {
+		writeErr(w, r, http.StatusBadRequest, msgAddonNoUser)
+		return
+	}
+	if err != nil {
+		libFail(w, r, err)
+		return
+	}
+	out := []addonkit.User{}
+	if family.IsFamily && family.OwnerID == 0 {
+		ids, err := a.users.FamilyMembers(ctx, family.ID)
+		if err != nil {
+			libFail(w, r, err)
+			return
+		}
+		var book *languageBook
+		for _, mid := range ids {
+			m, err := a.users.Get(ctx, mid)
+			if errors.Is(err, auth.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				libFail(w, r, err)
+				return
+			}
+			if m.IsKid || m.Service || m.IsFamily || m.OwnerID != 0 {
+				continue
+			}
+			if book == nil { // the languages, once
+				b, err := a.languageBook(ctx)
+				if err != nil {
+					libFail(w, r, err)
+					return
+				}
+				book = &b
+			}
+			out = append(out, book.user(m))
+		}
+	}
+	writeJSON(w, http.StatusOK, addonkit.WriteTargets{Members: out})
+}
+
+// languageBook is what GET /users and /family/write-targets say of a
+// profile's languages: the interface language and the audio languages of
+// each profile that has its own, and the household's for the others.
+type languageBook struct {
+	langs         map[int64]string
+	lists         map[int64][]string
+	household     string
+	householdList []string
+}
+
+func (a *addonsAPI) languageBook(ctx context.Context) (languageBook, error) {
+	langs, lists, err := a.profileLanguages(ctx)
+	if err != nil {
+		return languageBook{}, err
+	}
+	householdList := a.householdLanguages(ctx)
+	return languageBook{langs: langs, lists: lists, household: cmp.Or(firstUILanguage(householdList), i18n.Default),
+		householdList: householdList}, nil
+}
+
+// user is u as an addon sees a profile (Histories are the caller's).
+func (b languageBook) user(u auth.User) addonkit.User {
+	ls := b.lists[u.ID]
+	if len(ls) == 0 {
+		ls = b.householdList
+	}
+	return addonkit.User{ID: u.ID, UID: u.UID, Name: u.Name, IsAdmin: u.IsAdmin, IsKid: u.IsKid, Lang: cmp.Or(b.langs[u.ID], b.household),
+		Languages: append([]string{}, ls...), MaxRating: ratingLimit(u)}
 }
 
 // profileLanguages is, in one query, the interface language of each

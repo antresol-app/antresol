@@ -449,6 +449,54 @@ type FamilyAdoptRequest struct {
 	Ref         string   `json:"ref,omitempty"`
 }
 
+// FamilyOfRequest is the family.of hook's body: where the profiles UIDs
+// (the stable keys, as in User.UID) stopped in the title Kind ("movie" or
+// "series") with TMDBID. The server names only profiles the Family may
+// read; the answer holds no others.
+type FamilyOfRequest struct {
+	Kind   string   `json:"kind"`
+	TMDBID int64    `json:"tmdbId"`
+	UIDs   []string `json:"uids"`
+}
+
+// FamilyPlace is where one profile stopped in a title, as the addon keeps
+// it in the profile's own history: Season and Episode (0 for a movie), the
+// position and the length of that episode or movie, and when it was last
+// watched. Finished: that one was watched to the end; Next: the place is the
+// start of the episode after the last finished one (not started: PositionMs
+// is 0).
+type FamilyPlace struct {
+	UID        string    `json:"uid"`
+	Season     int       `json:"season"`
+	Episode    int       `json:"episode"`
+	PositionMs int64     `json:"positionMs"`
+	DurationMs int64     `json:"durationMs"`
+	Finished   bool      `json:"finished"`
+	Next       bool      `json:"next"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// FamilyOfAnswer is the family.of hook's answer: one place per asked
+// profile that has one; a profile with none is left out.
+type FamilyOfAnswer struct {
+	Places []FamilyPlace `json:"places"`
+}
+
+// FamilyRecentRequest is the family.recent hook's body: the profiles UIDs'
+// titles watched since Since, as ContinueCards of the answer (ContinueAnswer)
+// with ContinueCard.UID the profile each belongs to. The profile of the
+// X-Antresol-User header is the viewer (the Family).
+type FamilyRecentRequest struct {
+	UIDs  []string  `json:"uids"`
+	Since time.Time `json:"since"`
+}
+
+// WriteTargets is GET /family/write-targets: the Family's members the
+// addon writes a watched place to, besides the Family's own history.
+type WriteTargets struct {
+	Members []User `json:"members"`
+}
+
 // ContinueCard is a title the profile was watching through the addon, for
 // «Продолжить» on Home. Key is the addon's own (the core namespaces it
 // "addon:<id>:<key>"); a card without one is dropped. Kind is "movie" or
@@ -460,7 +508,9 @@ type FamilyAdoptRequest struct {
 // Progress is 0..1, ResumeSec where to resume; Season and Episode the
 // episode of a series. Href is the app page the card opens ("/…", never
 // another site; another value is dropped). UpdatedAt is when the profile
-// last watched it: the core merges the cards with its own by it.
+// last watched it: the core merges the cards with its own by it. UID is
+// filled by family.recent only: the profile of the Family the card is
+// for, one of the asked ones (a card with another uid is dropped).
 type ContinueCard struct {
 	Key       string    `json:"key"`
 	Kind      string    `json:"kind"`
@@ -476,6 +526,7 @@ type ContinueCard struct {
 	Episode   int       `json:"episode"`
 	Href      string    `json:"href"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	UID       string    `json:"uid,omitempty"`
 }
 
 // ChannelReady answers channels.ready (its body is {}): whether the addon

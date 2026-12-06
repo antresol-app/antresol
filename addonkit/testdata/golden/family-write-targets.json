@@ -1,0 +1,21 @@
+{
+  "method": "GET",
+  "path": "/api/addon-core/v1/family/write-targets?userId=4",
+  "status": 200,
+  "body": {
+    "members": [
+      {
+        "id": 2,
+        "uid": "{uid}",
+        "name": "Маша",
+        "isAdmin": false,
+        "isKid": false,
+        "lang": "ru",
+        "languages": [
+          "ru",
+          "en"
+        ]
+      }
+    ]
+  }
+}

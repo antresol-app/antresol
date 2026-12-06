@@ -445,6 +445,30 @@ func TestClient_Users(t *testing.T) {
 	one(t, got, "GET", "/users", "")
 }
 
+// GET /family/write-targets?userId= (permission progress): the Family's
+// members the addon may write to, as profiles; none is [], never nil.
+func TestClientFamilyWriteTargets(t *testing.T) {
+	c, got := fakeCore(t, 200, `{"members":[{"id":2,"uid":"u2","name":"Daria","isAdmin":false,"isKid":false,"lang":"ru"}]}`)
+	us, err := c.FamilyWriteTargets(ctx, 9)
+	if err != nil || len(us) != 1 || us[0].ID != 2 || us[0].UID != "u2" || us[0].Name != "Daria" {
+		t.Fatalf("%+v %v", us, err)
+	}
+	one(t, got, "GET", "/family/write-targets", "userId=9")
+
+	for _, body := range []string{`{"members":[]}`, `{"members":null}`, `{}`} {
+		c, _ = fakeCore(t, 200, body)
+		if us, err := c.FamilyWriteTargets(ctx, 9); err != nil || us == nil || len(us) != 0 {
+			t.Fatalf("%s: %#v %v", body, us, err)
+		}
+	}
+
+	c, _ = fakeCore(t, 400, `{"error":"Нет такого профиля"}`)
+	var ae *APIError
+	if _, err := c.FamilyWriteTargets(ctx, 404); !errors.As(err, &ae) || ae.Status != 400 || ae.Message != "Нет такого профиля" {
+		t.Fatalf("%#v", err)
+	}
+}
+
 func TestClient_Metadata(t *testing.T) {
 	var auth, path, query string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

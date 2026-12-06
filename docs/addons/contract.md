@@ -192,7 +192,7 @@ it is not installed), and the app shows it as locked.
 | `web` | optional; no web part when absent |
 | `permissions` | any of `events`, `library.read`, `library.write`, `files.holds`, `metadata`, `images`, `play`, `notify`, `users.read`, `tracking`, `imports`, `requests`, `voiceover`, `progress`, each at most once; an unknown or repeated one is refused |
 | `access` | optional: `admins` (default) or `adults` - who may open the addon's UI and proxy (see [Who gets an addon](#who-gets-an-addon)); anything else is refused |
-| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
+| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, `family.of`, `family.recent`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
 | `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience", "personal"? }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults`, `personal` is an optional boolean (default `false`), see [Notifications](#notifications); a server older than `personal` refuses a manifest that has it |
 | `helpers` | optional list of [helper services](#helper-services-helpers) the addon needs beside the server: `{ "name", "image", "port", "health", "title"?, "limits"? }`, at most 4, names unique; anything wrong in it is refused («Неверный манифест расширения: неверная служба») |
 | `author`, `homepage` | free text, shown before install |
@@ -539,6 +539,7 @@ off or not running is refused (401). Bodies are JSON
 | `GET /voiceover/fit?path=` | `voiceover` | `FitState` (`{"state", "offsetMs", "tempo"}`, below), or 404 «Озвучка не найдена» when the track is not queued; 503 when the server fits nothing |
 | `GET /progress?userId&items=` | `progress` | `{"progress": {"<itemId>": ProgressEntry}}` (below): profile `userId`'s progress in the movies and episodes among `items` (comma-separated, at most 500: 400 «Не больше 500 id за раз») it may see; an id with no progress, over the profile's rating limit, or no movie or episode is left out; a missing or unknown `userId` is 400 «Нет такого профиля», a kid 400 «Детскому профилю это недоступно» |
 | `PUT /progress` `{"userId", "itemId", "positionMs", "durationMs", "at", "played"}` | `progress` | 204: the profile's position in a movie or an episode it may see, as the apps' players save it (below); body at most 64 KiB |
+| `GET /family/write-targets?userId=` | `progress` | `{"members": [User]}`: the profiles an addon writes a watched place to when the Family profile `userId` watches, besides the Family's own history (see [The Family: `family.*`](#the-family-family)): the Family's members without kids and without service profiles (managed accounts are never members); a member that hides its progress is one (hiding closes the Family's reading, not its writing); `[]` for a profile that is not a Family or has no members; a missing or unknown `userId` is 400 «Нет такого профиля». Members are `User`s as `GET /users` gives them, without `histories` |
 | `GET /imports/active-count` | `imports` | `{"count"}`: the albums of running import jobs being searched or downloaded (below) |
 | `GET /imports/jobs?status=` | `imports` | `{"ids"}` of the import jobs in that status, oldest first |
 | `GET /imports/jobs/{id}` | `imports` | `ImportJob` (below), or 404 «Не найдено» |
@@ -624,6 +625,7 @@ POST /voiceover/fit
 GET /voiceover/fit
 GET /progress
 PUT /progress
+GET /family/write-targets
 GET /imports/active-count
 GET /imports/jobs
 GET /imports/jobs/{id}
@@ -1510,7 +1512,7 @@ hook has nothing to send).
   `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`,
   `import.resolve`, `import.search`, `migrate.leftovers`,
   `library.afterScan`, `home.continue`, the `channels.*`,
-  `helpers.status` and `family.adopt`: every
+  `helpers.status` and the `family.*` ones: every
   hook a manifest may declare.
 - **One call per addon per operation.** Work for many keys comes in one body
   (`{"keys": [...]}`), not one call per key.
@@ -1518,7 +1520,7 @@ hook has nothing to send).
   10 s, `library.pending` and `disk.usage` 2 s, `tracking.scan:<kind>`
   120 s, `library.afterScan` 60 s, `home.continue` 500 ms, `channels.ready`
   2 s, `channels.candidates` 30 s, `channels.resolve` 60 s,
-  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` 3 s). The `files.*` hooks of one file operation share the operation's
+  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` and `family.of` 3 s, `family.recent` 500 ms). The `files.*` hooks of one file operation share the operation's
   deadline. A hook called on several addons runs on all of them in parallel
   under one deadline; the 200 answers are taken in addon-id order, and
   every addon that gives no 200 (down, failed, refused, timed out, or 204
@@ -1571,6 +1573,8 @@ channels.release
 channels.fetch
 helpers.status
 family.adopt
+family.of
+family.recent
 ```
 
 ### File hooks
@@ -1747,28 +1751,100 @@ itself: no outside call fits in the deadline.
   cards with its own «Продолжить» by it, newest first, and cuts the shelf
   to its size. Of one addon's cards it looks at its 40 newest.
 
-### `family.adopt`
+### The Family: `family.*`
 
 | Hook | Body → answer | When |
 | --- | --- | --- |
-| `family.adopt` | `FamilyAdoptRequest` → 204 | A TV accepts «Продолжить на TV» of the addon's title (`POST /api/sendto/{id}/accept`) |
+| `family.of` | `FamilyOfRequest` → `FamilyOfAnswer` | a title page of the addon's title (outside the library) shows where the Family's members stopped |
+| `family.recent` | `FamilyRecentRequest` → `{"cards": [ContinueCard]}` | the Family's «Продолжить» (`GET /api/home?addons=1`) is drawn |
+| `family.adopt` | `FamilyAdoptRequest` → 204 | a profile takes a place over: «Продолжить отсюда» of a member's place, or a TV accepts «Продолжить на TV» (`POST /api/sendto/{id}/accept`) |
 
-The profile of the `X-Antresol-User` header (the TV's) takes over a place in
-a title of the addon: from then on it resumes there as if it had watched it
-itself. Called on that one addon, under **3 s**; a `409 {"error"}` is shown
-to the TV, any other failure is «Расширение не ответило» and the offer stays.
+The household has one shared profile, the **Family** (a profile the admin
+makes, with the members the admin names). It watches under its own uid and
+sees where its members stopped. For titles the addon plays outside the
+library these hooks carry that; for the library the server does it itself.
+
+What the Family may read is the **server's** rule, not the addon's:
+
+- The server names the profiles. `uids` holds only members that do not hide
+  their progress («Скрывать мой прогресс от семьи»); a profile that does is
+  never named, and a place or card the addon sends for a profile that was not
+  named is dropped. With nobody to name, the addon is not called.
+- An addon reads, for the Family, **only the records the profiles made
+  themselves**, from its own history: never one that the Family's watching
+  carried in (the analogue of the server's `via_family` rows). Otherwise the
+  Family would read back its own writes as a member's. Managed accounts
+  (separate histories) of a member are never read.
+- Writing is the addon's: when the Family watches, the addon records the place
+  under the Family's uid and under each profile `GET /family/write-targets`
+  names: the Family's members that are not kids, whether they hide their
+  progress or not (hiding closes reading only). A record written that way is
+  marked as the Family's, so that the rule above leaves it out; a member's own
+  watching replaces it.
+
+#### `family.of`
+
+`FamilyOfRequest` `{"kind", "tmdbId", "uids"}` → `FamilyOfAnswer`
+`{"places": [FamilyPlace]}`. Called on that one addon, for no profile (no
+`X-Antresol-User` header), under **3 s**.
 
 ```json
+{"places": [{"uid": "…", "season": 1, "episode": 2, "positionMs": 43000,
+             "durationMs": 3000000, "finished": false, "next": false,
+             "updatedAt": "2026-12-06T10:00:00Z"}]}
+```
+
+- `kind` is `movie` or `series`, `tmdbId` the title's TMDB id, `uids` the
+  profiles (`uid` as in `GET /users`) the server lets the Family read.
+- One place per profile that has one; a profile with none is left out. Of
+  several for one uid the server keeps the newest.
+- `season` and `episode` are those of the episode (0 for a movie),
+  `positionMs` and `durationMs` the position and the length. `finished`: it
+  was watched to the end; `next`: the place is the start of the episode after
+  the last one finished (not started, `positionMs` 0). `updatedAt` is when the
+  profile last watched it.
+
+#### `family.recent`
+
+`FamilyRecentRequest` `{"uids", "since"}` → `{"cards": [ContinueCard]}`.
+Called, as `home.continue`, on every addon declaring it that is on and
+running **and that the Family has access to** (see
+[Who gets an addon](#who-gets-an-addon)), in parallel, under a hard
+**500 ms**: an addon that is down, late, fails or sends a body that is not
+`{"cards": [...]}` is left out (logged). The `X-Antresol-User` header is the
+viewer, the Family.
+
+- `uids` as in `family.of`; `since` bounds the search (RFC 3339): the
+  unfinished titles the profiles watched at or after it. Answer from what the
+  addon keeps itself: no outside call fits in the deadline.
+- The cards are `home.continue`'s, with the same rules (the server applies the
+  rating itself, namespaces the key, keeps only an image-cache poster and an
+  app `href`), and each has **`uid`**: the profile it is for. A card whose
+  `uid` is not one of `uids` is dropped.
+
+#### `family.adopt`
+
+`FamilyAdoptRequest` → 204. The profile of the `X-Antresol-User` header takes
+over a place in a title of the addon: from then on it resumes there as if it
+had watched it itself. Called on that one addon, under **3 s**; a
+`409 {"error"}` is shown to the profile, any other failure is «Расширение не
+ответило» and, for a TV's offer, the offer stays.
+
+```json
+{"kind": "series", "tmdbId": 1399, "fromUid": "…", "season": 1, "episode": 2}
+
 {"kind": "series", "tmdbId": 1399, "season": 1, "episode": 2,
  "positionSec": 43.5, "ref": "<play.ref of x/app/run>"}
 ```
 
 - `kind` is `movie` or `series`, `tmdbId` the title's TMDB id, `season` and
   `episode` the episode of a series (0 for a movie).
-- `positionSec` is the position, `ref` the `play.ref` the sender's
+- `fromUid` is the profile whose own record is copied (the first body); the
+  addon copies the place with its source, voice and quality. It is empty when
+  the place was sent to a TV («Продолжить на TV»), the second body.
+- `positionSec` is then the position, `ref` the `play.ref` the sender's
   `x/app/run` gave: the addon takes the source, voice and quality from it.
   No other form of `ref` is sent.
-- `fromUid` is empty for «Продолжить на TV».
 - The server checks first that the profile may play it: never a kid's
   profile, an addon the profile has access to, and the title within the
   profile's `maxRating` (TMDB's rating).
@@ -2257,8 +2333,8 @@ Events follow the same table: an adult profile gets the events of an
 addon with access `adults` but never its `addon.<id>.admin.*`, and none of
 an addon with access `admins` (see Events).
 
-So does `home.continue`: it is asked only of the addons the profile gets
-by this table, and never for a kid. And so do the `channels.*` hooks, by
+So do `home.continue` and `family.recent`: they are asked only of the
+addons the profile gets by this table, and `home.continue` never for a kid. And so do the `channels.*` hooks, by
 the channel's profile (see [«ТВ»](#тв-titles-outside-the-library-channels)).
 
 ### Shared modules

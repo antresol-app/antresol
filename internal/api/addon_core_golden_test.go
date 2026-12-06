@@ -18,6 +18,7 @@ import (
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/files"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/playlistimport"
@@ -157,6 +158,10 @@ func TestAddonCoreGoldens(t *testing.T) {
 	}
 	var masha int64
 	if err := e.db.QueryRow(`SELECT id FROM users WHERE name='Маша'`).Scan(&masha); err != nil {
+		t.Fatal(err)
+	}
+	var kid int64
+	if err := e.db.QueryRow(`SELECT id FROM users WHERE name='Вася'`).Scan(&kid); err != nil {
 		t.Fatal(err)
 	}
 	movieItem, err := lib.ItemByTMDB(ctx, library.KindMovie, 603)
@@ -341,6 +346,22 @@ func TestAddonCoreGoldens(t *testing.T) {
 		checkAddonGolden(t, c.name, c.method, reqPath, tmplPath, root, w, keepTimes)
 		names = append(names, c.name)
 	}
+	// the Family's write targets, after the profiles' listing above (which
+	// is recorded without the Family): the Family profile, its member Маша
+	// and the kid, who is left out
+	family, err := e.store.CreateUser(ctx, auth.NewUser{Name: "Семья", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{masha, kid} {
+		if err := e.store.SetFamilyMember(ctx, family.ID, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	famPath := "/api/addon-core/v1/family/write-targets?userId=" + fmt.Sprint(family.ID)
+	checkAddonGolden(t, "family-write-targets", "GET", famPath, famPath, root,
+		e.do("GET", famPath, "", nil, "Authorization", "Bearer tok-kit"), false)
+	names = append(names, "family-write-targets")
 	names = append(names, serviceGoldens(t)...)
 	checkNoStaleGoldens(t, names)
 	// the recorded files are what addonkit decodes

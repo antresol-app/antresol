@@ -105,7 +105,7 @@ func TestCoreGoldens(t *testing.T) {
 		"imports-snapshot", "imports-job-fail", "imports-fail-reading", "imports-delete",
 		"album-tracks", "tracking-title-tmdb", "tracking-title-id", "tracking-kick", "event", "refs-replace", "ref-tracks",
 		"refs-delete", "voiceover-queue", "voiceover-state", "holds-put", "holds", "play-input", "play-input-drop", "notify",
-		"requests-approve", "image", "progress", "progress-put"}
+		"requests-approve", "image", "progress", "progress-put", "family-write-targets"}
 	var got []string
 	for n := range gs {
 		got = append(got, n)
@@ -131,6 +131,10 @@ func TestCoreGoldens(t *testing.T) {
 	// the core's recording: Маша (2) watched the movie (1), not the series (2)
 	if m, err := c.Watched(ctx, 2, []int64{1}, []int64{2}); err != nil || len(m) != 1 || !m[1] {
 		t.Fatalf("watched %v %v", m, err)
+	}
+	// the Family (4) has one member, Маша (2): the kid (3) is left out
+	if ms, err := c.FamilyWriteTargets(ctx, 4); err != nil || len(ms) != 1 || ms[0].ID != 2 || ms[0].Name != "Маша" || ms[0].IsKid {
+		t.Fatalf("family write targets %+v %v", ms, err)
 	}
 	// Маша's saved position in an episode (4), none in the next (5)
 	at := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
