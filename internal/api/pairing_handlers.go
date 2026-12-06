@@ -79,8 +79,7 @@ func (p *pairingAPI) start(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if !deviceIDRe.MatchString(in.Device.ID) {
-		writeErr(w, r, http.StatusBadRequest, "Не указано устройство")
+	if !checkDevice(w, r, in.Device) {
 		return
 	}
 	st, err := p.pairs.Start(r.Context(), in.Device.info(), p.net.ClientKey(r), !p.net.IsTrusted(r))

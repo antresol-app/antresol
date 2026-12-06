@@ -81,6 +81,11 @@ const (
 // DeviceInfo describes the device a native token was issued to.
 type DeviceInfo struct {
 	ID, Name, Model, Version string
+	// Platform is what the app says it runs on (the Platform* values; "": an
+	// app older than the field, or one that did not say). The app declares it
+	// itself and nothing checks it: on a home server the only one a lie
+	// reaches is the household that owns the device.
+	Platform string
 }
 
 // Session is one row of sessions; ID is its rowid.
@@ -116,6 +121,9 @@ func newToken() (string, error) {
 // CreateDevice issues a native token for the device; an earlier token of the
 // same device for this profile ends (signing in again replaces it).
 func (s *Sessions) CreateDevice(ctx context.Context, userID int64, d DeviceInfo) (string, error) {
+	if !ValidPlatform(d.Platform) {
+		return "", ErrBadPlatform
+	}
 	tok, err := newToken()
 	if err != nil {
 		return "", err
@@ -131,8 +139,8 @@ func (s *Sessions) CreateDevice(ctx context.Context, userID int64, d DeviceInfo)
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id=? AND kind=? AND device_id=?`, userID, KindNative, d.ID); err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(token, user_id, kind, device_id, device_name, device_model, app_version) VALUES(?,?,?,?,?,?,?)`,
-		TokenHash(tok), userID, KindNative, d.ID, d.Name, d.Model, d.Version); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO sessions(token, user_id, kind, device_id, device_name, device_model, app_version, platform) VALUES(?,?,?,?,?,?,?,?)`,
+		TokenHash(tok), userID, KindNative, d.ID, d.Name, d.Model, d.Version, d.Platform); err != nil {
 		return "", err
 	}
 	return tok, tx.Commit()
@@ -143,17 +151,17 @@ func (s *Sessions) Lookup(ctx context.Context, token string) (User, error) {
 	return u, err
 }
 
-const sessionCols = `rowid, user_id, kind, device_id, device_name, device_model, app_version, created_at, last_seen`
+const sessionCols = `rowid, user_id, kind, device_id, device_name, device_model, app_version, platform, created_at, last_seen`
 
 // sessionColsOf is sessionCols of the table (or alias) t.
 func sessionColsOf(t string) string {
-	return t + ".rowid, " + t + ".user_id, " + t + ".kind, " + t + ".device_id, " + t + ".device_name, " + t + ".device_model, " + t + ".app_version, " + t + ".created_at, " + t + ".last_seen"
+	return t + ".rowid, " + t + ".user_id, " + t + ".kind, " + t + ".device_id, " + t + ".device_name, " + t + ".device_model, " + t + ".app_version, " + t + ".platform, " + t + ".created_at, " + t + ".last_seen"
 }
 
 func scanSession(row interface{ Scan(...any) error }) (Session, error) {
 	var ss Session
 	var created, seen string
-	if err := row.Scan(&ss.ID, &ss.UserID, &ss.Kind, &ss.Device.ID, &ss.Device.Name, &ss.Device.Model, &ss.Device.Version, &created, &seen); err != nil {
+	if err := row.Scan(&ss.ID, &ss.UserID, &ss.Kind, &ss.Device.ID, &ss.Device.Name, &ss.Device.Model, &ss.Device.Version, &ss.Device.Platform, &created, &seen); err != nil {
 		return Session{}, err
 	}
 	var err error
@@ -262,13 +270,12 @@ type FamilyDevice struct {
 	UserPhoto string
 }
 
-// AllDevices: every profile's apps and browsers, the most recent first.
-func (s *Sessions) AllDevices(ctx context.Context) ([]FamilyDevice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT s.rowid, s.user_id, s.kind, s.device_id, s.device_name, s.device_model, s.app_version, s.created_at, s.last_seen, u.name, u.avatar, u.photo_version
-		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.kind IN (?,?) AND u.service=0 ORDER BY s.last_seen DESC, s.rowid DESC`, KindNative, KindWeb)
-	if err != nil {
-		return nil, err
-	}
+// familyDeviceCols is sessionColsOf("s") and the profile (u) of a FamilyDevice.
+var familyDeviceCols = sessionColsOf("s") + `, u.name, u.avatar, u.photo_version`
+
+// scanFamilyDevices reads rows of familyDeviceCols and fills each
+// session's history.
+func (s *Sessions) scanFamilyDevices(ctx context.Context, rows *sql.Rows) ([]FamilyDevice, error) {
 	defer rows.Close()
 	out := []FamilyDevice{}
 	for rows.Next() {
@@ -294,6 +301,16 @@ func (s *Sessions) AllDevices(ctx context.Context) ([]FamilyDevice, error) {
 		}
 	}
 	return out, nil
+}
+
+// AllDevices: every profile's apps and browsers, the most recent first.
+func (s *Sessions) AllDevices(ctx context.Context) ([]FamilyDevice, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+familyDeviceCols+`
+		FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.kind IN (?,?) AND u.service=0 ORDER BY s.last_seen DESC, s.rowid DESC`, KindNative, KindWeb)
+	if err != nil {
+		return nil, err
+	}
+	return s.scanFamilyDevices(ctx, rows)
 }
 
 type scanFn func(dest ...any) error

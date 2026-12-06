@@ -135,6 +135,9 @@ func newPairingCode() (string, error) {
 // id ends: a TV that starts again replaces its code. ErrPairingBusy when
 // the client or the server has too many open requests.
 func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remote bool) (PairingStart, error) {
+	if !ValidPlatform(d.Platform) {
+		return PairingStart{}, ErrBadPlatform
+	}
 	now := p.now()
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -172,9 +175,9 @@ func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remot
 		if taken > 0 {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO device_pairings(code_hash, secret_hash, device_id, device_name, device_model, app_version, client, remote, status, created_at, expires_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-			TokenHash(code), TokenHash(secret), d.ID, d.Name, d.Model, d.Version, client, remote, PairPending, ts(now), ts(exp)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO device_pairings(code_hash, secret_hash, device_id, device_name, device_model, app_version, platform, client, remote, status, created_at, expires_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+			TokenHash(code), TokenHash(secret), d.ID, d.Name, d.Model, d.Version, d.Platform, client, remote, PairPending, ts(now), ts(exp)); err != nil {
 			return PairingStart{}, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -194,9 +197,9 @@ func (p *Pairings) Lookup(ctx context.Context, code string) (PairingInfo, error)
 	}
 	var in PairingInfo
 	var created, exp string
-	err := p.db.QueryRowContext(ctx, `SELECT id, device_id, device_name, device_model, app_version, remote, created_at, expires_at
+	err := p.db.QueryRowContext(ctx, `SELECT id, device_id, device_name, device_model, app_version, platform, remote, created_at, expires_at
 		FROM device_pairings WHERE code_hash=? AND status=? AND expires_at > ?`, TokenHash(code), PairPending, ts(p.now())).
-		Scan(&in.ID, &in.Device.ID, &in.Device.Name, &in.Device.Model, &in.Device.Version, &in.Remote, &created, &exp)
+		Scan(&in.ID, &in.Device.ID, &in.Device.Name, &in.Device.Model, &in.Device.Version, &in.Device.Platform, &in.Remote, &created, &exp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PairingInfo{}, ErrPairingGone
 	}
@@ -256,8 +259,8 @@ func (p *Pairings) Poll(ctx context.Context, secret string) (PairingPoll, error)
 	var status, exp string
 	var uid sql.NullInt64
 	var d DeviceInfo
-	err := p.db.QueryRowContext(ctx, `SELECT id, status, expires_at, user_id, device_id, device_name, device_model, app_version FROM device_pairings WHERE secret_hash=?`, h).
-		Scan(&id, &status, &exp, &uid, &d.ID, &d.Name, &d.Model, &d.Version)
+	err := p.db.QueryRowContext(ctx, `SELECT id, status, expires_at, user_id, device_id, device_name, device_model, app_version, platform FROM device_pairings WHERE secret_hash=?`, h).
+		Scan(&id, &status, &exp, &uid, &d.ID, &d.Name, &d.Model, &d.Version, &d.Platform)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PairingPoll{}, ErrPairingGone
 	}

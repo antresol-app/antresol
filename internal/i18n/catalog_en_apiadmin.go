@@ -112,6 +112,10 @@ func init() {
 		"Этот профиль нельзя добавить в Семью":              "This profile can’t be added to the Family",
 		"У профиля «Семья» нет отдельной истории":           "The Family profile has no separate history",
 
+		// the platform an app declares («Продолжить на TV»)
+		"Неизвестная платформа":                "Unknown platform",
+		"Платформу сообщает только приложение": "Only an app can declare its platform",
+
 		// media optimizer
 		"Неизвестное состояние задачи": "Unknown job state",
 		"Задача не найдена":            "Job not found",

@@ -30,11 +30,31 @@ type deviceBody struct {
 	Name    string `json:"name"`
 	Model   string `json:"model"`
 	Version string `json:"version"`
+	// Platform: what the app runs on (auth.Platform*; "" or absent: an app
+	// that does not say, never offered as a TV).
+	Platform string `json:"platform"`
 }
 
 // info is the device as auth keeps it (the names clipped).
 func (d deviceBody) info() auth.DeviceInfo {
-	return auth.DeviceInfo{ID: d.ID, Name: clip(d.Name, 100), Model: clip(d.Model, 64), Version: clip(d.Version, 64)}
+	return auth.DeviceInfo{ID: d.ID, Name: clip(d.Name, 100), Model: clip(d.Model, 64), Version: clip(d.Version, 64), Platform: d.Platform}
+}
+
+// msgBadPlatform answers a platform that is none of auth.Platform*.
+const msgBadPlatform = "Неизвестная платформа"
+
+// checkDevice answers 400 for a device that names no usable id or an unknown
+// platform; it reports whether the request may go on.
+func checkDevice(w http.ResponseWriter, r *http.Request, d deviceBody) bool {
+	if !deviceIDRe.MatchString(d.ID) {
+		writeErr(w, r, http.StatusBadRequest, "Не указано устройство")
+		return false
+	}
+	if !auth.ValidPlatform(d.Platform) {
+		writeErr(w, r, http.StatusBadRequest, msgBadPlatform)
+		return false
+	}
+	return true
 }
 
 // deviceToken signs the native app in: the same password checks as the web
@@ -48,8 +68,7 @@ func (a *authAPI) deviceToken(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	if !deviceIDRe.MatchString(in.Device.ID) {
-		writeErr(w, r, http.StatusBadRequest, "Не указано устройство")
+	if !checkDevice(w, r, in.Device) {
 		return
 	}
 	u, ok := a.checkLogin(w, r, in.UserID, in.Password)
@@ -103,6 +122,37 @@ func mountDevices(r chi.Router, sessions *auth.Sessions, keys *auth.MediaKeys) {
 			writeJSON(w, http.StatusOK, map[string]string{"key": key, "expiresAt": exp.UTC().Format(time.RFC3339)})
 		})
 	}
+	// the app says what it runs on (a TV app: «tvos», «androidtv»), as
+	// the sign-in does; an app signed in before the field existed says it
+	// once, on its next start. The app declares it itself: on a home server
+	// a profile can only misname its own device.
+	r.Patch("/api/me/device", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Platform *string `json:"platform"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		sess, ok := auth.SessionFrom(r.Context())
+		if !ok || sess.Kind != auth.KindNative {
+			writeErr(w, r, http.StatusForbidden, "Платформу сообщает только приложение")
+			return
+		}
+		if in.Platform == nil {
+			writeErr(w, r, http.StatusBadRequest, msgBadPlatform)
+			return
+		}
+		switch err := sessions.SetPlatform(r.Context(), userOf(r).ID, sess.ID, *in.Platform); {
+		case errors.Is(err, auth.ErrBadPlatform):
+			writeErr(w, r, http.StatusBadRequest, msgBadPlatform)
+		case errors.Is(err, auth.ErrNotFound):
+			writeErr(w, r, http.StatusNotFound, "Устройство не найдено")
+		case err != nil:
+			internalErr(w, r, "device platform", err)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
 	// «Устройства» of the profile: its own devices, an admin's too (the
 	// server's list of every profile's devices is /api/admin/devices, in
 	// «Профили»; a profile's settings show only what is the profile's)
