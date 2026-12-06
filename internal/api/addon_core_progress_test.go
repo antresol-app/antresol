@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/addonkit"
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/progress"
 )
 
@@ -392,5 +393,42 @@ func TestAddonProgress_RoutesMounted(t *testing.T) {
 		if !routes[rt] {
 			t.Errorf("%s is not mounted", rt)
 		}
+	}
+}
+
+// An addon that mirrors back the place the Family's watching wrote into a
+// member's row changes nothing: the row stays the Family's and the
+// member's own mark is kept. The member's real playback still writes.
+func TestAddonProgress_FamilyMirrorKeepsOwnMark(t *testing.T) {
+	f := newProgFix(t)
+	ctx := context.Background()
+	users := auth.NewStore(f.db)
+	fam, err := users.CreateUser(ctx, auth.NewUser{Name: "Family", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.SetFamilyMember(ctx, fam.ID, f.masha, true); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	f.put("tok-prog", save(f.masha, f.movie, 600_000, 8_160_000, t0, false), 204)
+	f.put("tok-prog", save(fam.ID, f.movie, 2_000_000, 8_160_000, t0.Add(10*time.Minute), true), 204)
+	if g, err := f.prog.Get(ctx, f.masha, f.movie); err != nil || g.ViaFamily != fam.ID || g.PositionMs != 2_000_000 {
+		t.Fatalf("Маша's row after the Family: %+v %v", g, err)
+	}
+	// the mirror, as of the Family's time and later
+	for _, at := range []time.Time{t0.Add(10 * time.Minute), t0.Add(11 * time.Minute)} {
+		f.put("tok-prog", save(f.masha, f.movie, 2_000_000, 8_160_000, at, true), 204)
+	}
+	if g, _ := f.prog.Get(ctx, f.masha, f.movie); g.ViaFamily != fam.ID {
+		t.Fatalf("the mirror took the row: %+v", g)
+	}
+	if m, ok, err := f.prog.OwnFor(ctx, f.masha, f.movie); err != nil || !ok || m.PositionMs != 600_000 {
+		t.Fatalf("Маша's own mark: %+v %v %v", m, ok, err)
+	}
+	// her own playback writes as before
+	f.put("tok-prog", save(f.masha, f.movie, 700_000, 8_160_000, t0.Add(20*time.Minute), true), 204)
+	if g, _ := f.prog.Get(ctx, f.masha, f.movie); g.ViaFamily != 0 || g.PositionMs != 700_000 {
+		t.Fatalf("her own playback: %+v", g)
 	}
 }

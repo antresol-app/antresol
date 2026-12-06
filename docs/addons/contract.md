@@ -538,7 +538,7 @@ off or not running is refused (401). Bodies are JSON
 | `POST /voiceover/fit` `{"path", "fileId", "origLang"}` | `voiceover` | 202: the voice-over track at `path`, beside the library file `fileId`, is queued for its fit (below); anything else is 400 «Файл не найден в медиатеке»; 503 when the server fits nothing |
 | `GET /voiceover/fit?path=` | `voiceover` | `FitState` (`{"state", "offsetMs", "tempo"}`, below), or 404 «Озвучка не найдена» when the track is not queued; 503 when the server fits nothing |
 | `GET /progress?userId&items=` | `progress` | `{"progress": {"<itemId>": ProgressEntry}}` (below): profile `userId`'s progress in the movies and episodes among `items` (comma-separated, at most 500: 400 «Не больше 500 id за раз») it may see; an id with no progress, over the profile's rating limit, or no movie or episode is left out; a missing or unknown `userId` is 400 «Нет такого профиля», a kid 400 «Детскому профилю это недоступно» |
-| `PUT /progress` `{"userId", "itemId", "positionMs", "durationMs", "at", "played"}` | `progress` | 204: the profile's position in a movie or an episode it may see, as the apps' players save it (below); body at most 64 KiB |
+| `PUT /progress` `{"userId", "itemId", "positionMs", "durationMs", "at", "played"}` | `progress` | 204: the profile's position in a movie or an episode it may see, as the apps' players save it (below); body at most 64 KiB. Only the viewer's own playback: never a place the Family's watching wrote for a member (the server carries the Family's write to the members itself; see [The Family: `family.*`](#the-family-family)) |
 | `GET /family/write-targets?userId=` | `progress` | `{"members": [User]}`: the profiles an addon writes a watched place to when the Family profile `userId` watches, besides the Family's own history (see [The Family: `family.*`](#the-family-family)): the Family's members without kids and without service profiles (managed accounts are never members); a member that hides its progress is one (hiding closes the Family's reading, not its writing); `[]` for a profile that is not a Family or has no members; a missing or unknown `userId` is 400 «Нет такого профиля». Members are `User`s as `GET /users` gives them, without `histories` |
 | `GET /imports/active-count` | `imports` | `{"count"}`: the albums of running import jobs being searched or downloaded (below) |
 | `GET /imports/jobs?status=` | `imports` | `{"ids"}` of the import jobs in that status, oldest first |
@@ -1788,6 +1788,16 @@ What the Family may read is the **server's** rule, not the addon's:
   progress or not (hiding closes reading only). A record written that way is
   marked as the Family's, so that the rule above leaves it out; a member's own
   watching replaces it.
+- These are the addon's **own** records. For a title in the library, the
+  addon `PUT /progress`es only its own viewer's real playback: the Family's
+  place under the Family's uid, a member's place under the member's when the
+  member watches. It never mirrors into `PUT /progress` a place it got from
+  the Family (a record above, a `family.adopt` it was asked for, a row the
+  server carried to a member): the server carries the Family's write to the
+  members itself and keeps their own marks, while a member's place written by
+  an addon counts as the member's own watching and would move its mark. A
+  `PUT /progress` of a member's place that equals the row the Family's
+  watching wrote (same position and duration) changes nothing.
 
 #### `family.of`
 

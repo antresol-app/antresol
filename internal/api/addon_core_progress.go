@@ -157,6 +157,11 @@ func (a *addonsAPI) coreProgress(w http.ResponseWriter, r *http.Request) {
 // watched; played also adds the time played to the profile's watch time.
 // A time more than 5 minutes ahead of the server's clock is 400 (one a
 // little ahead is kept as now), no time means now.
+//
+// A write of a member's place that is the place a Family's watching wrote
+// into its row (the row is via_family, the same position and duration) is
+// an addon mirroring the Family's write back, not the member's watching:
+// it is 204 and changes nothing, so the member's own mark is kept.
 func (a *addonsAPI) coreSaveProgress(w http.ResponseWriter, r *http.Request) {
 	if !a.progressCaller(w, r) {
 		return
@@ -191,6 +196,15 @@ func (a *addonsAPI) coreSaveProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	case access == itemNotVideo:
 		writeErr(w, r, http.StatusBadRequest, msgAddonNotVideoItem)
+		return
+	}
+	switch cur, err := a.prog.Get(r.Context(), u.ID, in.ItemID); {
+	case errors.Is(err, progress.ErrNotFound):
+	case err != nil:
+		libFail(w, r, err)
+		return
+	case cur.ViaFamily != 0 && cur.PositionMs == in.PositionMs && cur.DurationMs == in.DurationMs:
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if in.Played {
