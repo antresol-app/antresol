@@ -543,7 +543,7 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 		if s.Relay == nil {
 			continue
 		}
-		ct, err := Seal(d.key, d.kid, msgOf(d.lang))
+		ct, err := sealFit(d.key, d.kid, msgOf(d.lang))
 		if err != nil {
 			sealErr = err
 			continue

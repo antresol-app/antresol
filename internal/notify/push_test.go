@@ -432,6 +432,86 @@ func TestPushTruncates(t *testing.T) {
 	}
 }
 
+// The relay takes a ciphertext of 3000 characters at most. The text is cut
+// by characters (120, 500), but JSON writes «<», «>» and «&» in six bytes
+// and an emoji takes four, and the base64 of it a third more again: a
+// message that would not fit has its text cut shorter, whatever it is made
+// of, and still arrives.
+func TestPushFitsTheRelay(t *testing.T) {
+	for name, c := range map[string]struct{ title, body string }{
+		"markup":  {strings.Repeat("<", 200), strings.Repeat("<>&", 400)},
+		"emoji":   {strings.Repeat("🎬", 200), strings.Repeat("🍿", 900)},
+		"russian": {strings.Repeat("я", 300), strings.Repeat("ж", 900)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, r := pushFixture(t)
+			f.addonTopics()
+			u := f.user(t, "Аня", false, false)
+			f.pushDevice(t, u, "a", PushAPNs, "ru")
+			f.setPush(t, u, PushTopic{Topic: dlNews, On: true})
+			f.queue(t, AddonEvent{Addon: "dl", Topic: "news", Key: "n1", Subject: subj(c.title), Body: subj(c.body)}, 1)
+			f.at(11 * time.Minute)
+			f.flushPush(t)
+			v := r.visible()
+			if len(v) != 1 {
+				t.Fatalf("sent %d messages, want 1 (waiting %d)", len(v), f.pushWaiting(t, u.ID))
+			}
+			if n := len(v[0].Ciphertext); n > 3000 {
+				t.Fatalf("ciphertext of %d characters, the relay takes 3000", n)
+			}
+			pm := open(t, v[0])
+			if pm.Title == "" || pm.Body == "" {
+				t.Fatalf("message lost its text: %+v", pm)
+			}
+			if utf8.RuneCountInString(pm.Title) > 120 || utf8.RuneCountInString(pm.Body) > 500 {
+				t.Errorf("title of %d and body of %d characters", utf8.RuneCountInString(pm.Title), utf8.RuneCountInString(pm.Body))
+			}
+			// what was cut ends in «…»; what is left is the beginning of the text
+			if want := strings.TrimSuffix(pm.Body, "…"); !strings.HasPrefix(c.body, want) {
+				t.Errorf("body %q is not the beginning of the text", pm.Body)
+			}
+		})
+	}
+}
+
+// A message whose text is cut away and still does not fit is refused, not
+// sent half: it is the relay's 400 that would have refused it.
+func TestSealFit(t *testing.T) {
+	key := pushKey(1)
+	m := PushMessage{Title: strings.Repeat("<", 120), Body: strings.Repeat("&", 500), Link: "/item/5", Group: "g5", ThreadID: "g5"}
+	ct, err := sealFit(key, "kid1", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ct) > maxPushCipher {
+		t.Fatalf("%d characters, at most %d", len(ct), maxPushCipher)
+	}
+	got, err := Open(key, "kid1", ct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != m.Title {
+		t.Errorf("the title was cut while the body had room to give: %q", got.Title)
+	}
+	if !strings.HasSuffix(got.Body, "…") || len(got.Body) >= len(m.Body) || got.Link != m.Link || got.Group != m.Group {
+		t.Errorf("message %+v", got)
+	}
+	// one that fits is untouched
+	short := PushMessage{Title: "Сериал", Body: "Вышло 2 серии", Link: "/item/5"}
+	ct, err = sealFit(key, "kid1", short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err = Open(key, "kid1", ct); err != nil || got != short {
+		t.Fatalf("short message %+v, %v", got, err)
+	}
+	// text cut away entirely and still too big: an error
+	huge := PushMessage{Title: "t", Body: "b", Link: strings.Repeat("a", 4000)}
+	if _, err := sealFit(key, "kid1", huge); !errors.Is(err, ErrPushTooBig) {
+		t.Fatalf("a link of 4000 characters: %v, want ErrPushTooBig", err)
+	}
+}
+
 func TestPushPollOutbox(t *testing.T) {
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)

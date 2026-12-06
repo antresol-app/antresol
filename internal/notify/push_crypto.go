@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"unicode/utf8"
 )
 
 // PushMessage is what a push notification says, as the app reads it once
@@ -83,4 +84,39 @@ func pushAEAD(key []byte) (cipher.AEAD, error) {
 		return nil, err
 	}
 	return cipher.NewGCM(block)
+}
+
+// ErrPushTooBig: a message that does not fit the relay whatever of its text
+// is cut away.
+var ErrPushTooBig = errors.New("notify: the push message is too big for the relay")
+
+// maxPushCipher is the longest ciphertext (its base64 text) sent: the relay
+// takes 3000 characters, a few are left over.
+const maxPushCipher = 2900
+
+// sealFit is Seal for a message that goes to the relay: the text counts in
+// characters (120 and 500), but JSON writes «<», «>» and «&» in six bytes,
+// an emoji takes four and base64 adds a third, so one that comes out longer
+// than maxPushCipher has its body, and when that is gone its title, cut
+// shorter until it fits. ErrPushTooBig when it never does.
+func sealFit(key []byte, kid string, m PushMessage) (string, error) {
+	ct, err := Seal(key, kid, m)
+	for err == nil && len(ct) > maxPushCipher {
+		field := &m.Body
+		if *field == "" {
+			field = &m.Title
+		}
+		n := utf8.RuneCountInString(*field)
+		if n == 0 {
+			return "", ErrPushTooBig
+		}
+		// in proportion to the excess, and at least a character off
+		if keep := min(n-1, n*maxPushCipher/len(ct)); keep > 1 {
+			*field = pushTrim(*field, keep)
+		} else {
+			*field = ""
+		}
+		ct, err = Seal(key, kid, m)
+	}
+	return ct, err
 }
