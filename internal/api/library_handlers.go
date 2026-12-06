@@ -25,6 +25,10 @@ import (
 
 const shelfSize = 20
 
+// continueFetch is how many places «Продолжить» reads to fill shelfSize
+// with the ones the viewer may see.
+const continueFetch = 3 * shelfSize
+
 type shelf struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
@@ -224,10 +228,13 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 
 	var entries []progress.Entry
 	var viewers map[int64]auth.User // «Продолжить» of a Family: whose place a card shows
+	// more than the shelf: the viewer's rating, kid and access rules (visible,
+	// below) may leave some out (a kid member has the Family's rows of
+	// anything; a limited Family its adult members' places)
 	if u.IsFamily {
-		entries, viewers, err = h.familyContinue(ctx, u, shelfSize)
+		entries, viewers, err = h.familyContinue(ctx, u, continueFetch)
 	} else {
-		entries, err = h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), shelfSize, false)
+		entries, err = h.Progress.ContinueWatching(ctx, auth.HistoryID(ctx), continueFetch, false)
 	}
 	if err != nil {
 		internalErr(w, r, "home continue", err)
@@ -264,6 +271,9 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 	var dated []datedCard
 	mine := map[int64]bool{} // the titles of «Продолжить» («Семья смотрит» leaves them out)
 	for _, e := range entries {
+		if len(dated) == shelfSize {
+			break // the shelf is full of what the viewer may see
+		}
 		if e.SeriesID != 0 {
 			mine[e.SeriesID] = true
 		} else {

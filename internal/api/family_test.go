@@ -775,3 +775,61 @@ func TestAdoptSkipsRowsAFamilyWrote(t *testing.T) {
 		t.Fatalf("Clara: %+v", p)
 	}
 }
+
+// «Продолжить» is filled with what the viewer may see: a 12+ Family whose
+// adult member has a full shelf of newer 18+ places still shows the older
+// 12+ one, and so does a kid member's own shelf under the Family's 18+ rows.
+func TestFamilyContinueFilledAfterVisibility(t *testing.T) {
+	e := newLibEnv(t)
+	safe, _ := e.movie("Safe", "12+", "0123456789")
+	var adult []int64
+	for i := 0; i < shelfSize; i++ {
+		id, _ := e.movie("Adult "+itoa(int64(i)), "18+", "0123456789")
+		adult = append(adult, id)
+	}
+	kidSafe, _ := e.movie("Cartoon", "6+", "0123456789")
+	annaID, anna := e.profile(`{"name":"Anna"}`)
+	kidID, kid := e.profile(`{"name":"Boris","isKid":true,"maxRating":"12+"}`)
+	famID, fam := e.profile(`{"name":"Family","family":true,"maxRating":"12+"}`)
+	for _, id := range []int64{annaID, kidID} {
+		e.put("/api/users/"+itoa(famID)+"/members/"+itoa(id), "", e.admin)
+	}
+	pos := func(min int) string {
+		return `{"positionMs":30000,"durationMs":100000,"updatedAt":"2026-12-01T10:` + string(rune('0'+min/10)) + string(rune('0'+min%10)) + `:00.000Z"}`
+	}
+	// the kid's own older place, then Anna's 12+ one, then her newer 18+ ones
+	e.put("/api/progress/"+itoa(kidSafe), pos(0), kid)
+	e.put("/api/progress/"+itoa(safe), pos(1), anna)
+	for i, id := range adult {
+		e.put("/api/progress/"+itoa(id), pos(10+i), anna)
+	}
+	has := func(c *http.Cookie, id int64) bool {
+		s := e.homeShelf(c, "", "continue")
+		if s == nil {
+			return false
+		}
+		for _, card := range s.Cards {
+			if card.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(fam, safe) {
+		t.Fatal("the 12+ Family's shelf lost Anna's 12+ place under her 18+ ones")
+	}
+	// a Family without a limit watches the 18+ titles: carried to the kid too
+	famID, fam = e.profile(`{"name":"Household","family":true}`)
+	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(kidID), "", e.admin)
+	for i, id := range adult {
+		e.put("/api/progress/"+itoa(id), pos(40+i), fam)
+	}
+	var n int
+	e.db.QueryRow(`SELECT COUNT(*) FROM progress WHERE user_id=? AND via_family=?`, kidID, famID).Scan(&n)
+	if n != shelfSize {
+		t.Fatalf("the kid has %d carried rows, want %d", n, shelfSize)
+	}
+	if !has(kid, kidSafe) {
+		t.Fatal("the kid's shelf lost its own place under the Family's 18+ rows")
+	}
+}
