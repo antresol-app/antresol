@@ -1,5 +1,6 @@
 // The media optimizer's API (internal/api/optimize_handlers.go, admin): its
 // settings, what a request would save, the jobs and their undo.
+import type { InheritableSchedule, ServerZone } from '../components/schedule/ScheduleWindowsEditor'
 import { qs, request } from './client'
 
 export type OptimizeQuality = 'high' | 'balanced' | 'compact'
@@ -8,7 +9,12 @@ export type OptimizeMP3 = '320' | 'v0' | '256'
 export interface OptimizeSettings {
   video: { maxHeight: number; hevc: boolean; quality: OptimizeQuality }
   music: { lossless: boolean; mp3: OptimizeMP3 }
+  /** new files are compressed whenever nobody watches («Сразу после загрузки») */
   auto: boolean
+  /** the optimizer queues the library's suggestions itself, once a day at most */
+  autoLibrary: boolean
+  /** when the library's files may be compressed: the shared window of the heavy tasks (inherit), any time nobody watches (now), or windows of its own */
+  when: InheritableSchedule
   /** The server's watermark: never sent by the app (the server ignores it). */
   autoSince: number
   minSavingPct: number
@@ -29,8 +35,8 @@ export interface OptimizeTotals {
 
 export type OptimizeEncoder = 'qsv' | 'vaapi' | 'software'
 
-/** GET /api/settings/optimize. */
-export interface OptimizeView {
+/** GET /api/settings/optimize; the zone is the one the windows' times of day are in. */
+export interface OptimizeView extends ServerZone {
   settings: OptimizeSettings
   encoder: OptimizeEncoder
   totals: OptimizeTotals

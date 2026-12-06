@@ -6,7 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { GroupedSection } from '../../../ui/List'
-import { ScheduleWindowsEditor, type ScheduleValue, type ServerZone } from '../ScheduleWindowsEditor'
+import { ScheduleWindowsEditor, type InheritableSchedule, type ScheduleValue, type ServerZone } from '../ScheduleWindowsEditor'
 
 function Harness({ initial, seen, zone = { timeZone: 'Europe/Moscow', utcOffset: 'UTC+3' } }: { initial: ScheduleValue; seen: (v: ScheduleValue) => void; zone?: ServerZone }) {
   const [v, setV] = useState(initial)
@@ -113,5 +113,56 @@ describe('ScheduleWindowsEditor', () => {
     await userEvent.click(await screen.findByRole('radio', { name: 'Когда никто не смотрит' }))
     expect(seen).toHaveBeenLastCalledWith({ mode: 'now', windows: [{ days: [1], from: '01:00', to: '06:00' }] })
     expect(screen.queryByText('Время сервера (Europe/Moscow, UTC+3)')).toBeNull()
+  })
+
+  describe('a setting that can leave the hours to another one', () => {
+    function Inheriting({ initial, seen }: { initial: InheritableSchedule; seen: (v: InheritableSchedule) => void }) {
+      const [v, setV] = useState(initial)
+      return (
+        <GroupedSection>
+          <ScheduleWindowsEditor
+            label="Сжатие"
+            value={v}
+            zone={{ timeZone: 'Europe/Moscow', utcOffset: 'UTC+3' }}
+            names={{ now: { label: 'Пока никто не смотрит' }, windows: { label: 'По расписанию' } }}
+            inherit={{ label: 'Как у тяжёлых задач', short: 'Как у тяжёлых' }}
+            onChange={(n) => {
+              seen(n)
+              setV(n)
+            }}
+          />
+        </GroupedSection>
+      )
+    }
+    const night = { days: [1], from: '01:00', to: '06:00' }
+
+    it('has a third choice and names the first two as the setting does', async () => {
+      render(<Inheriting initial={{ mode: 'inherit', windows: [] }} seen={vi.fn()} />)
+      const group = screen.getByRole('radiogroup', { name: 'Сжатие' })
+      expect(within(group).getAllByRole('radio')).toHaveLength(3)
+      expect(within(group).getByRole('radio', { name: 'Как у тяжёлых задач' })).toBeChecked()
+      expect(within(group).getByRole('radio', { name: 'Пока никто не смотрит' })).not.toBeChecked()
+      expect(screen.queryByText('Только в заданные часы')).toBeNull()
+      expect(screen.queryByText(/Время сервера/)).toBeNull()
+    })
+
+    it('«inherit» keeps the windows for the way back, and the way back has them', async () => {
+      const seen = vi.fn()
+      render(<Inheriting initial={{ mode: 'windows', windows: [night] }} seen={seen} />)
+      expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(1)
+      await userEvent.click(screen.getByRole('radio', { name: 'Как у тяжёлых задач' }))
+      expect(seen).toHaveBeenLastCalledWith({ mode: 'inherit', windows: [night] })
+      expect(screen.queryByText(/Время сервера/)).toBeNull()
+      await userEvent.click(screen.getByRole('radio', { name: 'По расписанию' }))
+      expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [night] })
+      expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(1)
+    })
+
+    it('a switch from «inherit» to the hours makes the first window when there is none', async () => {
+      const seen = vi.fn()
+      render(<Inheriting initial={{ mode: 'inherit', windows: [] }} seen={seen} />)
+      await userEvent.click(screen.getByRole('radio', { name: 'По расписанию' }))
+      expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }] })
+    })
   })
 })

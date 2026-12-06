@@ -8,6 +8,11 @@
 // with none makes the first. An added window has no day yet and says so: the
 // caller saves the value without it (`savable`) until one is chosen. `to` at
 // or before `from` runs overnight.
+// `inherit`: a third choice, listed last, that leaves the hours to another
+// setting («Как у тяжёлых задач»): the value's mode is then 'inherit', and its
+// windows are kept for the return to «По расписанию». `names` words the
+// first two choices again where «Только в заданные часы» is not what the
+// setting means.
 import { locale, useT } from '../../i18n'
 import { Button } from '../../ui/Button'
 import { Chips } from '../../ui/Chips'
@@ -29,6 +34,18 @@ export interface ScheduleValue {
   windows: ScheduleWindow[]
 }
 
+/** A schedule that may also leave the hours to another setting (the editor's `inherit`). */
+export interface InheritableSchedule {
+  mode: 'inherit' | 'now' | 'windows'
+  windows: ScheduleWindow[]
+}
+
+/** A choice's name, and its shorter one for phones. */
+export interface ScheduleChoice {
+  label: string
+  short?: string
+}
+
 /** The zone the server's times of day are in, as its settings endpoints name it. */
 export interface ServerZone {
   /** the IANA name; "" when the server knows none */
@@ -45,17 +62,30 @@ const FIRST_WINDOW: ScheduleWindow = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00
 const NEW_WINDOW: ScheduleWindow = { ...FIRST_WINDOW, days: [] }
 
 /** The schedule as the server takes it: without the windows that have no day yet. */
-export const savable = (v: ScheduleValue): ScheduleValue => ({ ...v, windows: (v.windows ?? []).filter((w) => w.days.length > 0) })
+export const savable = <V extends { windows: ScheduleWindow[] }>(v: V): V => ({ ...v, windows: (v.windows ?? []).filter((w) => w.days.length > 0) })
 
 /** «пн», «Mon»: a weekday's short name in the interface language. */
 const dayName = (d: number) => new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(new Date(2024, 0, 7 + d))
 
-export function ScheduleWindowsEditor({ label, value, onChange, zone }: { label: string; value: ScheduleValue; onChange: (v: ScheduleValue) => void; zone: ServerZone }) {
+export interface ScheduleWindowsEditorProps<V extends { mode: string; windows: ScheduleWindow[] }> {
+  label: string
+  value: V
+  onChange: (v: V) => void
+  zone: ServerZone
+  /** The third choice, which hands the hours to another setting (V's mode then has 'inherit'). */
+  inherit?: ScheduleChoice
+  /** The first two choices as this setting names them. */
+  names?: { now?: ScheduleChoice; windows?: ScheduleChoice }
+}
+
+export function ScheduleWindowsEditor<V extends { mode: string; windows: ScheduleWindow[] }>({ label, value, onChange, zone, inherit, names }: ScheduleWindowsEditorProps<V>) {
   const t = useT()
   const { mode } = value
   // a server that has no windows yet may send null instead of a list
   const windows = value.windows ?? []
-  const setWindows = (next: ScheduleWindow[]) => onChange({ mode, windows: next })
+  const setWindows = (next: ScheduleWindow[]) => onChange({ ...value, mode, windows: next })
+  const now = names?.now ?? { label: t('schedule.now'), short: t('schedule.now.short') }
+  const onWindows = names?.windows ?? { label: t('schedule.windows'), short: t('schedule.windows.short') }
   const patchWindow = (i: number, patch: Partial<ScheduleWindow>) => setWindows(windows.map((w, j) => (j === i ? { ...w, ...patch } : w)))
   const unfinished = windows.some((w) => w.days.length === 0)
   // a window may go while another one with days stays
@@ -67,12 +97,13 @@ export function ScheduleWindowsEditor({ label, value, onChange, zone }: { label:
         <SegmentedControl
           label={label}
           segments={[
-            // a phone has no room for the two sentences side by side
-            { value: 'now', label: t('schedule.now'), short: t('schedule.now.short') },
-            { value: 'windows', label: t('schedule.windows'), short: t('schedule.windows.short') },
+            // a phone has no room for the sentences side by side
+            { value: 'now', ...now },
+            { value: 'windows', ...onWindows },
+            ...(inherit ? [{ value: 'inherit', ...inherit }] : []),
           ]}
           value={mode}
-          onChange={(m) => onChange({ mode: m, windows: m === 'windows' && windows.length === 0 ? [FIRST_WINDOW] : windows })}
+          onChange={(m) => onChange({ ...value, mode: m, windows: m === 'windows' && windows.length === 0 ? [FIRST_WINDOW] : windows })}
         />
       </ListRow>
       {mode === 'windows' && (

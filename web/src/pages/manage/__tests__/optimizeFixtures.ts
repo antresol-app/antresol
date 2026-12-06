@@ -10,6 +10,8 @@ export const defaults = (): OptimizeSettings => ({
   video: { maxHeight: 0, hevc: false, quality: 'balanced' },
   music: { lossless: false, mp3: '320' },
   auto: false,
+  autoLibrary: false,
+  when: { mode: 'inherit', windows: [] },
   autoSince: 0,
   minSavingPct: 15,
   keepDays: 7,
@@ -19,6 +21,8 @@ export const defaults = (): OptimizeSettings => ({
 export const view = (patch: Partial<OptimizeView> = {}): OptimizeView => ({
   settings: defaults(),
   encoder: 'qsv',
+  timeZone: 'Europe/Moscow',
+  utcOffset: 'UTC+3',
   totals: { freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0 },
   ...patch,
 })
