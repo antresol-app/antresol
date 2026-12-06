@@ -177,6 +177,7 @@ export default {
   'player.page.openFailedDot': 'Не удалось открыть видео.',
   'player.page.openFailed': 'Не удалось открыть видео',
   'player.ownChoice.title': 'Откуда продолжить?',
+  'player.ownChoice.own': 'Моя отметка · {place}',
   // an addon's video (/play/input/:id)
   'player.input.loading': 'Загружается…',
   'player.input.gone': 'Видео больше недоступно',

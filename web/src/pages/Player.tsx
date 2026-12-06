@@ -181,7 +181,7 @@ export function Player() {
           {start > 0 ? t('comp.action.resumeFromFamily', { time: clock(start), family }) : t('comp.action.withFamily', { label, family })}
         </Button>
         <Button variant="secondary" size="large" loading={restoring} onClick={() => void goOwn()}>
-          {t('comp.action.backToOwn', { place: ownPlace(own) })}
+          {t('player.ownChoice.own', { place: ownPlace(own) })}
         </Button>
         <Button variant="plain" onClick={close}>
           {t('common.close')}

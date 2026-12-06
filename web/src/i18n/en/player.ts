@@ -179,6 +179,7 @@ export default {
   'player.page.openFailedDot': 'Couldn’t open the video.',
   'player.page.openFailed': 'Couldn’t open the video',
   'player.ownChoice.title': 'Continue from where?',
+  'player.ownChoice.own': 'My mark · {place}',
   // an addon's video (/play/input/:id)
   'player.input.loading': 'Loading…',
   'player.input.gone': 'This video is no longer available',

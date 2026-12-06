@@ -146,7 +146,7 @@ describe('the player offers the member’s own mark', () => {
     expect(await screen.findByRole('heading', { name: 'Откуда продолжить?' })).toBeInTheDocument()
     expect(seen).toHaveLength(0) // nothing plays before the choice
     expect(screen.getByRole('button', { name: 'Продолжить с 1:05 · Семья' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Вернуться к своей отметке 0:43' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Моя отметка · 0:43' }))
     await waitFor(() => expect(starts).toEqual([43]))
     expect(posts).toEqual(['/api/progress/8/own'])
     expect(screen.queryByRole('heading', { name: 'Откуда продолжить?' })).toBeNull()
@@ -184,7 +184,7 @@ describe('the player offers the member’s own mark', () => {
       50: { ...progress8, positionMs: 0, fraction: 0, own },
     })
     expect(await screen.findByRole('button', { name: 'Смотреть С1 Э2 · Семья' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Вернуться к своей отметке С1 Э1 0:20' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Моя отметка · С1 Э1 0:20' }))
     await waitFor(() => expect(starts).toEqual([20]))
     expect(posts).toEqual(['/api/progress/50/own'])
     expect(seen.at(-1)).toEqual({ id: 50, title: 'Шоу', kind: 'series' })
