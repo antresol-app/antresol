@@ -24,6 +24,12 @@ export interface User extends Profile {
   kindleEmail?: string
   /** A machine's profile (the server's own checks sign in as one): in no list of people, keeps no history. */
   service?: boolean
+  /** A «Семья» profile: the household's shared one (no admin, not a kid); its members are the profiles that list it in `families`. */
+  isFamily?: boolean
+  /** The Families (their ids) this profile is a member of; /api/users only, absent or empty: none. */
+  families?: number[]
+  /** A managed account (a history of its own under a profile): the person it belongs to. Absent: a person's own profile. */
+  ownerId?: number
   /** Set by /api/me, login and setup: this device is outside the home network. */
   remote?: boolean
   /** A kid profile may ask for titles here («Попросить»). */

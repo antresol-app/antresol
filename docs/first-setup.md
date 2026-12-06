@@ -48,7 +48,7 @@ Click your avatar → **Settings**. There are two parts on the left:
 
 ## Family profiles
 
-**Settings → Server → Profiles → New Profile.**
+**Settings → Server → Profiles → Add → New Profile.**
 
 - An adult profile can have a password. A profile without one opens only from the home network.
 - A kid profile sees only what suits its age.

@@ -438,10 +438,15 @@ export interface UserInput {
   /** PATCH only: «Скрывать прогресс от семьи». */
   hideProgress?: boolean
   kindleEmail?: string
+  /** POST only: a «Семья» profile (never an administrator or a kid). */
+  family?: boolean
 }
 export const createUser = (u: UserInput) => request<User>('POST', '/api/users', u)
 export const updateUser = (id: number, patch: Partial<UserInput>) => request<User>('PATCH', `/api/users/${id}`, patch)
 export const deleteUser = (id: number) => request<void>('DELETE', `/api/users/${id}`)
+/** «В Семье»: puts the profile `userId` into the Family `familyId` (member) or takes it out (an admin's; a repeat is no change). */
+export const setFamilyMember = (familyId: number, userId: number, member: boolean) =>
+  request<void>(member ? 'PUT' : 'DELETE', `/api/users/${familyId}/members/${userId}`)
 /**
  * Sets a profile's photo (an admin's): the square the person framed, as JPEG
  * (components/photoCrop.ts); the server also takes a whole PNG, JPEG or WebP

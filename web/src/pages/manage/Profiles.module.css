@@ -44,3 +44,10 @@
 .devices {
   margin-top: var(--s-5);
 }
+
+/* a person's «В Семье» switches and the line that says what they do */
+.family {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
