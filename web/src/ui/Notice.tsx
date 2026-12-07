@@ -2,7 +2,7 @@
 // actions that answer it («Подтвердить», «Оставить старый список»). For a
 // state that waits for the viewer or a problem worth reading — not for a
 // passing confirmation (that is a Toast). `as="li"` puts it inside a
-// GroupedSection as the group's first row.
+// GroupedSection as a row of the group (its first, or its last under the choices).
 import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../components/Icon'
 import styles from './Notice.module.css'

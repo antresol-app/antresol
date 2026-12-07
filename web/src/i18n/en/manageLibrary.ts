@@ -164,7 +164,7 @@ export default {
   'profiles.devices': 'Devices of All Profiles',
   'profiles.tvSignIn': 'TV sign-in',
   'profiles.tvSignIn.ask': 'Ask on every profile switch',
-  'profiles.tvSignIn.askHint': 'QR code or password, as now',
+  'profiles.tvSignIn.askHint': 'QR code or password',
   'profiles.tvSignIn.askShort': 'Ask',
   'profiles.tvSignIn.remember': 'Remember everyone who signed in on this TV',
   'profiles.tvSignIn.rememberHint': 'Switch without a password',

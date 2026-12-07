@@ -612,7 +612,7 @@ export function Gallery() {
         </div>
       </Section>
 
-      <Section title="Notice" note="A state that waits for the viewer or a problem worth reading: a tinted ground, the glyph in the tint, the actions under the words. as=&quot;li&quot; makes it a group's first row.">
+      <Section title="Notice" note="A state that waits for the viewer or a problem worth reading: a tinted ground, the glyph in the tint, the actions under the words. as=&quot;li&quot; makes it a row of a group.">
         <Notice
           title="Пропало 412 каналов из 1 300 — подтвердить?"
           actions={

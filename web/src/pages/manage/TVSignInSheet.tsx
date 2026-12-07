@@ -40,7 +40,7 @@ export function TVSignInSheet({ remember, onSaved, onClose }: TVSignInSheetProps
         },
         (e: unknown) => {
           setChoice(before)
-          setError(errorText(e, t('settings.saveFailed')))
+          setError(errorText(e, t('profiles.saveFailed')))
         },
       )
       .finally(() => setSaving(false))

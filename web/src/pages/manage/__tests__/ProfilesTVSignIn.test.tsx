@@ -17,6 +17,10 @@ type Server = {
   remember: boolean | 'absent' | 'denied'
   /** A PUT of the setting is refused with this text. */
   refuse?: string
+  /** A PUT waits for this before the server answers (a save in flight). */
+  hold?: Promise<void>
+  /** A PUT is answered with this value, whatever it asked for. */
+  answer?: boolean
 }
 
 /** Shows «Профили»; `puts` has the bodies of every PUT /api/settings, `settingsRead` settles once the setting was asked for. */
@@ -40,8 +44,9 @@ function show(server: Server) {
       if (url.endsWith('/api/settings') && method === 'PUT') {
         const body = JSON.parse(String(init?.body)) as { tvRememberProfiles: boolean }
         puts.push(body)
+        await server.hold
         if (server.refuse) return json({ error: server.refuse }, 500)
-        remember = body.tvRememberProfiles
+        remember = server.answer ?? body.tvRememberProfiles
         return json({ tvRememberProfiles: remember })
       }
       return json({ error: 'нет' }, 404)
@@ -82,7 +87,7 @@ describe('Profiles: «Вход на ТВ»', () => {
     const sheet = await screen.findByRole('dialog', { name: 'Вход на ТВ' })
     const ask = within(sheet).getByRole('button', { name: /Спрашивать при каждой смене профиля/ })
     const remember = within(sheet).getByRole('button', { name: /Помнить всех, кто входил на этом ТВ/ })
-    expect(ask).toHaveTextContent('QR или пароль, как сейчас')
+    expect(ask).toHaveTextContent('QR или пароль')
     expect(remember).toHaveTextContent('Переключение без пароля')
     expect(ask).toHaveAttribute('aria-pressed', 'true')
     expect(remember).toHaveAttribute('aria-pressed', 'false')
@@ -113,6 +118,34 @@ describe('Profiles: «Вход на ТВ»', () => {
     expect(within(sheet).getByRole('button', { name: /Спрашивать при каждой/ })).toHaveAttribute('aria-pressed', 'true')
     expect(within(sheet).getByRole('button', { name: /Помнить всех, кто входил/ })).toHaveAttribute('aria-pressed', 'false')
     // the row under the sheet still says what the server keeps
+    expect(screen.getByRole('button', { name: /Вход на ТВ/, hidden: true })).toHaveTextContent('Спрашивать')
+  })
+
+  it('a second tap while a save is in flight is ignored', async () => {
+    let release = () => {}
+    const hold = new Promise<void>((done) => (release = done))
+    const { puts } = show({ remember: false, hold })
+    await userEvent.click(await row())
+    const sheet = await screen.findByRole('dialog', { name: 'Вход на ТВ' })
+    await userEvent.click(within(sheet).getByRole('button', { name: /Помнить всех, кто входил на этом ТВ/ }))
+    await waitFor(() => expect(puts).toEqual([{ tvRememberProfiles: true }]))
+    await userEvent.click(within(sheet).getByRole('button', { name: /Спрашивать при каждой/ }))
+    await act(async () => {})
+    expect(puts).toEqual([{ tvRememberProfiles: true }])
+    expect(within(sheet).getByRole('button', { name: /Помнить всех, кто входил/ })).toHaveAttribute('aria-pressed', 'true')
+    release()
+    await waitFor(() => expect(screen.getByRole('button', { name: /Вход на ТВ/, hidden: true })).toHaveTextContent('Помнить всех'))
+    expect(puts).toEqual([{ tvRememberProfiles: true }])
+  })
+
+  it('the row and the sheet show the value the server answered, not the one asked for', async () => {
+    const { puts } = show({ remember: false, answer: false })
+    await userEvent.click(await row())
+    const sheet = await screen.findByRole('dialog', { name: 'Вход на ТВ' })
+    await userEvent.click(within(sheet).getByRole('button', { name: /Помнить всех, кто входил на этом ТВ/ }))
+    await waitFor(() => expect(puts).toEqual([{ tvRememberProfiles: true }]))
+    await waitFor(() => expect(within(sheet).getByRole('button', { name: /Спрашивать при каждой/ })).toHaveAttribute('aria-pressed', 'true'))
+    expect(within(sheet).getByRole('button', { name: /Помнить всех, кто входил/ })).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('button', { name: /Вход на ТВ/, hidden: true })).toHaveTextContent('Спрашивать')
   })
 

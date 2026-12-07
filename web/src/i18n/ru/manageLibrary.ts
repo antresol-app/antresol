@@ -166,7 +166,7 @@ export default {
   'profiles.devices': 'Устройства всех профилей',
   'profiles.tvSignIn': 'Вход на ТВ',
   'profiles.tvSignIn.ask': 'Спрашивать при каждой смене профиля',
-  'profiles.tvSignIn.askHint': 'QR или пароль, как сейчас',
+  'profiles.tvSignIn.askHint': 'QR или пароль',
   'profiles.tvSignIn.askShort': 'Спрашивать',
   'profiles.tvSignIn.remember': 'Помнить всех, кто входил на этом ТВ',
   'profiles.tvSignIn.rememberHint': 'Переключение без пароля',
