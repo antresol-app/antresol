@@ -573,6 +573,13 @@ func run() error {
 	trackStore := &tracking.Store{DB: database}
 	trackSvc := newTrackingService(trackStore, repo, progStore, notifier, metaSrc.TMDB)
 	ext.trackingHooks(trackSvc)
+	// a probe pass knows the new files' resolutions: the library sources
+	// get their quality and each episode its best file
+	afterProbe := jobs.AfterProbe
+	jobs.AfterProbe = func(ctx context.Context) {
+		trackSvc.KickLibrary()
+		afterProbe(ctx)
+	}
 	// external accounts (Shikimori lists into marks, local changes and
 	// watched episodes pushed back) and the anime map they need
 	// the other-language names of books (a Goodreads shelf in English, the
@@ -596,10 +603,10 @@ func run() error {
 	}
 	// the workers that need no probe look for new work: only after a scan
 	// that found some (the rest are kicked by AfterProbe)
-	jobs.AfterChange = func(ctx context.Context) {
+	jobs.AfterChange = func(context.Context) {
 		// the library sources of the titles' episode guides follow the
 		// library now, not at each title's next refresh
-		trackSvc.SyncLibrary(ctx)
+		trackSvc.KickLibrary()
 		lyricsAuto.Kick() // new tracks first
 		optWorker.Kick()  // the auto mode's new files
 		repacker.Kick()
@@ -1017,6 +1024,8 @@ func run() error {
 	if trackSvc.Skeleton != nil { // episode lists need TMDB
 		wg.Add(1)
 		go func() { defer wg.Done(); trackSvc.Run(ctx) }()
+		wg.Add(1)
+		go func() { defer wg.Done(); trackSvc.RunLibrarySync(ctx) }()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); trickWorker.Run(ctx) }()

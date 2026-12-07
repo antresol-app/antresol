@@ -337,3 +337,28 @@ func TestOnMarkChangedReportsOrigin(t *testing.T) {
 		t.Fatalf("got %v want %v", got, want)
 	}
 }
+
+// LibraryTitles: titles with a movie or series of theirs in the library
+// (kind and TMDB id both match, a top-level item) or still holding library
+// rows; not those with only an addon's rows or nothing.
+func TestLibraryTitles(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	inLib, _ := s.EnsureTitle(ctx, "movie", 1, "In library", "")
+	stale, _ := s.EnsureTitle(ctx, "series", 2, "Library rows left", "")
+	addon, _ := s.EnsureTitle(ctx, "series", 3, "Addon rows only", "")
+	s.EnsureTitle(ctx, "series", 1, "Same id, other kind", "")
+	s.EnsureTitle(ctx, "series", 4, "Nothing", "")
+	if _, err := s.DB.Exec(`INSERT INTO items(kind, title, tmdb_id) VALUES('movie', 'M', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	s.UpsertSources(ctx, stale.ID, "library", []Source{{Season: 1, Episode: 1, Ref: "item:5"}}, now)
+	s.UpsertSources(ctx, addon.ID, "remote", []Source{{Season: 1, Episode: 1, Ref: "t"}}, now)
+	got, err := s.LibraryTitles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ID != inLib.ID || got[1].ID != stale.ID {
+		t.Fatalf("library titles %+v", got)
+	}
+}

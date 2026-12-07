@@ -709,26 +709,58 @@ func TestFinishCutShortTellsWhatItFoundAndSkipsTheCheck(t *testing.T) {
 // countingScanner is a fakeScanner that counts the titles it scanned.
 type countingScanner struct {
 	fakeScanner
+	mu     sync.Mutex
 	titles []int64
 }
 
 func (c *countingScanner) Scan(ctx context.Context, t Title, eps []Episode) ([]Source, error) {
+	c.mu.Lock()
 	c.titles = append(c.titles, t.ID)
+	c.mu.Unlock()
 	return c.fakeScanner.Scan(ctx, t, eps)
 }
 
+func (c *countingScanner) scanned() []int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]int64(nil), c.titles...)
+}
+
+func addItem(t *testing.T, s *Store, kind string, tmdbID int64) {
+	t.Helper()
+	if _, err := s.DB.Exec(`INSERT INTO items(kind, title, tmdb_id) VALUES(?, 'X', ?)`, kind, tmdbID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func kindsOf(src []Source) map[string]int {
+	out := map[string]int{}
+	for _, x := range src {
+		out[x.Kind]++
+	}
+	return out
+}
+
+// Files organized into the library after a title's refresh are its library
+// sources at the next SyncLibrary, without a refresh (no TMDB call, the
+// refresh state as it was); an addon's rows are left alone; files gone
+// leave too.
 func TestSyncLibraryPicksUpFilesBetweenRefreshes(t *testing.T) {
 	sk := &fakeSkeleton{status: "ended", eps: []Episode{{Season: 1, Number: 1}, {Season: 3, Number: 1}}}
 	lib := &countingScanner{fakeScanner: fakeScanner{kind: "library", srcs: []Source{{Season: 3, Episode: 1, Ref: "item:9"}}}}
-	s, n, _ := newService(t, sk, lib)
+	s, _, _ := newService(t, sk, lib)
+	s.SetScanners(func(context.Context) []Scanner {
+		return []Scanner{&fakeScanner{kind: "remote", srcs: []Source{{Season: 1, Episode: 1, Ref: "t1"}}}}
+	})
 	ti, _ := watched(t, s, "one")
 	ctx := context.Background()
-	if _, err := s.Store.DB.Exec(`INSERT INTO items(kind, title, tmdb_id) VALUES('series', 'Show', 42)`); err != nil {
-		t.Fatal(err)
-	}
+	addItem(t, s.Store, "series", 42)
 	// a title off the library, never with library rows: not scanned
 	other, err := s.Store.EnsureTitle(ctx, "series", 77, "Other", "")
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Store.ReplaceEpisodes(ctx, other.ID, []Episode{{Season: 1, Number: 1}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Refresh(ctx, ti.ID); err != nil {
@@ -743,14 +775,11 @@ func TestSyncLibraryPicksUpFilesBetweenRefreshes(t *testing.T) {
 	s.SyncLibrary(ctx)
 
 	src, _ := s.Store.Sources(ctx, ti.ID)
-	if len(src) != 2 || src[0].Season != 1 || src[0].Ref != "item:8" {
+	if k := kindsOf(src); k["library"] != 2 || k["remote"] != 1 || len(src) != 3 {
 		t.Fatalf("sources %+v", src)
 	}
-	if len(lib.titles) != 1 || lib.titles[0] != ti.ID {
-		t.Fatalf("scanned %v, want only %d (not %d)", lib.titles, ti.ID, other.ID)
-	}
-	if len(n.got) != 0 {
-		t.Fatalf("mailed %+v", n.got)
+	if got := lib.scanned(); len(got) != 1 || got[0] != ti.ID {
+		t.Fatalf("scanned %v, want only %d (not %d)", got, ti.ID, other.ID)
 	}
 	if got := sk.called(); len(got) != 1 {
 		t.Fatalf("skeleton fetched again: %v", got)
@@ -760,13 +789,130 @@ func TestSyncLibraryPicksUpFilesBetweenRefreshes(t *testing.T) {
 		t.Fatalf("refresh state moved: %+v -> %+v", before, after)
 	}
 
-	// the series left the library: its rows go on the next sync
+	// the series left the library: its library rows go on the next sync,
+	// the addon's stay
 	if _, err := s.Store.DB.Exec(`DELETE FROM items WHERE tmdb_id=42`); err != nil {
 		t.Fatal(err)
 	}
 	lib.srcs = nil
 	s.SyncLibrary(ctx)
-	if src, _ := s.Store.Sources(ctx, ti.ID); len(src) != 0 {
-		t.Fatalf("stale rows %+v", src)
+	if src, _ := s.Store.Sources(ctx, ti.ID); len(src) != 1 || src[0].Kind != "remote" {
+		t.Fatalf("after leaving the library %+v", src)
+	}
+}
+
+// A title with a library item and no rows yet (a movie and a series, their
+// episode lists stored) gets its library rows; a title whose list was never
+// stored is left to the refresher; only the core's "library" scanners run.
+func TestSyncLibraryItemOnlyTitlesAndUnrefreshed(t *testing.T) {
+	other := &countingScanner{fakeScanner: fakeScanner{kind: "alpha", srcs: []Source{{Season: 0, Episode: 0, Ref: "a"}}}}
+	s, _, _ := newService(t, &fakeSkeleton{}, nil, other) // the library's set below, once the titles are
+	ctx := context.Background()
+	movie, _ := s.Store.EnsureTitle(ctx, "movie", 10, "Film", "")
+	series, _ := s.Store.EnsureTitle(ctx, "series", 20, "Show", "")
+	fresh, _ := s.Store.EnsureTitle(ctx, "series", 30, "Never refreshed", "")
+	for _, x := range []struct {
+		kind string
+		id   int64
+	}{{"movie", 10}, {"series", 20}, {"series", 30}} {
+		addItem(t, s.Store, x.kind, x.id)
+	}
+	s.Store.ReplaceEpisodes(ctx, movie.ID, []Episode{{Season: 0, Number: 0}})
+	s.Store.ReplaceEpisodes(ctx, series.ID, []Episode{{Season: 1, Number: 1}})
+	var seen []int64
+	libByTitle := map[int64][]Source{
+		movie.ID:  {{Season: 0, Episode: 0, Ref: "item:1"}},
+		series.ID: {{Season: 1, Episode: 1, Ref: "item:2"}},
+		fresh.ID:  {{Season: 1, Episode: 1, Ref: "item:3"}},
+	}
+	s.Scanners[0] = titleScanner{kind: "library", f: func(t Title) []Source { seen = append(seen, t.ID); return libByTitle[t.ID] }}
+	s.SyncLibrary(ctx)
+	if len(seen) != 2 {
+		t.Fatalf("scanned %v, want the movie %d and the series %d", seen, movie.ID, series.ID)
+	}
+	for _, id := range []int64{movie.ID, series.ID} {
+		if src, _ := s.Store.Sources(ctx, id); len(src) != 1 || src[0].Kind != "library" {
+			t.Fatalf("title %d sources %+v", id, src)
+		}
+	}
+	if src, _ := s.Store.Sources(ctx, fresh.ID); len(src) != 0 {
+		t.Fatalf("never refreshed title synced: %+v", src)
+	}
+	if got := other.scanned(); len(got) != 0 {
+		t.Fatalf("a non-library core scanner ran: %v", got)
+	}
+}
+
+// titleScanner answers per title.
+type titleScanner struct {
+	kind string
+	f    func(Title) []Source
+}
+
+func (t titleScanner) Kind() string { return t.kind }
+func (t titleScanner) Scan(_ context.Context, ti Title, _ []Episode) ([]Source, error) {
+	return t.f(ti), nil
+}
+
+// A library scanner that fails keeps the title's library rows.
+func TestSyncLibraryScannerErrorKeepsRows(t *testing.T) {
+	lib := &fakeScanner{kind: "library", srcs: []Source{{Season: 1, Episode: 1, Ref: "item:8"}}}
+	s, _, logs := newService(t, &fakeSkeleton{status: "ended", eps: []Episode{{Season: 1, Number: 1}}}, lib)
+	ti, _ := watched(t, s, "one")
+	ctx := context.Background()
+	addItem(t, s.Store, "series", 42)
+	if err := s.Refresh(ctx, ti.ID); err != nil {
+		t.Fatal(err)
+	}
+	lib.srcs, lib.err = nil, errors.New("disk gone")
+	s.SyncLibrary(ctx)
+	if src, _ := s.Store.Sources(ctx, ti.ID); len(src) != 1 || src[0].Ref != "item:8" {
+		t.Fatalf("rows lost: %+v", src)
+	}
+	if !strings.Contains(logs.String(), "disk gone") {
+		t.Fatalf("error not logged: %s", logs.String())
+	}
+}
+
+// KickLibrary coalesces: kicks while a pass runs make exactly one more pass.
+func TestRunLibrarySyncCoalescesKicks(t *testing.T) {
+	started := make(chan struct{}, 10)
+	release := make(chan struct{})
+	var mu sync.Mutex
+	passes := 0
+	lib := titleScanner{kind: "library", f: func(Title) []Source {
+		mu.Lock()
+		passes++
+		mu.Unlock()
+		started <- struct{}{}
+		<-release
+		return nil
+	}}
+	s, _, _ := newService(t, &fakeSkeleton{}, lib)
+	ctx, cancel := context.WithCancel(context.Background())
+	ti, _ := s.Store.EnsureTitle(ctx, "series", 42, "Show", "")
+	s.Store.ReplaceEpisodes(ctx, ti.ID, []Episode{{Season: 1, Number: 1}})
+	addItem(t, s.Store, "series", 42)
+	done := make(chan struct{})
+	go func() { defer close(done); s.RunLibrarySync(ctx) }()
+	s.KickLibrary()
+	<-started
+	for range 3 {
+		s.KickLibrary()
+	}
+	release <- struct{}{} // first pass ends
+	<-started             // the one more pass
+	release <- struct{}{}
+	select {
+	case <-started:
+		t.Fatal("a third pass")
+	case <-time.After(200 * time.Millisecond):
+	}
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	if passes != 2 {
+		t.Fatalf("passes=%d", passes)
 	}
 }

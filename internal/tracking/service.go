@@ -106,6 +106,8 @@ type Service struct {
 
 	kickOnce   sync.Once
 	kickSignal chan struct{}
+	libOnce    sync.Once
+	libSignal  chan struct{} // KickLibrary's, coalescing
 	kickMu     sync.Mutex
 	kicked     map[int64]bool
 }
@@ -336,16 +338,53 @@ func (s *Service) RefreshEpisodes(ctx context.Context, titleID int64) (*Pending,
 	return p, nil
 }
 
-// SyncLibrary runs the core's own Scanners (the library's local reads)
+// KickLibrary asks RunLibrarySync for a SyncLibrary pass soon. Never
+// blocks; kicks coalesce: those made while a pass runs make exactly one more.
+func (s *Service) KickLibrary() {
+	select {
+	case s.librarySignal() <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Service) librarySignal() chan struct{} {
+	s.libOnce.Do(func() { s.libSignal = make(chan struct{}, 1) })
+	return s.libSignal
+}
+
+// RunLibrarySync runs SyncLibrary on each KickLibrary, one pass at a time,
+// until ctx ends (the library's scan job only kicks it, never waits).
+func (s *Service) RunLibrarySync(ctx context.Context) {
+	wake := s.librarySignal()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+			s.SyncLibrary(ctx)
+		}
+	}
+}
+
+// SyncLibrary runs the core's scanners of kind "library" (local reads)
 // again over every title of Store.LibraryTitles with its stored episode
-// list, so that files the library gained or lost since the title's last
-// refresh are its sources now, not at its next check (an ended series is
-// refreshed every three days, a page holds an untracked title for hours).
-// Nothing is fetched and nobody is mailed (new library episodes are
-// notify.Collect's); one title's error does not stop the others. Called
-// after a library scan that changed something.
+// list, so that files the library gained, lost or had probed since the
+// title's last refresh are its sources now, not at its next check (an
+// ended series is refreshed every three days, a page holds an untracked
+// title for hours). A title whose episode list was never stored is left to
+// its first refresh (the refresher's baseline). Nothing is fetched, nobody
+// is mailed (new library episodes are notify.Collect's) and OnAdded is not
+// called; the rows it adds count as had for the next refresh, as the
+// refresher's own library rows would. One title's error does not stop the
+// others.
 func (s *Service) SyncLibrary(ctx context.Context) {
-	if len(s.Scanners) == 0 {
+	var scanners []Scanner
+	for _, sc := range s.Scanners {
+		if sc != nil && sc.Kind() == "library" {
+			scanners = append(scanners, sc)
+		}
+	}
+	if len(scanners) == 0 {
 		return
 	}
 	titles, err := s.Store.LibraryTitles(ctx)
@@ -359,15 +398,15 @@ func (s *Service) SyncLibrary(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.syncLibraryTitle(ctx, t); err != nil && ctx.Err() == nil {
+		if err := s.syncLibraryTitle(ctx, t, scanners); err != nil && ctx.Err() == nil {
 			s.log().Warn("tracking: library sync", "title", t.ID, "err", err)
 		}
 	}
 }
 
-func (s *Service) syncLibraryTitle(ctx context.Context, t Title) error {
+func (s *Service) syncLibraryTitle(ctx context.Context, t Title, scanners []Scanner) error {
 	eps, err := s.Store.Episodes(ctx, t.ID)
-	if err != nil {
+	if err != nil || len(eps) == 0 {
 		return err
 	}
 	scanned, err := s.Store.ScannedKinds(ctx, t.ID)
@@ -375,7 +414,7 @@ func (s *Service) syncLibraryTitle(ctx context.Context, t Title) error {
 		return err
 	}
 	p := &Pending{s: s, t: t, eps: eps, scanned: scanned}
-	return p.scan(ctx, s.Scanners)
+	return p.scan(ctx, scanners)
 }
 
 // scan runs scanners over the title, storing what each finds and keeping
