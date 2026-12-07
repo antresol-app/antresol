@@ -40,6 +40,7 @@ export default {
   'comp.download.paused': 'Paused, {n}%',
   'comp.download.done': 'Downloaded',
   'comp.download.progress': 'Download progress',
+  'comp.navBadge.progress': 'Progress',
   'comp.way.server': 'From Server',
   'comp.action.otherWays': 'Other ways to watch',
   'comp.action.more': 'More',

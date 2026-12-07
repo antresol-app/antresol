@@ -38,6 +38,7 @@ export default {
   'comp.download.paused': 'Пауза, {n} %',
   'comp.download.done': 'Загружено',
   'comp.download.progress': 'Прогресс загрузки',
+  'comp.navBadge.progress': 'Прогресс',
   'comp.way.server': 'С сервера',
   'comp.action.otherWays': 'Другие способы просмотра',
   'comp.action.more': 'Ещё',

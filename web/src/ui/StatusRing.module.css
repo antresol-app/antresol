@@ -52,6 +52,9 @@
 .overlay .track {
   stroke: var(--hairline);
 }
+.overlay[data-track='fill'] .track {
+  stroke: var(--fill-2);
+}
 .arc {
   fill: none;
   stroke: currentColor;
@@ -66,6 +69,11 @@
   stroke-linecap: round;
   transition-duration: var(--d-fast);
   transition-timing-function: linear;
+}
+
+/* 0 %: a round cap would draw a dot at 12 o'clock */
+.overlay .arc[data-empty] {
+  stroke-linecap: butt;
 }
 
 /* no percent yet: a short arc circles until the first bytes arrive */

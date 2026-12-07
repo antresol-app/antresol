@@ -16,6 +16,14 @@
 .count {
   min-width: 8px;
 }
+/* the glyph's ring is wider than the plain glyph: it leans into the pill's left padding */
+.ring {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  margin-inline-start: calc(-1 * var(--s-0));
+}
 /* a finger's 44 pt target (HIG): the hit area grows, the look does not */
 @media (pointer: coarse) {
   .badge {

@@ -28,7 +28,7 @@ function Ring({ d, stroke, pct }: { d: number; stroke: number; pct: number | nul
   return (
     <svg className={styles.svg} width={d} height={d} viewBox={`0 0 ${d} ${d}`} aria-hidden focusable="false">
       <circle className={styles.track} cx={d / 2} cy={d / 2} r={r} strokeWidth={stroke} />
-      <circle data-arc className={styles.arc} cx={d / 2} cy={d / 2} r={r} strokeWidth={stroke} pathLength={100} strokeDasharray={dash} />
+      <circle data-arc data-empty={pct === 0 || undefined} className={styles.arc} cx={d / 2} cy={d / 2} r={r} strokeWidth={stroke} pathLength={100} strokeDasharray={dash} />
     </svg>
   )
 }
@@ -56,15 +56,20 @@ export interface ProgressRingProps {
   /** 0..100 */
   pct: number
   label: string
+  /** The arc's width in px; 2 by default. */
+  stroke?: number
+  /** What the arc runs over: the glass's hairline (default), or a visible fill, for a ring that is the whole glyph (the header's count). */
+  track?: 'hairline' | 'fill'
 }
 
 /** The ring alone over a round box (it does not take pointer events). */
-export function ProgressRing({ diameter, mode, pct, label }: ProgressRingProps) {
+export function ProgressRing({ diameter, mode, pct, label, stroke = 2, track = 'hairline' }: ProgressRingProps) {
   return (
     <span
       className={styles.overlay}
       data-state={mode === 'paused' ? 'paused' : 'active'}
       data-starting={mode === 'starting' || undefined}
+      data-track={track === 'fill' ? 'fill' : undefined}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
@@ -72,7 +77,7 @@ export function ProgressRing({ diameter, mode, pct, label }: ProgressRingProps) 
       aria-valuenow={mode === 'starting' ? undefined : pct}
       aria-valuetext={mode === 'starting' ? undefined : formatPercent(pct)}
     >
-      <Ring d={diameter} stroke={2} pct={mode === 'starting' ? null : pct} />
+      <Ring d={diameter} stroke={stroke} pct={mode === 'starting' ? null : pct} />
     </span>
   )
 }

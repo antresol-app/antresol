@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
+import { formatPercent } from '../../i18n'
 import { session } from '../../state/session'
 import { registerAddon, resetAddonsForTests, setAddonUser } from '../../addons/registry'
 import { NavBadges } from '../NavBadges'
@@ -94,3 +95,131 @@ describe('NavBadges', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 })
+
+// useProgress (0..1): the glyph inside a progress ring; null or none, the plain glyph
+describe('NavBadges progress ring', () => {
+  beforeEach(() => session.reset())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    session.reset()
+    resetAddonsForTests()
+  })
+
+  const badge = (useProgress?: () => number | null, count = 2) => ({
+    to: 'list',
+    icon: 'download' as const,
+    label: 'badge.label',
+    useCount: () => count,
+    ...(useProgress ? { useProgress } : {}),
+  })
+  const ring = () => screen.queryByRole('progressbar')
+  const arc = () => document.querySelector('[data-arc]')!
+  const glyph = () => [...document.querySelectorAll('a [data-icon]')].map((i) => i.getAttribute('data-icon'))
+
+  it('an addon without useProgress keeps the plain glyph and no ring', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [badge()] })
+    renderBadges()
+    expect(ring()).toBeNull()
+    expect(glyph()).toEqual(['download'])
+  })
+
+  it('null (not known yet) is the plain glyph too', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [badge(() => null)] })
+    renderBadges()
+    expect(ring()).toBeNull()
+    expect(glyph()).toEqual(['download'])
+  })
+
+  it('64 % draws the arrow in a ring, a progressbar with its value, the link keeping its label and count', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [badge(() => 0.64, 3)] })
+    renderBadges()
+    const bar = screen.getByRole('progressbar', { name: 'Прогресс' })
+    expect(bar).toHaveAttribute('aria-valuenow', '64')
+    expect(bar).toHaveAttribute('aria-valuetext', formatPercent(64))
+    expect(arc().getAttribute('stroke-dasharray')).toBe('64 36')
+    // the ring is the circle of the download glyph: the bare arrow stays inside it
+    expect(glyph()).toEqual(['arrowDown'])
+    const link = screen.getByRole('link', { name: 'В работе: 3' })
+    expect(link).toContainElement(bar)
+    expect(link.textContent).toBe('3')
+  })
+
+  it('0 is an empty ring (still a ring), 1 a closed one; outside 0..1 is clamped', async () => {
+    await signIn(admin)
+    let p: number | null = 0
+    registerAddon('dl', { strings, navBadges: [badge(() => p)] })
+    const { rerender } = renderBadges()
+    const redraw = (v: number | null) => {
+      p = v
+      rerender(
+        <MemoryRouter>
+          <NavBadges />
+        </MemoryRouter>,
+      )
+    }
+    expect(ring()).toHaveAttribute('aria-valuenow', '0')
+    expect(arc().getAttribute('stroke-dasharray')).toBe('0 100')
+    redraw(1)
+    expect(ring()).toHaveAttribute('aria-valuenow', '100')
+    expect(arc().getAttribute('stroke-dasharray')).toBe('100 0')
+    redraw(-0.5)
+    expect(ring()).toHaveAttribute('aria-valuenow', '0')
+    redraw(7)
+    expect(ring()).toHaveAttribute('aria-valuenow', '100')
+    // a nearly finished one never reads 100 early
+    redraw(0.999)
+    expect(ring()).toHaveAttribute('aria-valuenow', '99')
+    // it follows the hook back to nothing known
+    redraw(null)
+    expect(ring()).toBeNull()
+    expect(glyph()).toEqual(['download'])
+  })
+
+  it('a value that is no number (NaN, Infinity) is the plain glyph', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [badge(() => Number.NaN), { ...badge(() => Number.POSITIVE_INFINITY), to: 'other' }] })
+    renderBadges()
+    expect(ring()).toBeNull()
+    expect(glyph()).toEqual(['download', 'download'])
+  })
+
+  it('a glyph other than download is drawn as it is inside the ring', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [{ ...badge(() => 0.5), icon: 'search' }] })
+    renderBadges()
+    expect(glyph()).toEqual(['search'])
+    expect(ring()).toHaveAttribute('aria-valuenow', '50')
+  })
+
+  it('a throwing useProgress costs the ring only: the badge and its count stay, with the plain glyph', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await signIn(admin)
+    registerAddon('dl', {
+      strings,
+      navBadges: [
+        badge(() => {
+          throw new Error('boom')
+        }, 4),
+      ],
+    })
+    renderBadges()
+    expect(screen.getByRole('link', { name: 'В работе: 4' })).toBeInTheDocument()
+    expect(ring()).toBeNull()
+    expect(glyph()).toEqual(['download'])
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('a count of 0 hides the badge, ring or not', async () => {
+    await signIn(admin)
+    registerAddon('dl', { strings, navBadges: [badge(() => 0.5, 0)] })
+    renderBadges()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(ring()).toBeNull()
+  })
+})
+

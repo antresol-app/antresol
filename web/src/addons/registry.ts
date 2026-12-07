@@ -139,9 +139,12 @@ export type PlayerNote = AdminOnly & {
 /**
  * A count beside the app's navigation (hidden at 0, `99+` above 99).
  * `to`: an app path starting with `/`, else relative to /addons/<id>/;
- * `label`: a strings key taking `{count}`.
+ * `label`: a strings key taking `{count}`;
+ * `useProgress` (optional): a hook answering how far what the count counts
+ * has got, 0..1 (clamped), or null when that is not known: the glyph is then
+ * drawn inside a progress ring. Absent or null: the plain glyph.
  */
-export type NavBadge = AdminOnly & { to: string; icon: IconName; label: string; useCount: () => number }
+export type NavBadge = AdminOnly & { to: string; icon: IconName; label: string; useCount: () => number; useProgress?: () => number | null }
 /** What «Поиск» shows under the library's results for the query (`nothing`: the library has none). */
 export type SearchBlock = AdminOnly & {
   element: (props: { q: string; scope: SearchScope; text: string; nothing: boolean }) => ReactElement | null
