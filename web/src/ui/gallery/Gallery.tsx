@@ -6,6 +6,7 @@
 import { useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
+import { BadgeGlyph } from '../../components/NavBadges'
 import { ActionTiles } from '../ActionTiles'
 import { Badge } from '../Badge'
 import { Button } from '../Button'
@@ -556,6 +557,14 @@ export function Gallery() {
           <StatusRing state="error" value={1} size={28} />
           <StatusRing state="bad" value={1} size={28} />
           <StatusRing state="off" value={0} size={28} />
+        </div>
+        <div className={styles.row}>
+          <code className={styles.label}>badge ring</code>
+          {[null, 0, 0.38, 0.64, 1].map((p) => (
+            <span key={String(p)} className={`${styles.glassPill} glass`}>
+              <BadgeGlyph icon="download" progress={p} />
+            </span>
+          ))}
         </div>
         <div className={styles.bars}>
           <ProgressBar value={0.64} />

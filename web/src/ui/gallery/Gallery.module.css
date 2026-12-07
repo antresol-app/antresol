@@ -126,6 +126,14 @@
   position: relative;
   display: inline-flex;
 }
+/* a glass capsule for the header badge's glyph: a ring at 38 / 64 / 100 %, the plain glyph for none */
+.glassPill {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h-sm);
+  padding: 0 var(--s-3);
+  border-radius: var(--r-pill);
+}
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));

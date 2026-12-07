@@ -8,6 +8,7 @@ import { formatPercent } from '../../i18n'
 import { session } from '../../state/session'
 import { registerAddon, resetAddonsForTests, setAddonUser } from '../../addons/registry'
 import { NavBadges } from '../NavBadges'
+import { css, rule } from '../../ui/__tests__/cssRule'
 
 const admin = { id: 1, name: 'Папа', avatar: 'grad-3', hasPassword: false, isAdmin: true, isKid: false, maxRating: null }
 const kid = { ...admin, id: 3, name: 'Вася', isAdmin: false, isKid: true }
@@ -220,6 +221,76 @@ describe('NavBadges progress ring', () => {
     renderBadges()
     expect(screen.queryByRole('link')).not.toBeInTheDocument()
     expect(ring()).toBeNull()
+  })
+
+  // the pill neither grows nor moves its count when the ring comes and goes: one glyph box for both
+  describe('the glyph box', () => {
+    const link = () => screen.getByRole('link')
+    const box = () => link().firstElementChild as HTMLElement
+
+    it('is the same element in the ring, the plain and the failed state', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      await signIn(admin)
+      let state: 'ring' | 'plain' | 'throws' = 'ring'
+      registerAddon('dl', {
+        strings,
+        navBadges: [
+          badge(() => {
+            if (state === 'throws') throw new Error('boom')
+            return state === 'ring' ? 0.5 : null
+          }),
+        ],
+      })
+      const { rerender, unmount } = renderBadges()
+      const ringBox = box().className
+      expect(box().querySelector('[role="progressbar"]')).not.toBeNull()
+      state = 'plain'
+      rerender(
+        <MemoryRouter>
+          <NavBadges />
+        </MemoryRouter>,
+      )
+      expect(box().className).toBe(ringBox)
+      expect(box().querySelector('[role="progressbar"]')).toBeNull()
+      expect(box().querySelector('[data-icon="download"]')).not.toBeNull()
+      unmount()
+      state = 'throws'
+      renderBadges()
+      expect(box().className).toBe(ringBox)
+      expect(box().querySelector('[data-icon="download"]')).not.toBeNull()
+    })
+
+    it('is the ring\'s size in CSS (--icon-lg) and the ring is drawn that size, the plain glyph at --icon-md', async () => {
+      await signIn(admin)
+      registerAddon('dl', { strings, navBadges: [badge(() => 0.5)] })
+      renderBadges()
+      const size = (token: string) => Number(new RegExp(`${token}:\\s*(\\d+)px`).exec(css('design/tokens.css'))?.[1])
+      const decl = rule('components/NavBadges.module.css', '.glyph')
+      expect(decl).toMatch(/width:\s*var\(--icon-lg\)/)
+      expect(decl).toMatch(/height:\s*var\(--icon-lg\)/)
+      expect(Number(box().querySelector('[role="progressbar"] svg')!.getAttribute('width'))).toBe(size('--icon-lg'))
+    })
+
+    it('plain glyph: the same size as the glyph of a badge without a progress, centred in the box', async () => {
+      await signIn(admin)
+      registerAddon('dl', { strings, navBadges: [badge(() => null)] })
+      const { unmount } = renderBadges()
+      const withBox = box().querySelector('[data-icon="download"]')!.closest('svg')!.getAttribute('width')
+      unmount()
+      resetAddonsForTests()
+      registerAddon('dl', { strings, navBadges: [badge()] })
+      renderBadges()
+      expect(box().tagName.toLowerCase()).toBe('svg')
+      expect(box().getAttribute('width')).toBe(withBox)
+    })
+
+    it('a badge without a progress keeps its layout: no box round the glyph', async () => {
+      await signIn(admin)
+      registerAddon('dl', { strings, navBadges: [badge()] })
+      renderBadges()
+      expect(box().tagName.toLowerCase()).toBe('svg')
+    })
   })
 })
 
