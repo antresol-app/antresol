@@ -13,6 +13,7 @@ func init() {
 		"У «%s» есть пароль. Задайте пароль своему профилю, чтобы открывать «Семью» с телефона": "“%s” has a password. Set a password for your profile to open the Family from a phone",
 		"Подтвердить вход в «%s» может участник «Семьи» или администратор":                      "Only a Family member or an administrator can approve a sign-in to “%s”",
 		"Подтвердить вход в «%s» может только «%s» или администратор":                           "Only “%s” or an administrator can approve a sign-in to “%s”",
+		"У «%s» нет пароля — подтвердите вход на телефоне":                                      "“%s” has no password. Confirm the sign-in on a phone",
 		"Телевизор ждёт вход в «%s»":                                                            "The TV is waiting for a sign-in to “%s”",
 	})
 }

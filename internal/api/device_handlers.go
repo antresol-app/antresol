@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/go-chi/chi/v5"
 )
 
@@ -55,12 +56,16 @@ func checkDevice(w http.ResponseWriter, r *http.Request, d deviceBody) bool {
 }
 
 // deviceToken signs the native app in: the same password checks as the web
-// login, but the answer carries a device token instead of a cookie.
+// login, but the answer carries a device token instead of a cookie. With a
+// memberId the device opens the Family userId with that member's own
+// password (checkMember).
 func (a *authAPI) deviceToken(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		UserID   int64      `json:"userId"`
 		Password string     `json:"password"`
 		Device   deviceBody `json:"device"`
+		// MemberID: the member of the Family userId whose password is typed (0: userId's own).
+		MemberID int64 `json:"memberId"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -68,7 +73,15 @@ func (a *authAPI) deviceToken(w http.ResponseWriter, r *http.Request) {
 	if !checkDevice(w, r, in.Device) {
 		return
 	}
-	u, ok := a.checkLogin(w, r, in.UserID, in.Password)
+	var (
+		u  auth.User
+		ok bool
+	)
+	if in.MemberID != 0 {
+		u, ok = a.checkMember(w, r, in.UserID, in.MemberID, in.Password)
+	} else {
+		u, ok = a.checkLogin(w, r, in.UserID, in.Password)
+	}
 	if !ok {
 		return
 	}
@@ -78,11 +91,71 @@ func (a *authAPI) deviceToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusInternalServerError, "Что-то пошло не так")
 		return
 	}
+	if in.MemberID != 0 {
+		log.Printf("auth: profile %d signed a device in to Family %d with its own password", in.MemberID, u.ID)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, struct {
 		Token string `json:"token"`
 		User  me     `json:"user"`
 	}{tok, a.meOf(r, u)})
+}
+
+// checkMember is checkLogin for a device that opens the Family familyID with
+// the own password of its member memberID; it returns the Family. The checks
+// run in this order:
+//  1. familyID is no Family: 400;
+//  2. memberID is no member of it: 403;
+//  3. the member is a kid (a kid never opens a Family): 403;
+//  4. the member has no password (an empty one would verify): 403;
+//  5. outside the home network, the Family has no password (as for any
+//     profile, see checkLogin): 403;
+//  6. the member's password, by checkLogin on the member: its throttle keys,
+//     401 for a wrong one.
+//
+// The first five do not look at the password and do not count a failed
+// attempt: a 403 after the right password against a 401 after a wrong one,
+// or a lock after five tries, would tell the password from outside. On false
+// the response has been written.
+func (a *authAPI) checkMember(w http.ResponseWriter, r *http.Request, familyID, memberID int64, password string) (auth.User, bool) {
+	ctx := r.Context()
+	family, err := a.users.GetPerson(ctx, familyID)
+	if errors.Is(err, auth.ErrNotFound) || err == nil && !family.IsFamily {
+		writeErr(w, r, http.StatusBadRequest, "Это не профиль «Семья»")
+		return auth.User{}, false
+	}
+	if err != nil {
+		storeErr(w, r, err)
+		return auth.User{}, false
+	}
+	member, err := a.users.GetPerson(ctx, memberID)
+	isMember := false
+	if err == nil {
+		isMember, err = a.users.IsFamilyMember(ctx, familyID, memberID)
+	}
+	if err != nil && !errors.Is(err, auth.ErrNotFound) { // no such profile: no member
+		storeErr(w, r, err)
+		return auth.User{}, false
+	}
+	switch {
+	case !isMember:
+		writeErr(w, r, http.StatusForbidden, msgNotFamilyMember(ctx, family))
+		return auth.User{}, false
+	case member.IsKid:
+		writeErr(w, r, http.StatusForbidden, i18n.T(ctx, msgPairKidFamily))
+		return auth.User{}, false
+	case !member.HasPassword:
+		writeErr(w, r, http.StatusForbidden, i18n.T(ctx, "У «%s» нет пароля — подтвердите вход на телефоне", member.Name))
+		return auth.User{}, false
+	case !a.net.IsTrusted(r) && !family.HasPassword:
+		log.Printf("auth: passwordless login for profile %d refused from %s (not the home network)", familyID, a.net.ClientKey(r))
+		writeErr(w, r, http.StatusForbidden, auth.MsgRemotePasswordless)
+		return auth.User{}, false
+	}
+	if _, ok := a.checkLogin(w, r, memberID, password); !ok {
+		return auth.User{}, false
+	}
+	return family, true
 }
 
 // mediaKeyTTL is how long an app's media key works: a long film with

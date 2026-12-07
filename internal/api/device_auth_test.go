@@ -390,3 +390,216 @@ func TestHealthServerIDStable(t *testing.T) {
 		t.Fatalf("%q %v", id, err)
 	}
 }
+
+// memberBody is the body of a Family sign-in by a member's own password:
+// the device asks for familyID, and memberID's password is what it types.
+func memberBody(familyID, memberID int64, password, deviceID string) string {
+	b, _ := json.Marshal(map[string]any{"userId": familyID, "memberId": memberID, "password": password,
+		"device": map[string]string{"id": deviceID, "name": "Гостиная", "model": "Android TV", "version": "3.1"}})
+	return string(b)
+}
+
+// tokenUserID is the profile a /api/auth/token answer signs the device in as.
+func tokenUserID(t *testing.T, w *httptest.ResponseRecorder) (token string, userID int64) {
+	t.Helper()
+	var out struct {
+		Token string
+		User  struct{ ID int64 }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Token == "" {
+		t.Fatalf("token body %d %s", w.Code, w.Body)
+	}
+	return out.Token, out.User.ID
+}
+
+// A member opens the Family on a device with its own password: the token
+// and the user are the Family's, the member is not signed in.
+func TestTokenByMemberPassword(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	for i, f := range []auth.User{w.f, w.g} { // with the Family's own password, and without one
+		res := e.do("POST", "/api/auth/token", memberBody(f.ID, w.d.ID, "daria-pw", "tv-signin-0"+itoa(int64(i+1))), nil)
+		if res.Code != 200 || res.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("%s: %d %v %s", f.Name, res.Code, res.Header(), res.Body)
+		}
+		tok, id := tokenUserID(t, res)
+		if id != f.ID {
+			t.Fatalf("%s: signed in as %d", f.Name, id)
+		}
+		me := e.do("GET", "/api/me", "", nil, bearer(tok)...)
+		var who struct{ ID int64 }
+		if json.Unmarshal(me.Body.Bytes(), &who) != nil || me.Code != 200 || who.ID != f.ID {
+			t.Fatalf("%s: /api/me with the token: %d %s", f.Name, me.Code, me.Body)
+		}
+	}
+	// the member's profile has no app signed in from this (its web session is the fixture's)
+	for _, d := range e.devicesAt("/api/admin/devices", w.ac) {
+		if d.UserID == w.d.ID && d.Kind == "native" {
+			t.Fatalf("a device signed in as the member: %+v", d)
+		}
+	}
+}
+
+// What the server says to someone who may not open the Family this way, and
+// where (the status and the text).
+func TestTokenByMemberRefusals(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	const notMember = "Подтвердить вход в «Семья» может участник «Семьи» или администратор"
+	rows := []struct {
+		name string
+		body string
+		code int
+		msg  string
+	}{
+		{"a kid", memberBody(w.f.ID, w.k.ID, "masha-pw", "tv-signin-01"), 403, "Детский профиль не может открыть «Семью»"},
+		{"a member without a password", memberBody(w.f.ID, w.p.ID, "", "tv-signin-01"), 403, "У «Павел» нет пароля — подтвердите вход на телефоне"},
+		{"a member without a password, a password typed", memberBody(w.f.ID, w.p.ID, "any-pw", "tv-signin-01"), 403, "У «Павел» нет пароля — подтвердите вход на телефоне"},
+		{"not a member, with its right password", memberBody(w.f.ID, w.x.ID, "guest-pw", "tv-signin-01"), 403, notMember},
+		// the administrator who is no member is refused too: the rule here is membership
+		{"an administrator who is no member", memberBody(w.f.ID, w.a.ID, adminPass, "tv-signin-01"), 403, notMember},
+		{"no such member", memberBody(w.f.ID, 9999, "daria-pw", "tv-signin-01"), 403, notMember},
+		{"the Family as its own member", memberBody(w.f.ID, w.f.ID, "family-pw", "tv-signin-01"), 403, notMember},
+		{"not a Family", memberBody(w.d.ID, w.d.ID, "daria-pw", "tv-signin-01"), 400, "Это не профиль «Семья»"},
+		{"no such profile", memberBody(9999, w.d.ID, "daria-pw", "tv-signin-01"), 400, "Это не профиль «Семья»"},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			res := e.do("POST", "/api/auth/token", r.body, nil)
+			if res.Code != r.code || !strings.Contains(res.Body.String(), r.msg) || strings.Contains(res.Body.String(), "token") {
+				t.Fatalf("%d %s, want %d %q", res.Code, res.Body, r.code, r.msg)
+			}
+		})
+	}
+	// in English too
+	res := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.p.ID, "", "tv-signin-01"), nil, "Accept-Language", "en")
+	if res.Code != 403 || !strings.Contains(res.Body.String(), "“Павел” has no password. Confirm the sign-in on a phone") {
+		t.Fatalf("in English: %d %s", res.Code, res.Body)
+	}
+}
+
+// Five wrong passwords lock the member's key, as for the member's own
+// login; the Family's own login is another key.
+func TestTokenByMemberWrongPasswordThrottlesMember(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	for i := 0; i < 5; i++ {
+		if res := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.d.ID, "wrong1", "tv-signin-01"), nil); res.Code != 401 || !strings.Contains(res.Body.String(), "Неверный пароль") {
+			t.Fatalf("attempt %d: %d %s", i, res.Code, res.Body)
+		}
+	}
+	// from another address in the house: the member's key is locked, whatever it types
+	e.peer = "192.168.1.21:50000"
+	res := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.d.ID, "daria-pw", "tv-signin-01"), nil)
+	if res.Code != 429 || res.Header().Get("Retry-After") == "" {
+		t.Fatalf("member's right password after five wrong: %d %v %s", res.Code, res.Header(), res.Body)
+	}
+	// the member's own login shares the key
+	if res := e.do("POST", "/api/auth/token", tokenBody(w.d.ID, "daria-pw", "phone-0001"), nil); res.Code != 429 {
+		t.Fatalf("member's own login: %d %s", res.Code, res.Body)
+	}
+	// the Family's own login does not
+	if res := e.do("POST", "/api/auth/token", tokenBody(w.f.ID, "family-pw", "tv-signin-02"), nil); res.Code != 200 {
+		t.Fatalf("the Family's own login: %d %s", res.Code, res.Body)
+	}
+}
+
+// Review Focus 3: a Family without a password is not opened from outside
+// the house, whatever the member's password is.
+func TestTokenByMemberRemotePasswordlessFamily(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	e.peer = internetPeer
+	res := e.do("POST", "/api/auth/token", memberBody(w.g.ID, w.d.ID, "daria-pw", "tv-signin-01"), nil)
+	if res.Code != 403 || !strings.Contains(res.Body.String(), auth.MsgRemotePasswordless) || strings.Contains(res.Body.String(), "token") {
+		t.Fatalf("%d %s", res.Code, res.Body)
+	}
+	// the Family with a password is opened from outside by the same member
+	if res := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.d.ID, "daria-pw", "tv-signin-02"), nil); res.Code != 200 {
+		t.Fatalf("the Family with a password: %d %s", res.Code, res.Body)
+	}
+}
+
+// The refusal that does not depend on the password is the same for a right
+// and a wrong one, and leaves no failed attempt on the member's key (else a
+// 403 after the right password against a 401 after a wrong one, or a lock
+// after five tries, would tell the password from outside).
+func TestTokenByMemberRemoteRefusalDoesNotLeakPassword(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	e.peer = internetPeer
+	first := e.do("POST", "/api/auth/token", memberBody(w.g.ID, w.d.ID, "daria-pw", "tv-signin-01"), nil)
+	if first.Code != 403 {
+		t.Fatalf("%d %s", first.Code, first.Body)
+	}
+	for i := 0; i < 12; i++ { // more than the free attempts
+		pw := "wrong1"
+		if i%2 == 1 {
+			pw = "daria-pw"
+		}
+		res := e.do("POST", "/api/auth/token", memberBody(w.g.ID, w.d.ID, pw, "tv-signin-01"), nil)
+		if res.Code != first.Code || res.Body.String() != first.Body.String() || res.Header().Get("Retry-After") != "" {
+			t.Fatalf("attempt %d (%q): %d %v %s, the first was %d %s", i, pw, res.Code, res.Header(), res.Body, first.Code, first.Body)
+		}
+	}
+	// no strike on the member's key or on the address: the member signs in
+	// with its own password, from the same address
+	if res := e.do("POST", "/api/auth/token", tokenBody(w.d.ID, "daria-pw", "phone-0001"), nil); res.Code != 200 {
+		t.Fatalf("the member's own login after the refusals: %d %s", res.Code, res.Body)
+	}
+}
+
+// The checks that do not look at the password come first: a wrong password
+// never turns a refusal into a 401.
+func TestTokenByMemberOrder(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	rows := []struct {
+		name string
+		body string
+		code int
+		msg  string
+	}{
+		{"a kid", memberBody(w.f.ID, w.k.ID, "wrong1", "tv-signin-01"), 403, "Детский профиль не может открыть «Семью»"},
+		{"a member without a password", memberBody(w.f.ID, w.p.ID, "wrong1", "tv-signin-01"), 403, "нет пароля"},
+		{"not a member", memberBody(w.f.ID, w.x.ID, "wrong1", "tv-signin-01"), 403, "может участник «Семьи» или администратор"},
+		{"not a Family", memberBody(w.d.ID, w.d.ID, "wrong1", "tv-signin-01"), 400, "Это не профиль «Семья»"},
+	}
+	for round := 0; round < 7; round++ { // past the free attempts: still no 429
+		for _, r := range rows {
+			res := e.do("POST", "/api/auth/token", r.body, nil)
+			if res.Code != r.code || !strings.Contains(res.Body.String(), r.msg) {
+				t.Fatalf("%s, round %d: %d %s", r.name, round, res.Code, res.Body)
+			}
+		}
+	}
+}
+
+// Without memberId the sign-in is what it was: the Family with its own
+// password, and any profile with its own.
+func TestTokenWithoutMemberUnchanged(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	for _, body := range []string{
+		tokenBody(w.f.ID, "family-pw", "tv-signin-01"),
+		memberBody(w.f.ID, 0, "family-pw", "tv-signin-02"), // memberId 0: the same
+	} {
+		res := e.do("POST", "/api/auth/token", body, nil)
+		if _, id := tokenUserID(t, res); res.Code != 200 || id != w.f.ID {
+			t.Fatalf("%d %s", res.Code, res.Body)
+		}
+	}
+	if res := e.do("POST", "/api/auth/token", tokenBody(w.f.ID, "wrong1", "tv-signin-01"), nil); res.Code != 401 {
+		t.Fatalf("wrong password: %d %s", res.Code, res.Body)
+	}
+	if res := e.do("POST", "/api/auth/token", tokenBody(w.d.ID, "daria-pw", "tv-signin-01"), nil); res.Code != 200 {
+		t.Fatalf("a profile with its own password: %d %s", res.Code, res.Body)
+	}
+}

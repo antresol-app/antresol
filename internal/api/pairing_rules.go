@@ -67,7 +67,7 @@ func pairRule(ctx context.Context, users *auth.Store, approver, target auth.User
 				return "", "", err
 			}
 			if !member {
-				return reasonNotAllowed, i18n.T(ctx, "Подтвердить вход в «%s» может участник «Семьи» или администратор", target.Name), nil
+				return reasonNotAllowed, msgNotFamilyMember(ctx, target), nil
 			}
 		}
 	case approver.IsKid:
@@ -79,6 +79,12 @@ func pairRule(ctx context.Context, users *auth.Store, approver, target auth.User
 		return reasonRemotePasswordless, i18n.T(ctx, auth.MsgRemotePasswordless), nil
 	}
 	return "", "", nil
+}
+
+// msgNotFamilyMember is the refusal of someone who is no member of family
+// (pairRule's, and that of a sign-in to it by a member's own password).
+func msgNotFamilyMember(ctx context.Context, family auth.User) string {
+	return i18n.T(ctx, "Подтвердить вход в «%s» может участник «Семьи» или администратор", family.Name)
 }
 
 // pairChoice is a profile the phone may offer for the TV.
