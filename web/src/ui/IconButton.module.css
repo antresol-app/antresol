@@ -97,8 +97,8 @@
    Every tile of the row is as tall as the tallest (the grid stretches them)
    and starts at the same top: the glyphs stand on one line and the labels
    start on one line under them, as icons with names do on iOS. The padding
-   is the same above and below, so the tallest tile (a label of two lines)
-   is balanced; a label of one line leaves its second line empty. */
+   is the same above and below, so the tallest tile (the longest label)
+   is balanced; a shorter label leaves its last lines empty. */
 @media (max-width: 699px) {
   :global([data-action-tiles]) .button {
     flex-direction: column;
@@ -106,7 +106,7 @@
     gap: var(--s-1h);
     width: 100%;
     height: auto;
-    padding: var(--s-3) var(--s-0);
+    padding: var(--s-3) var(--s-1);
     border-radius: var(--r-group);
   }
   :global([data-action-tiles]) .button > svg {
@@ -117,16 +117,22 @@
     max-width: 100%;
     font: var(--t-tile);
     text-align: center;
-    /* a word never breaks inside (nor at its hyphen, tileText): a longer
-       label takes a second line, the two lines of even length, never a third */
-    overflow-wrap: normal;
+    /* a longer label takes more lines of even length, broken at its
+       spaces only (not at a hyphen, tileText), never cut: no line clamp
+       (a -webkit-box would turn the balance off). A word wider than the
+       tile, which the narrowest phones alone could meet, breaks rather
+       than spill out. */
+    display: block;
+    overflow-wrap: break-word;
     hyphens: manual;
     text-wrap: balance;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
+  }
+}
+/* The narrowest phones (320 pt): the tiles' inner edge goes so that
+   «посмотреть» or «Докачивать» still fit whole. */
+@media (max-width: 359px) {
+  :global([data-action-tiles]) .button {
+    padding-inline: 0;
   }
 }
 

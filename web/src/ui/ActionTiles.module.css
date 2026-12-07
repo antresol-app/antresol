@@ -11,6 +11,12 @@
     grid-auto-columns: minmax(0, 1fr);
     gap: var(--s-2);
   }
+  /* the narrowest phones: a little more room for each tile's label */
+  @media (max-width: 359px) {
+    .tiles {
+      gap: var(--s-1h);
+    }
+  }
   .tiles > * {
     width: 100%;
     min-width: 0;

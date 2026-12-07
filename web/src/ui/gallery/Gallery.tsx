@@ -682,7 +682,7 @@ export function Gallery() {
         </div>
 
         <h3 className={styles.h3}>ActionTiles</h3>
-        <p className={styles.note}>Round buttons in the action row on a wide screen; equal grey tiles with their labels on a phone (glyphs on one line, labels start on one line, two lines at most, never broken at a hyphen). Four fit a 375 pt phone: a destructive action (the admin’s delete) is the last item of «Ещё» there.</p>
+        <p className={styles.note}>Round buttons in the action row on a wide screen; equal grey tiles with their labels on a phone (glyphs on one line, labels start on one line, broken at spaces only, never cut). Four fit a 375 pt phone: a destructive action (the admin’s delete) is the last item of «Ещё» there.</p>
         <div className={styles.actionRow}>
           <Button size="large" icon="play">
             Смотреть
