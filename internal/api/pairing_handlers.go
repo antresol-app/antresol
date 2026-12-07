@@ -82,7 +82,7 @@ func (p *pairingAPI) start(w http.ResponseWriter, r *http.Request) {
 	if !checkDevice(w, r, in.Device) {
 		return
 	}
-	st, err := p.pairs.Start(r.Context(), in.Device.info(), p.net.ClientKey(r), !p.net.IsTrusted(r))
+	st, err := p.pairs.Start(r.Context(), in.Device.info(), p.net.ClientKey(r), !p.net.IsTrusted(r), 0)
 	if errors.Is(err, auth.ErrPairingBusy) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(pairBusyRetry/time.Second)))
 		writeErr(w, r, http.StatusTooManyRequests, msgPairBusy)

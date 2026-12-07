@@ -79,7 +79,8 @@ type PairingStart struct {
 type PairingInfo struct {
 	ID        int64
 	Device    DeviceInfo
-	Remote    bool // the device asked from outside the home network
+	Remote    bool  // the device asked from outside the home network
+	TargetID  int64 // the profile the device asks to sign in as; 0: whoever approves picks
 	CreatedAt time.Time
 	ExpiresAt time.Time
 }
@@ -133,8 +134,10 @@ func newPairingCode() (string, error) {
 // Start opens a request for device d from client (Network.ClientKey;
 // remote: not from the home network). An open request of the same device
 // id ends: a TV that starts again replaces its code. ErrPairingBusy when
-// the client or the server has too many open requests.
-func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remote bool) (PairingStart, error) {
+// the client or the server has too many open requests. targetID is the
+// profile the device asks to sign in as (a profile switch on the TV); 0: none,
+// whoever approves picks. The request ends with that profile.
+func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remote bool, targetID int64) (PairingStart, error) {
 	d.Platform = NormalPlatform(d.Platform)
 	now := p.now()
 	tx, err := p.db.BeginTx(ctx, nil)
@@ -161,6 +164,10 @@ func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remot
 		return PairingStart{}, err
 	}
 	exp := now.Add(PairingTTL)
+	var target any // NULL: no target
+	if targetID > 0 {
+		target = targetID
+	}
 	for range 5 { // a code still held by a live row: draw again
 		code, err := newPairingCode()
 		if err != nil {
@@ -173,9 +180,9 @@ func (p *Pairings) Start(ctx context.Context, d DeviceInfo, client string, remot
 		if taken > 0 {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO device_pairings(code_hash, secret_hash, device_id, device_name, device_model, app_version, platform, client, remote, status, created_at, expires_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-			TokenHash(code), TokenHash(secret), d.ID, d.Name, d.Model, d.Version, d.Platform, client, remote, PairPending, ts(now), ts(exp)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO device_pairings(code_hash, secret_hash, device_id, device_name, device_model, app_version, platform, client, remote, status, created_at, expires_at, target_user_id)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			TokenHash(code), TokenHash(secret), d.ID, d.Name, d.Model, d.Version, d.Platform, client, remote, PairPending, ts(now), ts(exp), target); err != nil {
 			return PairingStart{}, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -195,15 +202,17 @@ func (p *Pairings) Lookup(ctx context.Context, code string) (PairingInfo, error)
 	}
 	var in PairingInfo
 	var created, exp string
-	err := p.db.QueryRowContext(ctx, `SELECT id, device_id, device_name, device_model, app_version, platform, remote, created_at, expires_at
+	var target sql.NullInt64
+	err := p.db.QueryRowContext(ctx, `SELECT id, device_id, device_name, device_model, app_version, platform, remote, target_user_id, created_at, expires_at
 		FROM device_pairings WHERE code_hash=? AND status=? AND expires_at > ?`, TokenHash(code), PairPending, ts(p.now())).
-		Scan(&in.ID, &in.Device.ID, &in.Device.Name, &in.Device.Model, &in.Device.Version, &in.Device.Platform, &in.Remote, &created, &exp)
+		Scan(&in.ID, &in.Device.ID, &in.Device.Name, &in.Device.Model, &in.Device.Version, &in.Device.Platform, &in.Remote, &target, &created, &exp)
 	if errors.Is(err, sql.ErrNoRows) {
 		return PairingInfo{}, ErrPairingGone
 	}
 	if err != nil {
 		return PairingInfo{}, err
 	}
+	in.TargetID = target.Int64 // 0 when NULL
 	in.CreatedAt, _ = time.Parse(time.RFC3339, created)
 	in.ExpiresAt, _ = time.Parse(time.RFC3339, exp)
 	return in, nil

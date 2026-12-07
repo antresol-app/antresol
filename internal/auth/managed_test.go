@@ -381,7 +381,7 @@ func TestPairingNeverSignsInAManagedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := p.Start(ctx, tvDevice, "192.168.1.30", false)
+	st, err := p.Start(ctx, tvDevice, "192.168.1.30", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

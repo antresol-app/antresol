@@ -645,3 +645,94 @@ func TestUserPatchCannotTurnFamilyIntoAdmin(t *testing.T) {
 		t.Fatalf("after rename %+v", got)
 	}
 }
+
+func TestFamilyHintFlag(t *testing.T) {
+	ctx := context.Background()
+	e := newFamEnv(t)
+	for _, u := range []User{e.admin, e.f, e.d1, e.p} {
+		if seen, err := e.s.FamilyHintSeen(ctx, u.ID); err != nil || seen {
+			t.Fatalf("new profile %q: seen=%v err=%v", u.Name, seen, err)
+		}
+	}
+	if err := e.s.MarkFamilyHintSeen(ctx, e.d1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if seen, err := e.s.FamilyHintSeen(ctx, e.d1.ID); err != nil || !seen {
+		t.Fatalf("after mark: seen=%v err=%v", seen, err)
+	}
+	// marking again changes nothing and is no error
+	if err := e.s.MarkFamilyHintSeen(ctx, e.d1.ID); err != nil {
+		t.Fatalf("second mark: %v", err)
+	}
+	if seen, _ := e.s.FamilyHintSeen(ctx, e.d1.ID); !seen {
+		t.Fatal("second mark cleared the flag")
+	}
+	// the flag is per profile
+	if seen, _ := e.s.FamilyHintSeen(ctx, e.p.ID); seen {
+		t.Fatal("another profile's flag was set")
+	}
+	// a profile that is not there
+	if _, err := e.s.FamilyHintSeen(ctx, 9999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown profile: %v", err)
+	}
+	if err := e.s.MarkFamilyHintSeen(ctx, 9999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("mark unknown profile: %v", err)
+	}
+}
+
+func TestAnyFamily(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := newStoresDB(t)
+	if _, err := s.CreateFirstAdmin(ctx, "Papa", "secret-pass"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateUser(ctx, NewUser{Name: "Anna"}); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := s.AnyFamily(ctx); err != nil || has {
+		t.Fatalf("no Family: %v %v", has, err)
+	}
+	f, err := s.CreateUser(ctx, NewUser{Name: "Семья", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has, err := s.AnyFamily(ctx); err != nil || !has {
+		t.Fatalf("one Family: %v %v", has, err)
+	}
+	if err := s.Delete(ctx, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if has, err := s.AnyFamily(ctx); err != nil || has {
+		t.Fatalf("Family deleted: %v %v", has, err)
+	}
+}
+
+func TestIsFamilyMember(t *testing.T) {
+	ctx := context.Background()
+	e := newFamEnv(t)
+	other := e.family("Дача")
+	if err := e.s.SetFamilyMember(ctx, e.f.ID, e.d1.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		family, user int64
+		want         bool
+		what         string
+	}{
+		{e.f.ID, e.d1.ID, true, "member"},
+		{e.f.ID, e.p.ID, false, "not a member"},
+		{other.ID, e.d1.ID, false, "member of another Family only"},
+		{e.p.ID, e.d1.ID, false, "a person is no Family"},
+		{9999, e.d1.ID, false, "no such Family"},
+	} {
+		if got, err := e.s.IsFamilyMember(ctx, c.family, c.user); err != nil || got != c.want {
+			t.Errorf("%s: got %v err %v, want %v", c.what, got, err, c.want)
+		}
+	}
+	if err := e.s.SetFamilyMember(ctx, e.f.ID, e.d1.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.s.IsFamilyMember(ctx, e.f.ID, e.d1.ID); got {
+		t.Error("still a member after removal")
+	}
+}

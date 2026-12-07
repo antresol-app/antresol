@@ -223,7 +223,7 @@ func TestPairingCarriesPlatform(t *testing.T) {
 	ctx := context.Background()
 	p, ss, u, _ := newPairingsTest(t)
 	tv := DeviceInfo{ID: "tv-000009", Name: "Гостиная", Model: "AppleTV14,1", Version: "2.0", Platform: "tvos"}
-	st, err := p.Start(ctx, tv, "192.168.1.30", false)
+	st, err := p.Start(ctx, tv, "192.168.1.30", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestPairingCarriesPlatform(t *testing.T) {
 	// an unknown platform opens a request too, kept as "other"
 	other := tv
 	other.ID, other.Platform = "box-0000001", "visionos"
-	st, err = p.Start(ctx, other, "192.168.1.30", false)
+	st, err = p.Start(ctx, other, "192.168.1.30", false, 0)
 	if err != nil {
 		t.Fatalf("unknown platform: %v", err)
 	}

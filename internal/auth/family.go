@@ -51,6 +51,46 @@ func (s *Store) ids(ctx context.Context, q string, arg int64) ([]int64, error) {
 	return out, rows.Err()
 }
 
+// AnyFamily reports whether the server has a Family profile at all.
+func (s *Store) AnyFamily(ctx context.Context) (bool, error) {
+	var has bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE family=1)`).Scan(&has)
+	return has, err
+}
+
+// IsFamilyMember reports whether userID is a member of the Family profile
+// familyID (false for any id that is not one).
+func (s *Store) IsFamilyMember(ctx context.Context, familyID, userID int64) (bool, error) {
+	var is bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM family_members WHERE family_id=? AND user_id=?)`, familyID, userID).Scan(&is)
+	return is, err
+}
+
+// FamilyHintSeen reports whether the one-time «create a Family» hint was
+// shown to userID (users.family_hint_seen). ErrNotFound for a profile that is
+// not there.
+func (s *Store) FamilyHintSeen(ctx context.Context, userID int64) (bool, error) {
+	var seen bool
+	err := s.db.QueryRowContext(ctx, `SELECT family_hint_seen FROM users WHERE id=?`, userID).Scan(&seen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return seen, err
+}
+
+// MarkFamilyHintSeen records that the hint was shown to userID. Marking
+// twice is no error; ErrNotFound for a profile that is not there.
+func (s *Store) MarkFamilyHintSeen(ctx context.Context, userID int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE users SET family_hint_seen=1 WHERE id=?`, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // FillFamilies sets Families of every profile in list in one query.
 func (s *Store) FillFamilies(ctx context.Context, list []User) error {
 	rows, err := s.db.QueryContext(ctx, `SELECT user_id, family_id FROM family_members ORDER BY family_id`)

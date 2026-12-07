@@ -27,7 +27,7 @@ var tvDevice = DeviceInfo{ID: "tv-000001", Name: "Гостиная", Model: "App
 func TestPairingHappyPath(t *testing.T) {
 	ctx := context.Background()
 	p, ss, u, _ := newPairingsTest(t)
-	st, err := p.Start(ctx, tvDevice, "192.168.1.30", false)
+	st, err := p.Start(ctx, tvDevice, "192.168.1.30", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestPairingHappyPath(t *testing.T) {
 func TestPairingDeny(t *testing.T) {
 	ctx := context.Background()
 	p, _, u, _ := newPairingsTest(t)
-	st, _ := p.Start(ctx, tvDevice, "c", false)
+	st, _ := p.Start(ctx, tvDevice, "c", false, 0)
 	if err := p.Deny(ctx, st.Code, u.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestPairingDeny(t *testing.T) {
 func TestPairingExpiry(t *testing.T) {
 	ctx := context.Background()
 	p, _, u, now := newPairingsTest(t)
-	st, _ := p.Start(ctx, tvDevice, "c", false)
+	st, _ := p.Start(ctx, tvDevice, "c", false, 0)
 	*now = now.Add(PairingTTL)
 	if _, err := p.Lookup(ctx, st.Code); !errors.Is(err, ErrPairingGone) {
 		t.Fatalf("lookup %v", err)
@@ -99,7 +99,7 @@ func TestPairingExpiry(t *testing.T) {
 	}
 	// an hour after it expired the row is gone: the secret is unknown
 	*now = now.Add(pairingKeep + time.Second)
-	if _, err := p.Start(ctx, DeviceInfo{ID: "other-0001"}, "c", false); err != nil {
+	if _, err := p.Start(ctx, DeviceInfo{ID: "other-0001"}, "c", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Poll(ctx, st.Secret); !errors.Is(err, ErrPairingGone) {
@@ -110,7 +110,7 @@ func TestPairingExpiry(t *testing.T) {
 func TestPairingApprovedLateGetsPickupTime(t *testing.T) {
 	ctx := context.Background()
 	p, _, u, now := newPairingsTest(t)
-	st, _ := p.Start(ctx, tvDevice, "c", false)
+	st, _ := p.Start(ctx, tvDevice, "c", false, 0)
 	*now = now.Add(PairingTTL - time.Second)
 	if err := p.Approve(ctx, st.Code, u.ID, u.ID); err != nil {
 		t.Fatal(err)
@@ -125,19 +125,19 @@ func TestPairingCaps(t *testing.T) {
 	ctx := context.Background()
 	p, _, _, _ := newPairingsTest(t)
 	for i := range PairingMaxPerClient {
-		if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000" + string(rune('a'+i))}, "10.0.0.5", false); err != nil {
+		if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000" + string(rune('a'+i))}, "10.0.0.5", false, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000z"}, "10.0.0.5", false); !errors.Is(err, ErrPairingBusy) {
+	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000z"}, "10.0.0.5", false, 0); !errors.Is(err, ErrPairingBusy) {
 		t.Fatalf("over the client cap: %v", err)
 	}
 	// the same device starting again replaces its own request
-	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000a"}, "10.0.0.5", false); err != nil {
+	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000a"}, "10.0.0.5", false, 0); err != nil {
 		t.Fatalf("restart: %v", err)
 	}
 	// another client is not held up
-	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000y"}, "10.0.0.6", false); err != nil {
+	if _, err := p.Start(ctx, DeviceInfo{ID: "dev-0000y"}, "10.0.0.6", false, 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -145,8 +145,8 @@ func TestPairingCaps(t *testing.T) {
 func TestPairingRestartEndsOldCode(t *testing.T) {
 	ctx := context.Background()
 	p, _, _, _ := newPairingsTest(t)
-	first, _ := p.Start(ctx, tvDevice, "c", false)
-	if _, err := p.Start(ctx, tvDevice, "c", false); err != nil {
+	first, _ := p.Start(ctx, tvDevice, "c", false, 0)
+	if _, err := p.Start(ctx, tvDevice, "c", false, 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Lookup(ctx, first.Code); !errors.Is(err, ErrPairingGone) {
@@ -157,7 +157,7 @@ func TestPairingRestartEndsOldCode(t *testing.T) {
 func TestPairingConcurrentPickupOneToken(t *testing.T) {
 	ctx := context.Background()
 	p, _, u, _ := newPairingsTest(t)
-	st, _ := p.Start(ctx, tvDevice, "c", false)
+	st, _ := p.Start(ctx, tvDevice, "c", false, 0)
 	if err := p.Approve(ctx, st.Code, u.ID, u.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -186,10 +186,61 @@ func TestPairingConcurrentPickupOneToken(t *testing.T) {
 	}
 }
 
+// A TV that asks to sign in as a given profile (a profile switch on the TV)
+// keeps it on its request; a plain request names none.
+func TestPairingKeepsTarget(t *testing.T) {
+	ctx := context.Background()
+	p, _, _, _ := newPairingsTest(t)
+	daria, err := NewStore(p.db).CreateUser(ctx, NewUser{Name: "Daria"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound, err := p.Start(ctx, tvDevice, "c", false, daria.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Lookup(ctx, bound.Code); err != nil || got.TargetID != daria.ID {
+		t.Fatalf("bound lookup %+v %v", got, err)
+	}
+	free, err := p.Start(ctx, DeviceInfo{ID: "tv-000002"}, "c", false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Lookup(ctx, free.Code); err != nil || got.TargetID != 0 {
+		t.Fatalf("free lookup %+v %v", got, err)
+	}
+}
+
+// The profile a request is bound to is deleted while the TV shows its QR:
+// the request goes with it (ON DELETE CASCADE), so the code and the secret
+// are both unknown, as for a used or expired request.
+func TestPairingTargetDeletedCloses(t *testing.T) {
+	ctx := context.Background()
+	p, _, _, _ := newPairingsTest(t)
+	s := NewStore(p.db)
+	daria, err := s.CreateUser(ctx, NewUser{Name: "Daria"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := p.Start(ctx, tvDevice, "c", false, daria.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, daria.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Lookup(ctx, st.Code); !errors.Is(err, ErrPairingGone) {
+		t.Fatalf("lookup after delete %v", err)
+	}
+	if _, err := p.Poll(ctx, st.Secret); !errors.Is(err, ErrPairingGone) {
+		t.Fatalf("poll after delete %v", err)
+	}
+}
+
 func TestPairingSecretsHashed(t *testing.T) {
 	ctx := context.Background()
 	p, _, _, _ := newPairingsTest(t)
-	st, _ := p.Start(ctx, tvDevice, "c", true)
+	st, _ := p.Start(ctx, tvDevice, "c", true, 0)
 	var code, secret string
 	var remote bool
 	if err := p.db.QueryRow(`SELECT code_hash, secret_hash, remote FROM device_pairings`).Scan(&code, &secret, &remote); err != nil {
