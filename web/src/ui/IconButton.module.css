@@ -93,18 +93,20 @@
   display: none;
 }
 /* In ActionTiles on a phone the circle becomes a rounded tile across its
-   column: the glyph over the label, the same glass, toggle and red. */
+   column: the glyph over the label, the same material, toggle and red.
+   Every tile of the row is as tall as the tallest (the grid stretches them)
+   and starts at the same top: the glyphs stand on one line and the labels
+   start on one line under them, as icons with names do on iOS. The padding
+   is the same above and below, so the tallest tile (a label of two lines)
+   is balanced; a label of one line leaves its second line empty. */
 @media (max-width: 699px) {
   :global([data-action-tiles]) .button {
     flex-direction: column;
     justify-content: flex-start;
     gap: var(--s-1h);
     width: 100%;
-    /* a label of two lines makes every tile of the row taller (the grid
-       stretches them), never spills out of its tile */
     height: auto;
-    min-height: var(--tile-h);
-    padding: var(--s-3h) var(--s-1) var(--s-2h);
+    padding: var(--s-3) var(--s-0);
     border-radius: var(--r-group);
   }
   :global([data-action-tiles]) .button > svg {
@@ -112,13 +114,19 @@
     height: var(--icon-tile);
   }
   :global([data-action-tiles]) .tileLabel {
-    display: block;
     max-width: 100%;
     font: var(--t-tile);
     text-align: center;
-    /* a word never breaks inside: a longer label takes a second line */
+    /* a word never breaks inside (nor at its hyphen, tileText): a longer
+       label takes a second line, the two lines of even length, never a third */
     overflow-wrap: normal;
     hyphens: manual;
+    text-wrap: balance;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
 }
 

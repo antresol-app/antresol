@@ -49,13 +49,17 @@ function classes({ size = 'md', variant = 'glass', material = 'fill', tone = 'de
     .join(' ')
 }
 
+/** A tile's label never breaks at a hyphen («Voice-Over» stays whole): the
+ *  non-breaking hyphen looks the same and only the spaces wrap. */
+export const tileText = (text: string) => text.replace(/-/g, '\u2011')
+
 function Inner({ icon, size = 'md', loading, tile, label }: Partial<Common> & { icon: IconName | ReactElement }) {
   return (
     <>
       {loading ? <Spinner /> : isValidElement(icon) ? icon : <Icon name={icon} size={ICON_GLYPH[size]} strokeWidth={GLYPH_STROKE} />}
       {tile && (
         <span className={styles.tileLabel} data-tile-label aria-hidden>
-          {typeof tile === 'string' ? tile : label}
+          {tileText(typeof tile === 'string' ? tile : (label ?? ''))}
         </span>
       )}
     </>

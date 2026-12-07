@@ -173,6 +173,23 @@ describe('round toggles of the action row', () => {
     expect(wl.querySelector('svg')?.getAttribute('data-icon')).toBe('watchlist')
   })
 
+  it('the row over the art is clear glass on a wide screen, grey fills on a phone', () => {
+    const { unmount } = render(<ActionBar item={film([file(5)])} onPlay={() => {}} />)
+    expect(screen.getByRole('button', { name: 'Хочу посмотреть' })).toHaveClass('clear')
+    expect(screen.getByRole('link', { name: 'Загрузить' })).toHaveClass('clear')
+    unmount()
+    setViewport(390)
+    try {
+      render(<ActionBar item={film([file(5)])} onPlay={() => {}} />)
+      const wl = screen.getByRole('button', { name: 'Хочу посмотреть' })
+      expect(wl).toHaveClass('fill')
+      expect(wl).not.toHaveClass('clear')
+      expect(screen.getByRole('link', { name: 'Загрузить' })).toHaveClass('fill')
+    } finally {
+      setViewport(1440)
+    }
+  })
+
   it('the watch progress sits under «Продолжить», in the same column', () => {
     const f = file(5, { durationMs: 100 * 60_000 })
     render(<ActionBar item={film([f], { progress: 0.5 })} onPlay={() => {}} />)

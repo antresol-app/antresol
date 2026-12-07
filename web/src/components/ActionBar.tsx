@@ -285,8 +285,10 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
 
   return (
     <div className={styles.wrap}>
-      {/* the title's action row floats over its artwork: round and secondary buttons are clear glass */}
-      <MaterialContext.Provider value="clear">
+      {/* the title's action row floats over its artwork on a wide screen: round and
+          secondary buttons are clear glass there; on a phone the row sits on the black
+          page under the art, so they are grey fills (the TV app's tiles on an iPhone) */}
+      <MaterialContext.Provider value={compact ? 'fill' : 'clear'}>
       <div className={styles.bar}>
         {(lead || dl) && (
           // one line on phones: «Смотреть ▾» takes the width, the round button sits beside it

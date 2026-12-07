@@ -535,8 +535,7 @@
   --icon-sm: 18px;
   --icon-md: 20px;
   --icon-lg: 24px;
-  /* an action tile on a phone (ActionTiles): its height and glyph */
-  --tile-h: 76px;
+  /* an action tile on a phone (ActionTiles): its glyph (the tile is as tall as its label) */
   --icon-tile: 22px;
   /* a settings list's coloured tile (ui/SettingsIcon): a row's, a sidebar's,
      its corner (iOS: about a quarter of the side) and its glyph */
