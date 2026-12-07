@@ -392,6 +392,17 @@ func (s *Store) Tracked(ctx context.Context) ([]Title, error) {
 	return s.queryTitles(ctx, `SELECT `+titleCols+` FROM tracked_titles WHERE `+w+` ORDER BY id`, args...)
 }
 
+// LibraryTitles lists the titles (tracked or not) whose library sources may
+// be out of date after a library change: those with a movie or series of
+// theirs in the library, and those that still hold library rows (their
+// files gone).
+func (s *Store) LibraryTitles(ctx context.Context) ([]Title, error) {
+	return s.queryTitles(ctx, `SELECT `+titleCols+` FROM tracked_titles t
+		WHERE EXISTS (SELECT 1 FROM items i WHERE i.kind=t.kind AND i.tmdb_id=t.tmdb_id AND i.parent_id IS NULL)
+		   OR EXISTS (SELECT 1 FROM episode_sources e WHERE e.title_id=t.id AND e.kind='library')
+		ORDER BY id`)
+}
+
 // Due lists tracked titles whose next_check has passed (or is unset), oldest
 // first.
 func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]Title, error) {

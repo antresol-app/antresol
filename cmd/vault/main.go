@@ -596,7 +596,10 @@ func run() error {
 	}
 	// the workers that need no probe look for new work: only after a scan
 	// that found some (the rest are kicked by AfterProbe)
-	jobs.AfterChange = func(context.Context) {
+	jobs.AfterChange = func(ctx context.Context) {
+		// the library sources of the titles' episode guides follow the
+		// library now, not at each title's next refresh
+		trackSvc.SyncLibrary(ctx)
 		lyricsAuto.Kick() // new tracks first
 		optWorker.Kick()  // the auto mode's new files
 		repacker.Kick()

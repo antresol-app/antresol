@@ -336,6 +336,48 @@ func (s *Service) RefreshEpisodes(ctx context.Context, titleID int64) (*Pending,
 	return p, nil
 }
 
+// SyncLibrary runs the core's own Scanners (the library's local reads)
+// again over every title of Store.LibraryTitles with its stored episode
+// list, so that files the library gained or lost since the title's last
+// refresh are its sources now, not at its next check (an ended series is
+// refreshed every three days, a page holds an untracked title for hours).
+// Nothing is fetched and nobody is mailed (new library episodes are
+// notify.Collect's); one title's error does not stop the others. Called
+// after a library scan that changed something.
+func (s *Service) SyncLibrary(ctx context.Context) {
+	if len(s.Scanners) == 0 {
+		return
+	}
+	titles, err := s.Store.LibraryTitles(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log().Warn("tracking: library titles", "err", err)
+		}
+		return
+	}
+	for _, t := range titles {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := s.syncLibraryTitle(ctx, t); err != nil && ctx.Err() == nil {
+			s.log().Warn("tracking: library sync", "title", t.ID, "err", err)
+		}
+	}
+}
+
+func (s *Service) syncLibraryTitle(ctx context.Context, t Title) error {
+	eps, err := s.Store.Episodes(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	scanned, err := s.Store.ScannedKinds(ctx, t.ID)
+	if err != nil {
+		return err
+	}
+	p := &Pending{s: s, t: t, eps: eps, scanned: scanned}
+	return p.scan(ctx, s.Scanners)
+}
+
 // scan runs scanners over the title, storing what each finds and keeping
 // what is to be told.
 func (p *Pending) scan(ctx context.Context, scanners []Scanner) error {

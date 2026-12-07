@@ -705,3 +705,68 @@ func TestFinishCutShortTellsWhatItFoundAndSkipsTheCheck(t *testing.T) {
 		t.Fatalf("title %+v", got)
 	}
 }
+
+// countingScanner is a fakeScanner that counts the titles it scanned.
+type countingScanner struct {
+	fakeScanner
+	titles []int64
+}
+
+func (c *countingScanner) Scan(ctx context.Context, t Title, eps []Episode) ([]Source, error) {
+	c.titles = append(c.titles, t.ID)
+	return c.fakeScanner.Scan(ctx, t, eps)
+}
+
+func TestSyncLibraryPicksUpFilesBetweenRefreshes(t *testing.T) {
+	sk := &fakeSkeleton{status: "ended", eps: []Episode{{Season: 1, Number: 1}, {Season: 3, Number: 1}}}
+	lib := &countingScanner{fakeScanner: fakeScanner{kind: "library", srcs: []Source{{Season: 3, Episode: 1, Ref: "item:9"}}}}
+	s, n, _ := newService(t, sk, lib)
+	ti, _ := watched(t, s, "one")
+	ctx := context.Background()
+	if _, err := s.Store.DB.Exec(`INSERT INTO items(kind, title, tmdb_id) VALUES('series', 'Show', 42)`); err != nil {
+		t.Fatal(err)
+	}
+	// a title off the library, never with library rows: not scanned
+	other, err := s.Store.EnsureTitle(ctx, "series", 77, "Other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Refresh(ctx, ti.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := s.Store.TitleByID(ctx, ti.ID)
+
+	// season 1 organized into the library after the refresh
+	lib.srcs = []Source{{Season: 1, Episode: 1, Ref: "item:8"}, {Season: 3, Episode: 1, Ref: "item:9"}}
+	lib.titles = nil
+	s.Now = func() time.Time { return tnow.Add(time.Hour) }
+	s.SyncLibrary(ctx)
+
+	src, _ := s.Store.Sources(ctx, ti.ID)
+	if len(src) != 2 || src[0].Season != 1 || src[0].Ref != "item:8" {
+		t.Fatalf("sources %+v", src)
+	}
+	if len(lib.titles) != 1 || lib.titles[0] != ti.ID {
+		t.Fatalf("scanned %v, want only %d (not %d)", lib.titles, ti.ID, other.ID)
+	}
+	if len(n.got) != 0 {
+		t.Fatalf("mailed %+v", n.got)
+	}
+	if got := sk.called(); len(got) != 1 {
+		t.Fatalf("skeleton fetched again: %v", got)
+	}
+	after, _, _ := s.Store.TitleByID(ctx, ti.ID)
+	if !after.Refreshed.Equal(before.Refreshed) || !after.NextCheck.Equal(before.NextCheck) {
+		t.Fatalf("refresh state moved: %+v -> %+v", before, after)
+	}
+
+	// the series left the library: its rows go on the next sync
+	if _, err := s.Store.DB.Exec(`DELETE FROM items WHERE tmdb_id=42`); err != nil {
+		t.Fatal(err)
+	}
+	lib.srcs = nil
+	s.SyncLibrary(ctx)
+	if src, _ := s.Store.Sources(ctx, ti.ID); len(src) != 0 {
+		t.Fatalf("stale rows %+v", src)
+	}
+}
