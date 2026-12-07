@@ -115,9 +115,11 @@ type Config struct {
 	// "*.example.org"); other names count as away from home (auth.HostPolicy).
 	TrustedHosts []string
 
-	// RepackTS (VAULT_REPACK_TS, on unless "off"): films and episodes in
+	// RepackTS (VAULT_REPACK_TS=on; default off): films and episodes in
 	// MPEG-TS (.ts, .m2ts, .mts) are repacked into Matroska without
-	// re-encoding after a scan, for fast seeks (library.Repacker).
+	// re-encoding after a scan, for fast seeks (library.Repacker). Off by
+	// default: a first run would copy every such film at once. Either way
+	// the originals kept from earlier repacks are removed after a week.
 	RepackTS bool
 
 	// The media servers' data for «Переезд», mounted read-only under
@@ -306,6 +308,7 @@ func Load() (Config, error) {
 	c.AudiobooksDir = env("VAULT_AUDIOBOOKS_DIR", filepath.Join(c.BooksDir, "audiobooks"))
 	c.ComicsDir = env("VAULT_COMICS_DIR", filepath.Join(c.BooksDir, "manga"))
 	c.Addons = os.Getenv("VAULT_ADDONS") != "off"
+	c.RepackTS = os.Getenv("VAULT_REPACK_TS") == "on"
 	c.AddonsDir = filepath.Join(c.DataDir, "addons")
 	c.AddonsPin = strings.TrimSpace(os.Getenv("VAULT_ADDONS_PIN"))
 	c.AddonsAcceptUnsigned = os.Getenv("VAULT_ADDONS_ACCEPT_UNSIGNED") == "on"

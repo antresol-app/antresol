@@ -268,6 +268,61 @@ func TestRepackIgnoresTheOldDownloadColumn(t *testing.T) {
 	}
 }
 
+// With new repacks off (VAULT_REPACK_TS=off) a pass converts nothing, yet
+// the originals kept from before still go once Keep has passed.
+func TestRepackOffStillPurges(t *testing.T) {
+	_, r, src := repackFixture(t)
+	ctx := context.Background()
+	if err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := filepath.Join(filepath.Dir(src), "."+filepath.Base(src)+repackOriginalSuffix)
+	other := filepath.Join(filepath.Dir(filepath.Dir(src)), "Shrek (2001)", "Shrek.2001.BD-Remux.ts")
+	writeTS(t, other)
+	if _, err := r.Scanner.ScanVideo(ctx); err != nil {
+		t.Fatal(err)
+	}
+	r.Off = true
+	r.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	if err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(orig); !os.IsNotExist(err) {
+		t.Fatalf("original still there: %v", err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("a .ts repacked while repacks are off: %v", err)
+	}
+}
+
+// Run makes a pass on its own now and then, not only after a scan that
+// found something: a kept original goes even when the library stays still.
+func TestRepackRunPassesOnATimer(t *testing.T) {
+	_, r, src := repackFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := filepath.Join(filepath.Dir(src), "."+filepath.Base(src)+repackOriginalSuffix)
+	r.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	r.every = 20 * time.Millisecond
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(orig); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("original not purged without a kick")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
 // A file an addon references (addon_file_refs) shares its data with the
 // addon: it is left as it is, while a .ts without a reference is repacked.
 func TestRepackSkipsAddonRefs(t *testing.T) {
@@ -292,4 +347,32 @@ func TestRepackSkipsAddonRefs(t *testing.T) {
 	if _, err := os.Stat(strings.TrimSuffix(other, ".ts") + ".mkv"); err != nil {
 		t.Fatalf("no .mkv: %v", err)
 	}
+}
+
+// Run purges as it starts: a server restarted more often than its timer
+// still lets a kept original go.
+func TestRepackRunPurgesAtStart(t *testing.T) {
+	_, r, src := repackFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := filepath.Join(filepath.Dir(src), "."+filepath.Base(src)+repackOriginalSuffix)
+	r.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	r.every = time.Hour
+	done := make(chan struct{})
+	go func() { r.Run(ctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(orig); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("original not purged at start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
 }

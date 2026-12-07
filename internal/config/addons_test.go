@@ -88,3 +88,15 @@ func TestAddonsPinEnv(t *testing.T) {
 		t.Fatalf("pin %q", c.AddonsPin)
 	}
 }
+
+// New MPEG-TS repacks are off by default, as the docs say; "on" turns them on.
+func TestRepackTSDefaultOff(t *testing.T) {
+	t.Setenv("VAULT_REPACK_TS", "")
+	if loadAddons(t, nil).RepackTS {
+		t.Fatal("repack should be off by default")
+	}
+	t.Setenv("VAULT_REPACK_TS", "on")
+	if !loadAddons(t, nil).RepackTS {
+		t.Fatal("VAULT_REPACK_TS=on left the repack off")
+	}
+}

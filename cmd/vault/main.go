@@ -403,8 +403,9 @@ func run() error {
 	ext.notifyHooks(notifier)
 	// .ts / .m2ts films become .mkv after a scan (seeks in seconds, not
 	// half a minute); its own worker, so a long repack never holds a scan
+	// (new repacks only with VAULT_REPACK_TS=on; the kept originals go either way)
 	repacker := &library.Repacker{DB: database, Scanner: jobs.Scanner, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe,
-		Keep: 7 * 24 * time.Hour}
+		Keep: 7 * 24 * time.Hour, Off: !cfg.RepackTS}
 	// song words of the library's tracks, fetched in the background and
 	// kept (LRCLIB, one request a second; while «Внешние сервисы» has it on)
 	var lyricsAuto *lyrics.Auto
@@ -598,9 +599,7 @@ func run() error {
 	jobs.AfterChange = func(context.Context) {
 		lyricsAuto.Kick() // new tracks first
 		optWorker.Kick()  // the auto mode's new files
-		if cfg.RepackTS {
-			repacker.Kick()
-		}
+		repacker.Kick()
 	}
 	var genreNamer api.GenreNamer // a nil interface without a TMDB key, never a typed nil
 	var translator api.Translator // likewise

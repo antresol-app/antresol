@@ -32,22 +32,31 @@ import (
 // points at the .mkv; the original stays beside it as a hidden
 // ".<name>.vault-original" (scans skip dot files) for Keep, then goes.
 // A file an addon references (addon_file_refs: a download's), or one
-// hard-linked from another app, is left as it is; a file ffmpeg cannot repack is not tried again until it
-// changes.
+// hard-linked from another app, is left as it is; a file ffmpeg cannot
+// repack is not tried again until it changes.
 type Repacker struct {
 	DB *sql.DB
 	// Scanner (optional): the swap waits for a running scan.
 	Scanner         *Scanner
 	FFmpeg, FFprobe string
 	Keep            time.Duration
-	Log             *slog.Logger
-	Now             func() time.Time
+	// Off (VAULT_REPACK_TS not "on"): a pass repacks nothing new, but the
+	// originals kept from before still go once Keep has passed.
+	Off bool
+	Log *slog.Logger
+	Now func() time.Time
 	// Command runs ffmpeg and ffprobe (tests count the runs).
 	Command func(ctx context.Context, name string, args ...string) *exec.Cmd
 
 	once sync.Once
 	kick chan struct{}
+	// every: how often Run makes a pass of its own (repackEvery; tests
+	// shorten it), so a kept original goes on time while no scan finds
+	// anything new
+	every time.Duration
 }
+
+const repackEvery = 6 * time.Hour
 
 const (
 	repackOriginalSuffix = ".vault-original"
@@ -71,6 +80,9 @@ func (r *Repacker) init() {
 		if r.Command == nil {
 			r.Command = exec.CommandContext
 		}
+		if r.every <= 0 {
+			r.every = repackEvery
+		}
 	})
 }
 
@@ -83,25 +95,36 @@ func (r *Repacker) Kick() {
 	}
 }
 
-// Run makes a pass on every Kick until ctx ends.
+// Run makes a pass on every Kick and every r.every until ctx ends. It
+// purges first: a server restarted more often than r.every would never
+// reach a timed pass.
 func (r *Repacker) Run(ctx context.Context) {
 	r.init()
+	if err := r.purge(ctx); err != nil && ctx.Err() == nil {
+		r.Log.Warn("library: repack", "err", err)
+	}
+	tick := time.NewTicker(r.every)
+	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-r.kick:
-			if err := r.Pass(ctx); err != nil && ctx.Err() == nil {
-				r.Log.Warn("library: repack", "err", err)
-			}
+		case <-tick.C:
+		}
+		if err := r.Pass(ctx); err != nil && ctx.Err() == nil {
+			r.Log.Warn("library: repack", "err", err)
 		}
 	}
 }
 
-// Pass repacks every candidate, one at a time, then removes the originals
-// kept longer than Keep.
+// Pass repacks every candidate, one at a time (none when Off), then
+// removes the originals kept longer than Keep.
 func (r *Repacker) Pass(ctx context.Context) error {
 	r.init()
+	if r.Off {
+		return r.purge(ctx)
+	}
 	rows, err := r.DB.QueryContext(ctx, `SELECT f.id, f.path FROM files f JOIN items i ON i.id = f.item_id
   WHERE i.kind IN ('movie', 'episode') AND f.missing_since IS NULL
     AND NOT EXISTS (SELECT 1 FROM addon_file_refs r WHERE r.file_id = f.id)`)

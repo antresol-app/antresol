@@ -37,7 +37,7 @@ reset.
 | `VAULT_HWACCEL_DEVICE` | first node | Render node for `vaapi` when there are several, e.g. `/dev/dri/renderD128`. |
 | `VAULT_TRANSCODE_DIR` | `/media/tmp/antresol-hls` | HLS segments, live TV and offline copies. Keep it off `/config`. To move it with compose, use a `compose.override.yml`. |
 | `VAULT_TRANSCODE_MAX_BYTES` | `21474836480` (20 GB) | Total size limit of HLS segments. |
-| `VAULT_REPACK_TS` | on | `off` keeps `.ts`/`.m2ts` films as they are instead of repacking into `.mkv`. |
+| `VAULT_REPACK_TS` | off | `on` repacks `.ts`/`.m2ts` films into `.mkv` after a scan, keeping the original for a week; originals kept from earlier repacks are removed after a week either way. |
 
 ## Network
 
