@@ -63,7 +63,6 @@ type Skipped map[string]int
 // is a cheap way to be sure of that.
 const (
 	skipAddon     = "addon"            // an addon brought the file in and keeps a reference
-	skipLinked    = "linked"           // a file tied to an import: it must stay where it is
 	skipHeld      = "held"             // an addon holds the path
 	skipMissing   = "missing"          // gone from the library or from the disk
 	skipHardlink  = "hardlink"         // another name links the file: a copy would double the space
@@ -98,7 +97,6 @@ type row struct {
 	probe    string
 	missing  bool
 	addon    bool
-	linked   bool
 	cueSplit bool
 }
 
@@ -109,7 +107,6 @@ const fileSelect = `SELECT f.id, f.path, i.title, COALESCE(f.probe_json, ''),
 	CASE WHEN EXISTS(SELECT 1 FROM tracks t WHERE t.file_id = f.id) THEN 'audio' ELSE 'video' END,
 	f.missing_since IS NOT NULL,
 	EXISTS(SELECT 1 FROM addon_file_refs r WHERE r.file_id = f.id),
-	f.torrent_infohash IS NOT NULL AND f.torrent_infohash <> '',
 	EXISTS(SELECT 1 FROM tracks t WHERE t.file_id = f.id AND t.start_ms > 0)
 FROM files f JOIN items i ON i.id = f.item_id
 WHERE (i.kind IN ('movie', 'episode') OR EXISTS(SELECT 1 FROM tracks t WHERE t.file_id = f.id))`
@@ -123,7 +120,7 @@ func (c Checker) rows(ctx context.Context, where string, args ...any) ([]row, er
 	var out []row
 	for rs.Next() {
 		var r row
-		if err := rs.Scan(&r.id, &r.path, &r.title, &r.probe, &r.kind, &r.missing, &r.addon, &r.linked, &r.cueSplit); err != nil {
+		if err := rs.Scan(&r.id, &r.path, &r.title, &r.probe, &r.kind, &r.missing, &r.addon, &r.cueSplit); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -277,8 +274,6 @@ func (c Checker) judge(r row, originals map[string]string) (Candidate, string) {
 	switch {
 	case r.addon:
 		return cand, skipAddon
-	case r.linked:
-		return cand, skipLinked
 	case c.Held != nil && c.Held(r.path):
 		return cand, skipHeld
 	case r.missing:

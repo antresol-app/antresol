@@ -10,9 +10,8 @@ import (
 )
 
 // TestNamesAreNeutral: no exported identifier of the package holds one of
-// familyWords' words (none where no word list is supplied), and the old
-// download column is read in one place only, the Repacker's skip
-// (repack.go), until stage 4 decides on it.
+// familyWords' words (none where no word list is supplied), and no file
+// reads the old download column: addon_file_refs says what a download holds.
 func TestNamesAreNeutral(t *testing.T) {
 	words := familyWords(t)
 	ents, err := os.ReadDir(".")
@@ -29,8 +28,8 @@ func TestNamesAreNeutral(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(src), "torrent_infohash") && n != "repack.go" {
-			t.Errorf("%s names the column torrent_infohash (only repack.go reads it)", n)
+		if strings.Contains(string(src), "torrent_infohash") {
+			t.Errorf("%s names the column torrent_infohash (the addon refs say what a download holds)", n)
 		}
 		f, err := parser.ParseFile(fset, n, src, parser.SkipObjectResolution)
 		if err != nil {

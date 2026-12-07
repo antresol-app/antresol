@@ -105,7 +105,7 @@ export function bitrateText(bps: number, t: TFunction): string {
 
 /** What the files that are not offered are told apart by: the codes of the server's skip reasons in a few groups a person can act on. */
 export const SKIP_GROUPS = [
-  { id: 'held', codes: ['addon', 'linked', 'held', 'hardlink'] },
+  { id: 'held', codes: ['addon', 'held', 'hardlink'] },
   { id: 'efficient', codes: ['conforms'] },
   { id: 'notWorth', codes: ['not_worth'] },
   { id: 'unsupported', codes: ['dolby_vision', 'interlaced'] },

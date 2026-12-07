@@ -135,7 +135,6 @@ export default {
   'optimize.skip.not_lossless': 'Not lossless music',
   'optimize.skip.rule_off': 'The rule is off',
   'optimize.skip.addon': 'File belongs to an extension',
-  'optimize.skip.linked': 'Tied to a download — left alone',
   'optimize.skip.held': 'An extension holds the file',
   'optimize.skip.missing': 'File is not on the disk',
   'optimize.skip.hardlink': 'File has hard links',

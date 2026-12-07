@@ -139,7 +139,6 @@ export default {
   'optimize.skip.not_lossless': 'Это не музыка без потерь',
   'optimize.skip.rule_off': 'Правило выключено',
   'optimize.skip.addon': 'Файл принадлежит расширению',
-  'optimize.skip.linked': 'Файл связан с загрузкой — не трогаем',
   'optimize.skip.held': 'Расширение удерживает файл',
   'optimize.skip.missing': 'Файла нет на диске',
   'optimize.skip.hardlink': 'У файла есть жёсткие ссылки',

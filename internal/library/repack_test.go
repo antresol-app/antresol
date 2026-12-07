@@ -239,31 +239,32 @@ func TestRepackProbesThroughTheFileProtocol(t *testing.T) {
 	}
 }
 
-// A file another tool keeps open (shared) and a hard-linked one (another app holds the
-// same data) stay .ts.
-func TestRepackSkipsLegacyAndLinkedFiles(t *testing.T) {
-	s, r, src := repackFixture(t)
-	ctx := context.Background()
-	if _, err := s.Repo.db.Exec(`UPDATE files SET torrent_infohash='abc'`); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.Pass(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(src); err != nil {
-		t.Fatalf("a file of the old download column repacked: %v", err)
-	}
-	if _, err := s.Repo.db.Exec(`UPDATE files SET torrent_infohash=NULL`); err != nil {
-		t.Fatal(err)
-	}
+// A hard-linked file (another app holds the same data) stays .ts.
+func TestRepackSkipsLinkedFiles(t *testing.T) {
+	_, r, src := repackFixture(t)
 	if err := os.Link(src, filepath.Join(t.TempDir(), "link.ts")); err != nil {
 		t.Skip("no hard links here")
 	}
-	if err := r.Pass(ctx); err != nil {
+	if err := r.Pass(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(src); err != nil {
 		t.Fatalf("linked file repacked: %v", err)
+	}
+}
+
+// The old built-in engine's column holds nothing any more: only an addon's
+// reference (addon_file_refs) keeps a file as it is.
+func TestRepackIgnoresTheOldDownloadColumn(t *testing.T) {
+	s, r, src := repackFixture(t)
+	if _, err := s.Repo.db.Exec(`UPDATE files SET torrent_infohash='abc'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(src); !os.IsNotExist(err) {
+		t.Fatalf("a file of the old column not repacked: %v", err)
 	}
 }
 

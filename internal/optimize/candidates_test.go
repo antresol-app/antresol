@@ -83,6 +83,7 @@ func TestCandidatesSkipRules(t *testing.T) {
 	ok, _ := x.movie("ok.mkv")
 	addon, _ := x.movie("addon.mkv")
 	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, addon)
+	// the old built-in engine's column holds nothing: the addon refs do
 	tied, _ := x.movie("tied.mkv")
 	x.exec(`UPDATE files SET torrent_infohash='abc' WHERE id=?`, tied)
 	_, heldPath := x.movie("held.mkv")
@@ -112,11 +113,11 @@ func TestCandidatesSkipRules(t *testing.T) {
 	}
 
 	got, sk := x.candidates(Checker{Held: func(p string) bool { return p == heldPath }}, Scope{Library: true})
-	if g := ids(got); len(g) != 1 || g[0] != ok {
-		t.Errorf("candidates %v, want [%d]", g, ok)
+	if g := ids(got); len(g) != 2 || g[0] != ok || g[1] != tied {
+		t.Errorf("candidates %v, want [%d %d]", g, ok, tied)
 	}
 	// other-name.mkv, the second name of linked.mkv, has no row of its own
-	want := Skipped{"addon": 1, "linked": 1, "held": 1, "missing": 2, "hardlink": 1, "transport_stream": 2, "repack_pending": 1, "tried": 1}
+	want := Skipped{"addon": 1, "held": 1, "missing": 2, "hardlink": 1, "transport_stream": 2, "repack_pending": 1, "tried": 1}
 	for k, v := range want {
 		if sk[k] != v {
 			t.Errorf("skipped[%s] = %d, want %d (all: %v)", k, sk[k], v, sk)
