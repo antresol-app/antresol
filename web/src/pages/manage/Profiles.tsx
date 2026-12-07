@@ -3,12 +3,16 @@
 // set its «Звук и субтитры» and «Экранное время» (a kid's only here), delete
 // (with a confirmation). «Добавить» also makes a «Семья» (the household's shared
 // profile: a name, an avatar, a password and an age limit); a person's profile
-// says which Families it is «В Семье», and a Family's card lists its members. «Устройства всех профилей»: the server's list of
+// says which Families it is «В Семье», and a Family's sheet lists every person
+// with a switch for who is a member (applied with «Создать» / «Сохранить»).
+// /manage/profiles?add=family opens the new Family's sheet (the link of the TV
+// sign-in's «Создать Семью» hint). «Устройства всех профилей»: the server's list of
 // signed-in apps and browsers (a profile's own are in its «Настройки»).
 // The machines' profiles (the server's own checks, `vault service-profile`)
 // are not listed: there is nothing to do with them here.
 import { APP_NAME } from '../../brand'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { createUser, deleteUser, getScreenLimited, getUsers, removeUserPhoto, resetAppPassword, setFamilyMember, setUserPhoto, updateUser, type UserInput, errorText } from '../../api/client'
 import type { ScreenLimited, User } from '../../api/types'
 import { Avatar } from '../../components/Avatar'
@@ -44,6 +48,9 @@ const strictness = (r: string) => {
 
 /** The profiles that are members of the Family `f` (each lists it in `families`). */
 const membersOf = (list: User[], f: User) => list.filter((p) => p.families?.includes(f.id))
+
+/** A person (not a Family, a managed account or a machine) can be a member of a Family. */
+const canBeMember = (p: User) => !p.isFamily && !p.ownerId && !p.service
 
 /**
  * A child among the Family's members can pick it on the TV: that is safe
@@ -83,6 +90,7 @@ export function Profiles() {
   const [screen, setScreen] = useState<User | null>(null)
   // «Устройства всех профилей»: the server's list of devices
   const [devices, setDevices] = useState(false)
+  const [params, setParams] = useSearchParams()
 
   // kids with screen-time rules and the profiles open without a password (a way around them)
   const [limited, setLimited] = useState<ScreenLimited | null>(null)
@@ -96,6 +104,14 @@ export function Profiles() {
     document.title = `${t('manage.section.profiles')} — ${APP_NAME}`
     load()
   }, [load, t])
+  // ?add=family (the «Создать» of the TV sign-in's hint): the new Family's sheet, over the list once it is read
+  useEffect(() => {
+    if (params.get('add') !== 'family' || (!list && !error)) return
+    setEdit({ user: null, family: true })
+    const rest = new URLSearchParams(params)
+    rest.delete('add')
+    setParams(rest, { replace: true })
+  }, [params, setParams, list, error])
 
   return (
     <section aria-labelledby="profiles-title">
@@ -197,9 +213,13 @@ export function Profiles() {
           user={edit.user}
           newFamily={!!edit.family}
           families={list?.filter((p) => p.isFamily) ?? []}
-          members={edit.user?.isFamily && list ? membersOf(list, edit.user) : []}
+          people={list?.filter(canBeMember) ?? []}
           onMembership={load}
-          onClose={() => setEdit(null)}
+          onClose={(changed) => {
+            setEdit(null)
+            // a save that got part of the way (the profile made, a member not yet) changed what the list shows
+            if (changed) load()
+          }}
           onSaved={(u) => {
             setEdit(null)
             load()
@@ -238,7 +258,7 @@ function ProfileSheet({
   user,
   newFamily,
   families,
-  members,
+  people,
   onMembership,
   onClose,
   onSaved,
@@ -248,11 +268,12 @@ function ProfileSheet({
   newFamily: boolean
   /** Every Family there is (a person's «В Семье»). */
   families: User[]
-  /** The members of this profile, if it is a Family. */
-  members: User[]
+  /** Every profile that can be a member of a Family (a Family's switches). */
+  people: User[]
   /** A member was added or removed: the list is read again. */
   onMembership: () => void
-  onClose: () => void
+  /** `changed`: something was saved before the sheet was closed without finishing. */
+  onClose: (changed: boolean) => void
   onSaved: (u: User) => void
 }) {
   const t = useT()
@@ -264,6 +285,11 @@ function ProfileSheet({
   // the photo's staged change, applied with Save; `created` is the profile once it exists, so a retry after a failed photo updates it instead of creating it twice
   const [photoChange, setPhotoChange] = useState<PhotoChange>(null)
   const [created, setCreated] = useState<User | null>(null)
+  // a Family's members: the switches (applied with Save), and what the server has of them
+  // (every request that went through is entered, so a retry sends only what is left)
+  const [memberIds, setMemberIds] = useState<Set<number>>(() => new Set(user?.isFamily ? people.filter((p) => p.families?.includes(user.id)).map((p) => p.id) : []))
+  const onServer = useRef(new Set(memberIds))
+  const saved = useRef(false)
   const [avatar, setAvatar] = useState(user?.avatar ?? AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!)
   const [kid, setKid] = useState(user?.isKid ?? false)
   const [admin, setAdmin] = useState(user?.isAdmin ?? false)
@@ -280,8 +306,7 @@ function ProfileSheet({
   const needsPassword = admin && !password && (!hasPassword || !user?.isAdmin)
   const minPassword = admin ? 10 : 4
   const tooShort = password !== '' && [...password].length < minPassword
-  // a person (not a Family, a managed account or a machine) can be put into a Family
-  const canJoin = !!user && !user.isFamily && !user.ownerId && !user.service && families.length > 0
+  const canJoin = !!user && canBeMember(user) && families.length > 0
   const joinFamily = async (f: User, on: boolean) => {
     if (!user) return
     setPendingFamily(f.id)
@@ -297,21 +322,36 @@ function ProfileSheet({
     }
   }
 
+  /** Puts the switches on the server for the Family `familyId`, one request at a time: the ones taken out first. */
+  const applyMembers = async (familyId: number) => {
+    const have = onServer.current
+    for (const id of [...have].filter((id) => !memberIds.has(id))) {
+      await setFamilyMember(familyId, id, false)
+      have.delete(id)
+    }
+    for (const p of people.filter((p) => memberIds.has(p.id) && !have.has(p.id))) {
+      await setFamilyMember(familyId, p.id, true)
+      have.add(p.id)
+    }
+  }
+
   const save = async () => {
     setBusy(true)
     setError('')
+    const target = user ?? created
     const body: Partial<UserInput> = { name: name.trim(), avatar, isKid: kid, isAdmin: admin, maxRating: kid || isFamily ? rating : '' }
     if (user && !isFamily) {
       body.hideProgress = hidden
       body.kindleEmail = kindle.trim()
     }
-    if (newFamily) body.family = true
+    if (newFamily && !target) body.family = true
     if (password) body.password = password
     else if (dropPassword) body.password = ''
     try {
-      const target = user ?? created
       let u = target ? await updateUser(target.id, body) : await createUser(body as UserInput)
+      saved.current = true
       if (!target) setCreated(u)
+      if (isFamily) await applyMembers(u.id)
       if (photoChange?.kind === 'set') u = await setUserPhoto(u.id, photoChange.blob)
       else if (photoChange?.kind === 'remove' && u.photo) u = await removeUserPhoto(u.id)
       onSaved(u)
@@ -322,16 +362,20 @@ function ProfileSheet({
     }
   }
 
+  const close = () => onClose(saved.current)
+  // the members the switches are on for (the kid notice follows them)
+  const chosen = people.filter((p) => memberIds.has(p.id))
+
   return (
     <Sheet
       title={user ? t('profiles.editTitle') : newFamily ? t('profiles.addFamily') : t('profiles.new')}
       role="dialog"
       size="wide"
       busy={busy}
-      onCancel={onClose}
+      onCancel={close}
       actions={[
-        { label: t('common.cancel'), kind: 'cancel', run: onClose },
-        { label: user ? t('common.save') : t('common.create'), kind: 'primary', disabled: !name.trim() || needsPassword || tooShort, run: () => void save() },
+        { label: t('common.cancel'), kind: 'cancel', run: close },
+        { label: user || created ? t('common.save') : t('common.create'), kind: 'primary', disabled: !name.trim() || needsPassword || tooShort, run: () => void save() },
       ]}
     >
       <div className={styles.form}>
@@ -469,16 +513,30 @@ function ProfileSheet({
             </Button>
           </div>
         )}
-        {user?.isFamily && (
+        {isFamily && (
           <>
-            {familyOpenToKids(members, hasPassword || password !== '', rating) && <Notice>{t('profiles.familyKidHint')}</Notice>}
-            <GroupedSection id="family-members-title" title={t('profiles.familyMembers')}>
-              {members.length === 0 ? (
-                <ListRow label={t('profiles.familyEmpty')} />
-              ) : (
-                members.map((p) => <ListRow key={p.id} leading={<Avatar name={p.name} avatar={p.avatar} photo={p.photo} size={32} />} label={p.name} />)
-              )}
-            </GroupedSection>
+            {familyOpenToKids(chosen, hasPassword || password !== '', rating) && <Notice>{t('profiles.familyKidHint')}</Notice>}
+            {people.length > 0 && (
+              <GroupedSection id="family-members-title" title={t('profiles.familyMembers')}>
+                {people.map((p) => (
+                  <ListRow key={p.id} leading={<Avatar name={p.name} avatar={p.avatar} photo={p.photo} size={32} />} label={p.name} hint={role(p, 0)}>
+                    <Toggle
+                      label={p.name}
+                      checked={memberIds.has(p.id)}
+                      disabled={busy}
+                      onChange={(on) =>
+                        setMemberIds((cur) => {
+                          const next = new Set(cur)
+                          if (on) next.add(p.id)
+                          else next.delete(p.id)
+                          return next
+                        })
+                      }
+                    />
+                  </ListRow>
+                ))}
+              </GroupedSection>
+            )}
           </>
         )}
         {error && (

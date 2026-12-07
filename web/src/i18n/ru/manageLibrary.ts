@@ -173,7 +173,6 @@ export default {
   'profiles.inFamilyNamed': 'В «{name}»',
   'profiles.role.family': { one: 'Семья · {count} участник', few: 'Семья · {count} участника', many: 'Семья · {count} участников' },
   'profiles.familyMembers': 'Участники',
-  'profiles.familyEmpty': 'Пока никого — добавьте в листе профиля',
   'profiles.familyKidHint': 'Ребёнок сможет выбрать «Семью» на ТВ. Задайте пароль или возрастной лимит',
   'profiles.familyHint': 'Что смотрят под «Семьёй», запишется и участникам. Своя отметка участника сохранится. Членство меняется сразу, без «Сохранить».',
   'profiles.you': 'это вы',

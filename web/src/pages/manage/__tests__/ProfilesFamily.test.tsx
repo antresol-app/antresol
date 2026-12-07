@@ -1,9 +1,9 @@
 // «Профили»: a «Семья» profile (the household's shared one), the «В Семье»
-// switch on a person's profile and the list of members in the Family's card.
+// switch on a person's profile and the members' switches in the Family's sheet.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import type { User } from '../../../api/types'
 import { Profiles } from '../Profiles'
 
@@ -13,30 +13,44 @@ const person = (id: number, name: string, over: Partial<User> = {}) =>
 const family = (id: number, name: string, over: Partial<User> = {}) => person(id, name, { isFamily: true, hasPassword: false, ...over })
 
 type Call = { method: string; url: string; body: unknown }
+type Calls = Call[] & { reads: string[] }
 
-/** Shows «Профили» over `users`; every request that is not a read is kept in the returned list. */
-function show(users: User[]) {
-  const calls: Call[] = []
+/** The address the router is at, for the tests that look at it. */
+function Where() {
+  return <p data-testid="where">{useLocation().search}</p>
+}
+
+/**
+ * Shows «Профили» over `users`; every request that is not a read is kept in the returned list
+ * (its `reads`: the addresses read). `fail(call)`: that request is lost (the network).
+ */
+function show(users: User[], { entry = '/manage/profiles', fail }: { entry?: string; fail?: (c: Call) => boolean } = {}) {
+  const calls = Object.assign([] as Call[], { reads: [] as string[] }) as Calls
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       const method = init?.method ?? 'GET'
       if (method === 'GET') {
+        calls.reads.push(url)
         if (url.endsWith('/api/users')) return json(users)
         if (url.endsWith('/api/screen-time/limited')) return json({ userIds: [], passwordless: [] })
         if (url.endsWith('/api/service-profiles')) return json([])
         return json({ error: 'нет' }, 404)
       }
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body
-      calls.push({ method, url, body })
+      const call = { method, url, body }
+      calls.push(call)
+      if (fail?.(call)) throw new TypeError('network')
       if (url.endsWith('/api/users') && method === 'POST') return json({ id: 50, ...(body as object) }, 201)
+      if (method === 'PATCH') return json({ id: Number(url.split('/').pop()), ...(body as object) })
       return new Response(null, { status: 204 })
     }),
   )
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <Profiles />
+      <Where />
     </MemoryRouter>,
   )
   return calls
@@ -167,12 +181,11 @@ describe('Profiles: «Семья»', () => {
     ])
     const sheet = await openEdit('Семья')
     const members = within(sheet).getByRole('region', { name: 'Участники' })
-    const rows = within(members).getAllByRole('listitem')
-    expect(rows).toHaveLength(2)
-    // each member: the avatar (its initial, hidden from readers), then the name
-    expect(rows.map((li) => li.textContent)).toEqual(['ППапа', 'ССын'])
-    expect(within(members).queryByText('Мама')).toBeNull()
-    expect(within(members).queryByText('Бабушка')).toBeNull()
+    // every person is a row; the switches say who is in
+    expect(within(members).getAllByRole('listitem')).toHaveLength(4)
+    for (const [name, on] of [['Мама', false], ['Папа', true], ['Бабушка', false], ['Сын', true]] as const) {
+      expect(within(members).getByRole('switch', { name })).toHaveAttribute('aria-checked', String(on))
+    }
     for (const [name, on] of [['Мама', false], ['Папа', true], ['Бабушка', false], ['Сын', true]] as const) {
       await userEvent.click(screen.getByRole('button', { name: 'Отмена' }))
       const edit = await openEdit(name)
@@ -180,11 +193,11 @@ describe('Profiles: «Семья»', () => {
     }
   })
 
-  it('a Family without members says so', async () => {
+  it('a Family without members: every person is there with the switch off, and no notice', async () => {
     show([person(1, 'Мама'), family(7, 'Семья')])
     const sheet = await openEdit('Семья')
     const members = within(sheet).getByRole('region', { name: 'Участники' })
-    expect(within(members).getByText('Пока никого — добавьте в листе профиля')).toBeInTheDocument()
+    expect(within(members).getByRole('switch', { name: 'Мама' })).toHaveAttribute('aria-checked', 'false')
     expect(within(sheet).queryByText(/Ребёнок сможет выбрать/)).toBeNull()
   })
 
@@ -243,5 +256,140 @@ describe('Profiles: «Семья» and a child', () => {
     expect(within(sheet).getByText(kidHint)).toBeInTheDocument()
     await userEvent.type(within(sheet).getByLabelText('Пароль'), 'секрет')
     expect(within(sheet).queryByText(kidHint)).toBeNull()
+  })
+})
+
+describe('Profiles: the members in a Family\'s own sheet', () => {
+  const people = () => [
+    person(1, 'Daria', { isAdmin: true }),
+    person(2, 'Павел'),
+    person(3, 'Кирилл', { isKid: true, maxRating: '12+' }),
+    family(7, 'Дача'),
+    person(8, 'Гостиная', { ownerId: 1 }),
+    person(9, 'checker', { service: true }),
+  ]
+
+  async function openNewFamily() {
+    await screen.findByText('Daria')
+    await userEvent.click(screen.getByRole('button', { name: 'Добавить' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Профиль «Семья»' }))
+    return screen.findByRole('dialog', { name: 'Профиль «Семья»' })
+  }
+  const state = (sheet: HTMLElement, name: string) => within(sheet).getByRole('switch', { name }).getAttribute('aria-checked')
+  const members = (sheet: HTMLElement) => within(sheet).getByRole('region', { name: 'Участники' })
+
+  it('new Family lists every person with a switch, all off', async () => {
+    show(people())
+    const sheet = await openNewFamily()
+    const rows = within(members(sheet)).getAllByRole('listitem')
+    // each row: the avatar (its initial, hidden from readers), the name, the role under it, the switch
+    expect(rows.map((li) => li.textContent)).toEqual(['DDariaАдминистратор', 'ППавелС паролем', 'ККириллДетский · до 12+'])
+    for (const name of ['Daria', 'Павел', 'Кирилл']) expect(state(sheet, name)).toBe('false')
+    expect(within(sheet).queryByText('Пока никого — добавьте в листе профиля')).toBeNull()
+    // not a Family, a managed account or a machine
+    for (const name of ['Дача', 'Гостиная', 'checker']) expect(within(members(sheet)).queryByText(name)).toBeNull()
+  })
+
+  it('create then members: nothing is sent for a switch until «Создать»', async () => {
+    const calls = show(people())
+    const sheet = await openNewFamily()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Daria' }))
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Павел' }))
+    expect(state(sheet, 'Daria')).toBe('true')
+    expect(state(sheet, 'Кирилл')).toBe('false')
+    expect(calls).toHaveLength(0)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Создать' }))
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /api/users', 'PUT /api/users/50/members/1', 'PUT /api/users/50/members/2'])
+    expect(calls[0]!.body).toMatchObject({ name: 'Семья', family: true })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('edit applies only the diff', async () => {
+    const calls = show([
+      person(1, 'Daria', { isAdmin: true, families: [7] }),
+      person(2, 'Павел', { families: [7] }),
+      person(3, 'Кирилл', { isKid: true, maxRating: '12+' }),
+      family(7, 'Дача'),
+    ])
+    const sheet = await openEdit('Дача')
+    expect([state(sheet, 'Daria'), state(sheet, 'Павел'), state(sheet, 'Кирилл')]).toEqual(['true', 'true', 'false'])
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Павел' }))
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Кирилл' }))
+    expect(calls).toHaveLength(0)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(calls).toHaveLength(3))
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['PATCH /api/users/7', 'DELETE /api/users/7/members/2', 'PUT /api/users/7/members/3'])
+  })
+
+  it('saving an edit with the switches as they were sends no member request', async () => {
+    const calls = show([person(1, 'Daria', { families: [7] }), person(2, 'Павел'), family(7, 'Дача')])
+    const sheet = await openEdit('Дача')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/api/users/7' })
+  })
+
+  it('member put fails keeps the sheet and retries: no second Family, only the missing member is sent', async () => {
+    let down = true
+    const calls = show(people(), { fail: (c) => down && c.method === 'PUT' && c.url.endsWith('/members/2') })
+    const sheet = await openNewFamily()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Daria' }))
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Павел' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Создать' }))
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Нет связи с сервером')
+    expect(screen.getByRole('dialog', { name: 'Профиль «Семья»' })).toBeInTheDocument()
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['POST /api/users', 'PUT /api/users/50/members/1', 'PUT /api/users/50/members/2'])
+    // the switches are what the person set, and the sheet can be saved again
+    expect([state(sheet, 'Daria'), state(sheet, 'Павел')]).toEqual(['true', 'true'])
+    down = false
+    calls.length = 0
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['PATCH /api/users/50', 'PUT /api/users/50/members/2'])
+    expect(calls[0]!.body).not.toHaveProperty('family')
+  })
+
+  it('closing the sheet after a half-done save reads the list again; closing an untouched one does not', async () => {
+    const calls = show(people(), { fail: (c) => c.method === 'PUT' })
+    const sheet = await openNewFamily()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Отмена' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const reads = calls.reads.filter((u) => u.endsWith('/api/users')).length
+    expect(reads).toBe(1)
+    const again = await openNewFamily()
+    await userEvent.click(within(again).getByRole('switch', { name: 'Daria' }))
+    await userEvent.click(within(again).getByRole('button', { name: 'Создать' }))
+    await within(again).findByRole('alert')
+    await userEvent.click(within(again).getByRole('button', { name: 'Отмена' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await waitFor(() => expect(calls.reads.filter((u) => u.endsWith('/api/users'))).toHaveLength(2))
+  })
+
+  it('kid notice follows the switches', async () => {
+    show(people())
+    const sheet = await openNewFamily()
+    const notice = /Ребёнок сможет выбрать «Семью» на ТВ/
+    expect(within(sheet).queryByText(notice)).toBeNull()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Daria' }))
+    expect(within(sheet).queryByText(notice)).toBeNull()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Кирилл' }))
+    expect(within(sheet).getByText(notice)).toBeInTheDocument()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Кирилл' }))
+    expect(within(sheet).queryByText(notice)).toBeNull()
+  })
+
+  it('?add=family opens the new Family sheet, and the address is cleaned', async () => {
+    show(people(), { entry: '/manage/profiles?add=family&x=1' })
+    const sheet = await screen.findByRole('dialog', { name: 'Профиль «Семья»' })
+    expect(within(sheet).getByLabelText('Имя')).toHaveValue('Семья')
+    expect(within(members(sheet)).getAllByRole('listitem')).toHaveLength(3)
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\?x=1$/))
+  })
+
+  it('without ?add the sheet stays closed', async () => {
+    show(people())
+    await screen.findByText('Daria')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
