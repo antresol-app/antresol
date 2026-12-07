@@ -85,7 +85,6 @@ var (
 const (
 	reasonChanged     = "changed"          // the file changed since it was queued
 	reasonTooShort    = "window_too_short" // the encode is longer than any window
-	reasonFailed      = "failed"           // the skip row of a failed job
 	reasonHDRLost     = "hdr_lost"         // the result lost the source's HDR
 	reasonVerify      = "verify"           // the result is not the source
 	reasonFFmpeg      = "ffmpeg"           // the encode failed
@@ -506,8 +505,11 @@ func (w *Worker) skip(ctx context.Context, j Job, reason string, remember bool) 
 	w.finish(ctx, j, StateSkipped, reason, "", skip)
 }
 
+// fail ends the job as failed; its skip row keeps the reason (verify,
+// ffmpeg, probe, …), so the list of left-out files says what went wrong.
+// Rows written before that say only "failed" and still keep the file out.
 func (w *Worker) fail(ctx context.Context, j Job, reason, detail string) {
-	w.finish(ctx, j, StateFailed, reason, detail, reasonFailed)
+	w.finish(ctx, j, StateFailed, reason, detail, reason)
 }
 
 // requeue puts the job back in the queue as it was before it ran.

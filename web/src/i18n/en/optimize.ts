@@ -144,7 +144,7 @@ export default {
   'optimize.skip.changed': 'File changed while it was compressed',
   'optimize.skip.window_too_short': 'The schedule window is too short',
   'optimize.skip.hdr_lost': 'HDR would have been lost',
-  'optimize.skip.failed': 'The encoder failed',
+  'optimize.skip.failed': 'The job failed',
   'optimize.skip.recover': 'Recovered after a failure',
   'optimize.skip.cancelled': 'Cancelled',
   'optimize.skip.interrupted': 'Interrupted',

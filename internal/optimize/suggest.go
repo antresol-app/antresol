@@ -58,7 +58,8 @@ type Suggestions struct {
 }
 
 // attemptReason says whether code is one a skip row can hold that is no
-// verdict of Decide: the file was reverted, cancelled or failed. Somebody has been
+// verdict of Decide: the file was reverted, cancelled or failed (the job's
+// reason, or "failed" in a row from before the reason was kept). Somebody has been
 // through it, so it is not offered again until it or the rule changes.
 func attemptReason(code string) bool {
 	switch code {

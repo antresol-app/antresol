@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -619,7 +620,8 @@ func TestWorkerHDRLostFails(t *testing.T) {
 	if got := x.job(j.ID); got.State != StateFailed || got.Reason != "hdr_lost" {
 		t.Fatalf("job %+v", got)
 	}
-	if r := x.skipReason(fileID); r != "failed" {
+	// the skip row keeps the real reason: the list of left-out files says it
+	if r := x.skipReason(fileID); r != "hdr_lost" {
 		t.Errorf("skip %q", r)
 	}
 	x.untouched(fileID, src, j.ID)
@@ -664,8 +666,10 @@ func TestWorkerHDRMasteringLostFails(t *testing.T) {
 	}
 }
 
-// A result that is not the source (a stream lost, a decode error) fails.
+// A result that is not the source (a stream lost, a decode error) fails,
+// and its skip row says why: the check ("verify") or the encoder ("ffmpeg").
 func TestWorkerVerifyFails(t *testing.T) {
+	why := map[string]string{"ffmpeg fails": "ffmpeg"}
 	cases := map[string]func(x *wfx){
 		"stream lost": func(x *wfx) {
 			x.fakeFile("probe-part.json", `{"format":{"duration":"7200.000"},"streams":[
@@ -703,8 +707,9 @@ func TestWorkerVerifyFails(t *testing.T) {
 			if got := x.job(j.ID); got.State != StateFailed {
 				t.Fatalf("job %+v", got)
 			}
-			if r := x.skipReason(fileID); r != "failed" {
-				t.Errorf("skip %q", r)
+			want := cmp.Or(why[name], "verify")
+			if r := x.skipReason(fileID); r != want {
+				t.Errorf("skip %q, want %q", r, want)
 			}
 			x.untouched(fileID, src, j.ID)
 		})
@@ -1151,7 +1156,7 @@ func TestWorkerRecoverFailedSkips(t *testing.T) {
 	if err := x.w.Recover(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if r := x.skipReason(fileID); r != "failed" {
+	if r := x.skipReason(fileID); r != "recover" {
 		t.Errorf("skip %q", r)
 	}
 	if n, _ := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{fileID}}, nil, "pass", false); n != 0 {

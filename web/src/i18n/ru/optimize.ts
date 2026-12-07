@@ -148,7 +148,7 @@ export default {
   'optimize.skip.changed': 'Файл изменился во время сжатия',
   'optimize.skip.window_too_short': 'Окно расписания слишком короткое',
   'optimize.skip.hdr_lost': 'При сжатии терялся HDR',
-  'optimize.skip.failed': 'Кодировщик не справился',
+  'optimize.skip.failed': 'Задача не удалась',
   'optimize.skip.recover': 'Восстановлено после сбоя',
   'optimize.skip.cancelled': 'Отменено',
   'optimize.skip.interrupted': 'Прервано',

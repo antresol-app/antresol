@@ -444,7 +444,7 @@ func TestWorkerStalledEncodeFails(t *testing.T) {
 	if got.State != StateFailed || got.Reason != reasonFFmpeg || !strings.Contains(got.Error, "no progress") {
 		t.Fatalf("job %+v; log %s", got, x.log)
 	}
-	if r := x.skipReason(id); r != reasonFailed {
+	if r := x.skipReason(id); r != reasonFFmpeg {
 		t.Errorf("skip %q", r)
 	}
 	x.untouched(id, src, j.ID)

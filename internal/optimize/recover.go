@@ -74,7 +74,7 @@ func (w *Worker) recoverSwap(ctx context.Context, j Job, st Settings) error {
 		}
 		// the leftovers stay as they are: no new job may take the file
 		// until somebody asks for it by hand
-		return svc.Store.Skip(ctx, j.FileID, j.Stamp, reasonFailed)
+		return svc.Store.Skip(ctx, j.FileID, j.Stamp, reasonRecover)
 	}
 	if src == "" || out == "" || orig == "" || tmp == "" {
 		return fail("a name is missing")

@@ -364,9 +364,12 @@ describe('«Предложения для сжатия»', () => {
             files: [
               file({ fileId: 4, title: 'Вернули', reason: 'tried', detail: 'reverted' }),
               file({ fileId: 5, title: 'Отменили', reason: 'tried', detail: 'cancelled' }),
+              file({ fileId: 7, title: 'Не прошёл проверку', reason: 'tried', detail: 'verify' }),
+              file({ fileId: 8, title: 'Сбой кодировщика', reason: 'tried', detail: 'ffmpeg' }),
+              file({ fileId: 9, title: 'Старая запись', reason: 'tried', detail: 'failed' }),
               file({ fileId: 6, title: 'Пропал', reason: 'missing', size: 0, codec: '', height: 0, bitrate: 0 }),
             ],
-            total: 3,
+            total: 6,
             bytes: 10 * GB,
           }
         },
@@ -375,6 +378,10 @@ describe('«Предложения для сжатия»', () => {
       const sheet = await screen.findByRole('dialog', { name: 'Прочее' })
       expect(await within(sheet).findByText('Раньше уже пробовали: оригинал возвращён')).toBeInTheDocument()
       expect(within(sheet).getByText('Раньше уже пробовали: отменено')).toBeInTheDocument()
+      // a failed job says why it failed; an old row that only says "failed" does not blame the encoder
+      expect(within(sheet).getByText('Раньше уже пробовали: результат не прошёл проверку')).toBeInTheDocument()
+      expect(within(sheet).getByText('Раньше уже пробовали: кодировщик не справился')).toBeInTheDocument()
+      expect(within(sheet).getByText('Раньше уже пробовали: задача не удалась')).toBeInTheDocument()
       expect(within(sheet).getByText('Файла нет на диске')).toBeInTheDocument()
       expect(asked[0]).toEqual(['brand_new_code', 'missing', 'tried'])
     })

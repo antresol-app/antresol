@@ -166,6 +166,31 @@ func TestSuggestMusicOnlyWhenItsRuleIsOn(t *testing.T) {
 	}
 }
 
+// A file whose job failed stays out, told by why it failed (the skip row
+// keeps the job's reason); an old row that only says "failed" still does.
+func TestSuggestLeavesOutWhatFailed(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	st, _ := Load(context.Background(), x.db)
+	want := map[int64]string{}
+	for _, reason := range []string{"verify", "ffmpeg", "hdr_lost", "recover", "failed"} {
+		id, p := x.video(reason+".mkv", 8*gib, 2*time.Hour)
+		fi, _ := os.Stat(p)
+		if err := x.svc.Store.Skip(context.Background(), id, Stamp(fi.Size(), fi.ModTime(), ParamsFor(st, "video")), reason); err != nil {
+			t.Fatal(err)
+		}
+		want[id] = reason
+	}
+	if got := x.suggest(); len(got.Files) != 0 || got.Skipped["tried"] != len(want) {
+		t.Fatalf("files %d, skipped %v", len(got.Files), got.Skipped)
+	}
+	for _, f := range x.skipped(nil, 0).Files {
+		if f.Reason != "tried" || f.Detail != want[f.FileID] {
+			t.Errorf("file %d: %s/%s, want tried/%s", f.FileID, f.Reason, f.Detail, want[f.FileID])
+		}
+	}
+}
+
 func TestSuggestLeavesOutWhatWasRevertedOrCancelled(t *testing.T) {
 	x := newSvcFx(t)
 	x.settings(nil)
