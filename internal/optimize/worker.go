@@ -1,15 +1,18 @@
 package optimize
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1176,8 +1179,17 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 	return "", "", ""
 }
 
+// nullMuxerDTS is the one stderr line a sound file may give the decode
+// check: the null muxer's complaint that frame timestamps repeat. It comes
+// when frames are closer together than the stream's declared rate (a file
+// whose rate changes midway, a variable-rate web release), whose
+// timestamps then round to the same tick of the muxer's time base. The
+// muxer only counts; the frames decoded (TestDecodeCheckIgnoresNullMuxerDTS).
+var nullMuxerDTS = regexp.MustCompile(`^\[null @ 0x[0-9a-f]+\] Application provided invalid, non monotonically increasing dts to muxer in stream \d+: -?\d+ >= -?\d+$`)
+
 // decodeCheck decodes two seconds of path from at (seconds): an error
-// message is a broken file, and so is a decode that runs for w.stall.
+// message is a broken file (the null muxer's dts lines aside:
+// nullMuxerDTS), and so is a decode that runs for w.stall.
 func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string, at float64) error {
 	opts, in, err := media.InputArgs(path)
 	if err != nil {
@@ -1187,15 +1199,50 @@ func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string,
 	args = append(args, "-i", in, "-f", "null", "-")
 	cmd := w.Command(ctx, w.FFmpeg, args...)
 	media.LowPriority(cmd)
+	// the dts lines are dropped as they come: a run of them must not push
+	// a real error out of the tail kept
 	var stderr tailBuffer
-	cmd.Stderr = &stderr
-	if err := media.RunYieldingLimit(cmd, hold, w.poll, w.stall); err != nil {
+	lines := &lineFilter{keep: func(l string) bool { return !nullMuxerDTS.MatchString(strings.TrimSpace(l)) }, dst: &stderr}
+	cmd.Stderr = lines
+	err = media.RunYieldingLimit(cmd, hold, w.poll, w.stall)
+	lines.Flush()
+	if err != nil {
 		return fmt.Errorf("%v: %s", err, stderr.String())
 	}
 	if s := stderr.String(); s != "" {
 		return errors.New(s)
 	}
 	return nil
+}
+
+// lineFilter passes to dst the whole lines keep accepts; Flush passes the
+// last one when it has no newline.
+type lineFilter struct {
+	keep    func(line string) bool
+	dst     io.Writer
+	partial []byte
+}
+
+func (f *lineFilter) Write(b []byte) (int, error) {
+	f.partial = append(f.partial, b...)
+	for {
+		i := bytes.IndexByte(f.partial, '\n')
+		if i < 0 {
+			break
+		}
+		if line := f.partial[:i+1]; f.keep(string(line)) {
+			f.dst.Write(line)
+		}
+		f.partial = f.partial[i+1:]
+	}
+	return len(b), nil
+}
+
+func (f *lineFilter) Flush() {
+	if len(f.partial) > 0 && f.keep(string(f.partial)) {
+		f.dst.Write(f.partial)
+	}
+	f.partial = nil
 }
 
 // swap puts the encode in the source's place. Under the service's swap
