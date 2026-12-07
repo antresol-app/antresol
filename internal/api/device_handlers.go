@@ -105,15 +105,16 @@ func (a *authAPI) deviceToken(w http.ResponseWriter, r *http.Request) {
 // the own password of its member memberID; it returns the Family. The checks
 // run in this order:
 //  1. familyID is no Family: 400;
-//  2. memberID is no member of it: 403;
-//  3. the member is a kid (a kid never opens a Family): 403;
-//  4. the member has no password (an empty one would verify): 403;
-//  5. outside the home network, the Family has no password (as for any
+//  2. memberID is no member of it, or is a kid (a kid never opens a Family):
+//     the same 403 for both, so that no one unsigned learns which kids belong
+//     to a Family;
+//  3. the member has no password (an empty one would verify): 403;
+//  4. outside the home network, the Family has no password (as for any
 //     profile, see checkLogin): 403;
-//  6. the member's password, by checkLogin on the member: its throttle keys,
+//  5. the member's password, by checkLogin on the member: its throttle keys,
 //     401 for a wrong one.
 //
-// The first five do not look at the password and do not count a failed
+// The first four do not look at the password and do not count a failed
 // attempt: a 403 after the right password against a 401 after a wrong one,
 // or a lock after five tries, would tell the password from outside. On false
 // the response has been written.
@@ -138,17 +139,14 @@ func (a *authAPI) checkMember(w http.ResponseWriter, r *http.Request, familyID, 
 		return auth.User{}, false
 	}
 	switch {
-	case !isMember:
+	case !isMember || member.IsKid:
 		writeErr(w, r, http.StatusForbidden, msgNotFamilyMember(ctx, family))
-		return auth.User{}, false
-	case member.IsKid:
-		writeErr(w, r, http.StatusForbidden, i18n.T(ctx, msgPairKidFamily))
 		return auth.User{}, false
 	case !member.HasPassword:
 		writeErr(w, r, http.StatusForbidden, i18n.T(ctx, "У «%s» нет пароля — подтвердите вход на телефоне", member.Name))
 		return auth.User{}, false
 	case !a.net.IsTrusted(r) && !family.HasPassword:
-		log.Printf("auth: passwordless login for profile %d refused from %s (not the home network)", familyID, a.net.ClientKey(r))
+		log.Printf("auth: passwordless login for profile %d (by member %d) refused from %s (not the home network)", familyID, memberID, a.net.ClientKey(r))
 		writeErr(w, r, http.StatusForbidden, auth.MsgRemotePasswordless)
 		return auth.User{}, false
 	}

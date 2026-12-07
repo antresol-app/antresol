@@ -454,7 +454,8 @@ func TestTokenByMemberRefusals(t *testing.T) {
 		code int
 		msg  string
 	}{
-		{"a kid", memberBody(w.f.ID, w.k.ID, "masha-pw", "tv-signin-01"), 403, "Детский профиль не может открыть «Семью»"},
+		// a kid member is refused as a non-member is: no one unsigned learns who belongs to a Family
+		{"a kid", memberBody(w.f.ID, w.k.ID, "masha-pw", "tv-signin-01"), 403, notMember},
 		{"a member without a password", memberBody(w.f.ID, w.p.ID, "", "tv-signin-01"), 403, "У «Павел» нет пароля — подтвердите вход на телефоне"},
 		{"a member without a password, a password typed", memberBody(w.f.ID, w.p.ID, "any-pw", "tv-signin-01"), 403, "У «Павел» нет пароля — подтвердите вход на телефоне"},
 		{"not a member, with its right password", memberBody(w.f.ID, w.x.ID, "guest-pw", "tv-signin-01"), 403, notMember},
@@ -472,6 +473,14 @@ func TestTokenByMemberRefusals(t *testing.T) {
 				t.Fatalf("%d %s, want %d %q", res.Code, res.Body, r.code, r.msg)
 			}
 		})
+	}
+	// the kid's refusal and a non-member's are the same answer, whatever is typed
+	for _, pw := range []string{"masha-pw", "guest-pw", "wrong1"} {
+		kid := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.k.ID, pw, "tv-signin-01"), nil)
+		stranger := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.x.ID, pw, "tv-signin-01"), nil)
+		if kid.Code != 403 || kid.Code != stranger.Code || kid.Body.String() != stranger.Body.String() {
+			t.Fatalf("%q: a kid member %d %s, a non-member %d %s", pw, kid.Code, kid.Body, stranger.Code, stranger.Body)
+		}
 	}
 	// in English too
 	res := e.do("POST", "/api/auth/token", memberBody(w.f.ID, w.p.ID, "", "tv-signin-01"), nil, "Accept-Language", "en")
@@ -566,7 +575,7 @@ func TestTokenByMemberOrder(t *testing.T) {
 		code int
 		msg  string
 	}{
-		{"a kid", memberBody(w.f.ID, w.k.ID, "wrong1", "tv-signin-01"), 403, "Детский профиль не может открыть «Семью»"},
+		{"a kid", memberBody(w.f.ID, w.k.ID, "wrong1", "tv-signin-01"), 403, "может участник «Семьи» или администратор"},
 		{"a member without a password", memberBody(w.f.ID, w.p.ID, "wrong1", "tv-signin-01"), 403, "нет пароля"},
 		{"not a member", memberBody(w.f.ID, w.x.ID, "wrong1", "tv-signin-01"), 403, "может участник «Семьи» или администратор"},
 		{"not a Family", memberBody(w.d.ID, w.d.ID, "wrong1", "tv-signin-01"), 400, "Это не профиль «Семья»"},
@@ -577,6 +586,17 @@ func TestTokenByMemberOrder(t *testing.T) {
 			if res.Code != r.code || !strings.Contains(res.Body.String(), r.msg) {
 				t.Fatalf("%s, round %d: %d %s", r.name, round, res.Code, res.Body)
 			}
+		}
+	}
+	// no strike landed on the address or on anyone's key: each signs in with
+	// its own password from the same home address
+	for _, u := range []struct {
+		name     string
+		id       int64
+		password string
+	}{{"the stranger", w.x.ID, "guest-pw"}, {"the kid", w.k.ID, "masha-pw"}, {"the member", w.d.ID, "daria-pw"}} {
+		if res := e.do("POST", "/api/auth/token", tokenBody(u.id, u.password, "phone-0001"), nil); res.Code != 200 {
+			t.Fatalf("%s's own login after the refusals: %d %s", u.name, res.Code, res.Body)
 		}
 	}
 }
