@@ -553,6 +553,8 @@ export const getSettings = (signal?: AbortSignal) => request<Settings>('GET', '/
 export const saveSettings = (s: Settings) => request<Settings>('PUT', '/api/settings', s)
 /** «Запросы детей» alone: the server keeps every setting a PUT leaves out. */
 export const setKidRequests = (on: boolean) => request<Settings>('PUT', '/api/settings', { kidRequests: on })
+/** «Вход на ТВ» alone: false asks at every change of profile on a TV, true remembers who signed in on it. */
+export const setTVRememberProfiles = (on: boolean) => request<Settings>('PUT', '/api/settings', { tvRememberProfiles: on })
 /** «Проверить» of «ИИ-помощник»: one short question to the model (nothing is saved; an empty key: the stored one). */
 export const getTranscoding = (signal?: AbortSignal) => request<TranscodingView>('GET', '/api/settings/transcoding', undefined, signal)
 export const saveTranscoding = (s: Partial<TranscodingSettings> & { reset?: boolean }) => request<TranscodingView>('PUT', '/api/settings/transcoding', s)

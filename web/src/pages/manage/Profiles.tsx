@@ -7,13 +7,15 @@
 // with a switch for who is a member (applied with «Создать» / «Сохранить»).
 // /manage/profiles?add=family opens the new Family's sheet (the link of the TV
 // sign-in's «Создать Семью» hint). «Устройства всех профилей»: the server's list of
-// signed-in apps and browsers (a profile's own are in its «Настройки»).
+// signed-in apps and browsers (a profile's own are in its «Настройки»). «Вход на ТВ»
+// under it: whether a TV asks at every change of profile or remembers everyone
+// who signed in on it (a server that has no such setting has no row).
 // The machines' profiles (the server's own checks, `vault service-profile`)
 // are not listed: there is nothing to do with them here.
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { createUser, deleteUser, getScreenLimited, getUsers, removeUserPhoto, resetAppPassword, setFamilyMember, setUserPhoto, updateUser, type UserInput, errorText } from '../../api/client'
+import { createUser, deleteUser, getScreenLimited, getSettings, getUsers, removeUserPhoto, resetAppPassword, setFamilyMember, setUserPhoto, updateUser, type UserInput, errorText } from '../../api/client'
 import type { ScreenLimited, User } from '../../api/types'
 import { Avatar } from '../../components/Avatar'
 import { AVATAR_COLORS, AvatarEditor, type PhotoChange } from '../../components/AvatarEditor'
@@ -25,6 +27,7 @@ import { NotifySheet } from '../../components/NotifySheet'
 import { DevicesSheet } from '../../components/DevicesSheet'
 import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
 import { ScreenTimeSheet } from '../../components/ScreenTimeSheet'
+import { TVSignInSheet } from './TVSignInSheet'
 import { Notice } from '../../ui/Notice'
 import { Sheet } from '../../ui/Sheet'
 import { TextField } from '../../ui/TextField'
@@ -90,6 +93,9 @@ export function Profiles() {
   const [screen, setScreen] = useState<User | null>(null)
   // «Устройства всех профилей»: the server's list of devices
   const [devices, setDevices] = useState(false)
+  // «Вход на ТВ»: the server's choice (null: not known, no row: an older server, or not an administrator) and its sheet
+  const [tvRemember, setTVRemember] = useState<boolean | null>(null)
+  const [tvSignIn, setTVSignIn] = useState(false)
   const [params, setParams] = useSearchParams()
 
   // kids with screen-time rules and the profiles open without a password (a way around them)
@@ -104,6 +110,14 @@ export function Profiles() {
     document.title = `${t('manage.section.profiles')} — ${APP_NAME}`
     load()
   }, [load, t])
+  useEffect(() => {
+    const ac = new AbortController()
+    getSettings(ac.signal).then(
+      (v) => setTVRemember(v.tvRememberProfiles ?? null),
+      () => undefined, // no row
+    )
+    return () => ac.abort()
+  }, [])
   // ?add=family (the «Создать» of the TV sign-in's hint): the new Family's sheet, over the list once it is read
   useEffect(() => {
     if (params.get('add') !== 'family' || (!list && !error)) return
@@ -205,9 +219,19 @@ export function Profiles() {
         // the server's list of devices: every profile's (a profile's own «Устройства» are its own)
         <GroupedSection className={styles.devices}>
           <ListLinkRow icon="devices" tint="blue" label={t('profiles.devices')} onOpen={() => setDevices(true)} />
+          {tvRemember !== null && (
+            <ListLinkRow
+              icon="tv"
+              tint="indigo"
+              label={t('profiles.tvSignIn')}
+              value={t(tvRemember ? 'profiles.tvSignIn.rememberShort' : 'profiles.tvSignIn.askShort')}
+              onOpen={() => setTVSignIn(true)}
+            />
+          )}
         </GroupedSection>
       )}
       {devices && <DevicesSheet all onClose={() => setDevices(false)} />}
+      {tvSignIn && tvRemember !== null && <TVSignInSheet remember={tvRemember} onSaved={setTVRemember} onClose={() => setTVSignIn(false)} />}
       {edit && (
         <ProfileSheet
           user={edit.user}
