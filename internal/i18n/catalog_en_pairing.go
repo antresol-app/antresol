@@ -8,6 +8,11 @@ func init() {
 		"Вход отклонён": "Sign-in was declined",
 		"Код устарел":   "The code has expired",
 		"Детский профиль может подтвердить вход только в свой профиль": "A kid profile can only approve a sign-in to itself",
-		"Подтвердить вход в другой профиль может только администратор": "Only an admin can approve a sign-in to another profile",
+		// who may open a Family from a phone, and a TV that asks for one profile
+		"Детский профиль не может открыть «Семью»":                                              "A kid profile cannot open a Family",
+		"У «%s» есть пароль. Задайте пароль своему профилю, чтобы открывать «Семью» с телефона": "“%s” has a password. Set a password for your profile to open the Family from a phone",
+		"Подтвердить вход в «%s» может участник «Семьи» или администратор":                      "Only a Family member or an administrator can approve a sign-in to “%s”",
+		"Подтвердить вход в «%s» может только «%s» или администратор":                           "Only “%s” or an administrator can approve a sign-in to “%s”",
+		"Телевизор ждёт вход в «%s»":                                                            "The TV is waiting for a sign-in to “%s”",
 	})
 }

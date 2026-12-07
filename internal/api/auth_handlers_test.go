@@ -593,7 +593,7 @@ func TestMeCarriesFamilies(t *testing.T) {
 			t.Fatalf("%s: %s", name, raw)
 		}
 	}
-	// the sign-in picker stays as it was: no families in it
+	// the sign-in picker stays as it was: no families and no members in it
 	if w := e.do("GET", "/api/profiles", "", nil); strings.Contains(w.Body.String(), `"families"`) {
 		t.Fatalf("profiles %s", w.Body)
 	}

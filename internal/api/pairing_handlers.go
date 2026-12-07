@@ -21,11 +21,16 @@ import (
 // page /pair?code=… the phone's camera opens). The TV's token is the native
 // token of POST /api/auth/token, for the approved profile.
 //
-// Who may approve for whom: every profile signs a TV in to itself (a kid
-// too: it only gets the kid profile on the TV); an admin may sign it in to
-// any profile (setting up a kid's TV). A profile without a password is
-// refused for a TV that asked from outside the home network: its native
-// token would not work there anyway (auth.Guard).
+// Who may approve for whom is pairRule (pairing_rules.go): every profile
+// signs a TV in to itself (a kid too: it only gets the kid profile on the
+// TV); an admin may sign it in to any profile (setting up a kid's TV); a
+// Family is opened by its adult members and by an admin, never by a kid. A
+// profile without a password is refused for a TV that asked from outside the
+// home network: its native token would not work there anyway (auth.Guard).
+//
+// A request may be bound to a profile (pair/start's userId: a TV that is
+// already signed in switches profile): lookup then offers that one only and
+// approve signs the TV in to it, whatever an older app sends in userId.
 type pairingAPI struct {
 	pairs    *auth.Pairings
 	users    *auth.Store
@@ -47,11 +52,14 @@ const (
 	msgPairDenied  = "Вход отклонён"
 	msgPairExpired = "Код устарел"
 	msgPairKid     = "Детский профиль может подтвердить вход только в свой профиль"
-	msgPairOther   = "Подтвердить вход в другой профиль может только администратор"
+	msgPairBadUser = "Нет такого профиля"
+	// pairRule's refusal of a kid; its other refusals name a profile, and are
+	// literals there, so that the catalog test checks their verbs
+	msgPairKidFamily = "Детский профиль не может открыть «Семью»"
 )
 
 // mountPairing mounts /api/auth/pair/*: start and poll are open, lookup,
-// approve and deny need a session (guard).
+// approve, deny and hint-seen need a session (guard).
 func mountPairing(r chi.Router, deps Deps, guard *auth.Guard, requestsOpen func(context.Context) bool) {
 	th := deps.Throttle
 	if th == nil {
@@ -69,12 +77,14 @@ func mountPairing(r chi.Router, deps Deps, guard *auth.Guard, requestsOpen func(
 		r.Post("/api/auth/pair/lookup", p.lookup)
 		r.Post("/api/auth/pair/approve", p.approve)
 		r.Post("/api/auth/pair/deny", p.deny)
+		r.Post("/api/auth/pair/hint-seen", p.hintSeen)
 	})
 }
 
 func (p *pairingAPI) start(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Device deviceBody `json:"device"`
+		UserID int64      `json:"userId"` // the profile the TV asks to sign in as (0: none)
 	}
 	if !decode(w, r, &in) {
 		return
@@ -82,7 +92,18 @@ func (p *pairingAPI) start(w http.ResponseWriter, r *http.Request) {
 	if !checkDevice(w, r, in.Device) {
 		return
 	}
-	st, err := p.pairs.Start(r.Context(), in.Device.info(), p.net.ClientKey(r), !p.net.IsTrusted(r), 0)
+	if in.UserID != 0 { // Start does not check: only a person's profile can be asked for
+		t, err := p.users.GetPerson(r.Context(), in.UserID)
+		if errors.Is(err, auth.ErrNotFound) || (err == nil && t.Service) {
+			writeErr(w, r, http.StatusBadRequest, msgPairBadUser)
+			return
+		}
+		if err != nil {
+			internalErr(w, r, "pair start", err)
+			return
+		}
+	}
+	st, err := p.pairs.Start(r.Context(), in.Device.info(), p.net.ClientKey(r), !p.net.IsTrusted(r), in.UserID)
 	if errors.Is(err, auth.ErrPairingBusy) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(pairBusyRetry/time.Second)))
 		writeErr(w, r, http.StatusTooManyRequests, msgPairBusy)
@@ -185,14 +206,59 @@ func (p *pairingAPI) lookup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	ctx, u := r.Context(), userOf(r)
+	out := map[string]any{
 		"code":      auth.NormalizePairingCode(in.Code),
 		"device":    map[string]string{"name": info.Device.Name, "model": info.Device.Model, "version": info.Device.Version},
 		"remote":    info.Remote,
 		"createdAt": info.CreatedAt.UTC().Format(time.RFC3339),
 		"expiresAt": info.ExpiresAt.UTC().Format(time.RFC3339),
-	})
+	}
+	if info.TargetID != 0 {
+		t, err := p.users.GetPerson(ctx, info.TargetID)
+		if errors.Is(err, auth.ErrNotFound) { // deleted a moment ago: the request ends with it
+			writeErr(w, r, http.StatusNotFound, msgPairGone)
+			return
+		}
+		if err != nil {
+			internalErr(w, r, "pair lookup", err)
+			return
+		}
+		out["target"] = pairTargetOf(t)
+	}
+	choices, selected, err := p.choices(ctx, u, info)
+	if errors.Is(err, auth.ErrNotFound) {
+		writeErr(w, r, http.StatusNotFound, msgPairGone)
+		return
+	}
+	if err != nil {
+		internalErr(w, r, "pair lookup", err)
+		return
+	}
+	hint, err := p.hint(ctx, u, info)
+	if err != nil {
+		internalErr(w, r, "pair lookup", err)
+		return
+	}
+	out["choices"], out["selected"], out["hint"] = choices, selected, hint
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// hintSeen records that u's app showed the «create a Family» hint (lookup's
+// "hint"): lookup itself never does, so that an app that cannot show it does
+// not use it up.
+func (p *pairingAPI) hintSeen(w http.ResponseWriter, r *http.Request) {
+	err := p.users.MarkFamilyHintSeen(r.Context(), userOf(r).ID)
+	if errors.Is(err, auth.ErrNotFound) { // deleted a moment ago, with its session
+		writeErr(w, r, http.StatusNotFound, "Профиль не найден")
+		return
+	}
+	if err != nil {
+		internalErr(w, r, "pair hint-seen", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (p *pairingAPI) approve(w http.ResponseWriter, r *http.Request) {
@@ -201,33 +267,28 @@ func (p *pairingAPI) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u := userOf(r)
-	target := u
-	if in.UserID != 0 && in.UserID != u.ID {
-		switch {
-		case u.IsKid:
-			writeErr(w, r, http.StatusForbidden, msgPairKid)
-			return
-		case !u.IsAdmin:
-			writeErr(w, r, http.StatusForbidden, msgPairOther)
-			return
-		}
-		t, err := p.users.GetPerson(r.Context(), in.UserID) // never a managed account
-		if err != nil {
-			storeErr(w, r, err)
-			return
-		}
-		target = t
-	}
+	// the code first: its guesses are throttled whatever else is asked
 	info, ok := p.open(w, r, in.Code)
 	if !ok {
 		return
 	}
-	if info.Remote && !target.HasPassword {
-		w.Header().Set("X-Vault-Error", "remote-passwordless")
-		writeErr(w, r, http.StatusForbidden, auth.MsgRemotePasswordless)
+	target, ok := p.approveTarget(w, r, u, in.UserID, info)
+	if !ok {
 		return
 	}
-	err := p.pairs.Approve(r.Context(), in.Code, target.ID, u.ID)
+	reason, msg, err := pairRule(r.Context(), p.users, u, target, info.Remote)
+	if err != nil {
+		internalErr(w, r, "pair approve", err)
+		return
+	}
+	if reason != "" {
+		if reason == reasonRemotePasswordless {
+			w.Header().Set("X-Vault-Error", "remote-passwordless")
+		}
+		writeErr(w, r, http.StatusForbidden, msg)
+		return
+	}
+	err = p.pairs.Approve(r.Context(), in.Code, target.ID, u.ID)
 	if errors.Is(err, auth.ErrPairingGone) { // decided or expired a moment ago
 		writeErr(w, r, http.StatusNotFound, msgPairGone)
 		return
@@ -238,6 +299,40 @@ func (p *pairingAPI) approve(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("auth: profile %d approved a QR sign-in for profile %d", u.ID, target.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "userId": target.ID})
+}
+
+// approveTarget is the profile u's approval of the request signs the TV in
+// to; false: the answer is written. A bound request signs in the profile it
+// is bound to (picked 0 or that one: an app that does not know of binding
+// sends 0); another is 409. An unbound one signs in the picked profile (0:
+// u itself), never a managed account.
+func (p *pairingAPI) approveTarget(w http.ResponseWriter, r *http.Request, u auth.User, picked int64, info auth.PairingInfo) (auth.User, bool) {
+	ctx := r.Context()
+	if info.TargetID == 0 {
+		if picked == 0 || picked == u.ID {
+			return u, true
+		}
+		t, err := p.users.GetPerson(ctx, picked) // never a managed account
+		if err != nil {
+			storeErr(w, r, err)
+			return auth.User{}, false
+		}
+		return t, true
+	}
+	t, err := p.users.GetPerson(ctx, info.TargetID)
+	if errors.Is(err, auth.ErrNotFound) { // deleted a moment ago: the request ends with it
+		writeErr(w, r, http.StatusNotFound, msgPairGone)
+		return auth.User{}, false
+	}
+	if err != nil {
+		internalErr(w, r, "pair approve", err)
+		return auth.User{}, false
+	}
+	if picked != 0 && picked != t.ID {
+		writeErr(w, r, http.StatusConflict, i18n.T(ctx, "Телевизор ждёт вход в «%s»", t.Name))
+		return auth.User{}, false
+	}
+	return t, true
 }
 
 func (p *pairingAPI) deny(w http.ResponseWriter, r *http.Request) {
