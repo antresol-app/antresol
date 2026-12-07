@@ -355,6 +355,10 @@ func TestBuildArgsQSVBurnUsesSystemFrames(t *testing.T) {
 
 // The other encoders keep their own sync and time base: only the QSV paths
 // (whose scalers and passthrough were the cause) and the optimizer change.
+// -enc_time_base 1:90000 without -fps_mode passthrough is a trap, not a
+// harmless extra: under the constant-rate sync of the hls muxer it is the
+// output's frame rate, and the frames are multiplied to 90000 a second
+// (TestSoftwareHLSDoesNotMultiplyFrames).
 func TestBuildArgsOtherEncodersKeepTimeBase(t *testing.T) {
 	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, AudioIndex: 1}
 	for _, hw := range []string{"", HWVAAPI, HWNVENC, HWVideoToolbox} {

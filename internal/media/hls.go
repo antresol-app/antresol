@@ -1126,6 +1126,8 @@ func encodeArgs(hw string, o encOpts) []string {
 		a = append(a, "-vf", sw("yuv420p"), "-c:v", "libx264", "-preset", "veryfast",
 			"-crf", "23", "-sc_threshold", "0")
 	}
+	// no -enc_time_base here: only the QSV case runs with -fps_mode
+	// passthrough (encTimeBase)
 	return append(a, rate...)
 }
 
@@ -1138,14 +1140,21 @@ func scaleFilter(h int, pixFmt string) string {
 	return "format=" + pixFmt
 }
 
-// encTimeBase is the time base the video encoder runs in on the QSV encodes
-// and the optimizer's. ffmpeg sets the encoder's to 1/frame_rate, even with
-// -fps_mode passthrough, and a source whose segments run faster than its
-// nominal rate (a 29.97 cut among 23.976 ones, a web release) then has frames
-// that share a tick: their timestamps collapse, and the picture stutters
-// (with the default frame sync, frames are dropped instead). The 90 kHz clock
-// of MPEG-TS is finer than any frame spacing. Never -r 1000: that is a frame
-// rate, which makes ffmpeg duplicate and drop frames to hold it.
+// encTimeBase is the time base the video encoder runs in on the encodes that
+// keep the source's frame timing: the QSV ones and the optimizer's, which run
+// with -fps_mode passthrough. ffmpeg sets the encoder's to 1/frame_rate, even
+// with passthrough, and a source whose segments run faster than its nominal
+// rate (a 29.97 cut among 23.976 ones, a web release) then has frames that
+// share a tick: their timestamps collapse, and the picture stutters. The
+// 90 kHz clock of MPEG-TS is finer than any frame spacing.
+//
+// Only with passthrough. Under a constant-rate sync, which is what the hls
+// muxer gets by default, the time base IS the output's frame rate: 1:90000
+// made ffmpeg write each frame of a 312-frame source 3 500 times (1.08 million
+// frames, declared 90000 fps) on the software transcode. So the encoders
+// without passthrough (software, VA-API, NVENC, VideoToolbox in HLS, live and
+// device copy) keep their own, as they have always run. Never -r 1000
+// either: that is a frame rate too.
 const encTimeBase = "1:90000"
 
 // encTimeBaseArgs are the -enc_time_base option for the output streams that
