@@ -280,6 +280,46 @@ func TestLiveArgsGPUModes(t *testing.T) {
 	}
 }
 
+// The QSV live ffmpeg keeps the frames' timestamps: the iGPU decodes, the CPU
+// scales (the GPU's scaler rounds each frame's timestamp to 1/frame_rate, and
+// a segment faster than the nominal rate then has frames on one tick), and
+// the encoder runs in a time base finer than any frame spacing.
+func TestLiveArgsQSVKeepsTimestamps(t *testing.T) {
+	in := LiveInput{Input: "/m/a.mkv", OutDir: "/o", Playlist: "v.m3u8", VideoCodec: "h264", PixFmt: "yuv420p", SrcWidth: 1440, SrcHeight: 1080,
+		Width: 1920, Height: 1080, Audio: []LiveAudio{{Index: LiveFirstAudio}}}
+	const fit = "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=nv12"
+	for _, c := range []struct{ name, codec, pixFmt, dl string }{
+		{"8-bit", "h264", "yuv420p", "nv12"},
+		{"10-bit", "hevc", "yuv420p10le", "p010le"}, // 10-bit H.264 is the CPU's
+		{"unknown", "h264", "", "nv12"},
+	} {
+		in.VideoCodec, in.PixFmt = c.codec, c.pixFmt
+		a := strings.Join(LiveArgs(HWQSV, in), " ")
+		if !strings.Contains(a, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(a, "vpp_qsv") || strings.Contains(a, "scale_qsv") ||
+			!strings.Contains(a, "-vf hwdownload,format="+c.dl+","+fit+" -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv -low_power 1") {
+			t.Errorf("%s: %s", c.name, a)
+		}
+		// the audio output keeps its own encoder's time base
+		if strings.Count(a, "enc_time_base") != 1 {
+			t.Errorf("%s: %s", c.name, a)
+		}
+	}
+	// the CPU decodes (a codec the iGPU cannot): the same, no download
+	in.VideoCodec, in.PixFmt = "mpeg4", "yuv420p"
+	a := strings.Join(LiveArgs(HWQSV, in), " ")
+	if strings.Contains(a, "-hwaccel") || strings.Contains(a, "hwdownload") ||
+		!strings.Contains(a, "-vf "+fit+" -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
+		t.Errorf("software decode: %s", a)
+	}
+	// the other encoders are as they were
+	in.VideoCodec = "h264"
+	for _, hw := range []string{HWVAAPI, HWNVENC, "none"} {
+		if a := strings.Join(LiveArgs(hw, in), " "); strings.Contains(a, "enc_time_base") {
+			t.Errorf("%s: %s", hw, a)
+		}
+	}
+}
+
 // Every GPU mode falls back to software when its ffmpeg exits before the
 // first segment (an encoder that cannot open, a driver missing at run time).
 func TestHLSSoftwareFallbackGPUModes(t *testing.T) {

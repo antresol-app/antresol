@@ -289,11 +289,78 @@ func TestBuildArgsThrottleAndRemoteInput(t *testing.T) {
 
 func TestBuildArgsQSVScaleKeepsTimestamps(t *testing.T) {
 	// vpp_qsv scaling duplicated ~40 frames at the start (A/V offset);
-	// passthrough keeps the source timestamps.
+	// passthrough keeps the source timestamps. The GPU's scalers also round
+	// every frame's timestamp to 1/frame_rate: a segment that runs faster
+	// than the nominal rate got frames on the same tick. The CPU scales, and
+	// the encoder's time base is the fine 90 kHz one (of the video alone: the
+	// audio encoder's stays).
 	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "h264", SourceHeight: 1080, AudioIndex: 1}
 	args := strings.Join(BuildArgs("qsv", "/m/in.mkv", d, 0, "/w"), " ")
-	if !strings.Contains(args, "vpp_qsv=w=") || !strings.Contains(args, "-fps_mode passthrough") {
+	if strings.Contains(args, "vpp_qsv") || strings.Contains(args, "scale_qsv") ||
+		!strings.Contains(args, "-vf hwdownload,format=nv12,scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 		t.Fatalf("%s", args)
+	}
+	if strings.Contains(args, "-r ") || strings.Contains(args, "-enc_time_base 1") {
+		t.Fatalf("a frame rate, or a time base for the audio too: %s", args)
+	}
+}
+
+// A QSV transcode that needs no resize and no conversion hands the decoder's
+// frames to the encoder as they are: no filter, so nothing touches their
+// timestamps (and no download for nothing).
+func TestBuildArgsQSVNoFilterWhenNothingToDo(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		d    Decision
+		vf   string // "" = no -vf at all
+	}{
+		{"no target height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080}, ""},
+		{"target is the source's height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 1080}, ""},
+		{"hevc out of 8 bits", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p", SourceHeight: 1080, OutHEVC: true, FMP4: true}, ""},
+		// the 8-bit encoder cannot take 10-bit frames: they are converted
+		{"10-bit source", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 1080}, "hwdownload,format=p010le,format=nv12"},
+		{"10-bit, resized", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080}, "hwdownload,format=p010le,scale=-2:1080,format=nv12"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			setHWOpts("", map[string]bool{"hevc_qsv": true})
+			defer setHWOpts("", nil)
+			c.d.Mode, c.d.AudioIndex = "transcode", -1
+			args := strings.Join(BuildArgs("qsv", "/m/in.mkv", c.d, 0, "/w"), " ")
+			if !strings.Contains(args, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(args, "vpp_qsv") ||
+				!strings.Contains(args, "-fps_mode passthrough -enc_time_base:v 1:90000 -c:v ") {
+				t.Fatalf("%s", args)
+			}
+			if c.vf == "" {
+				if strings.Contains(args, "-vf") {
+					t.Fatalf("a filter where there is nothing to do: %s", args)
+				}
+			} else if !strings.Contains(args, "-vf "+c.vf+" -fps_mode") {
+				t.Fatalf("want -vf %s in %s", c.vf, args)
+			}
+		})
+	}
+}
+
+// A burned-in subtitle is overlaid on system frames: the QSV encoder gets the
+// CPU's chain, not a download of frames that were never on the GPU.
+func TestBuildArgsQSVBurnUsesSystemFrames(t *testing.T) {
+	d := Decision{Mode: "transcode", AudioIndex: 1, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 720, BurnSub: 4}
+	args := strings.Join(BuildArgs("qsv", "/m/x.mkv", d, 0, "/w"), " ")
+	if strings.Contains(args, "hwdownload") || strings.Contains(args, "vpp_qsv") || strings.Contains(args, "-hwaccel") ||
+		!strings.Contains(args, "overlay=eof_action=pass:format=auto,scale=-2:720,format=nv12[v]") ||
+		!strings.Contains(args, "-fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
+		t.Fatal(args)
+	}
+}
+
+// The other encoders keep their own sync and time base: only the QSV paths
+// (whose scalers and passthrough were the cause) and the optimizer change.
+func TestBuildArgsOtherEncodersKeepTimeBase(t *testing.T) {
+	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, AudioIndex: 1}
+	for _, hw := range []string{"", HWVAAPI, HWNVENC, HWVideoToolbox} {
+		if a := strings.Join(BuildArgs(hw, "/m/in.mkv", d, 0, "/w"), " "); strings.Contains(a, "enc_time_base") {
+			t.Errorf("%q: %s", hw, a)
+		}
 	}
 }
 

@@ -61,15 +61,17 @@ func TestOptimizeVideoArgsQSV(t *testing.T) {
 	s := strings.Join(a, " ")
 	for _, want := range []string{
 		"-hwaccel qsv -hwaccel_output_format qsv", "-i file:/m/in.mkv", "-map 0 -map -0:d -c copy",
-		"-c:1 hevc_qsv", "-filter:1 vpp_qsv", "-low_power 1", "-preset medium", "-b:1 4000000", "-maxrate:1 6000000", "-bufsize:1 12000000",
-		"vpp_qsv=w=trunc(oh*a/2)*2:h=720:format=nv12", "-fps_mode:1 passthrough",
+		"-c:1 hevc_qsv", "-low_power 1", "-preset medium", "-b:1 4000000", "-maxrate:1 6000000", "-bufsize:1 12000000",
+		"-filter:1 hwdownload,format=nv12,scale=-2:720,format=nv12", "-fps_mode:1 passthrough -enc_time_base:1 1:90000",
 		"-map_metadata 0 -map_chapters 0", "-max_muxing_queue_size 4096", "-f matroska", "-progress pipe:1 -nostats", "/m/.out.mkv",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in %s", want, s)
 		}
 	}
-	if strings.Contains(s, "global_quality") || strings.Contains(s, "main10") || strings.Contains(s, "-c:0 ") {
+	// the GPU's scalers round the frames' timestamps to 1/frame_rate
+	if strings.Contains(s, "global_quality") || strings.Contains(s, "main10") || strings.Contains(s, "-c:0 ") ||
+		strings.Contains(s, "vpp_qsv") || strings.Contains(s, "scale_qsv") || strings.Contains(s, " -r ") {
 		t.Errorf("unexpected option in %s", s)
 	}
 	if a[len(a)-1] != "/m/.out.mkv" {
@@ -90,7 +92,8 @@ func TestOptimizeVideoArgsQSVNoLowPowerAndNoGPUDecode(t *testing.T) {
 	if strings.Contains(s, "-hwaccel") || strings.Contains(s, "low_power") || strings.Contains(s, "vpp_qsv") {
 		t.Errorf("unexpected in %s", s)
 	}
-	if !strings.Contains(s, "format=p010le") || !strings.Contains(s, "-profile:0 main10") || !strings.Contains(s, "-c:0 hevc_qsv") {
+	if !strings.Contains(s, "format=p010le") || !strings.Contains(s, "-profile:0 main10") || !strings.Contains(s, "-c:0 hevc_qsv") ||
+		!strings.Contains(s, "-fps_mode:0 passthrough -enc_time_base:0 1:90000") {
 		t.Errorf("bad args %s", s)
 	}
 }
@@ -101,11 +104,20 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 	src := VideoStream{Codec: "hevc", Width: 1920, Height: 1080, PixFmt: "yuv420p10le", BitDepth: 10}
 	a, _ := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 1080, Bitrate: 5_000_000, Src: src}, OptimizeEncoder{Mode: HWQSV})
 	s := strings.Join(a, " ")
-	if !strings.Contains(s, "vpp_qsv=w=trunc(oh*a/2)*2:h=1080:format=p010") || !strings.Contains(s, "-profile:0 main10") {
+	// 1080p out of 1080p: no resize, 10 bits in and out: the GPU's frames
+	// go to the encoder as they are
+	if strings.Contains(s, "-filter") || strings.Contains(s, "vpp_qsv") || !strings.Contains(s, "-profile:0 main10") ||
+		!strings.Contains(s, "-hwaccel qsv -hwaccel_output_format qsv") || !strings.Contains(s, "-fps_mode:0 passthrough -enc_time_base:0 1:90000") {
 		t.Errorf("bad args %s", s)
 	}
 	if strings.Contains(s, "-color_trc") {
 		t.Errorf("SDR source gets no colour options: %s", s)
+	}
+	// resized: downloaded as p010le (hwdownload converts nothing), scaled and
+	// kept 10-bit for the Main10 encoder
+	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 720, Bitrate: 5_000_000, Src: src}, OptimizeEncoder{Mode: HWQSV})
+	if argValue(a, "-filter:0") != "hwdownload,format=p010le,scale=-2:720,format=p010le" {
+		t.Errorf("10-bit resize: %v", a)
 	}
 	// HDR keeps its transfer and primaries
 	h := hdr4K()
@@ -113,10 +125,38 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 	if argValue(a, "-color_trc:1") != "smpte2084" || argValue(a, "-color_primaries:1") != "bt2020" || argValue(a, "-colorspace:1") != "bt2020nc" {
 		t.Errorf("HDR colour options missing: %v", a)
 	}
+	// HDR is downloaded 10-bit and stays so: nothing tone-maps or converts it
+	if argValue(a, "-filter:1") != "hwdownload,format=p010le,scale=-2:1080,format=p010le" || argValue(a, "-profile:1") != "main10" {
+		t.Errorf("HDR chain: %v", a)
+	}
 	h.ColorTransfer = "arib-std-b67"
 	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 1080, Bitrate: 7_000_000, Src: h}, OptimizeEncoder{Mode: HWQSV})
 	if argValue(a, "-color_trc:1") != "arib-std-b67" {
 		t.Errorf("HLG lost: %v", a)
+	}
+	// HDR at its own size: no filter at all, the colour options stay
+	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 2160, Bitrate: 7_000_000, Src: h}, OptimizeEncoder{Mode: HWQSV})
+	if slices.Contains(a, "-filter:1") || argValue(a, "-color_trc:1") != "arib-std-b67" || argValue(a, "-colorspace:1") != "bt2020nc" {
+		t.Errorf("HDR without a resize: %v", a)
+	}
+}
+
+// Every encoder of the optimizer runs the video in the 90 kHz time base
+// beside passthrough, not only the QSV one: libx265's output of a source with
+// segments faster than its nominal rate has frames on the same tick too.
+func TestOptimizeVideoArgsTimeBaseEveryEncoder(t *testing.T) {
+	lowPowerQSV(t)
+	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
+	for _, enc := range []OptimizeEncoder{{Mode: HWQSV}, {Mode: HWVAAPI, Device: "/dev/dri/renderD128"}, {}} {
+		a, err := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 720, Bitrate: 4e6, Src: src, DataStreams: []int{0}}, enc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := strings.Join(a, " ")
+		// the video is output stream 0 (a data stream before it is left out)
+		if !strings.Contains(s, "-fps_mode:0 passthrough -enc_time_base:0 1:90000") || slices.Contains(a, "-r") {
+			t.Errorf("%q: %s", enc.Mode, s)
+		}
 	}
 }
 
@@ -244,15 +284,22 @@ func TestOptimizeVideoArgsStreamIndices(t *testing.T) {
 	// cover art at 0, the video at 1: the filter is the video's alone
 	a, _ := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 1080, Bitrate: 4e6, Src: src}, OptimizeEncoder{Mode: HWQSV})
 	s := strings.Join(a, " ")
-	if !strings.Contains(s, "-filter:1 vpp_qsv") || !strings.Contains(s, "-c:1 hevc_qsv") || strings.Contains(s, "-vf") || strings.Contains(s, "-b:v") {
+	// 1080p out of 1080p needs no filter; a resize's is the video's alone
+	if !strings.Contains(s, "-c:1 hevc_qsv") || !strings.Contains(s, "-enc_time_base:1 1:90000") || strings.Contains(s, "-filter") ||
+		strings.Contains(s, "-vf") || strings.Contains(s, "-b:v") {
 		t.Errorf("options not scoped to the video stream: %s", s)
+	}
+	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 720, Bitrate: 4e6, Src: src}, OptimizeEncoder{Mode: HWQSV})
+	if s = strings.Join(a, " "); !strings.Contains(s, "-filter:1 hwdownload,format=nv12,scale=-2:720,format=nv12") || strings.Contains(s, "-vf") {
+		t.Errorf("resize filter not scoped to the video stream: %s", s)
 	}
 	// a data stream at 1 is dropped: the video at 2 is output stream 1,
 	// the mov_text at 4 is output stream 3
-	a, _ = OptimizeVideoArgs("/m/in.mp4", "/m/o.mkv", OptimizeVideo{Index: 2, OutHeight: 1080, Bitrate: 4e6, Src: src,
+	a, _ = OptimizeVideoArgs("/m/in.mp4", "/m/o.mkv", OptimizeVideo{Index: 2, OutHeight: 720, Bitrate: 4e6, Src: src,
 		MovTextSubs: []int{4}, DataStreams: []int{1}}, OptimizeEncoder{Mode: HWQSV})
 	s = strings.Join(a, " ")
-	if !strings.Contains(s, "-c:1 hevc_qsv") || !strings.Contains(s, "-c:3 srt") || !strings.Contains(s, "-filter:1 ") {
+	if !strings.Contains(s, "-c:1 hevc_qsv") || !strings.Contains(s, "-c:3 srt") || !strings.Contains(s, "-filter:1 ") ||
+		!strings.Contains(s, "-enc_time_base:1 1:90000") {
 		t.Errorf("indices not shifted past the data stream: %s", s)
 	}
 	// a data stream after the video moves nothing

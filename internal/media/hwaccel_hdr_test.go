@@ -111,10 +111,10 @@ func TestEncodeArgsHEVCAndTonemap(t *testing.T) {
 			[]string{"-hwaccel ", "tonemap_vaapi"}},
 		{"qsv gpu tone mapping (VA-API's, mapped), hevc in low power", HWQSV, with("gpu", true), []string{
 			"-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv",
-			"-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=1080,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough -c:v hevc_qsv -low_power 1 -preset veryfast",
+			"-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=1080,tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough -enc_time_base:v 1:90000 -c:v hevc_qsv -low_power 1 -preset veryfast",
 			"-forced_idr 1 -tag:v hvc1"}, []string{"vpp_qsv"}},
 		{"qsv cpu tone mapping", HWQSV, with("cpu", false), []string{
-			"zscale=tin=smpte2084", "format=yuv420p,format=nv12 -fps_mode passthrough -c:v h264_qsv -low_power 1"},
+			"zscale=tin=smpte2084", "format=yuv420p,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv -low_power 1"},
 			[]string{"-hwaccel", "vpp_qsv"}},
 		{"nvenc hevc, cpu tone mapping", HWNVENC, with("cpu", true), []string{
 			"-hwaccel cuda", "zscale=tin=smpte2084", "format=yuv420p,format=yuv420p -c:v hevc_nvenc -preset p4", "-forced-idr 1 -tag:v hvc1"}, nil},

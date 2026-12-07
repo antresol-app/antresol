@@ -1046,15 +1046,13 @@ func encodeArgs(hw string, o encOpts) []string {
 	}
 	switch hw {
 	case "qsv":
-		// Frames stay on the iGPU when it decoded them; vpp_qsv scales,
-		// converts 10-bit to nv12 and tone-maps HDR when asked. Otherwise
-		// software decode feeds nv12 system frames.
+		// Frames stay on the iGPU when it decoded them, and go to the
+		// encoder as they are when they need nothing (qsvFrames); tone mapping
+		// HDR to SDR is VA-API's. Otherwise software decode feeds nv12
+		// system frames (an overlay's too: swFrames).
 		vf := sw("nv12")
-		if qsvDecode {
-			vf = "vpp_qsv=format=nv12"
-			if h > 0 {
-				vf = "vpp_qsv=w=trunc(oh*a/2)*2:h=" + strconv.Itoa(h) + ":format=nv12"
-			}
+		if qsvDecode && !o.swFrames {
+			vf = qsvFrames(h, o.sourceH, bitDepth("", o.pixFmt) >= 10, "nv12")
 			if gpuTM {
 				// vpp_qsv's own tonemap=1 leaves the picture as it is (iHD,
 				// ffmpeg 7.1): the frames go to VA-API's tone mapping and back
@@ -1066,7 +1064,12 @@ func encodeArgs(hw string, o encOpts) []string {
 		br, maxrate := qsvBitrate(h, o.sourceH, o.maxBitrate)
 		// passthrough: with vpp_qsv scaling the default CFR sync
 		// duplicated ~40 frames at the start (picture behind the sound).
-		a = append(a, "-vf", vf, "-fps_mode", "passthrough", "-c:v", enc("h264_qsv", "hevc_qsv"))
+		if vf != "" {
+			a = append(a, "-vf", vf)
+		}
+		a = append(a, "-fps_mode", "passthrough")
+		a = append(a, encTimeBaseArgs("v")...)
+		a = append(a, "-c:v", enc("h264_qsv", "hevc_qsv"))
 		if !o.hevc || encLowPower("hevc_qsv") {
 			a = append(a, "-low_power", "1")
 		}
@@ -1133,6 +1136,51 @@ func scaleFilter(h int, pixFmt string) string {
 		return "scale=-2:" + strconv.Itoa(h) + ",format=" + pixFmt
 	}
 	return "format=" + pixFmt
+}
+
+// encTimeBase is the time base the video encoder runs in on the QSV encodes
+// and the optimizer's. ffmpeg sets the encoder's to 1/frame_rate, even with
+// -fps_mode passthrough, and a source whose segments run faster than its
+// nominal rate (a 29.97 cut among 23.976 ones, a web release) then has frames
+// that share a tick: their timestamps collapse, and the picture stutters
+// (with the default frame sync, frames are dropped instead). The 90 kHz clock
+// of MPEG-TS is finer than any frame spacing. Never -r 1000: that is a frame
+// rate, which makes ffmpeg duplicate and drop frames to hold it.
+const encTimeBase = "1:90000"
+
+// encTimeBaseArgs are the -enc_time_base option for the output streams that
+// spec ("v", or an output index) names: the audio encoders, which an output
+// of the same command may have, keep their own.
+func encTimeBaseArgs(spec string) []string {
+	return []string{"-enc_time_base:" + spec, encTimeBase}
+}
+
+// qsvFrames is the filter chain from the QSV decoder's frames, which stay on
+// the iGPU, to what the QSV encoder takes: pixFmt (nv12, or p010le for 10
+// bits) frames of height h (0 or the source's own: the size stays). "" when
+// the decoder's frames already are that, and go to the encoder as they
+// are. Else the CPU downloads them, scales and converts. The iGPU's
+// vpp_qsv and scale_qsv do the same on the GPU, but round the frames'
+// timestamps to 1/frame_rate, which collapses those of a segment that runs
+// faster than the nominal rate.
+func qsvFrames(h, sourceH int, deep bool, pixFmt string) string {
+	if h == sourceH {
+		h = 0
+	}
+	decoded := qsvDecoded(deep)
+	if h <= 0 && decoded == pixFmt {
+		return ""
+	}
+	return "hwdownload,format=" + decoded + "," + scaleFilter(h, pixFmt)
+}
+
+// qsvDecoded is the pixel format of the QSV decoder's frames once
+// downloaded: what hwdownload must be told to expect (it converts nothing).
+func qsvDecoded(deep bool) string {
+	if deep {
+		return "p010le" // p010 on the GPU
+	}
+	return "nv12"
 }
 
 // qsvDecodable reports whether the Alder Lake iGPU decodes the source:

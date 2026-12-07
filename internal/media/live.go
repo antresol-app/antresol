@@ -165,9 +165,10 @@ func LiveArgs(hw string, in LiveInput) []string {
 		}
 		return []string{"-readrate", ff(in.Throttle.Rate), "-readrate_initial_burst", ff(max(in.Throttle.Burst, 0))}
 	}
-	// The iGPU decodes and scales when it can and the picture's size is
-	// known (vpp_qsv needs the fitted size in numbers); else the CPU does.
-	// HDR tone-mapped (by the CPU, on system frames) when asked
+	// The iGPU decodes when it can and the picture's size is known (VA-API's
+	// scale needs the fitted size in numbers); else the CPU does. QSV's
+	// frames are scaled by the CPU: the GPU's scaler spoils their timestamps
+	// (qsvFrames). HDR tone-mapped (by the CPU, on system frames) when asked
 	sized := in.SrcWidth > 0 && in.SrcHeight > 0 && in.HDRTransfer == ""
 	gpu := hw == HWQSV && qsvDecodable(in.VideoCodec, in.PixFmt) && sized
 	vagpu := hw == HWVAAPI && vaapiDecodable(in.VideoCodec, in.PixFmt) && sized
@@ -250,8 +251,9 @@ func LiveArgs(hw string, in LiveInput) []string {
 	pad := fmt.Sprintf("pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setsar=1", w, h)
 	switch {
 	case gpu:
-		fw, fh := fit(in.SrcWidth, in.SrcHeight, w, h)
-		a = append(a, "-vf", fmt.Sprintf("vpp_qsv=w=%d:h=%d:format=nv12,hwdownload,format=nv12,%s", fw, fh, pad))
+		// downloaded as the decoder made them (nv12, p010le for 10 bits),
+		// scaled and boxed by the CPU
+		a = append(a, "-vf", "hwdownload,format="+qsvDecoded(bitDepth("", in.PixFmt) >= 10)+","+swFit(w, h, pad, "nv12"))
 	case hw == "qsv":
 		a = append(a, "-vf", swFit(w, h, pad, "nv12"))
 	case vagpu:
@@ -266,7 +268,9 @@ func LiveArgs(hw string, in LiveInput) []string {
 	maxrate := br * 4 / 3
 	switch hw {
 	case "qsv":
-		a = append(a, "-fps_mode", "passthrough", "-c:v", "h264_qsv", "-low_power", "1", "-preset", "veryfast",
+		a = append(a, "-fps_mode", "passthrough")
+		a = append(a, encTimeBaseArgs("v")...)
+		a = append(a, "-c:v", "h264_qsv", "-low_power", "1", "-preset", "veryfast",
 			"-b:v", strconv.FormatInt(br, 10), "-maxrate", strconv.FormatInt(maxrate, 10),
 			"-bufsize", strconv.FormatInt(2*maxrate, 10), "-forced_idr", "1")
 	case HWVAAPI:

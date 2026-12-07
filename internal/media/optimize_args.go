@@ -100,17 +100,16 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 	switch enc.Mode {
 	case HWQSV:
 		// the CPU's frames are p010le, the GPU's p010: same layout
-		pix, hwPix := "nv12", "nv12"
+		pix := "nv12"
 		if deep {
-			pix, hwPix = "p010le", "p010"
+			pix = "p010le"
 		}
 		vf = scaleFilter(h, pix)
 		if qsvDecodable(src.Codec, src.PixFmt) {
+			// the frames stay on the iGPU; with no resize to do, no filter
+			// at all (qsvFrames)
 			a = append(a, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
-			vf = "vpp_qsv=format=" + hwPix
-			if h > 0 {
-				vf = "vpp_qsv=w=trunc(oh*a/2)*2:h=" + strconv.Itoa(h) + ":format=" + hwPix
-			}
+			vf = qsvFrames(h, src.Height, deep, pix)
 		}
 		venc = []string{codec, "hevc_qsv"}
 		// Alder Lake + iHD only opens the encoder in low-power (VDEnc)
@@ -156,7 +155,15 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 	a = append(a, opts...)
 	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d", "-c", "copy")
 	a = append(a, venc...)
-	a = append(a, "-filter"+idx, vf, "-fps_mode"+idx, "passthrough")
+	if vf != "" {
+		a = append(a, "-filter"+idx, vf)
+	}
+	// Passthrough keeps every frame at its own time, and the encoder's time
+	// base must be fine enough to hold it (encTimeBase): by every encoder,
+	// the CPU's included (a 29.97 segment among 23.976 ones shares ticks of
+	// 1/frame_rate in libx265's output too).
+	a = append(a, "-fps_mode"+idx, "passthrough")
+	a = append(a, encTimeBaseArgs(strconv.Itoa(v.outIndex(v.Index)))...)
 	if deep {
 		a = append(a, "-profile"+idx, "main10")
 	}

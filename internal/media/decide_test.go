@@ -259,7 +259,7 @@ func TestBuildArgsMaxBitrateEvenHeight(t *testing.T) {
 		t.Fatal(args)
 	}
 	q := strings.Join(BuildArgs("qsv", "in", d, 0, "/w"), " ")
-	if !strings.Contains(q, "vpp_qsv=w=trunc(oh*a/2)*2:h=720") {
+	if !strings.Contains(q, "-vf hwdownload,format=nv12,scale=-2:720,format=nv12 -fps_mode passthrough") || strings.Contains(q, "vpp_qsv") {
 		t.Fatal(q)
 	}
 }
@@ -308,17 +308,24 @@ func TestBuildArgsQSVLowPowerBitrate(t *testing.T) {
 }
 
 func TestBuildArgsQSVDecodePath(t *testing.T) {
-	hw := []Decision{
-		{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le"},
-		{VideoCodec: "h264", SourcePixFmt: "yuv420p"},
-		{VideoCodec: "vp9"},
-		{VideoCodec: "av1", SourcePixFmt: "yuv420p10le"},
+	// dl is the layout the decoder's frames are downloaded in: nv12, and
+	// p010le for a 10-bit source (hwdownload converts nothing)
+	hw := []struct {
+		d  Decision
+		dl string
+	}{
+		{Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le"}, "p010le"},
+		{Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p"}, "nv12"},
+		{Decision{VideoCodec: "vp9"}, "nv12"},
+		{Decision{VideoCodec: "av1", SourcePixFmt: "yuv420p10le"}, "p010le"},
 	}
-	for _, d := range hw {
+	for _, c := range hw {
+		d := c.d
 		d.Mode, d.AudioIndex, d.TargetHeight = "transcode", -1, 720
 		args := strings.Join(BuildArgs("qsv", "in.mkv", d, 0, "/w"), " ")
-		if !strings.Contains(args, "-hwaccel qsv -hwaccel_output_format qsv") ||
-			!strings.Contains(args, "-vf vpp_qsv=w=trunc(oh*a/2)*2:h=720:format=nv12") {
+		// scaled on the CPU: the GPU's scaler rounds the frames' timestamps
+		if !strings.Contains(args, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(args, "vpp_qsv") ||
+			!strings.Contains(args, "-vf hwdownload,format="+c.dl+",scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 			t.Errorf("%s/%s: want hw decode: %s", d.VideoCodec, d.SourcePixFmt, args)
 		}
 	}
@@ -332,7 +339,7 @@ func TestBuildArgsQSVDecodePath(t *testing.T) {
 		d.Mode, d.AudioIndex, d.TargetHeight = "transcode", -1, 720
 		args := strings.Join(BuildArgs("qsv", "in.mkv", d, 0, "/w"), " ")
 		if strings.Contains(args, "-hwaccel") || strings.Contains(args, "vpp_qsv") ||
-			!strings.Contains(args, "-vf scale=-2:720,format=nv12 -fps_mode passthrough -c:v h264_qsv") {
+			!strings.Contains(args, "-vf scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 			t.Errorf("%s/%s: want sw decode + qsv encode: %s", d.VideoCodec, d.SourcePixFmt, args)
 		}
 	}
