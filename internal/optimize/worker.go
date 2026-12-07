@@ -1073,6 +1073,12 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 			return failed("decode at %.0f%%: %v", frac*100, err)
 		}
 	}
+	// the whole file's timestamps, last: it reads the file through
+	if kind != "audio" {
+		if st, r, det := w.verifyTimestamps(ctx, hold, src, tmp, a, pr); st != "" {
+			return st, r, det
+		}
+	}
 	return "", "", ""
 }
 
@@ -1177,6 +1183,110 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 		}
 	}
 	return "", "", ""
+}
+
+// verifyTimestamps checks that the encode's video frames each have a
+// timestamp of their own. A decode shows nothing of it: the frames are all
+// there, and a player draws two of them at the same instant or drops one,
+// which looks like stutter. It is what an encoder whose time base is coarser
+// than the frames' spacing does to a source that runs faster than its
+// nominal frame rate in places (a cut of 23.976 and 29.97 parts): the
+// frames share a tick. The source is looked at only when the encode has
+// such frames, to tell what the encode did from what the source had (a
+// damaged file keeps its flaws through a copy of its timestamps).
+func (w *Worker) verifyTimestamps(ctx context.Context, hold func() bool, src, tmp string, a fileFacts, pr media.ProbeResult) (string, string, string) {
+	failed := func(format string, args ...any) (string, string, string) {
+		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
+	}
+	main := mainOutIndex(a, pr.Video.Index)
+	if main < 0 {
+		return failed("no main video stream to look at")
+	}
+	n, frames, err := w.ptsCollisions(ctx, hold, tmp, main)
+	if err != nil {
+		return failed("timestamps: %v", err)
+	}
+	if n == 0 {
+		return "", "", ""
+	}
+	had, _, err := w.ptsCollisions(ctx, hold, src, pr.Video.Index)
+	if err != nil {
+		return failed("timestamps of the source: %v", err)
+	}
+	if n <= had {
+		return "", "", ""
+	}
+	had0 := "none"
+	if had > 0 {
+		had0 = strconv.Itoa(had)
+	}
+	return failed("%d of %d video frames share a timestamp with another one (the source has %s)", n, frames, had0)
+}
+
+// mainOutIndex is the index, in the encode, of the stream of the source's
+// facts a at index in: the command leaves the data streams out, so the ones
+// before it do not count. -1 when a has no such stream.
+func mainOutIndex(a fileFacts, in int) int {
+	n := 0
+	for i, s := range a.streams {
+		if i == in {
+			if s.Type == "data" {
+				return -1
+			}
+			return n
+		}
+		if s.Type != "data" {
+			n++
+		}
+	}
+	return -1
+}
+
+// scanStalls is how many times stall the scan of a whole file may run: it
+// reads the file through, which a probe of its headers does not.
+const scanStalls = 6
+
+// ptsCollisions reads the presentation timestamps of the packets of stream
+// (the file's ffprobe index) and returns how many of them have the pts of
+// another packet, among frames packets with one. The scan reads the whole
+// file at the lowest priority and stands still while hold says so.
+func (w *Worker) ptsCollisions(ctx context.Context, hold func() bool, path string, stream int) (collisions, frames int, err error) {
+	opts, in, err := media.InputArgs(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	args := append([]string{"-v", "error"}, opts...)
+	args = append(args, "-select_streams", strconv.Itoa(stream), "-show_entries", "packet=pts", "-of", "csv=p=0", in)
+	cmd := w.Command(ctx, w.FFprobe, args...)
+	media.LowPriority(cmd)
+	var out bytes.Buffer
+	var stderr tailBuffer
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := media.RunYieldingLimit(cmd, hold, w.poll, scanStalls*w.stall); err != nil {
+		return 0, 0, fmt.Errorf("ffprobe %s: %v: %s", filepath.Base(path), err, stderr.String())
+	}
+	collisions, frames = countCollisions(out.Bytes())
+	return collisions, frames, nil
+}
+
+// countCollisions counts, in ffprobe's one-pts-a-line output (in decode
+// order, so a B-frame's pts is out of order and still its own), the lines
+// whose pts an earlier line had: a pts that is not a number ("N/A") is no
+// frame. frames is the lines that are.
+func countCollisions(out []byte) (collisions, frames int) {
+	var pts []int64
+	for _, line := range strings.Split(string(out), "\n") {
+		if n, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64); err == nil {
+			pts = append(pts, n)
+		}
+	}
+	slices.Sort(pts)
+	for i := 1; i < len(pts); i++ {
+		if pts[i] == pts[i-1] {
+			collisions++
+		}
+	}
+	return collisions, len(pts)
 }
 
 // nullMuxerDTS is the one stderr line a sound file may give the decode

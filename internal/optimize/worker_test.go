@@ -27,6 +27,7 @@ import (
 //
 //	probe-src.json, probe-part.json    ffprobe -show_streams of the source / the encode
 //	frames-src.json, frames-part.json  ffprobe -show_frames (default: a frame without side data)
+//	packets-src.txt, packets-part.txt  ffprobe -show_entries packet=pts: the video packets' pts, one a line (default: none)
 //	<one of those four>.sleep          how long that ffprobe takes, ms
 //	encode.json                        {"size": bytes, "sleepMs": ms, "fail": bool, "durUs": µs,
 //	                                   "moves": the progress figures that change (default: all),
@@ -59,6 +60,12 @@ func TestOptimizeHelperProcess(t *testing.T) {
 	}
 	switch name {
 	case "ffprobe":
+		if strings.Contains(strings.Join(rest, " "), "-show_entries packet=pts") {
+			// the packet timestamps of the check's scan, one a line (no file: none)
+			b, _ := os.ReadFile(filepath.Join(dir, "packets-"+which+".txt"))
+			os.Stdout.Write(b)
+			os.Exit(0)
+		}
 		file := "probe-" + which + ".json"
 		if strings.Contains(strings.Join(rest, " "), "-show_frames") {
 			file = "frames-" + which + ".json"
@@ -1006,6 +1013,9 @@ func TestWorkerAudioJob(t *testing.T) {
 		{"index":0,"codec_type":"audio","codec_name":"mp3"},
 		{"index":1,"codec_type":"video","codec_name":"mjpeg"}]}`)
 	x.encode(9<<20, 0, false)
+	// a music file's packets are not looked at for timestamps shared by video
+	// frames: these would fail a video's check
+	x.fakeFile("packets-part.txt", "0\n0\n")
 	if n, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{fileID}}, nil, "pass", false); err != nil || n != 1 {
 		t.Fatalf("enqueue %d %v", n, err)
 	}
