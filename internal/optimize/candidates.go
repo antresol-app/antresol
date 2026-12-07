@@ -169,7 +169,9 @@ func (c Checker) Judged(ctx context.Context, sc Scope, p func(kind string) Param
 	if where == "" {
 		return nil, nil, nil
 	}
-	rows, err := c.rows(ctx, where, args...)
+	// a file the library forgot (deleted in the app, or gone at a scan) is
+	// no file of it any more: it is neither offered nor listed as left out
+	rows, err := c.rows(ctx, where+` AND f.missing_since IS NULL`, args...)
 	if err != nil {
 		return nil, nil, err
 	}

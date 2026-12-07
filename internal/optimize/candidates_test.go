@@ -87,6 +87,7 @@ func TestCandidatesSkipRules(t *testing.T) {
 	tied, _ := x.movie("tied.mkv")
 	x.exec(`UPDATE files SET torrent_infohash='abc' WHERE id=?`, tied)
 	_, heldPath := x.movie("held.mkv")
+	// a file the library forgot (deleted in the app) is not listed at all
 	missing, _ := x.movie("missing.mkv")
 	x.exec(`UPDATE files SET missing_since='2026-11-01T00:00:00Z' WHERE id=?`, missing)
 	_, gonePath := x.movie("gone.mkv") // in the library, not on the disk
@@ -117,7 +118,7 @@ func TestCandidatesSkipRules(t *testing.T) {
 		t.Errorf("candidates %v, want [%d %d]", g, ok, tied)
 	}
 	// other-name.mkv, the second name of linked.mkv, has no row of its own
-	want := Skipped{"addon": 1, "held": 1, "missing": 2, "hardlink": 1, "transport_stream": 2, "repack_pending": 1, "tried": 1}
+	want := Skipped{"addon": 1, "held": 1, "missing": 1, "hardlink": 1, "transport_stream": 2, "repack_pending": 1, "tried": 1}
 	for k, v := range want {
 		if sk[k] != v {
 			t.Errorf("skipped[%s] = %d, want %d (all: %v)", k, sk[k], v, sk)
@@ -125,6 +126,17 @@ func TestCandidatesSkipRules(t *testing.T) {
 	}
 	if len(sk) != len(want) {
 		t.Errorf("skipped %v, want %v", sk, want)
+	}
+}
+
+// Check still calls a forgotten file of a queued job missing.
+func TestCheckForgottenFileMissing(t *testing.T) {
+	x := newFx(t)
+	id, _ := x.movie("forgotten.mkv")
+	x.exec(`UPDATE files SET missing_since='2026-11-01T00:00:00Z' WHERE id=?`, id)
+	_, reason, err := Checker{DB: x.db}.Check(context.Background(), id)
+	if err != nil || reason != "missing" {
+		t.Fatalf("Check: %q %v", reason, err)
 	}
 }
 
