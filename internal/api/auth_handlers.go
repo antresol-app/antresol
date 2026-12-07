@@ -106,6 +106,12 @@ func (a *authAPI) meOf(r *http.Request, u auth.User) me {
 		m.CanRequest = u.IsKid && a.requestsOpen(r.Context())
 		m.Requests = u.IsAdmin && !u.IsKid
 	}
+	// the Family profiles u is in; a store error costs the field, not the answer
+	if fams, err := a.users.FamiliesOf(r.Context(), u.ID); err != nil {
+		log.Printf("auth: families of profile %d: %v", u.ID, err)
+	} else {
+		m.Families = fams
+	}
 	return m
 }
 

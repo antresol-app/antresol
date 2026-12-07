@@ -80,7 +80,8 @@ type User struct {
 	// (SetFamilyMember). Neither an administrator nor a kid's profile.
 	IsFamily bool `json:"isFamily"`
 	// Families: the Family profiles the profile is a member of. Filled by
-	// FillFamilies only (GET /api/users for an admin), never by Get or List.
+	// FillFamilies (GET /api/users for an admin) and by /api/me for the
+	// profile itself, never by Get or List.
 	Families []int64 `json:"families,omitempty"`
 
 	hash sql.NullString

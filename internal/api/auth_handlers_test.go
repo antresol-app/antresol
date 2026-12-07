@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -547,6 +548,54 @@ func TestSwitchProfileReplacesSessionOnlyOnSignIn(t *testing.T) {
 	}
 	if me := e.do("GET", "/api/me", "", masha); me.Code != 200 || !strings.Contains(me.Body.String(), "Маша") {
 		t.Fatalf("%d %s", me.Code, me.Body)
+	}
+}
+
+// /api/me tells a profile which Family profiles it belongs to, and only
+// those: a profile that is in none, and a Family itself, has no "families".
+func TestMeCarriesFamilies(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
+	other := e.addUser(`{"name":"Dacha","family":true}`, admin)
+	anna := e.addUser(`{"name":"Anna"}`, admin)
+	bob := e.addUser(`{"name":"Bob"}`, admin)
+	kid := e.addUser(`{"name":"Kid","isKid":true}`, admin)
+	for _, id := range []int64{anna.ID, kid.ID} {
+		if w := e.do("PUT", "/api/users/"+itoa(fam.ID)+"/members/"+itoa(id), "", admin); w.Code != 204 {
+			t.Fatalf("PUT %d %s", w.Code, w.Body)
+		}
+	}
+	if w := e.do("PUT", "/api/users/"+itoa(other.ID)+"/members/"+itoa(anna.ID), "", admin); w.Code != 204 {
+		t.Fatalf("PUT %d %s", w.Code, w.Body)
+	}
+	meOf := func(u auth.User) (families []int64, raw string) {
+		t.Helper()
+		c := session(e.do("POST", "/api/login", `{"userId":`+itoa(u.ID)+`}`, nil))
+		w := e.do("GET", "/api/me", "", c)
+		if c == nil || w.Code != 200 {
+			t.Fatalf("me of %s: %d %s", u.Name, w.Code, w.Body)
+		}
+		var m auth.User
+		if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		return m.Families, w.Body.String()
+	}
+	if got, _ := meOf(anna); !slices.Equal(got, []int64{fam.ID, other.ID}) {
+		t.Fatalf("a member of two Families: %v", got)
+	}
+	if got, _ := meOf(kid); !slices.Equal(got, []int64{fam.ID}) {
+		t.Fatalf("a kid in a Family: %v", got)
+	}
+	for name, u := range map[string]auth.User{"a non-member": bob, "a Family": fam} {
+		if got, raw := meOf(u); len(got) != 0 || strings.Contains(raw, `"families"`) {
+			t.Fatalf("%s: %s", name, raw)
+		}
+	}
+	// the sign-in picker stays as it was: no families in it
+	if w := e.do("GET", "/api/profiles", "", nil); strings.Contains(w.Body.String(), `"families"`) {
+		t.Fatalf("profiles %s", w.Body)
 	}
 }
 
