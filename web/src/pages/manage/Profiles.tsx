@@ -310,9 +310,9 @@ function ProfileSheet({
   const [photoChange, setPhotoChange] = useState<PhotoChange>(null)
   const [created, setCreated] = useState<User | null>(null)
   // a Family's members: the switches (applied with Save), and what the server has of them
-  // (every request that went through is entered, so a retry sends only what is left)
+  // (every request that went through is entered, so a retry sends only what is left: a holder made once, changed in place)
   const [memberIds, setMemberIds] = useState<Set<number>>(() => new Set(user?.isFamily ? people.filter((p) => p.families?.includes(user.id)).map((p) => p.id) : []))
-  const onServer = useRef(new Set(memberIds))
+  const [onServer] = useState(() => new Set(memberIds))
   const saved = useRef(false)
   const [avatar, setAvatar] = useState(user?.avatar ?? AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!)
   const [kid, setKid] = useState(user?.isKid ?? false)
@@ -348,7 +348,7 @@ function ProfileSheet({
 
   /** Puts the switches on the server for the Family `familyId`, one request at a time: the ones taken out first. */
   const applyMembers = async (familyId: number) => {
-    const have = onServer.current
+    const have = onServer
     for (const id of [...have].filter((id) => !memberIds.has(id))) {
       await setFamilyMember(familyId, id, false)
       have.delete(id)
@@ -386,7 +386,10 @@ function ProfileSheet({
     }
   }
 
-  const close = () => onClose(saved.current)
+  // not while a save is in flight: its answer (a member that failed) would have no sheet to show in
+  const close = () => {
+    if (!busy) onClose(saved.current)
+  }
   // the members the switches are on for (the kid notice follows them)
   const chosen = people.filter((p) => memberIds.has(p.id))
 
@@ -398,7 +401,7 @@ function ProfileSheet({
       busy={busy}
       onCancel={close}
       actions={[
-        { label: t('common.cancel'), kind: 'cancel', run: close },
+        { label: t('common.cancel'), kind: 'cancel', disabled: busy, run: close },
         { label: user || created ? t('common.save') : t('common.create'), kind: 'primary', disabled: !name.trim() || needsPassword || tooShort, run: () => void save() },
       ]}
     >

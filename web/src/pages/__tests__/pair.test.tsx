@@ -129,6 +129,7 @@ const pwNote = 'У «Семья» есть пароль. Задайте паро
 const target = { id: 7, name: 'Daria', avatar: 'grad-3', isFamily: false, isKid: false, hasPassword: true }
 const offer = (more: Record<string, unknown>) => (url: string) => (url.endsWith('/lookup') ? json({ ...req(), hint: '', ...more }) : undefined)
 const hintCalls = (calls: Call[]) => calls.filter(([u]) => u.endsWith('/api/auth/pair/hint-seen'))
+const profileReads = (calls: Call[]) => calls.filter(([u]) => u.endsWith('/api/profiles'))
 
 describe('Pair: «Войти на ТВ как»', () => {
   it('offers oneself and a Family, the Family preselected, and approves the picked one', async () => {
@@ -163,6 +164,8 @@ describe('Pair: «Войти на ТВ как»', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Подтвердить вход' }))
     expect(await screen.findByText('Телевизор открывает профиль «Вася».')).toBeInTheDocument()
     expect(pairCalls(calls).at(-1)).toEqual(['/api/auth/pair/approve', 'POST', { code: 'ABC234', userId: 3 }])
+    // the server's list is all there is: the profiles are not read for a pop-up
+    expect(profileReads(calls)).toEqual([])
   })
 
   it('shows why a Family cannot be picked, and it cannot be', async () => {
@@ -188,8 +191,9 @@ describe('Pair: «Войти на ТВ как»', () => {
   })
 
   it('an answer without choices keeps the old view', async () => {
-    await open(admin, '/pair?code=ABC234')
+    const calls = await open(admin, '/pair?code=ABC234')
     expect(await screen.findByRole('button', { name: /Профиль/ })).toBeInTheDocument()
+    expect(profileReads(calls)).toHaveLength(1)
     expect(screen.queryByRole('heading', { name: 'Войти на ТВ как' })).not.toBeInTheDocument()
     expect(screen.queryByText(/Смотрите вместе/)).not.toBeInTheDocument()
   })
@@ -217,6 +221,15 @@ describe('Pair: a request bound to a profile', () => {
     expect(await screen.findByText('Вход отклонён')).toBeInTheDocument()
     expect(pairCalls(calls).at(-1)).toEqual(['/api/auth/pair/deny', 'POST', { code: 'ABC234' }])
   })
+
+  it('has no hint and reports none, even if the server sent one; an admin reads no list of profiles for it', async () => {
+    const calls = await open(admin, '/pair?code=ABC234', offer({ target, choices: [{ ...self, id: 7 }], selected: 7, hint: 'create' }))
+    expect(await screen.findByText('Телевизор просит вход в «Daria»')).toBeInTheDocument()
+    expect(screen.queryByText(/Смотрите вместе/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Создать' })).not.toBeInTheDocument()
+    expect(hintCalls(calls)).toEqual([])
+    expect(profileReads(calls)).toEqual([])
+  })
 })
 
 describe('Pair: the «create a Family» hint', () => {
@@ -234,6 +247,29 @@ describe('Pair: the «create a Family» hint', () => {
     expect(await screen.findByText('Нет связи с сервером')).toBeInTheDocument()
     expect(screen.getByText(text)).toBeInTheDocument()
     expect(hintCalls(calls)).toHaveLength(1)
+  })
+
+  it('a failed report changes nothing on the page and is made again with the next request that has a hint', async () => {
+    let tries = 0
+    const lookup = offer({ choices: [{ ...self, id: 1, name: 'Папа' }], selected: 1, hint: 'create' })
+    const calls = await open(admin, '/pair?code=ABC234', (url) => {
+      if (url.endsWith('/hint-seen')) return ++tries === 1 ? json({ error: 'Нет связи с сервером' }, 500) : new Response(null, { status: 204 })
+      return lookup(url)
+    })
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    await waitFor(() => expect(hintCalls(calls)).toHaveLength(1))
+    // the page is as it was: the hint stays, and the TV can still be approved
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Подтвердить вход' }))
+    expect(await screen.findByText('Вход подтверждён')).toBeInTheDocument()
+    expect(hintCalls(calls)).toHaveLength(1)
+    // the next code brings the hint again, and the report goes out again
+    await userEvent.click(screen.getByRole('button', { name: 'Ввести другой код' }))
+    await userEvent.type(screen.getByLabelText('Код с экрана телевизора'), 'abc234')
+    await userEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    await waitFor(() => expect(hintCalls(calls)).toHaveLength(2))
   })
 
   it('tells others to ask an administrator, with no link', async () => {

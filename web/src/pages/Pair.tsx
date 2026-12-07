@@ -59,13 +59,14 @@ export function Pair() {
     document.title = `${t('pair.title')} — ${APP_NAME}`
   }, [t])
 
-  // an admin may sign the TV in to any profile (a kid's TV)
+  // an admin of an older server (it sends no choices) picks any profile from a pop-up: that is what the list is read for
+  const popUp = !!user?.isAdmin && state.kind === 'found' && !state.req.target && !choicesOf(state.req)
   useEffect(() => {
-    if (!user?.isAdmin) return
+    if (!popUp) return
     getProfiles()
       .then(setProfiles)
       .catch(() => setProfiles([]))
-  }, [user?.isAdmin])
+  }, [popUp])
 
   useEffect(() => {
     if (!fromUrl) return
@@ -80,16 +81,17 @@ export function Pair() {
     }
   }, [fromUrl, t])
 
-  // the hint was shown: the server must not tell it again (lookup alone never uses it up)
-  const shown = state.kind === 'found' ? state.req : null
-  const hint = shown ? hintOf(shown) : ''
+  // the hint was shown: the server must not tell it again (lookup alone never uses it up).
+  // Once per page; a report that failed is made again with the next request that has a hint
+  // (between two requests `hint` is '' again, so the effect runs for it).
+  const hint = state.kind === 'found' ? hintOf(state.req) : ''
   useEffect(() => {
     if (!hint || hintSent.current) return
     hintSent.current = true
     markPairHintSeen().catch(() => {
       hintSent.current = false
     })
-  }, [hint, shown])
+  }, [hint])
 
   if (!user) return null
 
@@ -137,7 +139,7 @@ export function Pair() {
     const all = choicesOf(req)
     if (!all) return null
     const chosen = chosenOf(req)
-    const hint = hintOf(req)
+    const nudge = hintOf(req)
     return (
       <GroupedSection title={t('pair.signInAs')}>
         {all.map((c) => (
@@ -151,12 +153,12 @@ export function Pair() {
             onSelect={() => setPicked(c.id)}
           />
         ))}
-        {hint && (
+        {nudge && (
           <Notice
             as="li"
             tone="accent"
             actions={
-              hint === 'create' && (
+              nudge === 'create' && (
                 <ButtonLink variant="secondary" size="small" to="/manage/profiles?add=family">
                   {t('pair.hintCreate')}
                 </ButtonLink>
@@ -164,7 +166,7 @@ export function Pair() {
             }
           >
             <p>{t('pair.hint')}</p>
-            {hint === 'ask-admin' && <p>{t('pair.hintAskAdmin')}</p>}
+            {nudge === 'ask-admin' && <p>{t('pair.hintAskAdmin')}</p>}
           </Notice>
         )}
       </GroupedSection>

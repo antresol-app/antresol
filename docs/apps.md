@@ -41,11 +41,12 @@ No typing passwords with a remote:
    enter the code.
 3. Confirm: the TV opens the chosen profile.
 
-If you are a member of a Family profile, the phone asks *Sign in on the TV as*: yourself or the
+If you are a member of a Family profile, the phone asks **Sign in on the TV as**: yourself or the
 Family. When a TV switches to a profile with a password, it shows a QR code for that profile;
 confirm it on that person's phone (for a Family, on any adult member's phone) or enter the
-password. *Profiles → TV sign-in* chooses whether TVs ask on every switch (the default) or remember
-everyone who signed in; switching from a kid profile to an adult one always asks.
+password. **Settings → Server → Profiles → TV sign-in** chooses whether TVs ask on every switch
+(the default) or remember everyone who signed in; switching from a kid profile to an adult one
+always asks.
 
 ![Sign In on a TV](images/guide/en/pair.png)
 

@@ -22,9 +22,13 @@ function Where() {
 
 /**
  * Shows «Профили» over `users`; every request that is not a read is kept in the returned list
- * (its `reads`: the addresses read). `fail(call)`: that request is lost (the network).
+ * (its `reads`: the addresses read). `fail(call)`: that request is lost (the network);
+ * `hold(call)`: its answer (or loss) waits for the promise it gives.
  */
-function show(users: User[], { entry = '/manage/profiles', fail }: { entry?: string; fail?: (c: Call) => boolean } = {}) {
+function show(
+  users: User[],
+  { entry = '/manage/profiles', fail, hold }: { entry?: string; fail?: (c: Call) => boolean; hold?: (c: Call) => Promise<void> | undefined } = {},
+) {
   const calls = Object.assign([] as Call[], { reads: [] as string[] }) as Calls
   vi.stubGlobal(
     'fetch',
@@ -41,6 +45,7 @@ function show(users: User[], { entry = '/manage/profiles', fail }: { entry?: str
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body
       const call = { method, url, body }
       calls.push(call)
+      await hold?.(call)
       if (fail?.(call)) throw new TypeError('network')
       if (url.endsWith('/api/users') && method === 'POST') return json({ id: 50, ...(body as object) }, 201)
       if (method === 'PATCH') return json({ id: Number(url.split('/').pop()), ...(body as object) })
@@ -348,6 +353,27 @@ describe('Profiles: the members in a Family\'s own sheet', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(['PATCH /api/users/50', 'PUT /api/users/50/members/2'])
     expect(calls[0]!.body).not.toHaveProperty('family')
+  })
+
+  it('the sheet cannot be closed while a save is in flight, so a member that then fails is not lost', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const last = (c: Call) => c.method === 'PUT' && c.url.endsWith('/members/2')
+    const calls = show(people(), { fail: last, hold: (c) => (last(c) ? gate : undefined) })
+    const sheet = await openNewFamily()
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Daria' }))
+    await userEvent.click(within(sheet).getByRole('switch', { name: 'Павел' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Создать' }))
+    await waitFor(() => expect(calls.some(last)).toBe(true))
+    // the last member's request is out: neither «Отмена» nor Esc closes the sheet
+    expect(within(sheet).getByRole('button', { name: 'Отмена' })).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Профиль «Семья»' })).toBeInTheDocument()
+    release()
+    expect(await within(sheet).findByRole('alert')).toHaveTextContent('Нет связи с сервером')
+    expect(within(sheet).getByRole('button', { name: 'Отмена' })).toBeEnabled()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Отмена' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('closing the sheet after a half-done save reads the list again; closing an untouched one does not', async () => {
