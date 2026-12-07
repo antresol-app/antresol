@@ -289,9 +289,12 @@ func run() error {
 	publicAddr := publicurl.New(cfg.PublicURL)
 	// «Запросы детей»: the core's own switch, no addon needed
 	requestsSwitch := &api.RequestsSwitch{}
+	// «Вход на ТВ»: what a TV reads before anyone is signed in
+	tvSignIn := &api.TVSignInSwitch{}
 	applySettings := func(s api.AppSettings) {
 		ext.applySettings(s)
 		requestsSwitch.Apply(s)
+		tvSignIn.Apply(s)
 		publicAddr.SetSaved(s.PublicURL)
 		// «Превью при перемотке» turned on: the queue starts now
 		if s.Trickplay {
@@ -685,6 +688,7 @@ func run() error {
 	// with the TMDB key, unless the admin turned «Запросы детей» off, in
 	// both builds and with no addon at all
 	deps.RequestsOpen = requestsSwitch.Open
+	deps.TVRememberProfiles = tvSignIn.Remember
 	if metaSrc.TMDB != nil {
 		deps.Requests = api.TMDBRequests(metaSrc.TMDB, repo)
 		deps.Titles = metaSrc.TMDB // the title page of one not in the library

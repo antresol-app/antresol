@@ -8,6 +8,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,56 @@ func (a *authAPI) meOf(r *http.Request, u auth.User) me {
 		m.Families = fams
 	}
 	return m
+}
+
+// publicProfile is what the sign-in picker shows of a profile: no session is
+// needed to see it.
+type publicProfile struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Avatar      string `json:"avatar"`
+	Photo       string `json:"photo,omitempty"`
+	HasPassword bool   `json:"hasPassword"`
+}
+
+// familyMembers: GET /api/profiles/{id}/members, open like /api/profiles. The
+// adult members of the Family profile {id}, in the order of the profile list:
+// whom a TV may offer to type a password for when it opens the Family. A kid
+// member is not listed (a kid never opens a Family, and the sign-in answers
+// for one as for a non-member, so that no one unsigned learns which kids
+// belong to a Family). 404 «Нет такого профиля» for a profile that is no
+// Family and for one that does not exist alike.
+func (a *authAPI) familyMembers(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id, ok := pathID(r, "id")
+	if !ok {
+		writeErr(w, r, http.StatusNotFound, msgPairBadUser)
+		return
+	}
+	family, err := a.users.GetPerson(ctx, id)
+	if errors.Is(err, auth.ErrNotFound) || err == nil && !family.IsFamily {
+		writeErr(w, r, http.StatusNotFound, msgPairBadUser)
+		return
+	}
+	var ids []int64
+	var list []auth.User
+	if err == nil {
+		ids, err = a.users.FamilyMembers(ctx, id)
+	}
+	if err == nil {
+		list, err = a.users.List(ctx) // people only, in id order
+	}
+	if err != nil {
+		storeErr(w, r, err)
+		return
+	}
+	out := []publicProfile{}
+	for _, u := range list {
+		if !u.IsKid && slices.Contains(ids, u.ID) {
+			out = append(out, publicProfile{u.ID, u.Name, u.Avatar, u.Photo, u.HasPassword})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // familyMember: PUT / DELETE /api/users/{id}/members/{userId} adds the profile
@@ -377,19 +428,21 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 			storeErr(w, r, err)
 			return
 		}
-		type pub struct {
-			ID          int64  `json:"id"`
-			Name        string `json:"name"`
-			Avatar      string `json:"avatar"`
-			Photo       string `json:"photo,omitempty"`
-			HasPassword bool   `json:"hasPassword"`
+		// IsFamily and IsKid tell a TV what to ask at sign-in; who is in a
+		// Family stays off this list (a Family's adult members are asked for
+		// by id, familyMembers)
+		type listed struct {
+			publicProfile
+			IsFamily bool `json:"isFamily"`
+			IsKid    bool `json:"isKid"`
 		}
-		out := make([]pub, 0, len(list))
+		out := make([]listed, 0, len(list))
 		for _, u := range list {
-			out = append(out, pub{u.ID, u.Name, u.Avatar, u.Photo, u.HasPassword})
+			out = append(out, listed{publicProfile{u.ID, u.Name, u.Avatar, u.Photo, u.HasPassword}, u.IsFamily, u.IsKid})
 		}
 		writeJSON(w, 200, out)
 	})
+	r.Get("/api/profiles/{id}/members", a.familyMembers)
 	r.Get("/api/profiles/{id}/photo", a.servePhoto)
 	r.Post("/api/login", a.login)
 	r.Post("/api/auth/token", a.deviceToken)

@@ -12,6 +12,10 @@ export interface Profile {
   /** The profile's photo (its address, versioned; absent: none): drawn in place of the letter on the coloured circle. */
   photo?: string
   hasPassword: boolean
+  /** A «Семья» profile: the household's shared one (no admin, not a kid); its members are the profiles that list it in `families`. The sign-in picker's list carries it too (absent on older servers: not one). */
+  isFamily?: boolean
+  /** A kid's profile (the sign-in picker's list carries it; absent on older servers: unknown). */
+  isKid?: boolean
 }
 
 export interface User extends Profile {
@@ -24,8 +28,6 @@ export interface User extends Profile {
   kindleEmail?: string
   /** A machine's profile (the server's own checks sign in as one): in no list of people, keeps no history. */
   service?: boolean
-  /** A «Семья» profile: the household's shared one (no admin, not a kid); its members are the profiles that list it in `families`. */
-  isFamily?: boolean
   /** The Families (their ids) this profile is a member of; /api/users only, absent or empty: none. */
   families?: number[]
   /** A managed account (a history of its own under a profile): the person it belongs to. Absent: a person's own profile. */
@@ -856,6 +858,8 @@ export interface Settings {
   remoteMusic: 'lossless' | 'high' | 'low'
   /** «Запросы детей»: kid profiles may ask for titles the library lacks (on by default; absent on older servers). */
   kidRequests?: boolean
+  /** «Вход на ТВ»: false asks at every change of profile on a TV, true remembers everyone who signed in on it (off by default; absent on older servers). */
+  tvRememberProfiles?: boolean
   /** «Превью при перемотке»: the server makes scrub previews in the background (on by default). */
   trickplay?: boolean
   /** «Место для превью», GB (10 by default; the least recently viewed go first). */

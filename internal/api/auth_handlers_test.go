@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -596,6 +597,111 @@ func TestMeCarriesFamilies(t *testing.T) {
 	// the sign-in picker stays as it was: no families and no members in it
 	if w := e.do("GET", "/api/profiles", "", nil); strings.Contains(w.Body.String(), `"families"`) {
 		t.Fatalf("profiles %s", w.Body)
+	}
+}
+
+// The public profile list says which profiles are Families and which are
+// kids' (the TV's «Кто смотрит?» takes the Family's password and the kid's
+// restrictions from it), and still no more: no Family's members, no
+// "families". It stays an array, as old clients read it.
+func TestProfilesMarkFamilyAndKid(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
+	anna := e.addUser(`{"name":"Anna"}`, admin)
+	kid := e.addUser(`{"name":"Kid","isKid":true}`, admin)
+	for _, id := range []int64{anna.ID, kid.ID} {
+		if w := e.do("PUT", "/api/users/"+itoa(fam.ID)+"/members/"+itoa(id), "", admin); w.Code != 204 {
+			t.Fatalf("PUT %d %s", w.Code, w.Body)
+		}
+	}
+	w := e.do("GET", "/api/profiles", "", nil)
+	if w.Code != 200 || !strings.HasPrefix(w.Body.String(), "[") {
+		t.Fatalf("profiles %d %s", w.Code, w.Body)
+	}
+	for _, key := range []string{`"families"`, `"members"`} {
+		if strings.Contains(w.Body.String(), key) {
+			t.Fatalf("profiles carry %s: %s", key, w.Body)
+		}
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatalf("%v: %s", err, w.Body)
+	}
+	flags := map[string][2]bool{} // name: isFamily, isKid
+	for _, p := range list {
+		isFam, famOK := p["isFamily"].(bool)
+		isKid, kidOK := p["isKid"].(bool) // present on every profile, false included
+		if !famOK || !kidOK {
+			t.Fatalf("flags missing in %v", p)
+		}
+		flags[p["name"].(string)] = [2]bool{isFam, isKid}
+	}
+	want := map[string][2]bool{"Папа": {false, false}, "Семья": {true, false}, "Anna": {false, false}, "Kid": {false, true}}
+	if !reflect.DeepEqual(flags, want) {
+		t.Fatalf("flags %v, want %v", flags, want)
+	}
+}
+
+// The adults of a Family are listed to a TV that has no session (it asks
+// when it opens the Family's confirmation screen): who may confirm, and
+// whether they have a password. A kid never is on it, as a kid is refused
+// as a non-member at sign-in; what is no Family is no such profile.
+func TestFamilyMembersOpenListAdultsOnly(t *testing.T) {
+	w := newPairPeople(t)
+	w.families()
+	e := w.e
+	type member struct {
+		ID          int64  `json:"id"`
+		Name        string `json:"name"`
+		Avatar      string `json:"avatar"`
+		Photo       string `json:"photo"`
+		HasPassword bool   `json:"hasPassword"`
+	}
+	list := func(f auth.User) []member {
+		t.Helper()
+		res := e.do("GET", "/api/profiles/"+itoa(f.ID)+"/members", "", nil) // no session
+		if res.Code != 200 || !strings.HasPrefix(res.Body.String(), "[") {
+			t.Fatalf("members of %s: %d %s", f.Name, res.Code, res.Body)
+		}
+		return decodeJSON[[]member](t, res.Body.Bytes())
+	}
+	got := list(w.f) // D and P in the order of the profile list; K (a kid) is a member too but never listed
+	if len(got) != 2 || got[0].ID != w.d.ID || got[1].ID != w.p.ID {
+		t.Fatalf("members of the Family: %+v", got)
+	}
+	if got[0].Name != "Daria" || !got[0].HasPassword || got[1].Name != "Павел" || got[1].HasPassword || got[0].Avatar == "" {
+		t.Fatalf("members of the Family: %+v", got)
+	}
+	if raw := e.do("GET", "/api/profiles/"+itoa(w.f.ID)+"/members", "", nil).Body.String(); strings.Contains(raw, w.k.Name) || strings.Contains(raw, `"isKid"`) {
+		t.Fatalf("a kid in %s", raw)
+	}
+	if got := list(w.g); len(got) != 2 {
+		t.Fatalf("members of the second Family: %+v", got)
+	}
+
+	// the list follows what the profile is now: an adult who became a kid leaves it
+	if _, err := e.db.Exec(`UPDATE users SET is_kid=1 WHERE id=?`, w.p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(w.f); len(got) != 1 || got[0].ID != w.d.ID {
+		t.Fatalf("after Павел became a kid: %+v", got)
+	}
+
+	// no Family: a person, a kid, an administrator, an unknown id, one that is no number
+	for _, id := range []string{itoa(w.d.ID), itoa(w.k.ID), itoa(w.a.ID), "9999", "0", "x"} {
+		res := e.do("GET", "/api/profiles/"+id+"/members", "", nil)
+		if res.Code != 404 || !strings.Contains(res.Body.String(), "Нет такого профиля") {
+			t.Fatalf("members of %s: %d %s", id, res.Code, res.Body)
+		}
+	}
+	// a Family with no members is an empty list, never null
+	empty, err := e.store.CreateUser(context.Background(), auth.NewUser{Name: "Пустая", Family: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := e.do("GET", "/api/profiles/"+itoa(empty.ID)+"/members", "", nil); res.Code != 200 || strings.TrimSpace(res.Body.String()) != "[]" {
+		t.Fatalf("an empty Family: %d %s", res.Code, res.Body)
 	}
 }
 

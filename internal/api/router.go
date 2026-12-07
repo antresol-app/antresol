@@ -258,6 +258,11 @@ type Deps struct {
 	// then false for an admin too). The server sets it to RequestsSwitch.Open:
 	// on unless the admin turned it off, no addon needed.
 	RequestsOpen func(context.Context) bool
+	// TVRememberProfiles is «Вход на ТВ» (AppSettings.TVRememberProfiles):
+	// whether a TV keeps every profile that signed in on it, read by TVs
+	// before anyone is signed in (GET /api/auth/tv-signin); nil: false. The
+	// server sets it to TVSignInSwitch.Remember.
+	TVRememberProfiles func(context.Context) bool
 	// Titles are TMDB's movies and series for the title page of one that
 	// is not in the library (GET /api/title/{kind}/{tmdbId}); nil without
 	// a TMDB key: the page answers 503.
@@ -464,6 +469,7 @@ func mountAccountRoutes(r chi.Router, deps Deps, guard *auth.Guard, requestsOpen
 		})
 	}
 	if deps.Users != nil && deps.Sessions != nil {
+		mountTVSignIn(r, deps.TVRememberProfiles)
 		mountAuth(r, deps.Users, guard, deps.Throttle, deps.LibraryOnly || libraryEdition, deps.Addons != nil, requestsOpen,
 			func(ctx context.Context) {
 				if deps.Storage != nil {

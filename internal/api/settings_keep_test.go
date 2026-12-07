@@ -31,6 +31,28 @@ func TestSaveSettingsKeepsUnknownKeys(t *testing.T) {
 	}
 }
 
+// TestSaveSettingsKeepsTVRemember: «Вход на ТВ» is the admin's choice, and a
+// PUT that does not carry it (an older web page, another setting) neither
+// resets it in the row nor in what the server applies.
+func TestSaveSettingsKeepsTVRemember(t *testing.T) {
+	e := newSettingsEnv(t)
+	if w := e.do("PUT", "/api/settings", `{"tvRememberProfiles":true}`, e.admin); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/settings", `{"remoteQuality":"480"}`, e.admin); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	got := storedAppSettings(t, e)
+	if got["tvRememberProfiles"] != true || got["remoteQuality"] != "480" {
+		t.Fatalf("stored %v", got)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if last := e.applied[len(e.applied)-1]; !last.TVRememberProfiles || last.RemoteQuality != "480" {
+		t.Fatalf("applied %+v", last)
+	}
+}
+
 // TestSaveSettingsClearsOwnKeys: an omitempty key this build defines is
 // cleared by leaving it out, never brought back from the stored row (the
 // merge copies only keys this build does not define).
@@ -69,7 +91,7 @@ func TestSaveSettingsClearsOwnKeys(t *testing.T) {
 func TestAppSettingsKeysCoverStruct(t *testing.T) {
 	keys := ownedKeys(reflect.TypeOf(AppSettings{}))
 	for _, k := range []string{"remoteQuality", "remoteMusic", "autoSubtitles", "subtitleLangs", "languages",
-		"metadataLanguage", "mail", "trickplay", "trickplayBudgetGB"} {
+		"metadataLanguage", "mail", "trickplay", "trickplayBudgetGB", "tvRememberProfiles"} {
 		if !keys[k] {
 			t.Errorf("%s missing from %v", k, keys)
 		}

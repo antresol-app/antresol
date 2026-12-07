@@ -60,6 +60,11 @@ type AppSettings struct {
 	// library lacks (kid_requests.go; on by default, and only where the
 	// server has a TMDB key to ask about).
 	KidRequests bool `json:"kidRequests"`
+	// TVRememberProfiles is «Вход на ТВ»: false, «Спрашивать при каждой смене
+	// профиля»; true, «Помнить всех, кто входил на этом ТВ». A TV reads it
+	// before anyone is signed in (GET /api/auth/tv-signin, tv_signin.go);
+	// off by default.
+	TVRememberProfiles bool `json:"tvRememberProfiles"`
 	// AI is «ИИ-помощник» (ai_settings.go): the language models (light,
 	// medium, powerful) the AI tasks ask; empty: the server's VAULT_LLM_*
 	// or none.
