@@ -289,15 +289,17 @@ func TestBuildArgsThrottleAndRemoteInput(t *testing.T) {
 
 func TestBuildArgsQSVScaleKeepsTimestamps(t *testing.T) {
 	// vpp_qsv scaling duplicated ~40 frames at the start (A/V offset);
-	// passthrough keeps the source timestamps. The GPU's scalers also round
+	// passthrough keeps the source timestamps. The QSV scalers also round
 	// every frame's timestamp to 1/frame_rate: a segment that runs faster
-	// than the nominal rate got frames on the same tick. The CPU scales, and
-	// the encoder's time base is the fine 90 kHz one (of the video alone: the
+	// than the nominal rate got frames on the same tick. VA-API scales on the
+	// same GPU (its device beside the QSV one, before the decoder), and the
+	// encoder's time base is the fine 90 kHz one (of the video alone: the
 	// audio encoder's stays).
 	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "h264", SourceHeight: 1080, AudioIndex: 1}
 	args := strings.Join(BuildArgs("qsv", "/m/in.mkv", d, 0, "/w"), " ")
-	if strings.Contains(args, "vpp_qsv") || strings.Contains(args, "scale_qsv") ||
-		!strings.Contains(args, "-vf hwdownload,format=nv12,scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
+	if strings.Contains(args, "vpp_qsv") || strings.Contains(args, "scale_qsv") || strings.Contains(args, "hwdownload") ||
+		!strings.Contains(args, "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv") ||
+		!strings.Contains(args, "-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 		t.Fatalf("%s", args)
 	}
 	if strings.Contains(args, "-r ") || strings.Contains(args, "-enc_time_base 1") {
@@ -307,19 +309,25 @@ func TestBuildArgsQSVScaleKeepsTimestamps(t *testing.T) {
 
 // A QSV transcode that needs no resize and no conversion hands the decoder's
 // frames to the encoder as they are: no filter, so nothing touches their
-// timestamps (and no download for nothing).
+// timestamps (and no download for nothing, no VA-API device). A resize is
+// VA-API's on the GPU, whatever the depth of the source; only a conversion of
+// 10 bits to 8 with no resize is the CPU's.
 func TestBuildArgsQSVNoFilterWhenNothingToDo(t *testing.T) {
+	const gpuScale = "hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=1080:format=nv12,hwmap=derive_device=qsv,format=qsv"
 	for _, c := range []struct {
-		name string
-		d    Decision
-		vf   string // "" = no -vf at all
+		name    string
+		d       Decision
+		vf      string // "" = no -vf at all
+		vaapiOn bool   // the VA-API device is opened
 	}{
-		{"no target height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080}, ""},
-		{"target is the source's height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 1080}, ""},
-		{"hevc out of 8 bits", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p", SourceHeight: 1080, OutHEVC: true, FMP4: true}, ""},
+		{"no target height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080}, "", false},
+		{"target is the source's height", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 1080}, "", false},
+		{"hevc out of 8 bits", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p", SourceHeight: 1080, OutHEVC: true, FMP4: true}, "", false},
 		// the 8-bit encoder cannot take 10-bit frames: they are converted
-		{"10-bit source", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 1080}, "hwdownload,format=p010le,format=nv12"},
-		{"10-bit, resized", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080}, "hwdownload,format=p010le,scale=-2:1080,format=nv12"},
+		{"10-bit source", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 1080}, "hwdownload,format=p010le,format=nv12", false},
+		{"10-bit, resized", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080}, gpuScale, true},
+		{"8-bit, resized", Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p", SourceHeight: 2160, TargetHeight: 1080, OutHEVC: true, FMP4: true}, gpuScale, true},
+		{"an odd target is made even", Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 2160, TargetHeight: 1081}, gpuScale, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			setHWOpts("", map[string]bool{"hevc_qsv": true})
@@ -329,6 +337,10 @@ func TestBuildArgsQSVNoFilterWhenNothingToDo(t *testing.T) {
 			if !strings.Contains(args, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(args, "vpp_qsv") ||
 				!strings.Contains(args, "-fps_mode passthrough -enc_time_base:v 1:90000 -c:v ") {
 				t.Fatalf("%s", args)
+			}
+			dev := "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv"
+			if got := strings.Contains(args, dev); got != c.vaapiOn || !c.vaapiOn && strings.Contains(args, "init_hw_device") {
+				t.Fatalf("VA-API device %v, want %v: %s", got, c.vaapiOn, args)
 			}
 			if c.vf == "" {
 				if strings.Contains(args, "-vf") {
@@ -342,11 +354,13 @@ func TestBuildArgsQSVNoFilterWhenNothingToDo(t *testing.T) {
 }
 
 // A burned-in subtitle is overlaid on system frames: the QSV encoder gets the
-// CPU's chain, not a download of frames that were never on the GPU.
+// CPU's chain, not a download of frames that were never on the GPU, and no
+// VA-API device to scale them.
 func TestBuildArgsQSVBurnUsesSystemFrames(t *testing.T) {
 	d := Decision{Mode: "transcode", AudioIndex: 1, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 720, BurnSub: 4}
 	args := strings.Join(BuildArgs("qsv", "/m/x.mkv", d, 0, "/w"), " ")
 	if strings.Contains(args, "hwdownload") || strings.Contains(args, "vpp_qsv") || strings.Contains(args, "-hwaccel") ||
+		strings.Contains(args, "init_hw_device") || strings.Contains(args, "scale_vaapi") ||
 		!strings.Contains(args, "overlay=eof_action=pass:format=auto,scale=-2:720,format=nv12[v]") ||
 		!strings.Contains(args, "-fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 		t.Fatal(args)
@@ -448,5 +462,29 @@ func TestHLSStartRefusedWhenBudgetFull(t *testing.T) {
 	es, _ := os.ReadDir(m.WorkDir)
 	if len(es) != 1 {
 		t.Fatalf("refused start left a dir behind: %d entries", len(es))
+	}
+}
+
+// A device copy on QSV scales on the GPU as the on-demand transcode does, and
+// opens the VA-API device for it only then.
+func TestDeviceCopyArgsQSVScalesOnTheGPU(t *testing.T) {
+	pl := DeviceCopyPlan{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080, AudioIndex: 1}
+	a := strings.Join(DeviceCopyArgs(HWQSV, "/m/a.mkv", pl, "/d/x.part.mp4"), " ")
+	if !strings.Contains(a, "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv") ||
+		!strings.Contains(a, "-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=1080:format=nv12,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") ||
+		strings.Contains(a, "hwdownload") || strings.Contains(a, "vpp_qsv") {
+		t.Fatal(a)
+	}
+	pl.TargetHeight = 0
+	pl.SourcePixFmt = "yuv420p"
+	if a := strings.Join(DeviceCopyArgs(HWQSV, "/m/a.mkv", pl, "/d/x.part.mp4"), " "); strings.Contains(a, "init_hw_device") || strings.Contains(a, "-vf") ||
+		!strings.Contains(a, "-hwaccel qsv -hwaccel_output_format qsv") {
+		t.Fatal(a)
+	}
+	// the CPU decodes it (a codec the iGPU cannot) and scales it
+	pl.VideoCodec, pl.TargetHeight = "mpeg4", 720
+	if a := strings.Join(DeviceCopyArgs(HWQSV, "/m/a.mkv", pl, "/d/x.part.mp4"), " "); strings.Contains(a, "init_hw_device") || strings.Contains(a, "-hwaccel") ||
+		!strings.Contains(a, "-vf scale=-2:720,format=nv12 -fps_mode passthrough") {
+		t.Fatal(a)
 	}
 }

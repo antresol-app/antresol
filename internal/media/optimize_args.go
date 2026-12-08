@@ -106,8 +106,11 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 		}
 		vf = scaleFilter(h, pix)
 		if qsvDecodable(src.Codec, src.PixFmt) {
-			// the frames stay on the iGPU; with no resize to do, no filter
-			// at all (qsvFrames)
+			// the frames stay on the iGPU: VA-API scales them there, or
+			// with no resize to do there is no filter at all (qsvFrames)
+			if qsvResizes(h, src.Height) {
+				a = append(a, qsvVAAPIDevices()...)
+			}
 			a = append(a, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
 			vf = qsvFrames(h, src.Height, deep, pix)
 		}

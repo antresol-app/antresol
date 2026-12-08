@@ -823,8 +823,8 @@ func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir s
 	// (NVDEC hands back system frames anyway)
 	swFrames := burn || d.Tonemap == "cpu" && hw != HWNVENC
 	if transcode && !swFrames {
-		if hw == HWQSV && d.Tonemap == "gpu" {
-			a = append(a, qsvTonemapDevices()...)
+		if hw == HWQSV && qsvNeedsVAAPI(d.VideoCodec, d.SourcePixFmt, d.TargetHeight, d.SourceHeight, d.Tonemap) {
+			a = append(a, qsvVAAPIDevices()...)
 		}
 		a = append(a, videoDecodeArgs(hw, d.VideoCodec, d.SourcePixFmt)...)
 	} else if transcode {
@@ -953,9 +953,22 @@ func videoDecodeArgs(hw, codec, pixFmt string) []string {
 	return nil
 }
 
-// qsvTonemapDevices map QSV frames to VA-API and back (qsvTonemap).
-func qsvTonemapDevices() []string {
+// qsvVAAPIDevices map QSV frames to VA-API and back (qsvTonemap, qsvScale):
+// the options go before -hwaccel qsv.
+func qsvVAAPIDevices() []string {
 	return []string{"-init_hw_device", "vaapi=va:" + vaapiDevice(), "-init_hw_device", "qsv=qs@va", "-filter_hw_device", "qs"}
+}
+
+// qsvResizes reports whether a QSV transcode to the even height h of a source
+// of height sourceH changes the picture's size (h 0 keeps it).
+func qsvResizes(h, sourceH int) bool { return h > 0 && h != sourceH }
+
+// qsvNeedsVAAPI reports whether the QSV transcode of a source to targetH
+// (as a decision or a plan says it, not yet made even) needs the VA-API
+// device beside the QSV one: the iGPU decodes it and VA-API scales it
+// (qsvScale) or tone-maps it (qsvTonemap).
+func qsvNeedsVAAPI(codec, pixFmt string, targetH, sourceH int, tonemap string) bool {
+	return tonemap == "gpu" || qsvDecodable(codec, pixFmt) && qsvResizes(targetH&^1, sourceH)
 }
 
 // qsvTonemap scales (h > 0) and tone-maps QSV frames with VA-API's filters
@@ -1046,10 +1059,11 @@ func encodeArgs(hw string, o encOpts) []string {
 	}
 	switch hw {
 	case "qsv":
-		// Frames stay on the iGPU when it decoded them, and go to the
-		// encoder as they are when they need nothing (qsvFrames); tone mapping
-		// HDR to SDR is VA-API's. Otherwise software decode feeds nv12
-		// system frames (an overlay's too: swFrames).
+		// Frames stay on the iGPU when it decoded them: VA-API's scaler and
+		// tone mapper (qsvFrames, qsvTonemap) work on them there, and they go
+		// to the encoder as they are when they need nothing. Otherwise
+		// software decode feeds nv12 system frames (an overlay's too:
+		// swFrames).
 		vf := sw("nv12")
 		if qsvDecode && !o.swFrames {
 			vf = qsvFrames(h, o.sourceH, bitDepth("", o.pixFmt) >= 10, "nv12")
@@ -1062,8 +1076,10 @@ func encodeArgs(hw string, o encOpts) []string {
 		// Alder Lake + iHD only opens the encoder in low-power (VDEnc)
 		// mode with bitrate or CQP rate control; ICQ (-global_quality) fails.
 		br, maxrate := qsvBitrate(h, o.sourceH, o.maxBitrate)
-		// passthrough: with vpp_qsv scaling the default CFR sync
-		// duplicated ~40 frames at the start (picture behind the sound).
+		// passthrough: the default CFR sync duplicated ~40 frames at the
+		// start of a picture scaled on the GPU (found with vpp_qsv: the
+		// picture ran behind the sound); the frames keep their own time, in
+		// the fine time base (encTimeBase).
 		if vf != "" {
 			a = append(a, "-vf", vf)
 		}
@@ -1166,21 +1182,34 @@ func encTimeBaseArgs(spec string) []string {
 
 // qsvFrames is the filter chain from the QSV decoder's frames, which stay on
 // the iGPU, to what the QSV encoder takes: pixFmt (nv12, or p010le for 10
-// bits) frames of height h (0 or the source's own: the size stays). "" when
-// the decoder's frames already are that, and go to the encoder as they
-// are. Else the CPU downloads them, scales and converts. The iGPU's
-// vpp_qsv and scale_qsv do the same on the GPU, but round the frames'
-// timestamps to 1/frame_rate, which collapses those of a segment that runs
-// faster than the nominal rate.
+// bits) frames of height h (0 or the source's own: the size stays).
+//   - A resize is VA-API's, on the same GPU (qsvScale). The iGPU's own
+//     vpp_qsv and scale_qsv round each frame's timestamp to 1/frame_rate,
+//     which collapses those of a segment that runs faster than the nominal
+//     rate; scaling on the CPU instead costs 1-2 cores of a 4K source.
+//   - No resize and the decoder's layout is the encoder's: "" and the frames
+//     go to the encoder as they are.
+//   - No resize but another depth (10-bit to 8): the CPU downloads and
+//     converts.
 func qsvFrames(h, sourceH int, deep bool, pixFmt string) string {
-	if h == sourceH {
-		h = 0
+	if qsvResizes(h, sourceH) {
+		return qsvScale(h, pixFmt)
 	}
 	decoded := qsvDecoded(deep)
-	if h <= 0 && decoded == pixFmt {
+	if decoded == pixFmt {
 		return ""
 	}
-	return "hwdownload,format=" + decoded + "," + scaleFilter(h, pixFmt)
+	return "hwdownload,format=" + decoded + "," + scaleFilter(0, pixFmt)
+}
+
+// qsvScale scales QSV frames to height h (the width follows) and to pixFmt
+// (nv12 or p010le; the GPU says p010) with VA-API's scaler on the same GPU,
+// and hands them back to the QSV encoder. The devices are qsvVAAPIDevices'.
+func qsvScale(h int, pixFmt string) string {
+	if pixFmt == "p010le" {
+		pixFmt = "p010"
+	}
+	return "hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=" + strconv.Itoa(h) + ":format=" + pixFmt + ",hwmap=derive_device=qsv,format=qsv"
 }
 
 // qsvDecoded is the pixel format of the QSV decoder's frames once

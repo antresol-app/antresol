@@ -259,7 +259,8 @@ func TestBuildArgsMaxBitrateEvenHeight(t *testing.T) {
 		t.Fatal(args)
 	}
 	q := strings.Join(BuildArgs("qsv", "in", d, 0, "/w"), " ")
-	if !strings.Contains(q, "-vf hwdownload,format=nv12,scale=-2:720,format=nv12 -fps_mode passthrough") || strings.Contains(q, "vpp_qsv") {
+	if !strings.Contains(q, "-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough") ||
+		!strings.Contains(q, "-filter_hw_device qs -hwaccel qsv") || strings.Contains(q, "vpp_qsv") {
 		t.Fatal(q)
 	}
 }
@@ -308,24 +309,21 @@ func TestBuildArgsQSVLowPowerBitrate(t *testing.T) {
 }
 
 func TestBuildArgsQSVDecodePath(t *testing.T) {
-	// dl is the layout the decoder's frames are downloaded in: nv12, and
-	// p010le for a 10-bit source (hwdownload converts nothing)
-	hw := []struct {
-		d  Decision
-		dl string
-	}{
-		{Decision{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le"}, "p010le"},
-		{Decision{VideoCodec: "h264", SourcePixFmt: "yuv420p"}, "nv12"},
-		{Decision{VideoCodec: "vp9"}, "nv12"},
-		{Decision{VideoCodec: "av1", SourcePixFmt: "yuv420p10le"}, "p010le"},
+	hw := []Decision{
+		{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le"},
+		{VideoCodec: "h264", SourcePixFmt: "yuv420p"},
+		{VideoCodec: "vp9"},
+		{VideoCodec: "av1", SourcePixFmt: "yuv420p10le"},
 	}
-	for _, c := range hw {
-		d := c.d
+	for _, d := range hw {
 		d.Mode, d.AudioIndex, d.TargetHeight = "transcode", -1, 720
 		args := strings.Join(BuildArgs("qsv", "in.mkv", d, 0, "/w"), " ")
-		// scaled on the CPU: the GPU's scaler rounds the frames' timestamps
-		if !strings.Contains(args, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(args, "vpp_qsv") ||
-			!strings.Contains(args, "-vf hwdownload,format="+c.dl+",scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
+		// scaled (to 8 bits whatever the source's) by VA-API on the GPU the
+		// frames are on: the QSV scaler rounds the frames' timestamps, the CPU's
+		// costs cores. The devices come before the decoder.
+		if !strings.Contains(args, "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv") ||
+			strings.Contains(args, "vpp_qsv") || strings.Contains(args, "hwdownload") ||
+			!strings.Contains(args, "-vf hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 			t.Errorf("%s/%s: want hw decode: %s", d.VideoCodec, d.SourcePixFmt, args)
 		}
 	}
@@ -338,7 +336,7 @@ func TestBuildArgsQSVDecodePath(t *testing.T) {
 	for _, d := range sw {
 		d.Mode, d.AudioIndex, d.TargetHeight = "transcode", -1, 720
 		args := strings.Join(BuildArgs("qsv", "in.mkv", d, 0, "/w"), " ")
-		if strings.Contains(args, "-hwaccel") || strings.Contains(args, "vpp_qsv") ||
+		if strings.Contains(args, "-hwaccel") || strings.Contains(args, "vpp_qsv") || strings.Contains(args, "init_hw_device") ||
 			!strings.Contains(args, "-vf scale=-2:720,format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 			t.Errorf("%s/%s: want sw decode + qsv encode: %s", d.VideoCodec, d.SourcePixFmt, args)
 		}

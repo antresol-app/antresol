@@ -60,18 +60,23 @@ func TestOptimizeVideoArgsQSV(t *testing.T) {
 	}
 	s := strings.Join(a, " ")
 	for _, want := range []string{
-		"-hwaccel qsv -hwaccel_output_format qsv", "-i file:/m/in.mkv", "-map 0 -map -0:d -c copy",
+		// the resize is VA-API's, on the GPU the frames are on: the QSV device
+		// is derived from the VA-API one, both before the decoder's
+		"-init_hw_device vaapi=va:" + vaapiDevice() + " -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv",
+		"-i file:/m/in.mkv", "-map 0 -map -0:d -c copy",
 		"-c:1 hevc_qsv", "-low_power 1", "-preset medium", "-b:1 4000000", "-maxrate:1 6000000", "-bufsize:1 12000000",
-		"-filter:1 hwdownload,format=nv12,scale=-2:720,format=nv12", "-fps_mode:1 passthrough -enc_time_base:1 1:90000",
+		"-filter:1 hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv",
+		"-fps_mode:1 passthrough -enc_time_base:1 1:90000",
 		"-map_metadata 0 -map_chapters 0", "-max_muxing_queue_size 4096", "-f matroska", "-progress pipe:1 -nostats", "/m/.out.mkv",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q in %s", want, s)
 		}
 	}
-	// the GPU's scalers round the frames' timestamps to 1/frame_rate
+	// the QSV scalers round the frames' timestamps to 1/frame_rate; nothing is
+	// downloaded to the CPU to be scaled
 	if strings.Contains(s, "global_quality") || strings.Contains(s, "main10") || strings.Contains(s, "-c:0 ") ||
-		strings.Contains(s, "vpp_qsv") || strings.Contains(s, "scale_qsv") || strings.Contains(s, " -r ") {
+		strings.Contains(s, "vpp_qsv") || strings.Contains(s, "scale_qsv") || strings.Contains(s, "hwdownload") || strings.Contains(s, " -r ") {
 		t.Errorf("unexpected option in %s", s)
 	}
 	if a[len(a)-1] != "/m/.out.mkv" {
@@ -110,13 +115,17 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 		!strings.Contains(s, "-hwaccel qsv -hwaccel_output_format qsv") || !strings.Contains(s, "-fps_mode:0 passthrough -enc_time_base:0 1:90000") {
 		t.Errorf("bad args %s", s)
 	}
+	// and no VA-API device beside the QSV one: nothing goes through it
+	if strings.Contains(s, "init_hw_device") || strings.Contains(s, "filter_hw_device") {
+		t.Errorf("devices for nothing: %s", s)
+	}
 	if strings.Contains(s, "-color_trc") {
 		t.Errorf("SDR source gets no colour options: %s", s)
 	}
-	// resized: downloaded as p010le (hwdownload converts nothing), scaled and
-	// kept 10-bit for the Main10 encoder
+	// resized: scaled by VA-API and kept 10-bit (p010) for the Main10 encoder
 	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 720, Bitrate: 5_000_000, Src: src}, OptimizeEncoder{Mode: HWQSV})
-	if argValue(a, "-filter:0") != "hwdownload,format=p010le,scale=-2:720,format=p010le" {
+	if argValue(a, "-filter:0") != "hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=p010,hwmap=derive_device=qsv,format=qsv" ||
+		argValue(a, "-profile:0") != "main10" || !strings.Contains(strings.Join(a, " "), "-filter_hw_device qs -hwaccel qsv") {
 		t.Errorf("10-bit resize: %v", a)
 	}
 	// HDR keeps its transfer and primaries
@@ -125,8 +134,9 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 	if argValue(a, "-color_trc:1") != "smpte2084" || argValue(a, "-color_primaries:1") != "bt2020" || argValue(a, "-colorspace:1") != "bt2020nc" {
 		t.Errorf("HDR colour options missing: %v", a)
 	}
-	// HDR is downloaded 10-bit and stays so: nothing tone-maps or converts it
-	if argValue(a, "-filter:1") != "hwdownload,format=p010le,scale=-2:1080,format=p010le" || argValue(a, "-profile:1") != "main10" {
+	// HDR is scaled 10-bit (p010) and stays so: nothing tone-maps or converts it
+	if argValue(a, "-filter:1") != "hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=1080:format=p010,hwmap=derive_device=qsv,format=qsv" ||
+		argValue(a, "-profile:1") != "main10" {
 		t.Errorf("HDR chain: %v", a)
 	}
 	h.ColorTransfer = "arib-std-b67"
@@ -290,7 +300,7 @@ func TestOptimizeVideoArgsStreamIndices(t *testing.T) {
 		t.Errorf("options not scoped to the video stream: %s", s)
 	}
 	a, _ = OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 1, OutHeight: 720, Bitrate: 4e6, Src: src}, OptimizeEncoder{Mode: HWQSV})
-	if s = strings.Join(a, " "); !strings.Contains(s, "-filter:1 hwdownload,format=nv12,scale=-2:720,format=nv12") || strings.Contains(s, "-vf") {
+	if s = strings.Join(a, " "); !strings.Contains(s, "-filter:1 hwmap=derive_device=vaapi,scale_vaapi=w=-2:h=720:format=nv12,hwmap=derive_device=qsv,format=qsv") || strings.Contains(s, "-vf") {
 		t.Errorf("resize filter not scoped to the video stream: %s", s)
 	}
 	// a data stream at 1 is dropped: the video at 2 is output stream 1,
@@ -319,5 +329,43 @@ func TestOptimizeAudioArgsDownmix(t *testing.T) {
 		if slices.Contains(a, "-ac") {
 			t.Errorf("%d channels: %v", ch, a)
 		}
+	}
+}
+
+// The VA-API device is opened beside the QSV one only for a resize of frames
+// the iGPU decoded, and before the decoder that uses it.
+func TestOptimizeVideoArgsQSVDevicesOnlyForAGPUResize(t *testing.T) {
+	lowPowerQSV(t)
+	dev := strings.Join(qsvVAAPIDevices(), " ")
+	hevc8 := VideoStream{Codec: "hevc", Width: 3840, Height: 2160, PixFmt: "yuv420p", BitDepth: 8}
+	for _, c := range []struct {
+		name string
+		src  VideoStream
+		out  int
+		want bool
+	}{
+		{"4K to 1080p", hevc8, 1080, true},
+		{"4K to 4K: nothing to scale", hevc8, 2160, false},
+		{"the source's size asked for with 0", hevc8, 0, false},
+		{"an odd height is made even first", hevc8, 1081, true},
+		{"the CPU decodes it: the CPU scales", VideoStream{Codec: "mpeg4", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}, 720, false},
+		{"10-bit H.264 is the CPU's too", VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p10le", BitDepth: 10}, 720, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, err := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: c.out, Bitrate: 5e6, Src: c.src}, OptimizeEncoder{Mode: HWQSV})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := strings.Join(a, " ")
+			if got := strings.Contains(s, dev+" -hwaccel qsv"); got != c.want {
+				t.Errorf("devices before the decoder: %v, want %v: %s", got, c.want, s)
+			}
+			if !c.want && (strings.Contains(s, "init_hw_device") || strings.Contains(s, "scale_vaapi")) {
+				t.Errorf("VA-API where nothing is scaled on the GPU: %s", s)
+			}
+			if strings.Contains(s, "vpp_qsv") || !strings.Contains(s, "-enc_time_base:0 1:90000") {
+				t.Errorf("%s", s)
+			}
+		})
 	}
 }

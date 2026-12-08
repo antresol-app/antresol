@@ -167,8 +167,9 @@ func LiveArgs(hw string, in LiveInput) []string {
 	}
 	// The iGPU decodes when it can and the picture's size is known (VA-API's
 	// scale needs the fitted size in numbers); else the CPU does. QSV's
-	// frames are scaled by the CPU: the GPU's scaler spoils their timestamps
-	// (qsvFrames). HDR tone-mapped (by the CPU, on system frames) when asked
+	// frames are scaled by VA-API on the same GPU, not by the QSV scaler,
+	// which spoils their timestamps (qsvFrames). HDR tone-mapped (by the
+	// CPU, on system frames) when asked
 	sized := in.SrcWidth > 0 && in.SrcHeight > 0 && in.HDRTransfer == ""
 	gpu := hw == HWQSV && qsvDecodable(in.VideoCodec, in.PixFmt) && sized
 	vagpu := hw == HWVAAPI && vaapiDecodable(in.VideoCodec, in.PixFmt) && sized
@@ -178,8 +179,18 @@ func LiveArgs(hw string, in LiveInput) []string {
 		}
 		return swFit(w, h, pad, pixFmt)
 	}
+	// the size the picture is fitted to (the GPU's paths know the picture's),
+	// and whether that is a resize
+	var fw, fh int
+	if sized {
+		fw, fh = fit(in.SrcWidth, in.SrcHeight, w, h)
+	}
+	gpuScale := gpu && (fw != in.SrcWidth || fh != in.SrcHeight)
 	switch {
 	case gpu:
+		if gpuScale {
+			a = append(a, qsvVAAPIDevices()...)
+		}
 		a = append(a, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
 	case vagpu:
 		a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", vaapiDevice(), "-hwaccel_output_format", "vaapi")
@@ -250,15 +261,22 @@ func LiveArgs(hw string, in LiveInput) []string {
 	a = append(a, "-map", "0:v:0", "-an", "-sn", "-dn")
 	pad := fmt.Sprintf("pad=%d:%d:(ow-iw)/2:(oh-ih)/2:black,setsar=1", w, h)
 	switch {
+	case gpuScale:
+		// scaled to nv12 by VA-API on the GPU (10 bits too), downloaded and
+		// boxed by the CPU
+		a = append(a, "-vf", fmt.Sprintf("hwmap=derive_device=vaapi,scale_vaapi=w=%d:h=%d:format=nv12,hwdownload,format=nv12,%s", fw, fh, pad))
 	case gpu:
-		// downloaded as the decoder made them (nv12, p010le for 10 bits),
-		// scaled and boxed by the CPU
-		a = append(a, "-vf", "hwdownload,format="+qsvDecoded(bitDepth("", in.PixFmt) >= 10)+","+swFit(w, h, pad, "nv12"))
+		// no resize: downloaded as the decoder made them (nv12, p010le for
+		// 10 bits, which the CPU makes nv12) and boxed
+		dec := qsvDecoded(bitDepth("", in.PixFmt) >= 10)
+		if dec != "nv12" {
+			dec += ",format=nv12"
+		}
+		a = append(a, "-vf", "hwdownload,format="+dec+","+pad)
 	case hw == "qsv":
 		a = append(a, "-vf", swFit(w, h, pad, "nv12"))
 	case vagpu:
 		// scaled on the GPU, padded by the CPU, encoded on the GPU
-		fw, fh := fit(in.SrcWidth, in.SrcHeight, w, h)
 		a = append(a, "-vf", fmt.Sprintf("scale_vaapi=w=%d:h=%d:format=nv12,hwdownload,format=nv12,%s,hwupload", fw, fh, pad))
 	case hw == HWVAAPI:
 		a = append(a, "-vf", swFit(w, h, pad, "nv12")+",hwupload")

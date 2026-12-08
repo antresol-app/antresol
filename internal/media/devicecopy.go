@@ -173,8 +173,8 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 	if !pl.VideoCopy && pl.Tonemap == "cpu" && hw != HWNVENC {
 		a = append(a, hwDeviceArgs(hw)...) // the CPU tone-maps system frames
 	} else if !pl.VideoCopy {
-		if hw == HWQSV && pl.Tonemap == "gpu" {
-			a = append(a, qsvTonemapDevices()...)
+		if hw == HWQSV && qsvNeedsVAAPI(pl.VideoCodec, pl.SourcePixFmt, pl.TargetHeight, pl.SourceHeight, pl.Tonemap) {
+			a = append(a, qsvVAAPIDevices()...)
 		}
 		a = append(a, videoDecodeArgs(hw, pl.VideoCodec, pl.SourcePixFmt)...)
 	}

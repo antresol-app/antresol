@@ -108,7 +108,8 @@ func TestLiveArgsQSVUsesTheGPUWhenItCan(t *testing.T) {
 		StartSec: 12.5, DurationSec: 100, StartNumber: 77, TsOffset: 30, OutDir: "/o", Playlist: "run.m3u8"}
 	a := strings.Join(media.LiveArgs("qsv", in), " ")
 	for _, want := range []string{"-hwaccel qsv -hwaccel_output_format qsv", "-ss 12.500", "-t 100.000 -i file:/m/a.mkv", "-map 0:v:0 -an", "-map 0:1 -vn",
-		"hwdownload,format=p010le,scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080",
+		"-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv",
+		"hwmap=derive_device=vaapi,scale_vaapi=w=1920:h=800:format=nv12,hwdownload,format=nv12,pad=1920:1080",
 		"-fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv -low_power 1",
 		"-output_ts_offset 30.000", "-start_number 77", "/o/seg%d.ts /o/run.m3u8", "-af apad -t 101.000", "/o/a0-%d.ts /o/run-a0.m3u8"} {
 		if !strings.Contains(a, want) {

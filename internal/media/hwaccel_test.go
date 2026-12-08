@@ -280,41 +280,70 @@ func TestLiveArgsGPUModes(t *testing.T) {
 	}
 }
 
-// The QSV live ffmpeg keeps the frames' timestamps: the iGPU decodes, the CPU
-// scales (the GPU's scaler rounds each frame's timestamp to 1/frame_rate, and
-// a segment faster than the nominal rate then has frames on one tick), and
-// the encoder runs in a time base finer than any frame spacing.
+// The QSV live ffmpeg keeps the frames' timestamps: the iGPU decodes and
+// VA-API scales on the same GPU (the QSV scaler rounds each frame's timestamp
+// to 1/frame_rate, and a segment faster than the nominal rate then has frames
+// on one tick; the CPU's costs cores), and the encoder runs in a time base
+// finer than any frame spacing.
 func TestLiveArgsQSVKeepsTimestamps(t *testing.T) {
-	in := LiveInput{Input: "/m/a.mkv", OutDir: "/o", Playlist: "v.m3u8", VideoCodec: "h264", PixFmt: "yuv420p", SrcWidth: 1440, SrcHeight: 1080,
+	const (
+		dev = "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv"
+		pad = "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
+		enc = "-fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv -low_power 1"
+	)
+	in := LiveInput{Input: "/m/a.mkv", OutDir: "/o", Playlist: "v.m3u8", VideoCodec: "h264", PixFmt: "yuv420p", SrcWidth: 3840, SrcHeight: 2160,
 		Width: 1920, Height: 1080, Audio: []LiveAudio{{Index: LiveFirstAudio}}}
-	const fit = "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=nv12"
-	for _, c := range []struct{ name, codec, pixFmt, dl string }{
-		{"8-bit", "h264", "yuv420p", "nv12"},
-		{"10-bit", "hevc", "yuv420p10le", "p010le"}, // 10-bit H.264 is the CPU's
-		{"unknown", "h264", "", "nv12"},
+	for _, c := range []struct{ name, codec, pixFmt string }{
+		{"8-bit", "h264", "yuv420p"},
+		{"10-bit", "hevc", "yuv420p10le"}, // 10-bit H.264 is the CPU's
+		{"unknown", "h264", ""},
 	} {
+		// a resize: VA-API scales to nv12 (10 bits too) to the size fitted, and
+		// the CPU boxes it; the devices come before the decoder
 		in.VideoCodec, in.PixFmt = c.codec, c.pixFmt
 		a := strings.Join(LiveArgs(HWQSV, in), " ")
-		if !strings.Contains(a, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(a, "vpp_qsv") || strings.Contains(a, "scale_qsv") ||
-			!strings.Contains(a, "-vf hwdownload,format="+c.dl+","+fit+" -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv -low_power 1") {
-			t.Errorf("%s: %s", c.name, a)
+		if !strings.Contains(a, dev) || strings.Contains(a, "vpp_qsv") || strings.Contains(a, "scale_qsv") ||
+			!strings.Contains(a, "-vf hwmap=derive_device=vaapi,scale_vaapi=w=1920:h=1080:format=nv12,hwdownload,format=nv12,"+pad+" "+enc) {
+			t.Errorf("%s resized: %s", c.name, a)
 		}
-		// the audio output keeps its own encoder's time base
+		// the video output's time base alone: the audio output keeps its own
 		if strings.Count(a, "enc_time_base") != 1 {
 			t.Errorf("%s: %s", c.name, a)
 		}
 	}
-	// the CPU decodes (a codec the iGPU cannot): the same, no download
+	// the picture fits as it is (1440x1080 boxed in 1920x1080): nothing is
+	// scaled, so no VA-API device; the frames come down as the decoder made
+	// them, and a 10-bit picture is made nv12 by the CPU
+	in.SrcWidth, in.SrcHeight = 1440, 1080
+	for _, c := range []struct{ name, codec, pixFmt, dl string }{
+		{"8-bit", "h264", "yuv420p", "hwdownload,format=nv12"},
+		{"10-bit", "hevc", "yuv420p10le", "hwdownload,format=p010le,format=nv12"},
+	} {
+		in.VideoCodec, in.PixFmt = c.codec, c.pixFmt
+		a := strings.Join(LiveArgs(HWQSV, in), " ")
+		if !strings.Contains(a, "-hwaccel qsv -hwaccel_output_format qsv") || strings.Contains(a, "init_hw_device") || strings.Contains(a, "scale") ||
+			!strings.Contains(a, "-vf "+c.dl+","+pad+" "+enc) {
+			t.Errorf("%s boxed: %s", c.name, a)
+		}
+	}
+	// the CPU decodes (a codec the iGPU cannot): the CPU scales too, no download
+	in.SrcWidth, in.SrcHeight = 3840, 2160
 	in.VideoCodec, in.PixFmt = "mpeg4", "yuv420p"
 	a := strings.Join(LiveArgs(HWQSV, in), " ")
-	if strings.Contains(a, "-hwaccel") || strings.Contains(a, "hwdownload") ||
-		!strings.Contains(a, "-vf "+fit+" -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
+	if strings.Contains(a, "-hwaccel") || strings.Contains(a, "hwdownload") || strings.Contains(a, "init_hw_device") ||
+		!strings.Contains(a, "-vf scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2,"+pad+",format=nv12 -fps_mode passthrough -enc_time_base:v 1:90000 -c:v h264_qsv") {
 		t.Errorf("software decode: %s", a)
 	}
+	// the size unknown: the CPU decodes (and fits) too
+	in.VideoCodec, in.PixFmt, in.SrcWidth, in.SrcHeight = "h264", "yuv420p", 0, 0
+	if a := strings.Join(LiveArgs(HWQSV, in), " "); strings.Contains(a, "-hwaccel") || strings.Contains(a, "init_hw_device") ||
+		!strings.Contains(a, "-vf scale=1920:1080:force_original_aspect_ratio=decrease") {
+		t.Errorf("size unknown: %s", a)
+	}
 	// the other encoders are as they were
-	in.VideoCodec = "h264"
+	in.SrcWidth, in.SrcHeight = 3840, 2160
 	for _, hw := range []string{HWVAAPI, HWNVENC, "none"} {
-		if a := strings.Join(LiveArgs(hw, in), " "); strings.Contains(a, "enc_time_base") {
+		if a := strings.Join(LiveArgs(hw, in), " "); strings.Contains(a, "enc_time_base") || strings.Contains(a, "qs@va") {
 			t.Errorf("%s: %s", hw, a)
 		}
 	}
