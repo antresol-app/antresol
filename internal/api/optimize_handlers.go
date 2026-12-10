@@ -38,6 +38,7 @@ func mountOptimize(r chi.Router, deps Deps) {
 		r.Get("/api/admin/optimize/skipped", o.skipped)
 		r.Get("/api/admin/optimize/savings", o.savings)
 		r.Post("/api/admin/optimize/jobs", o.enqueue)
+		r.Post("/api/admin/optimize/release", o.release)
 		r.Get("/api/admin/optimize/jobs", o.list)
 		r.Post("/api/admin/optimize/jobs/{id}/revert", o.revert)
 		r.Post("/api/admin/optimize/jobs/{id}/cancel", o.cancel)
@@ -272,6 +273,38 @@ func (o *optimizeAPI) enqueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"queued": n})
+}
+
+// maxReleaseFiles caps one «Отпустить»: the files of a group's list.
+const maxReleaseFiles = 5000
+
+// release is «Отпустить» of the files addons keep out of the optimizer's
+// reach: {"fileIds": [...], "params": ...} → {"released", "queued",
+// "refused": [{"fileId", "code", "error"}]}. The addons that keep the files
+// are asked to let them go (files.release), and the files let go are queued
+// as a hand pick with params (none: the settings').
+func (o *optimizeAPI) release(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		FileIDs []int64          `json:"fileIds"`
+		Params  *optimize.Params `json:"params"`
+	}
+	if !decodeBody(w, r, &in, 1<<20, "", false) {
+		return
+	}
+	if len(in.FileIDs) == 0 || len(in.FileIDs) > maxReleaseFiles {
+		writeErr(w, r, http.StatusBadRequest, fmt.Sprintf("fileIds: 1 to %d files", maxReleaseFiles))
+		return
+	}
+	if err := checkParams(in.Params); err != nil {
+		writeErr(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	res, err := o.svc.ReleaseFiles(r.Context(), in.FileIDs, in.Params)
+	if err != nil {
+		internalErr(w, r, "optimize release", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // optimizeJobView is a job of GET /api/admin/optimize/jobs.

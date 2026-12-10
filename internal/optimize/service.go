@@ -69,6 +69,9 @@ type Service struct {
 	// with their use, a folder whose disk is away included as a volume that
 	// is Away (nil: read them from the Scanner's folders); tests set it.
 	Volumes func() []disk.Volume
+	// Release lets go of the files addons keep (ReleaseFiles); nil: nothing
+	// can be let go.
+	Release Releaser
 
 	// swapMu is held by the worker from its last look at a file until the
 	// job is marked done, and by Revert throughout: a revert of a file's

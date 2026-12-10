@@ -192,7 +192,7 @@ it is not installed), and the app shows it as locked.
 | `web` | optional; no web part when absent |
 | `permissions` | any of `events`, `library.read`, `library.write`, `files.holds`, `metadata`, `images`, `play`, `notify`, `users.read`, `tracking`, `imports`, `requests`, `voiceover`, `progress`, each at most once; an unknown or repeated one is refused |
 | `access` | optional: `admins` (default) or `adults` - who may open the addon's UI and proxy (see [Who gets an addon](#who-gets-an-addon)); anything else is refused |
-| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, `family.of`, `family.recent`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
+| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `files.release`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, `family.of`, `family.recent`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
 | `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience", "personal"? }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults`, `personal` is an optional boolean (default `false`), see [Notifications](#notifications); a server older than `personal` refuses a manifest that has it |
 | `helpers` | optional list of [helper services](#helper-services-helpers) the addon needs beside the server: `{ "name", "image", "port", "health", "title"?, "limits"? }`, at most 4, names unique; anything wrong in it is refused («Неверный манифест расширения: неверная служба») |
 | `author`, `homepage` | free text, shown before install |
@@ -1548,6 +1548,7 @@ files.resume
 files.stop
 files.detach
 files.attach
+files.release
 play.progress
 library.pending
 disk.usage
@@ -1594,6 +1595,7 @@ a move. A declared hook it does not answer (404) refuses the move.
 | `files.stop` | `{"keys": [key]}` → 204 | the files moved away: stop for good (the data is kept) |
 | `files.detach` | `{"from", "to", "keys": [key]}` → 204 | before a move the keys follow (`follow` of the plan) |
 | `files.attach` | `{"from", "to", "keys": [key], "renamed": bool}` → 204 | after it: `renamed` false when the move did not happen |
+| `files.release` | `{"keys": [key], "refs": [ref]}` → `{"keys": [key], "refs": [ref], "refused": [{"key" or "ref", "error"}]}` | the admin asked to let go of library files the addon keeps (the media optimizer's «Отпустить»): see below |
 
 - **Fail closed.** Only `200` and `204` are answers; anything else (404
   included), a timeout or a down addon is a failure. A touched key the
@@ -1618,6 +1620,21 @@ a move. A declared hook it does not answer (404) refuses the move.
   a library item trashes its downloaded files and its library files in two
   passes, so an addon holding data in both (a hold inside a library folder,
   or one spanning two file-browser roots) is asked once per pass.
+- **`files.release`** is not part of a file operation and is optional:
+  declare it to let the admin take back library files the addon keeps, so
+  the media optimizer can compress them. A file is kept by the addon's ref
+  on it, by a hold on its path, or by a hold listing another name of the
+  same file (a hard link of a download in the library); the server sends
+  the holds' `keys` and the files' `refs` (either may be empty), one call
+  per addon. Let go of what you can as your own «release» does (the
+  library files stay where they are), and answer only once it is done:
+  the holds already pushed again without those keys (`PUT /files/holds`)
+  and the refs unbound. Name what was let go in `keys` and `refs`, and
+  each one you keep in `refused` with the reason in the profile's language
+  (`X-Antresol-User`'s `lang`). Whatever the answer does not name is taken
+  as kept; a 409 refuses the whole call. A file is let go when everything
+  keeping it was; the server then queues it for compression. Files kept by
+  an addon that does not declare the hook are never offered. Deadline 60 s.
 - **Held paths only by their own path.** Holds are matched by path, as a
   file-browser root names it. A move, rename or trash of a path that goes
   through a symlinked folder inside the roots (`dl/link/a.mkv` with

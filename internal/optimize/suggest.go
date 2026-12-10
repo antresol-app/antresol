@@ -93,6 +93,11 @@ type SkippedFile struct {
 	Bitrate    int64  `json:"bitrate"`
 	Reason     string `json:"reason"`
 	Detail     string `json:"detail,omitempty"`
+	// Releasable: an addon keeps the file and can be asked to let it go
+	// (ReleaseFiles). Forcible: a hand pick takes it (it was judged and
+	// left alone before, or saves less than the threshold).
+	Releasable bool `json:"releasable,omitempty"`
+	Forcible   bool `json:"forcible,omitempty"`
 }
 
 // SkippedList is the files of Suggestions.Skipped that a request asked for,
@@ -149,6 +154,9 @@ func (s *Service) Skipped(ctx context.Context, reasons []string, limit int) (Ski
 	// the kept list is shared: the page is a copy, named in place
 	page := slices.Clone(files[:min(len(files), limit)])
 	if err := s.nameSkipped(ctx, page); err != nil {
+		return SkippedList{}, err
+	}
+	if err := s.markSkipped(ctx, page); err != nil {
 		return SkippedList{}, err
 	}
 	out.Files = append(out.Files, page...)

@@ -767,6 +767,9 @@ func run() error {
 		if err := holds.Load(ctx); err != nil {
 			return fmt.Errorf("addon holds: %w", err)
 		}
+		// «Отпустить» of the media optimizer: the addon keeping a file is
+		// asked to let it go (files.release)
+		optSvc.Release = optimizeReleaser{&addons.FileReleaser{Refs: holds.Refs, Holds: holds, Hooks: holds.Hooks}}
 		deps.Addons = addonMgr
 		deps.AddonRefs, deps.AddonHolds, deps.Images = addonMgr.Refs, holds, images
 		deps.Metadata = addonMetadata(metaSrc)

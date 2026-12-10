@@ -169,6 +169,7 @@ const fileOpDeadline = 30 * time.Second
 
 var hookTimeouts = map[string]time.Duration{
 	"files.plan":          10 * time.Second,
+	"files.release":       60 * time.Second,
 	"play.progress":       5 * time.Second,
 	"library.pending":     2 * time.Second,
 	"disk.usage":          2 * time.Second,

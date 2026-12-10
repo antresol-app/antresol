@@ -163,6 +163,32 @@ type HoldFile struct {
 	Selected bool   `json:"selected"`
 }
 
+// FilesRelease is the body of files.release: the admin asked to let go of
+// library files the addon keeps (the media optimizer cannot touch them
+// while it does), by the holds that cover them (Keys) and the refs they
+// carry (Refs). Either may be empty.
+type FilesRelease struct {
+	Keys []string `json:"keys"`
+	Refs []string `json:"refs"`
+}
+
+// FilesReleaseAnswer answers files.release: the keys and refs let go (their
+// holds already pushed without them, their refs unbound), and why each of
+// the others was not.
+type FilesReleaseAnswer struct {
+	Keys    []string              `json:"keys"`
+	Refs    []string              `json:"refs"`
+	Refused []FilesReleaseRefusal `json:"refused"`
+}
+
+// FilesReleaseRefusal is a key or a ref of files.release the addon keeps,
+// with why, in the profile's language.
+type FilesReleaseRefusal struct {
+	Key   string `json:"key,omitempty"`
+	Ref   string `json:"ref,omitempty"`
+	Error string `json:"error"`
+}
+
 // RefPath pairs an addon-side reference with a path.
 type RefPath struct {
 	Ref  string `json:"ref"`

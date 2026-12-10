@@ -41,7 +41,7 @@ type NotifyTopic struct {
 
 // KnownHooks are the fixed hook names an addon may answer; additionally
 // "tracking.scan:<kind>" with kind matching scanKindRe.
-var KnownHooks = []string{"files.plan", "files.pause", "files.resume", "files.stop", "files.detach", "files.attach",
+var KnownHooks = []string{"files.plan", "files.pause", "files.resume", "files.stop", "files.detach", "files.attach", "files.release",
 	"play.progress", "library.pending", "disk.usage", "requests.open", "requests.title", "requests.search", "tracking.titles", "tracking.watched",
 	"notify.interest", "voiceover.origLang", "trailers.fetch", "import.services", "import.stop", "import.resolve", "import.search",
 	"migrate.leftovers", "library.afterScan", "home.continue",
