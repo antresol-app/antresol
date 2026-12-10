@@ -17,6 +17,23 @@
   letter-spacing: var(--track-text);
   color: var(--label);
 }
+/* a name with an action on the whole group at its trailing end: the two
+   share the name's line and its gap to the group */
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  margin-bottom: var(--s-2);
+}
+.head .title {
+  margin: 0;
+  min-width: 0;
+}
+.action {
+  flex: none;
+  font: var(--t-group);
+}
 .group {
   margin: 0;
   padding: 0;

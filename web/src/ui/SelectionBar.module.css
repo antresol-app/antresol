@@ -1,0 +1,14 @@
+/* ui/SelectionBar: «Выбрать все (N)» at the leading edge, «Готово» at the
+   trailing one, on the line a list's name would take */
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+  min-height: var(--control-h-sm);
+  /* «Готово» is a link: it takes the bar's text */
+  font: var(--t-subhead);
+}
+.done {
+  flex: none;
+}

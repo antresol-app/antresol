@@ -229,7 +229,17 @@ export function OptimizeSuggestions() {
           ))}
         </GroupedSection>
       )}
-      {open && <OptimizeSkipped group={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <OptimizeSkipped
+          group={open}
+          onClose={() => setOpen(null)}
+          onChanged={() => {
+            setQueueTick((n) => n + 1)
+            void load()
+          }}
+          videoParams={data?.preview ? data.videoParams : undefined}
+        />
+      )}
     </section>
   )
 }

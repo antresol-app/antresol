@@ -74,3 +74,21 @@
   display: block;
   color: var(--label);
 }
+/* a group's sheet: «Выбрать» (or, picking, the bar that picks all) over the files it acts on */
+.selectRow {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-sm);
+}
+.selectRow > * {
+  flex: 1 1 auto;
+}
+.selectRow > button {
+  flex: none;
+}
+/* the files that were not let go, a line each */
+.refused {
+  margin: var(--s-1) 0 0;
+  padding: 0;
+  list-style: none;
+}

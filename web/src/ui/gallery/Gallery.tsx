@@ -27,6 +27,7 @@ import { NumberField } from '../NumberField'
 import { PlayerBar, PlayerBarButton } from '../PlayerBar'
 import { ProgressBar } from '../ProgressBar'
 import { SegmentedControl } from '../SegmentedControl'
+import { SelectionBar } from '../SelectionBar'
 import { Sheet } from '../Sheet'
 import { SortableList, SortableRowText } from '../SortableList'
 import { SwipeRow } from '../SwipeRow'
@@ -115,6 +116,8 @@ export function Gallery() {
   const [volume, setVolume] = useState(0.6)
   const [source, setSource] = useState('hd')
   const [checks, setChecks] = useState({ a: true, b: false, c: true })
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState<string[]>(['a'])
   const [genres, setGenres] = useState<string[]>(['drama'])
   const [ranked, setRanked] = useState(['ru', 'en'])
   const SIZES = ['2', '4', '6', '8', '10', '15', '20', '30', '40', '60', '80', '0']
@@ -886,6 +889,46 @@ export function Gallery() {
           <ListSelectRow tone="accent" label="Проверить все" hint="Каждой включённой модели задаётся короткий вопрос." onSelect={() => {}} />
           <ListSelectRow tone="destructive" label="Удалить" onSelect={() => {}} />
         </GroupedSection>
+      </Section>
+
+      <Section title="SelectionBar · GroupedSection action" note="Select mode over a list: at rest the group's name carries one action on the whole group (action: a link) and «Выбрать» enters select mode; then the rows get boxes, SelectionBar picks all of them («Выбрать все (N)», the dash for some) and «Готово» leaves; what is done with the picked rows is one primary button at the bottom (a large Sheet's action).">
+        {picking ? (
+          <SelectionBar label="Выбрать все (3)" total={3} picked={picked.length} onAll={(all) => setPicked(all ? ['a', 'b', 'c'] : [])} doneLabel="Готово" onDone={() => setPicking(false)} />
+        ) : (
+          <Button size="small" variant="secondary" onClick={() => setPicking(true)}>
+            Выбрать
+          </Button>
+        )}
+        <GroupedSection
+          title="Связаны с загрузками · 3"
+          action={
+            picking ? undefined : (
+              <Button variant="link" onClick={() => setToast('Отпустить все')}>
+                Отпустить все
+              </Button>
+            )
+          }
+        >
+          {[
+            ['a', 'Africa (2013) · С1 Э1 · Kalahari', '10,5 ГБ'],
+            ['b', 'Africa (2013) · С1 Э3 · Congo', '9,6 ГБ'],
+            ['c', 'Africa (2013) · С1 Э6 · The Future', '9,6 ГБ'],
+          ].map(([k, label, size]) => (
+            <ListRow
+              key={k}
+              label={label}
+              hint="H.264 · 1080p · 26 Мбит/с"
+              leading={picking ? <Checkbox aria-label={label!} checked={picked.includes(k!)} onChange={(on) => setPicked(on ? [...picked, k!] : picked.filter((x) => x !== k))} /> : undefined}
+            >
+              {size}
+            </ListRow>
+          ))}
+        </GroupedSection>
+        {picking && (
+          <Button variant="primary" disabled={picked.length === 0} onClick={() => setToast(`Отпустить (${picked.length})`)}>
+            {`Отпустить (${picked.length})`}
+          </Button>
+        )}
       </Section>
 
       <Section title="Checkbox" note="A choice that changes what an action will do. A description under the label; indeterminate for a group's box over its rows; no label for a box in a table row (aria-label names it); card: the whole card is the choice (its surface and padding are the caller's).">

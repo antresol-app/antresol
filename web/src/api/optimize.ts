@@ -144,6 +144,24 @@ export interface OptimizeSkippedFile {
   reason: string
   /** for a file that was tried before ("tried"): how that ended (reverted, cancelled, failed, ...) */
   detail?: string
+  /** an addon keeps the file and can be asked to let it go (releaseOptimize) */
+  releasable?: boolean
+  /** a hand pick takes it all the same: it was tried before, or saves less than the threshold */
+  forcible?: boolean
+}
+
+/** A file «Отпустить» did not let go: `code` kept (nothing that keeps it can be asked), refused (`error` is the addon's words), failed (the addon did not answer), or a skip reason (optimize.skip.<code>). */
+export interface OptimizeReleaseRefused {
+  fileId: number
+  code: string
+  error?: string
+}
+
+/** What POST /api/admin/optimize/release did: the files let go, the jobs that queued, and the files that were not let go. */
+export interface OptimizeReleaseResult {
+  released: number
+  queued: number
+  refused: OptimizeReleaseRefused[]
 }
 
 export interface OptimizeSkippedList {
@@ -213,6 +231,8 @@ export const getOptimizeSkipped = (reasons: string[], limit?: number, signal?: A
   request<OptimizeSkippedList>('GET', `/api/admin/optimize/skipped${qs({ reasons: reasons.join(','), limit })}`, undefined, signal)
 export const getOptimizeSavings = (signal?: AbortSignal) => request<OptimizeSavings>('GET', '/api/admin/optimize/savings', undefined, signal)
 export const enqueueOptimize = (r: OptimizeRequest) => request<{ queued: number }>('POST', '/api/admin/optimize/jobs', r)
+/** Asks the addons that keep the files to let them go, then queues the files let go as a hand pick. */
+export const releaseOptimize = (fileIds: number[], params?: OptimizeParams) => request<OptimizeReleaseResult>('POST', '/api/admin/optimize/release', { fileIds, params })
 /** `state` is a job state, or "active" for the jobs that are not over: the running ones, then the queue in its order. */
 export const listOptimizeJobs = (q: { state?: string; fileIds?: number[]; limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
   request<OptimizeJobs>('GET', `/api/admin/optimize/jobs${qs({ state: q.state, fileIds: q.fileIds?.join(','), limit: q.limit, offset: q.offset })}`, undefined, signal)

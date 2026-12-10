@@ -9,6 +9,8 @@
 //            break inside a word
 // On a phone a plain row (none of these) keeps its text at least
 // --row-text-min wide: a control that would squeeze it goes under it.
+// GroupedSection `action`: one action on the whole group at the trailing end of
+// its name, as a link («Отпустить все» over the files an addon keeps).
 // GroupedSection `dimmed`: the labels and hints go to the tertiary label, as a
 // settings group does while the switch it depends on is off.
 // ListLinkRow: a row that opens something (a sheet, a page), as a System
@@ -34,6 +36,7 @@ import styles from './List.module.css'
 
 export function GroupedSection({
   title,
+  action,
   footer,
   children,
   id,
@@ -41,6 +44,8 @@ export function GroupedSection({
   dimmed,
 }: {
   title?: ReactNode
+  /** One action on the whole group, at the trailing end of its name («Отпустить все»): a `Button variant="link"`. */
+  action?: ReactNode
   footer?: ReactNode
   children: ReactNode
   id?: string
@@ -48,12 +53,20 @@ export function GroupedSection({
   /** The rows' text is dimmed: what they set does nothing now (their controls are disabled by the caller). */
   dimmed?: boolean
 }) {
+  const heading = title && (
+    <h3 className={styles.title} id={id}>
+      {title}
+    </h3>
+  )
   return (
     <section className={[styles.section, dimmed ? styles.dimmed : '', className].filter(Boolean).join(' ')} aria-labelledby={title && id ? id : undefined}>
-      {title && (
-        <h3 className={styles.title} id={id}>
-          {title}
-        </h3>
+      {action ? (
+        <div className={styles.head}>
+          {heading}
+          <span className={styles.action}>{action}</span>
+        </div>
+      ) : (
+        heading
       )}
       <ul className={styles.group}>{children}</ul>
       {footer && <p className={styles.foot}>{footer}</p>}

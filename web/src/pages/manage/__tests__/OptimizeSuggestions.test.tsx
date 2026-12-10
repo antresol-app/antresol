@@ -18,7 +18,7 @@ function mount(
   answer: () => Suggestions | Response,
   onQueue: (body: unknown) => Response = () => json({ queued: 1 }),
   queue: () => { jobs: OptimizeJob[]; totals: typeof noQueue.totals } = () => noQueue,
-  onPost: (path: string) => Response = () => new Response(null, { status: 204 }),
+  onPost: (path: string, body: unknown) => Response = () => new Response(null, { status: 204 }),
   skipped: (reasons: string[]) => OptimizeSkippedList | Response = () => ({ files: [], total: 0, bytes: 0 }),
 ) {
   const calls = stubFetch((c) => {
@@ -33,7 +33,7 @@ function mount(
       return a instanceof Response ? a : json(a)
     }
     if (c.method === 'POST' && c.path === '/api/admin/optimize/jobs') return onQueue(c.body)
-    if (c.method === 'POST') return onPost(c.path)
+    if (c.method === 'POST') return onPost(c.path, c.body)
     return undefined
   })
   render(
@@ -418,5 +418,170 @@ describe('«Предложения для сжатия»', () => {
       await userEvent.click(within(sheet).getByRole('button', { name: 'Повторить' }))
       expect(await within(sheet).findByText('Вернулся')).toBeInTheDocument()
     })
+  })
+})
+
+describe('«Не предлагается»: letting go and forcing', () => {
+  const file = (patch: Partial<OptimizeSkippedFile>): OptimizeSkippedFile => ({
+    fileId: 1, title: 'Фильм', show: '', season: 0, episode: 0, kind: 'video', size: 5 * GB, durationMs: 7_200_000, codec: 'h264', width: 1920, height: 1080,
+    bitrate: 11_300_000, reason: 'addon', ...patch,
+  })
+  const held = (): OptimizeSkippedList => ({
+    files: [
+      file({ fileId: 1, title: 'Kalahari', reason: 'addon', releasable: true, size: 10 * GB }),
+      file({ fileId: 2, title: 'Congo', reason: 'hardlink', releasable: true, size: 9 * GB }),
+      file({ fileId: 3, title: 'Своя ссылка', reason: 'hardlink', size: 8 * GB }),
+      file({ fileId: 4, title: 'Sahara', reason: 'addon', releasable: true, size: 7 * GB }),
+    ],
+    total: 4,
+    bytes: 34 * GB,
+  })
+  const openHeld = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: /Заняты расширением или жёсткой ссылкой/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })
+    await within(sheet).findByText('Kalahari')
+    return sheet
+  }
+
+  it('at rest: the files a download keeps first, under a name with «Отпустить все», the others after them', async () => {
+    mount(() => suggestions({ skipped: { addon: 2, hardlink: 2 } }), undefined, undefined, undefined, held)
+    const sheet = await openHeld()
+    const first = within(sheet).getByRole('heading', { name: 'Связаны с загрузками · 3' }).closest('section') as HTMLElement
+    expect(within(first).getAllByRole('listitem').map((li) => within(li).getByText(/Kalahari|Congo|Sahara/).textContent)).toEqual(['Kalahari', 'Congo', 'Sahara'])
+    expect(within(first).getByRole('button', { name: 'Отпустить все' })).toBeInTheDocument()
+    expect(within(first).getAllByText('Файл связан с загрузкой')).toHaveLength(3)
+    const rest = within(sheet).getByRole('heading', { name: 'Остальные · 1' }).closest('section') as HTMLElement
+    expect(within(rest).getByText('Своя ссылка')).toBeInTheDocument()
+    // no boxes until «Выбрать»
+    expect(within(sheet).queryByRole('checkbox')).toBeNull()
+    expect(within(sheet).getByRole('button', { name: 'Выбрать' })).toBeInTheDocument()
+  })
+
+  it('«Отпустить все» asks first, says what happens, lets go, queues and reads the lists again', async () => {
+    const posted: unknown[] = []
+    let gone = false
+    const calls = mount(
+      () => suggestions({ skipped: gone ? { hardlink: 1 } : { addon: 2, hardlink: 2 } }),
+      undefined,
+      undefined,
+      (path, body) => {
+        if (path === '/api/admin/optimize/release') {
+          posted.push(body)
+          gone = true
+          return json({ released: 3, queued: 3, refused: [] })
+        }
+        return new Response(null, { status: 204 })
+      },
+      () => (gone ? { files: [held().files[2]!], total: 1, bytes: 8 * GB } : held()),
+    )
+    const sheet = await openHeld()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Отпустить все' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Отпустить 3 файла?' })
+    expect(ask).toHaveTextContent('уйдут из списка')
+    expect(ask).toHaveTextContent('Файлы останутся в медиатеке')
+    expect(ask).toHaveTextContent('встанут в очередь на сжатие')
+    expect(posted).toHaveLength(0)
+    await userEvent.click(within(ask).getByRole('button', { name: 'Отпустить' }))
+    await waitFor(() => expect(posted).toEqual([{ fileIds: [1, 2, 4] }]))
+    expect(await within(sheet).findByRole('status')).toHaveTextContent('Отпущено 3 файла. В очередь на сжатие поставлено 3 файла')
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    // the group's list and the page's suggestions are read again
+    await waitFor(() => expect(within(sheet).queryByText('Kalahari')).toBeNull())
+    expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(1)
+  })
+
+  it('select mode: boxes on the files that can be let go, «Выбрать все», the sheet’s button, and the refusals in words', async () => {
+    const posted: unknown[] = []
+    mount(
+      () => suggestions({ skipped: { addon: 2, hardlink: 2 } }),
+      undefined,
+      undefined,
+      (path, body) => {
+        posted.push(body)
+        return path === '/api/admin/optimize/release'
+          ? json({ released: 0, queued: 0, refused: [{ fileId: 2, code: 'refused', error: 'Торрент ещё не загружен' }] })
+          : new Response(null, { status: 204 })
+      },
+      held,
+    )
+    const sheet = await openHeld()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Выбрать' }))
+    expect(within(sheet).getAllByRole('checkbox', { name: /^Выбрать «/ })).toHaveLength(3)
+    expect(within(sheet).queryByRole('checkbox', { name: 'Выбрать «Своя ссылка»' })).toBeNull()
+    expect(within(sheet).queryByRole('button', { name: 'Отпустить все' })).toBeNull()
+    expect(within(sheet).queryByRole('heading', { name: 'Связаны с загрузками · 3' })).toBeNull()
+    const go = within(sheet).getByRole('button', { name: 'Отпустить (0)' })
+    expect(go).toBeDisabled()
+    const all = within(sheet).getByRole('checkbox', { name: 'Выбрать все (3)' })
+    await userEvent.click(all)
+    expect(within(sheet).getByRole('button', { name: 'Отпустить (3)' })).toBeEnabled()
+    await userEvent.click(all)
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Выбрать «Congo»' }))
+    expect((all as HTMLInputElement).indeterminate).toBe(true)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Отпустить (1)' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Отпустить 1 файл?' })
+    await userEvent.click(within(ask).getByRole('button', { name: 'Отпустить' }))
+    await waitFor(() => expect(posted).toEqual([{ fileIds: [2] }]))
+    const notice = await within(sheet).findByText('Не удалось отпустить 1 файл')
+    expect(notice.closest('[class*=notice]') ?? sheet).toHaveTextContent('Congo: Торрент ещё не загружен')
+    // the action leaves select mode
+    expect(within(sheet).queryByRole('checkbox', { name: /^Выбрать «/ })).toBeNull()
+  })
+
+  it('«Готово» leaves select mode without doing anything; cancelling the question does nothing', async () => {
+    const calls = mount(() => suggestions({ skipped: { addon: 2, hardlink: 2 } }), undefined, undefined, undefined, held)
+    const sheet = await openHeld()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Выбрать' }))
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Выбрать «Kalahari»' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Отпустить (1)' }))
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Отмена' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(within(sheet).getByRole('checkbox', { name: 'Выбрать «Kalahari»' })).toBeChecked()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Готово' }))
+    expect(within(sheet).queryByRole('checkbox')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+  })
+
+  it('«Прочее»: what was tried before can be compressed by force, picked or all, with the offer’s choice when the video rule is off', async () => {
+    const queued: unknown[] = []
+    mount(
+      () => suggestions({ skipped: { tried: 2, repack_pending: 1 }, preview: true, videoRule: false }),
+      (body) => ((queued.push(body), json({ queued: 2 }))),
+      undefined,
+      undefined,
+      () => ({
+        files: [
+          file({ fileId: 7, title: 'Interstellar', reason: 'repack_pending', size: 40 * GB }),
+          file({ fileId: 8, title: 'Славные парни', reason: 'tried', detail: 'ffmpeg', forcible: true, size: 6 * GB }),
+          file({ fileId: 9, title: 'Миллиарды', reason: 'tried', detail: 'ffmpeg', forcible: true, size: 3 * GB }),
+        ],
+        total: 3,
+        bytes: 49 * GB,
+      }),
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /Прочее/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Прочее' })
+    await within(sheet).findByText('Славные парни')
+    expect(within(sheet).getByRole('heading', { name: 'Можно сжать принудительно · 2' })).toBeInTheDocument()
+    expect(within(sheet).getAllByText('Раньше уже пробовали: кодировщик не справился')).toHaveLength(2)
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Выбрать' }))
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Выбрать все (2)' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сжать принудительно (2)' }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Сжать принудительно 2 файла?' })
+    expect(ask).toHaveTextContent('уже пробовали сжать')
+    await userEvent.click(within(ask).getByRole('button', { name: 'Сжать принудительно' }))
+    await waitFor(() => expect(queued).toHaveLength(1))
+    expect(queued[0]).toEqual({ scope: { fileIds: [8, 9] }, params: { kind: 'video', maxHeight: 0, hevc: true, quality: 'balanced', mp3: '' } })
+    expect(await within(sheet).findByRole('status')).toHaveTextContent('В очередь на сжатие поставлено 2 файла')
+  })
+
+  it('a group with nothing to act on has no «Выбрать» and no section names', async () => {
+    mount(() => suggestions({ skipped: { conforms: 1 } }), undefined, undefined, undefined, () => ({ files: [file({ title: 'Экономный', reason: 'conforms' })], total: 1, bytes: GB }))
+    await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Уже экономные' })
+    await within(sheet).findByText('Экономный')
+    expect(within(sheet).queryByRole('button', { name: 'Выбрать' })).toBeNull()
+    expect(within(sheet).queryByRole('heading', { level: 3 })).toBeNull()
   })
 })
