@@ -54,6 +54,7 @@ import {
   type HlsHealth,
 } from './recovery'
 import { locate, partStarts } from './timeline'
+import { effectiveQuality, isDataSaverOn, withDataSaver } from './dataSaver'
 import { withoutCodecs } from './useCaps'
 import { forgetMediaKey, hasMediaKey, mediaKey, withMediaKey } from './airplay'
 import { t } from '../i18n'
@@ -426,10 +427,12 @@ export function usePlayback({
     try {
       const refresh = refreshNext.current
       refreshNext.current = false
+      // «Экономия трафика» is read here, at each play, so a switch needs no restart
+      const saver = isDataSaverOn()
       const body: PlayRequest = {
-        caps: capsRef.current,
+        caps: withDataSaver(capsRef.current, saver),
         startSec: Math.max(0, localStart),
-        quality: streamRef.current ? streamQualityRef.current : qualityRef.current,
+        quality: streamRef.current ? streamQualityRef.current : effectiveQuality(qualityRef.current, saver),
         ...(ai !== undefined && ai >= 0 ? { audioIndex: ai } : {}),
         ...(audioSrc ? { audioSrc } : {}),
         ...(replace ? { replaceSession: replace } : {}),

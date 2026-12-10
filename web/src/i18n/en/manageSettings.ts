@@ -120,6 +120,10 @@ export default {
   'prefs.hideProgress.hint': 'Your family won’t see what you watch',
   'prefs.favoritesFirst': 'Favorite channels first',
   'prefs.favoritesFirst.failed': 'Couldn’t save',
+  // “This Device”: what is kept on this device only (player/dataSaver.ts)
+  'prefs.device': 'This Device',
+  'prefs.dataSaver': 'Data Saver',
+  'prefs.dataSaver.hint': 'Video up to 480p (about 2 Mbps), for slow Wi-Fi when travelling',
   'prefs.notify': 'Notifications',
   'prefs.apps': 'Apps & Devices',
   'prefs.appPassword': 'App Password',

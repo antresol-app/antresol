@@ -118,6 +118,10 @@ export default {
   'prefs.hideProgress.hint': 'Семья не увидит, что вы смотрите',
   'prefs.favoritesFirst': 'Избранные каналы первыми',
   'prefs.favoritesFirst.failed': 'Не удалось сохранить',
+  // «Это устройство»: what is kept on this device only (player/dataSaver.ts)
+  'prefs.device': 'Это устройство',
+  'prefs.dataSaver': 'Экономия трафика',
+  'prefs.dataSaver.hint': 'Видео до 480p (около 2 Мбит/с) — для медленного Wi-Fi в поездках',
   'prefs.notify': 'Уведомления',
   'prefs.apps': 'Приложения и устройства',
   'prefs.appPassword': 'Пароль для приложений',

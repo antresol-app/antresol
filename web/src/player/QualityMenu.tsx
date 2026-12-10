@@ -1,9 +1,11 @@
 // «Качество»: Авто / Оригинал / 1080p / 720p / 480p. «Авто» is the original at
 // home and «Качество вне дома» (Настройки) outside it. A choice restarts the
-// video at the same place.
+// video at the same place. With «Экономия трафика» (player/dataSaver) on, the
+// menu says so and offers only 480p: whatever was chosen is asked for at 480p.
 import type { Quality, QualityInfo, StreamQualityInfo } from '../api/types'
 import { MenuHeading, MenuItem, Menu } from '../ui/Menu'
 import { t, useT } from '../i18n'
+import { DATA_SAVER_QUALITY, effectiveQuality, useDataSaver } from './dataSaver'
 import styles from './QualityMenu.module.css'
 
 // labels are getters: read at render time in the interface language
@@ -61,7 +63,10 @@ export interface QualityMenuProps {
 
 export function QualityMenu({ quality, info, onChange, onOpenChange, live = false }: QualityMenuProps) {
   const t = useT()
-  const shown = quality === 'auto' && info && info.applied !== 'original' ? t('player.quality.autoApplied', { label: label(info.applied) }) : label(quality)
+  const saver = useDataSaver()
+  // the saver plays everything at 480p: that is the choice shown and checked
+  const current = effectiveQuality(quality, saver)
+  const shown = quality === 'auto' && !saver && info && info.applied !== 'original' ? t('player.quality.autoApplied', { label: label(info.applied) }) : label(current)
   return (
     <Menu
       label={t('common.quality')}
@@ -77,15 +82,18 @@ export function QualityMenu({ quality, info, onChange, onOpenChange, live = fals
       {(close) => (
         <div role="group" aria-label={t('common.quality')}>
           <MenuHeading>{t('common.quality')}</MenuHeading>
+          {saver && <MenuHeading>{t('player.quality.dataSaver', { label: label(DATA_SAVER_QUALITY) })}</MenuHeading>}
           {QUALITIES.map((q) => (
             <MenuItem
               key={q.value}
               label={q.label}
-              detail={q.value === 'auto' ? autoDetail(info, live) : q.value === 'original' ? t(live ? 'player.quality.liveFullDetail' : 'player.quality.originalDetail') : undefined}
-              checked={q.value === quality}
+              // the saver caps what «Авто» and «Оригинал» mean: their details would be wrong
+              detail={saver ? undefined : q.value === 'auto' ? autoDetail(info, live) : q.value === 'original' ? t(live ? 'player.quality.liveFullDetail' : 'player.quality.originalDetail') : undefined}
+              checked={q.value === current}
+              disabled={saver && q.value !== DATA_SAVER_QUALITY}
               onSelect={() => {
                 close()
-                if (q.value !== quality) onChange(q.value)
+                if (q.value !== current) onChange(q.value)
               }}
             />
           ))}

@@ -38,6 +38,7 @@ export default {
   'player.quality.homeLiveFull': 'At home — the channel at full quality',
   'player.quality.liveFullDetail': 'The channel at full quality',
   'player.quality.aria': 'Quality: {shown}',
+  'player.quality.dataSaver': 'Data Saver: up to {label}',
   'player.sleep.title': 'Sleep Timer',
   'player.sleep.left': 'Sleep timer: {text} left',
   'player.sleep.15': '15 Minutes',

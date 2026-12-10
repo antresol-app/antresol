@@ -1,7 +1,8 @@
 // «Настройки» of the signed-in profile (every profile, from the profile
 // menu; an admin's are also the first row of «Управление», drawn in its frame): the photo (an adult's), the language, «Звук и субтитры», mail, the Kindle address, the app password, devices, «Ключи API и ИИ» (an adult's, pages/ApiKeysSettings.tsx),
 // «Избранные каналы первыми» (the profile's channel list, on the web and in
-// the apps: /api/channels/prefs), what is saved on this device and «О сервере». One short list: a row opens
+// the apps: /api/channels/prefs), «Это устройство» («Экономия трафика»: this
+// browser's alone), what is saved on this device and «О сервере». One short list: a row opens
 // its sheet, or a page («Аккаунты и синхронизация», pages/AccountsSettings.tsx).
 // What applies to the whole server is the admin's, in «Управление → Настройки
 // сервера». A kid's sound and mail are the admin's (Профили), as «Скрывать
@@ -21,6 +22,7 @@ import { PlaybackPrefsSheet } from '../components/PlaybackPrefsSheet'
 import { ProfilePhotoRow } from '../components/ProfilePhotoRow'
 import { getLanguagePref, useLang, useT, type LangPref } from '../i18n'
 import { offlineSupported } from '../offline/store'
+import { setDataSaver, useDataSaver } from '../player/dataSaver'
 import { loadAccountsState, resetAccounts } from '../state/accounts'
 import { session, useSession } from '../state/session'
 import { chooseInterfaceLanguage } from '../state/uiLanguage'
@@ -41,6 +43,8 @@ export function ProfileSettings() {
   const [open, setOpen] = useState<Open>('')
   const [pref, setPref] = useState<LangPref>(getLanguagePref)
   const [hideFailed, setHideFailed] = useState(false)
+  // «Экономия трафика»: this device's, not the profile's
+  const dataSaver = useDataSaver()
   // «Избранные каналы первыми» (null: not read yet)
   const [favFirst, setFavFirst] = useState<boolean | null>(null)
   const [favFirstFailed, setFavFirstFailed] = useState(false)
@@ -152,6 +156,13 @@ export function ProfileSettings() {
             )}
           </GroupedSection>
         )}
+
+        {/* a switch of this browser or app alone (localStorage), for everyone: a kid too */}
+        <GroupedSection title={t('prefs.device')}>
+          <ListRow label={t('prefs.dataSaver')} hint={t('prefs.dataSaver.hint')}>
+            <Toggle label={t('prefs.dataSaver')} checked={dataSaver} onChange={setDataSaver} />
+          </ListRow>
+        </GroupedSection>
 
         {adult && (
           <GroupedSection>

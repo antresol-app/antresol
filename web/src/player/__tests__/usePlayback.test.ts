@@ -37,6 +37,7 @@ vi.mock('hls.js', () => {
 })
 
 import { touchHls } from '../../api/client'
+import { setDataSaver } from '../dataSaver'
 import { finalError, streamError, usePlayback } from '../usePlayback'
 
 afterEach(() => vi.restoreAllMocks())
@@ -259,5 +260,71 @@ describe('usePlayback: parts whose length item info does not know', () => {
     expect(asked(start)).toEqual([[10, 16], [11, 2]])
     expect(result.current.part).toBe(1)
     expect(result.current.durRef.current).toEqual([14, 14])
+  })
+})
+
+describe('usePlayback: «Экономия трафика»', () => {
+  const caps = { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: ['mp4'] }
+
+  // plays one part and returns the body of its first POST /api/play
+  async function firstBody(initialQuality: 'auto' | 'original' | '1080' | '720' | '480') {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const start = vi.fn(async () => ({ mode: 'direct', url: '/media/1', startSec: 0, durationMs: 60_000, audioIndex: 1, audio: [], subtitles: [] }))
+    const video = document.createElement('video')
+    const { unmount } = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, durationMs: 60_000 } as MediaFile],
+        startSec: 0,
+        caps: caps as never,
+        initialQuality,
+        onFinished: () => {},
+        start: start as never,
+      }),
+    )
+    await waitFor(() => expect(start).toHaveBeenCalled())
+    unmount()
+    return (start.mock.calls[0] as unknown as [MediaFile, { quality: string; caps: Record<string, unknown> }])[1]
+  }
+
+  afterEach(() => localStorage.clear())
+
+  it('sends what the menu chose, the caps as they are, while off', async () => {
+    expect(await firstBody('auto')).toMatchObject({ quality: 'auto', caps })
+    expect((await firstBody('720')).caps).not.toHaveProperty('maxHeight')
+  })
+
+  it('asks for 480p and caps height and bitrate while on, whatever the menu chose', async () => {
+    setDataSaver(true)
+    for (const q of ['auto', 'original', '1080', '720', '480'] as const) {
+      expect(await firstBody(q)).toMatchObject({ quality: '480', caps: { ...caps, maxHeight: 480, maxBitrate: 2_000_000 } })
+    }
+  })
+
+  it('reads the switch at each play: a switch needs no restart, the next play follows it', async () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const start = vi.fn(async () => ({ mode: 'direct', url: '/media/1', startSec: 0, durationMs: 60_000, audioIndex: 1, audio: [], subtitles: [] }))
+    const video = document.createElement('video')
+    const { result } = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, durationMs: 60_000 } as MediaFile],
+        startSec: 0,
+        caps: caps as never,
+        initialQuality: '1080',
+        onFinished: () => {},
+        start: start as never,
+      }),
+    )
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    expect(start.mock.calls[0]).toMatchObject([{}, { quality: '1080' }])
+    setDataSaver(true)
+    act(() => result.current.chooseQuality('720'))
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+    expect(start.mock.calls[1]).toMatchObject([{}, { quality: '480', caps: { maxHeight: 480, maxBitrate: 2_000_000 } }])
   })
 })

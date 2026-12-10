@@ -62,6 +62,7 @@ import type { PlaybackPrefs, Quality, QualityInfo, StreamQualityInfo } from '../
 import { Icon } from '../../components/Icon'
 import { useT } from '../../i18n'
 import { audio as audioEngine } from '../../player/audio/engine'
+import { effectiveQuality, useDataSaver } from '../../player/dataSaver'
 import { nativeHls } from '../../player/hlsSupport'
 import { QualityMenu, saveQuality, savedQuality, StreamQualityMenu } from '../../player/QualityMenu'
 import { useVolume } from '../../player/useVolume'
@@ -134,6 +135,9 @@ export function LivePlayer() {
   // device), a lower one a run of its own on the server; an external
   // stream's — its own variants, when its master has several (hls.js)
   const [quality, setQuality] = useState<Quality>(savedQuality)
+  // «Экономия трафика»: whatever the menu chose, the server is asked for 480p
+  const saver = useDataSaver()
+  const liveQuality = effectiveQuality(quality, saver)
   const [qualityInfo, setQualityInfo] = useState<QualityInfo | null>(null)
   const [extQuality, setExtQuality] = useState<StreamQualityInfo | null>(null)
   // paused (read from the video: a key, the picture-in-picture window or the system's controls may do it)
@@ -155,7 +159,7 @@ export function LivePlayer() {
   // what to play: the server's live stream, or an external channel's own
   // streams (known once the list is in; the key changes only when they do)
   const external = channel?.external ? externalStreams(channel) : null
-  const source = !listed ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${quality}`
+  const source = !listed ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${liveQuality}`
   // the list ↑/↓ zap through: the one it was opened from
   const zapList = useMemo(() => {
     const l = applyFilter(channels, filter, favFirst)
@@ -186,9 +190,9 @@ export function LivePlayer() {
     setQualityInfo(null)
     if (!ownChannel) return
     const ac = new AbortController()
-    getLiveQuality(quality, ac.signal).then(setQualityInfo, () => undefined)
+    getLiveQuality(liveQuality, ac.signal).then(setQualityInfo, () => undefined)
     return () => ac.abort()
-  }, [quality, ownChannel])
+  }, [liveQuality, ownChannel])
   useEffect(() => setPrograms([]), [channelId])
   usePolling(async (signal) => setPrograms((await getChannelGuide(channelId, 6, signal)).programs), GUIDE_MS, { key: channelId })
   // a TV's «last channel» (never progress or history)
@@ -501,14 +505,14 @@ export function LivePlayer() {
   const isExternal = Boolean(channel?.external)
   useEffect(() => {
     if (!failed || isExternal) return
-    fetch(liveUrl(channelId), { credentials: 'same-origin' })
+    fetch(liveUrl(channelId, effectiveQuality('auto', saver)), { credentials: 'same-origin' })
       .then(async (r) => {
         if (r.ok) return
         const b = (await r.json().catch(() => null)) as { error?: string } | null
         if (b?.error) setPhase({ error: b.error })
       })
       .catch(() => undefined)
-  }, [failed, channelId, isExternal])
+  }, [failed, channelId, isExternal, saver])
 
   // ---------- audio and subtitles ----------
   // the programme's entries (or, from an older server, the renditions by name)

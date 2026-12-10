@@ -98,6 +98,8 @@ your own DNS, is treated as away from home until you list it in `VAULT_TRUSTED_H
 - Video quality away from home is capped so the connection keeps up:
   **Settings → Server → Watching → Quality away from home**. For music:
   **Settings → Server → Music → Music away from home**.
+- On a slow connection (hotel or train Wi-Fi) turn on **Settings → This Device → Data Saver**: that
+  browser then asks for video at 480p, about 2 Mbit/s, whatever the quality menu says.
 
 ## No open ports: a VPN
 

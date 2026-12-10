@@ -170,6 +170,23 @@ describe('ProfileSettings', () => {
     expect(calls.at(-1)).toEqual(['/api/me', 'PATCH', { hideProgress: true }])
   })
 
+  it('«Экономия трафика»: this device’s own switch, off by default, kept in the browser and never sent to the server (a kid has it too)', async () => {
+    localStorage.removeItem('vault.player.dataSaver')
+    const calls = await open(kid)
+    expect(screen.getByText('Это устройство')).toBeInTheDocument()
+    expect(screen.getByText('Видео до 480p (около 2 Мбит/с) — для медленного Wi-Fi в поездках')).toBeInTheDocument()
+    const sw = screen.getByRole('switch', { name: 'Экономия трафика' })
+    expect(sw).toHaveAttribute('aria-checked', 'false')
+    const before = calls.length
+    await userEvent.click(sw)
+    expect(screen.getByRole('switch', { name: 'Экономия трафика' })).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('vault.player.dataSaver')).toBe('1')
+    await userEvent.click(screen.getByRole('switch', { name: 'Экономия трафика' }))
+    expect(screen.getByRole('switch', { name: 'Экономия трафика' })).toHaveAttribute('aria-checked', 'false')
+    expect(localStorage.getItem('vault.player.dataSaver')).toBeNull()
+    expect(calls.slice(before).filter(([, m]) => m && m !== 'GET')).toEqual([])
+  })
+
   it('«Пароль для приложений» warns a passwordless profile that apps work only at home', async () => {
     await open(adult)
     fireEvent.click(screen.getByRole('button', { name: /Пароль для приложений/ }))

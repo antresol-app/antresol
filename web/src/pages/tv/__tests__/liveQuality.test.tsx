@@ -147,6 +147,21 @@ describe('«Качество» in the live player', () => {
     await waitFor(() => expect(hlsLog.loaded).toEqual(['/api/channels/live/1/index.m3u8?q=720']))
   })
 
+  it('«Экономия трафика»: our channel plays at ?q=480 whatever was chosen; an external one is not touched', async () => {
+    localStorage.setItem('vault.player.quality', '1080')
+    localStorage.setItem('vault.player.dataSaver', '1')
+    const { unmount } = open(1)
+    await waitFor(() => expect(hlsLog.loaded).toEqual(['/api/channels/live/1/index.m3u8?q=480']))
+    // what «Авто» means is asked for 480p too, and the menu says so
+    await waitFor(() => expect(calls).toContain('/api/channels/live/quality?q=480'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Качество: 480p' }))
+    expect(screen.getByText('Экономия трафика: до 480p')).toBeInTheDocument()
+    unmount()
+    hlsLog.loaded = []
+    open(100)
+    await waitFor(() => expect(hlsLog.loaded).toEqual(['https://a.example.test/live.m3u8']))
+  })
+
   it('an external channel: its own variants, «Авто» first, switched in place', async () => {
     open(100)
     await waitFor(() => expect(hlsLog.loaded).toEqual(['https://a.example.test/live.m3u8']))

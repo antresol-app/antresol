@@ -36,6 +36,7 @@ export default {
   'player.quality.homeLiveFull': 'Дома — полное качество канала',
   'player.quality.liveFullDetail': 'Полное качество канала',
   'player.quality.aria': 'Качество: {shown}',
+  'player.quality.dataSaver': 'Экономия трафика: до {label}',
   'player.sleep.title': 'Таймер сна',
   'player.sleep.left': 'Таймер сна: осталось {text}',
   'player.sleep.15': '15 мин',
