@@ -320,8 +320,8 @@ describe('«Расширения»: update checks', () => {
   })
 })
 
-describe('«Расширения»: «Обновлять дополнения автоматически»', () => {
-  const name = 'Обновлять дополнения автоматически'
+describe('«Расширения»: «Обновлять расширения автоматически»', () => {
+  const name = 'Обновлять расширения автоматически'
   beforeEach(() => {
     vi.spyOn(loader, 'reloadAddons').mockResolvedValue(undefined)
   })

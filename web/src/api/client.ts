@@ -555,7 +555,7 @@ export const saveSettings = (s: Settings) => request<Settings>('PUT', '/api/sett
 export const setKidRequests = (on: boolean) => request<Settings>('PUT', '/api/settings', { kidRequests: on })
 /** «Вход на ТВ» alone: false asks at every change of profile on a TV, true remembers who signed in on it. */
 export const setTVRememberProfiles = (on: boolean) => request<Settings>('PUT', '/api/settings', { tvRememberProfiles: on })
-/** «Обновлять дополнения автоматически» alone (off by default). */
+/** «Обновлять расширения автоматически» alone (off by default). */
 export const setAddonsAutoUpdate = (on: boolean) => request<Settings>('PUT', '/api/settings', { addonsAutoUpdate: on })
 /** «Проверить» of «ИИ-помощник»: one short question to the model (nothing is saved; an empty key: the stored one). */
 export const getTranscoding = (signal?: AbortSignal) => request<TranscodingView>('GET', '/api/settings/transcoding', undefined, signal)

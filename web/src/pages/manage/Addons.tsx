@@ -11,7 +11,7 @@
 // развёртывании» and has no «Обновить» or «Удалить»: only its switch and
 // «Журнал»; one whose pin failed at boot says so and cannot be switched
 // on.
-// Above the list, the server's «Обновлять дополнения автоматически» (off
+// Above the list, the server's «Обновлять расширения автоматически» (off
 // by default), saved at once.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "../../brand";
@@ -82,7 +82,7 @@ function permissionText(p: string): string {
   return s === key ? p : s;
 }
 
-/** «Обновлять дополнения автоматически»: the server setting (an older server has none: the row is left out). */
+/** «Обновлять расширения автоматически»: the server setting (an older server has none: the row is left out). */
 function AutoUpdateSwitch() {
   const t = useT();
   const [on, setOn] = useState<boolean | null>(null);

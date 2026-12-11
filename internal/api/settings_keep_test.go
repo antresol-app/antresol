@@ -53,7 +53,7 @@ func TestSaveSettingsKeepsTVRemember(t *testing.T) {
 	}
 }
 
-// TestAddonsAutoUpdateSetting: «Обновлять дополнения автоматически» is off
+// TestAddonsAutoUpdateSetting: «Обновлять расширения автоматически» is off
 // until an admin turns it on, and a PUT without it keeps it.
 func TestAddonsAutoUpdateSetting(t *testing.T) {
 	e := newSettingsEnv(t)

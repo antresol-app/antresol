@@ -56,7 +56,7 @@ func init() {
 		"Сервер":                                 "Server",
 		"Диск заполнен на %s %%":                 "Disk is %s%% full",
 		"Аддон %s не работает":                   "Addon %s isn’t working",
-		"Дополнение «%s» обновлено до версии %s": "Addon “%s” updated to version %s",
+		"Расширение «%s» обновлено до версии %s": "Extension “%s” updated to version %s",
 		// kids' requests
 		"Запросы":             "Requests",
 		"Запрос одобрен: %s":  "Request approved: %s",

@@ -65,7 +65,7 @@ type AppSettings struct {
 	// before anyone is signed in (GET /api/auth/tv-signin, tv_signin.go);
 	// off by default.
 	TVRememberProfiles bool `json:"tvRememberProfiles"`
-	// AddonsAutoUpdate is «Обновлять дополнения автоматически»: the server
+	// AddonsAutoUpdate is «Обновлять расширения автоматически»: the server
 	// installs the addons' newer releases by itself (addons.AutoUpdate);
 	// off by default.
 	AddonsAutoUpdate bool `json:"addonsAutoUpdate"`

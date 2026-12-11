@@ -29,7 +29,7 @@ type autoTarget interface {
 	Update(ctx context.Context, id, version string) (Installed, error)
 }
 
-// AutoUpdate is «Обновлять дополнения автоматически»: while On says so, the
+// AutoUpdate is «Обновлять расширения автоматически»: while On says so, the
 // server installs the newer releases of the addons by itself, one at a time
 // and only while nothing plays. Pinned, local and disabled addons are left
 // alone, and so is a release that needs a newer core.

@@ -1073,7 +1073,7 @@ func run() error {
 				log.Printf("addons: pin %v", err)
 			}
 		}()
-		// «Обновлять дополнения автоматически»: newer releases installed by
+		// «Обновлять расширения автоматически»: newer releases installed by
 		// the server itself, only while nothing plays
 		auto := &addons.AutoUpdate{M: addonMgr,
 			On: func(ctx context.Context) bool {

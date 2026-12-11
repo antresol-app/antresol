@@ -341,7 +341,7 @@ func TestAddonUpdated(t *testing.T) {
 		got = append(got, pm.Title+"|"+pm.Body)
 	}
 	slices.Sort(got)
-	want := []string{"Server|Addon “Каталог” updated to version 1.2.0", "Сервер|Дополнение «Каталог» обновлено до версии 1.2.0"}
+	want := []string{"Server|Extension “Каталог” updated to version 1.2.0", "Сервер|Расширение «Каталог» обновлено до версии 1.2.0"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("sent %q", got)
 	}
