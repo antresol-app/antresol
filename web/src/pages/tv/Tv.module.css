@@ -437,12 +437,6 @@
   align-items: center;
   gap: var(--s-2);
 }
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-3);
-  margin-bottom: var(--s-5);
-}
 .titleCount {
   font-variant-numeric: tabular-nums;
 }
@@ -540,13 +534,6 @@
   }
 }
 /* the editor's name and theme fields inside the «Канал» group */
-.formRow {
-  padding: var(--s-3) var(--s-4) 0;
-  list-style: none;
-}
-.formRow .form {
-  margin-bottom: var(--s-3);
-}
 /* «Франшизы»: how the last pass ordered them, under the title */
 .franchiseStatus {
   margin: 0 0 var(--s-3);

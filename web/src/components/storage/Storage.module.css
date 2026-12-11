@@ -78,12 +78,6 @@
     align-self: flex-start;
   }
 }
-.status {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2);
-}
 /* a library folder's row: its path (cut anywhere: a long mount path must
    not widen the row) and its marks under it */
 .folderLabel {

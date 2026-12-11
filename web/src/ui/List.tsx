@@ -1,32 +1,16 @@
 // The System Settings list. GroupedSection: a section's name over a rounded
-// glass group of rows, an optional footnote under it. ListRow: one setting
-// or one item — optional leading media (a poster, an avatar), the label and
-// its hint on the left, the control or the trailing actions on the right.
-//   stack — the control goes under the text on phones (a segmented control)
-//   wide  — always under the text (an ordered list, a form)
-//   shrink — the control gives way: a pop-up in it cuts its choice with an
-//            ellipsis (at most 40% of a wide row) before the label would
-//            break inside a word
-// On a phone a plain row (none of these) keeps its text at least
-// --row-text-min wide: a control that would squeeze it goes under it.
-// GroupedSection `action`: one action on the whole group at the trailing end of
-// its name, as a link («Отпустить все» over the files an addon keeps).
-// GroupedSection `dimmed`: the labels and hints go to the tertiary label, as a
-// settings group does while the switch it depends on is off.
-// ListLinkRow: a row that opens something (a sheet, a page), as a System
-// Settings row with a chevron: the whole row is the button — or, with `to`,
-// a link to an address of the app (a list's level: Back returns to it).
-// ListLinkRow `disabled`: the row does nothing now (its group is dimmed with
-// `dimmed`, as the models list is while «ИИ-помощник» is off).
-// ListRow `statusTone="warning"`: the live line under the hint is a warning
-// (a setting that is on but has nothing to work with).
-// ListRow `value`, `disclosure`: a link row's figure and chevron on a row
-// that has a control of its own — the chevron is a button, in a link row's
-// place (`disclosure={null}`: its place stays empty, so figures and controls
-// stand in one column); on phones they stay beside the text and the control
-// goes under it.
-// ListSelectRow: a row that chooses (a source, a device, a playlist to add
-// to): the link row's button with the choice's check at the trailing edge.
+// glass group of rows, an optional footnote under it (`action`: one action on
+// the whole group at the end of its name; `dimmed`: the labels and hints step
+// back while the switch the group depends on is off). ListRow: one setting
+// or one item — optional leading media, the label and its hint on the left,
+// the control or the trailing actions on the right. ListLinkRow: a row that
+// opens something (a sheet, a page, with `to` a link to an address of the
+// app), as a System Settings row with a chevron. ListSelectRow: a row that
+// chooses, with the choice's check at the trailing edge.
+// A plain row keeps its text at least --row-text-min wide on a phone: a
+// control that would squeeze it goes under it. `stack` and `wide` put the
+// control under the text always; `shrink` lets a pop-up cut its choice with an
+// ellipsis (at most 40% of a wide row) before the label breaks inside a word.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'

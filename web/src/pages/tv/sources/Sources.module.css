@@ -101,11 +101,6 @@
   gap: var(--s-1h);
   min-width: 0;
 }
-.meta {
-  font: var(--t-footnote);
-  color: var(--label-2);
-  white-space: nowrap;
-}
 .addRow {
   display: flex;
   align-items: center;

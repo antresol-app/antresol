@@ -33,6 +33,7 @@ import { useLeaveDeleted } from '../components/DeleteItem'
 import { RatingChips, ratingRows, useRatings } from '../components/Ratings'
 import { Rail } from '../components/Rail'
 import { RelatedShelves, useRelated } from '../components/RelatedShelves'
+import { InlineError } from '../ui/InlineError'
 import styles from './ItemDetail.module.css'
 import { locale, t as tr, useT, type Key } from '../i18n'
 import { LoadFailed } from '../components/LoadFailed'
@@ -470,9 +471,7 @@ export function ItemDetail() {
 
       <div className={styles.sections}>
         {problem && (
-          <p className={styles.acquireError} role="alert">
-            {problem}
-          </p>
+          <InlineError className={styles.acquireError}>{problem}</InlineError>
         )}
         {guideTmdb > 0 && (
           <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} onLoaded={setGuide}

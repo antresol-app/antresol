@@ -253,12 +253,6 @@
 .rowControl {
   composes: control from '../../ui/List.module.css';
 }
-.rowWide {
-  composes: wide from '../../ui/List.module.css';
-}
-.rowStack {
-  composes: stack from '../../ui/List.module.css';
-}
 .groupFoot {
   composes: foot from '../../ui/List.module.css';
 }

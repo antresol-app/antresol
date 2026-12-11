@@ -23,6 +23,7 @@ import { pickSource } from '../state/pickSource'
 import { useSession } from '../state/session'
 import { pickWay, useWatchWay, wayId, writeWatchWay } from '../state/watchWay'
 import { Notice } from '../ui/Notice'
+import { InlineError } from '../ui/InlineError'
 import styles from './ItemDetail.module.css'
 
 /** The page's episode guide (EpisodeGuide's onLoaded). */
@@ -53,9 +54,7 @@ export function useAddonWatchWays(item: Detail): { ways: WatchWay[]; node: React
     <>
       {addon.node}
       {said?.failed && (
-        <p className={styles.acquireError} role="alert">
-          {said.text}
-        </p>
+        <InlineError className={styles.acquireError}>{said.text}</InlineError>
       )}
       {said && !said.failed && <Notice tone="accent">{said.text}</Notice>}
     </>
