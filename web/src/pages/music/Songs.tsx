@@ -13,6 +13,7 @@ import { songItems } from '../../player/audio/queue'
 import { playShuffled } from './shuffle'
 import { TrackList } from './TrackList'
 import { usePagedList } from '../../state/usePagedList'
+import { InlineError } from '../../ui/InlineError'
 import styles from './Songs.module.css'
 import { useT } from '../../i18n'
 
@@ -55,9 +56,9 @@ export function Songs() {
         )}
       </header>
       {shuffleError && (
-        <p className={styles.shuffleError} role="alert">
+        <InlineError className={styles.shuffleError}>
           {shuffleError}
-        </p>
+        </InlineError>
       )}
       {state.status === 'loading' && <div className={styles.skeleton} aria-busy="true" aria-label={t('common.loading')} />}
       {state.status === 'error' && (

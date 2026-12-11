@@ -23,6 +23,7 @@ import { formatSize } from '../../state/format'
 import { Checkbox } from '../../ui/Checkbox'
 import { Select } from '../../ui/Select'
 import { Sheet } from '../../ui/Sheet'
+import { InlineError } from '../../ui/InlineError'
 import styles from './CompressSheet.module.css'
 
 export type OptimizeKind = 'video' | 'audio'
@@ -150,9 +151,9 @@ export function CompressSheet({ scope, kinds = [], title, count = 1, onClose, on
         )}
         <div className={styles.estimate} role="status">
           {error ? (
-            <span className={styles.error} role="alert">
+            <InlineError>
               {error}
-            </span>
+            </InlineError>
           ) : !est ? (
             t('optimize.sheet.counting')
           ) : est.files === 0 ? (

@@ -87,6 +87,8 @@ export interface ListRowProps {
   children?: ReactNode
   /** The label's id (a control's aria-labelledby). */
   id?: string
+  /** The hint's id (a control's aria-describedby). */
+  hintId?: string
   stack?: boolean
   wide?: boolean
   /** The control gives way to the text (a pop-up with a long choice). */
@@ -99,7 +101,7 @@ export interface ListRowProps {
   className?: string
 }
 
-export function ListRow({ label, hint, status, statusTone, leading, children, id, stack, wide, shrink, value, disclosure, className }: ListRowProps) {
+export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, shrink, value, disclosure, className }: ListRowProps) {
   const hasValue = value != null && value !== ''
   const trail = hasValue || disclosure !== undefined
   return (
@@ -109,7 +111,11 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
         <div className={styles.label} id={id}>
           {label}
         </div>
-        {hint && <p className={styles.hint}>{hint}</p>}
+        {hint && (
+          <p className={styles.hint} id={hintId}>
+            {hint}
+          </p>
+        )}
         {status && (
           <p className={[styles.hint, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')} role="status">
             {status}

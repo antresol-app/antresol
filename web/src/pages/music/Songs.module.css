@@ -49,6 +49,4 @@
 }
 .shuffleError {
   margin: calc(-1 * var(--s-5)) 0 var(--s-5);
-  font: var(--t-subhead);
-  color: var(--red);
 }

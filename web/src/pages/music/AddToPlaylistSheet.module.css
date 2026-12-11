@@ -65,8 +65,6 @@
 }
 .error {
   margin-top: var(--s-2h);
-  font: var(--t-footnote);
-  color: var(--red);
 }
 .field {
   width: 100%;

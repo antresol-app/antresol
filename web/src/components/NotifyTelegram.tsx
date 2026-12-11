@@ -11,6 +11,8 @@ import { getNotifyPrefs, linkTelegram, unlinkTelegram, errorText, safeHttpUrl } 
 import type { NotifyPrefs, TelegramLink } from '../api/types'
 import { useT } from '../i18n'
 import { Button, ButtonAnchor } from '../ui/Button'
+import { GroupedSection, ListRow } from '../ui/List'
+import { Notice } from '../ui/Notice'
 import { Toggle } from '../ui/Toggle'
 import { Icon } from './Icon'
 import styles from './NotifySheet.module.css'
@@ -104,15 +106,12 @@ export function NotifyTelegram({ prefs, onLinked, onToggle, onError, watchMs = W
             <Icon name="checkCircle" size={16} />{' '}
             {prefs.telegramName ? t('comp.notify.tg.connected', { name: prefs.telegramName }) : t('comp.notify.tg.connectedNoName')}
           </p>
-          {!prefs.telegramReady && <p className={styles.warning}>{t('comp.notify.tg.botGone')}</p>}
-          <ul className={styles.list}>
-            <li className={styles.item}>
-              <div className={styles.itemText}>
-                <span aria-hidden>{t('comp.notify.tg.on')}</span>
-              </div>
+          {!prefs.telegramReady && <Notice>{t('comp.notify.tg.botGone')}</Notice>}
+          <GroupedSection>
+            <ListRow label={t('comp.notify.tg.on')}>
               <Toggle label={t('comp.notify.tg.on')} checked={prefs.telegramOn !== false} onChange={onToggle} />
-            </li>
-          </ul>
+            </ListRow>
+          </GroupedSection>
           <div className={styles.row}>
             <Button size="small" variant="secondary" disabled={busy} onClick={() => void disconnect()}>
               {t('comp.notify.tg.disconnect')}

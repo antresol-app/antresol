@@ -10,6 +10,7 @@ import { Button } from '../ui/Button'
 import { useT } from '../i18n'
 import { Avatar } from './Avatar'
 import { usePhotoPick } from './PhotoPick'
+import { InlineError } from '../ui/InlineError'
 import styles from './AvatarEditor.module.css'
 
 /** What the form does to the photo when it is saved. */
@@ -61,9 +62,9 @@ export function AvatarEditor({ name, avatar, onAvatar, photo, change, onChange }
         )}
       </div>
       {pick.error && (
-        <p className={styles.error} role="alert">
+        <InlineError className={styles.error}>
           {pick.error}
-        </p>
+        </InlineError>
       )}
       <div className={styles.colors} role="radiogroup" aria-label={t('profiles.avatarColor')}>
         {AVATAR_COLORS.map((a) => (

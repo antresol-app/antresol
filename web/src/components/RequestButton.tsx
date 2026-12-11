@@ -14,6 +14,7 @@ import { Badge } from '../ui/Badge'
 import { Button, ButtonLink } from '../ui/Button'
 import { cardHref } from './Card'
 import { Icon } from './Icon'
+import { InlineError } from '../ui/InlineError'
 import styles from './RequestButton.module.css'
 
 /** The page of a TMDB title that is not in the library (the sources build's route). */
@@ -99,9 +100,7 @@ export function RequestButton({ ask, state, size = 'small' }: { ask: KidRequestA
         </p>
       )}
       {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
+        <InlineError className={styles.error}>{error}</InlineError>
       )}
     </div>
   )

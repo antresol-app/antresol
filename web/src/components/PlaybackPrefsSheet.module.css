@@ -80,8 +80,3 @@
   justify-content: space-between;
   gap: var(--s-2);
 }
-.error {
-  margin: 0;
-  font: var(--t-footnote);
-  color: var(--warning);
-}

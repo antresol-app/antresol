@@ -14,6 +14,7 @@ import { Sheet } from '../ui/Sheet'
 import { Checkbox } from '../ui/Checkbox'
 import { showNotice } from '../state/notice'
 import { useT } from '../i18n'
+import { InlineError } from '../ui/InlineError'
 import styles from './DeleteItem.module.css'
 
 export interface Deleted {
@@ -173,9 +174,9 @@ export function DeleteItemSheet({ itemId, title, onClose, onDeleted }: { itemId:
         </ul>
       )}
       {problem && (
-        <p className={styles.problem} role="alert">
+        <InlineError className={styles.problem}>
           {problem}
-        </p>
+        </InlineError>
       )}
     </Sheet>
   )

@@ -7,6 +7,7 @@ import { Icon } from '../../components/Icon'
 import { Sheet } from '../../ui/Sheet'
 import { TextField } from '../../ui/TextField'
 import { PlaylistCover } from './PlaylistCover'
+import { InlineError } from '../../ui/InlineError'
 import styles from './AddToPlaylistSheet.module.css'
 import { useT } from '../../i18n'
 
@@ -131,9 +132,9 @@ export function AddToPlaylistSheet({ trackIds, onClose, onDone }: AddToPlaylistS
       {list.status === 'loading' && <p className={styles.note}>{t('common.loadingEllipsis')}</p>}
       {list.status === 'error' && <p className={styles.note}>{list.message}</p>}
       {error && (
-        <p className={styles.error} role="alert">
+        <InlineError className={styles.error}>
           {error}
-        </p>
+        </InlineError>
       )}
     </Sheet>
   )

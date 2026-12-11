@@ -11,6 +11,7 @@ import { SegmentedControl } from '../ui/SegmentedControl'
 import { Spinner } from '../ui/Spinner'
 import { Sheet } from '../ui/Sheet'
 import { locale, t, useT } from '../i18n'
+import { InlineError } from '../ui/InlineError'
 import styles from './SubtitleSearchSheet.module.css'
 
 export type SubtitleLang = 'ru' | 'en'
@@ -115,9 +116,9 @@ export function SubtitleSearchSheet({ fileId, onClose, onDownloaded, initialLang
         />
       </div>
       {problem && (
-        <p className={styles.problem} role="alert">
+        <InlineError className={styles.problem}>
           {problem}
-        </p>
+        </InlineError>
       )}
       {state.status === 'loading' && (
         <p className={styles.state} role="status">

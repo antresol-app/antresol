@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ScreenReport, ScreenStatus } from '../../api/types'
 import { session } from '../../state/session'
@@ -127,7 +127,7 @@ describe('ScreenTimeSheet', () => {
     const onClose = vi.fn()
     render(<ScreenTimeSheet userId={3} name="Вася" onClose={onClose} />)
     expect(await screen.findByText('Смешарики')).toBeInTheDocument()
-    expect(screen.getByRole('note')).toHaveTextContent(
+    expect(screen.getByRole('alert')).toHaveTextContent(
       'Ребёнок может переключиться на профили без пароля: Мама, Петя. Задайте им пароль, чтобы лимиты работали.',
     )
     expect(screen.getByText('35 мин из 1 ч')).toBeInTheDocument()
@@ -164,8 +164,7 @@ describe('ScreenTimeSheet', () => {
     act(() => video!.blur())
     expect(video).toHaveValue('60')
     // the weekday window: a new start is kept, an emptied field is not
-    const weekday = screen.getByRole('group', { name: 'Будни: можно с — до' })
-    const from = within(weekday).getByLabelText('С')
+    const from = screen.getByLabelText('Будни: можно с — до: С')
     fireEvent.change(from, { target: { value: '09:30' } })
     expect(from).toHaveValue('09:30')
     fireEvent.change(from, { target: { value: '' } })

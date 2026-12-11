@@ -20,6 +20,7 @@ import { shelvesWithPending, usePendingCards } from '../../state/pendingCards'
 import { useSession } from '../../state/session'
 import { GenreRow } from './GenreRow'
 import { playShuffled } from './shuffle'
+import { InlineError } from '../../ui/InlineError'
 import styles from './MusicHome.module.css'
 import { useT } from '../../i18n'
 import { MediaSwitch } from '../../components/MediaSwitch'
@@ -137,9 +138,9 @@ export function MusicHome() {
         </div>
       </header>
       {shuffleError && (
-        <p className={styles.shuffleError} role="alert">
+        <InlineError className={styles.shuffleError}>
           {shuffleError}
-        </p>
+        </InlineError>
       )}
 
       {state.status === 'loading' && (

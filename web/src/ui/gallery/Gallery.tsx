@@ -39,6 +39,7 @@ import { Toast } from '../Toast'
 import { Toggle } from '../Toggle'
 import { ToolButton } from '../ToolButton'
 import { FilterChips } from '../FilterChips'
+import { InlineError } from '../InlineError'
 import { Notice } from '../Notice'
 import { VirtualList } from '../VirtualList'
 import styles from './Gallery.module.css'
@@ -638,6 +639,10 @@ export function Gallery() {
         </Notice>
         <Notice tone="accent">Новые каналы источника скрыты: в плейлисте больше 300 каналов.</Notice>
         <Notice tone="destructive">Последнее обновление не удалось.</Notice>
+      </Section>
+
+      <Section title="InlineError" note="A failure in a line or two where it happened (a save that did not go through): small type in --destructive-text, role=alert. A failed page is LoadFailed; a problem to answer is a Notice.">
+        <InlineError>Не удалось сохранить: сервер не отвечает.</InlineError>
       </Section>
 
       <Section title="FilterChips" note="One choice of many (a playlist's groups), each with its count; wraps on a wide window, one sideways-scrolling line on a phone (--chips-bleed). 2–5 fixed words: SegmentedControl.">

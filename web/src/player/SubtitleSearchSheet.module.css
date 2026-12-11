@@ -82,8 +82,6 @@
 }
 .problem {
   margin-bottom: var(--s-2);
-  font: var(--t-subhead);
-  color: var(--orange);
 }
 @media (max-width: 699px) {
   .langs > * {

@@ -61,8 +61,6 @@
 .shuffleError {
   margin: calc(-1 * var(--s-2)) 0 var(--s-4);
   padding: 0 var(--gutter);
-  font: var(--t-subhead);
-  color: var(--red);
 }
 .links {
   display: flex;

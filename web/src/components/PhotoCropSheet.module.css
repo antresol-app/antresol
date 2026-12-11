@@ -44,15 +44,12 @@
   display: flex;
   gap: var(--s-3);
 }
-.hint,
-.error {
+.hint {
   margin: 0;
   font: var(--t-footnote);
-  text-align: center;
-}
-.hint {
   color: var(--label-2);
 }
+.hint,
 .error {
-  color: var(--warning);
+  text-align: center;
 }

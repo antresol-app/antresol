@@ -64,6 +64,4 @@
 }
 .problem {
   margin-top: var(--s-3);
-  font: 400 12px / 1.4 var(--font-text);
-  color: var(--red);
 }

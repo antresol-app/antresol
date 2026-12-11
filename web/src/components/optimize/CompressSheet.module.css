@@ -28,6 +28,3 @@
   font: var(--t-footnote);
   color: var(--label-2);
 }
-.error {
-  color: var(--destructive);
-}

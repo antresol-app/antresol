@@ -25,11 +25,14 @@ import { getLanguage, useT, type Key } from '../i18n'
 import { useSession } from '../state/session'
 import { ago } from '../state/format'
 import { Button } from '../ui/Button'
+import { GroupedSection, ListRow } from '../ui/List'
+import { Notice } from '../ui/Notice'
 import { Icon } from './Icon'
 import { NotifyTelegram } from './NotifyTelegram'
 import { Sheet } from '../ui/Sheet'
 import { TextField } from '../ui/TextField'
 import { Toggle } from '../ui/Toggle'
+import { InlineError } from '../ui/InlineError'
 import styles from './NotifySheet.module.css'
 import { useAutosave } from './useAutosave'
 
@@ -240,13 +243,13 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
           </p>
         )}
         {state.status === 'error' && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {state.message}
-          </p>
+          </InlineError>
         )}
         {prefs && (
           <>
-            {!prefs.mailReady && <p className={styles.warning}>{t('comp.notify.noMail')}</p>}
+            {!prefs.mailReady && <Notice>{t('comp.notify.noMail')}</Notice>}
             <section className={styles.section}>
               <TextField
                 label={t('comp.notify.email')}
@@ -279,14 +282,11 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
               {note && <p className={styles.hint}>{note}</p>}
               {/* a choice only where there is one: an address and Telegram, or mail turned off before */}
               {email !== '' && (prefs.telegramLinked || prefs.emailOn === false) && (
-                <ul className={styles.list}>
-                  <li className={styles.item}>
-                    <div className={styles.itemText}>
-                      <span aria-hidden>{t('comp.notify.emailOn')}</span>
-                    </div>
+                <GroupedSection>
+                  <ListRow label={t('comp.notify.emailOn')}>
                     <Toggle label={t('comp.notify.emailOn')} checked={prefs.emailOn !== false} onChange={(emailOn) => flip({ emailOn })} />
-                  </li>
-                </ul>
+                  </ListRow>
+                </GroupedSection>
               )}
               {codeSent && !confirmed && (
                 <div className={styles.codeRow}>
@@ -332,86 +332,62 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                 onError={setError}
               />
             )}
-            <section className={styles.section} aria-labelledby={`${id}-topics`}>
-              <h3 className={styles.label} id={`${id}-topics`}>
-                {t('comp.notify.topics')}
-              </h3>
-              <ul className={styles.list}>
-                {prefs.topics.map((topic) => {
-                  const l = topicLabel(topic)
-                  if (!l) return null
-                  const hintId = l.hint ? `${id}-${topic}-hint` : undefined
-                  return (
-                    <li key={topic} className={styles.item}>
-                      <div className={styles.itemText}>
-                        <span aria-hidden>{t(l.label)}</span>
-                        {l.hint && (
-                          <span className={styles.hint} id={hintId}>
-                            {t(l.hint)}
-                          </span>
-                        )}
-                      </div>
-                      <Toggle label={t(l.label)} checked={Boolean(prefs[topic as keyof NotifyPrefs])} describedBy={hintId} onChange={(on) => flip({ [topic]: on })} />
-                    </li>
-                  )
-                })}
-                {prefs.addonTopics?.map((a) => (
-                  <li key={`${a.addon}:${a.topic}`} className={styles.item}>
-                    <div className={styles.itemText}>
-                      <span aria-hidden>{a.title}</span>
-                    </div>
-                    <Toggle
-                      label={a.title}
-                      checked={a.on}
-                      onChange={(on) =>
-                        flip({ addonTopics: prefs.addonTopics?.map((x) => (x.addon === a.addon && x.topic === a.topic ? { ...x, on } : x)) })
-                      }
-                    />
-                  </li>
-                ))}
-                <li className={styles.item}>
-                  <div className={styles.itemText}>
-                    <span aria-hidden>{t('comp.notify.quiet')}</span>
-                  </div>
-                  <Toggle label={t('comp.notify.quiet')} checked={prefs.quietHours} onChange={(quietHours) => flip({ quietHours })} />
-                </li>
-              </ul>
-              <p className={styles.hint}>{t('comp.notify.digest')}</p>
-              {/* a server setting: only the admin can do anything about it */}
-              {!prefs.publicLinks && isAdmin && (
-                <p className={styles.hint}>
-                  {t('comp.notify.noLinks')} <Link to={PUBLIC_ADDRESS_PATH}>{t('comp.notify.setUrl')}</Link>
-                </p>
-              )}
-            </section>
+            <GroupedSection
+              id={`${id}-topics`}
+              title={t('comp.notify.topics')}
+              footer={
+                <>
+                  {t('comp.notify.digest')}
+                  {/* a server setting: only the admin can do anything about it */}
+                  {!prefs.publicLinks && isAdmin && (
+                    <>
+                      {' '}
+                      {t('comp.notify.noLinks')} <Link to={PUBLIC_ADDRESS_PATH}>{t('comp.notify.setUrl')}</Link>
+                    </>
+                  )}
+                </>
+              }
+            >
+              {prefs.topics.map((topic) => {
+                const l = topicLabel(topic)
+                if (!l) return null
+                const hintId = l.hint ? `${id}-${topic}-hint` : undefined
+                return (
+                  <ListRow key={topic} label={t(l.label)} hint={l.hint ? t(l.hint) : undefined} hintId={hintId}>
+                    <Toggle label={t(l.label)} checked={Boolean(prefs[topic as keyof NotifyPrefs])} describedBy={hintId} onChange={(on) => flip({ [topic]: on })} />
+                  </ListRow>
+                )
+              })}
+              {prefs.addonTopics?.map((a) => (
+                <ListRow key={`${a.addon}:${a.topic}`} label={a.title}>
+                  <Toggle
+                    label={a.title}
+                    checked={a.on}
+                    onChange={(on) => flip({ addonTopics: prefs.addonTopics?.map((x) => (x.addon === a.addon && x.topic === a.topic ? { ...x, on } : x)) })}
+                  />
+                </ListRow>
+              ))}
+              <ListRow label={t('comp.notify.quiet')}>
+                <Toggle label={t('comp.notify.quiet')} checked={prefs.quietHours} onChange={(quietHours) => flip({ quietHours })} />
+              </ListRow>
+            </GroupedSection>
             {prefs.push && prefs.push.devices.length > 0 && (
-              <section className={styles.section} aria-labelledby={`${id}-push`}>
-                <h3 className={styles.label} id={`${id}-push`}>
-                  {t('comp.notify.push.title')}
-                </h3>
+              <>
                 {prefs.push.topics.length > 0 && (
-                  <ul className={styles.list}>
+                  <GroupedSection id={`${id}-push`} title={t('comp.notify.push.title')}>
                     {prefs.push.topics.map((x) => (
-                      <li key={x.topic} className={styles.item}>
-                        <div className={styles.itemText}>
-                          <span aria-hidden>{x.title}</span>
-                        </div>
+                      <ListRow key={x.topic} label={x.title}>
                         <Toggle label={x.title} checked={x.on} onChange={(on) => flipPush(x.topic, on)} />
-                      </li>
+                      </ListRow>
                     ))}
-                  </ul>
+                  </GroupedSection>
                 )}
-                <p className={styles.hint}>{t('comp.notify.push.devices')}</p>
-                <ul className={styles.list}>
+                <GroupedSection id={`${id}-devices`} title={t('comp.notify.push.devices')}>
                   {prefs.push.devices.map((d) => {
                     const deviceName = d.name || APP_NAME
                     const hint = deviceHint(d, (when) => t('comp.notify.push.lastSeen', { when }))
                     return (
-                      <li key={d.kid} className={styles.item}>
-                        <div className={styles.itemText}>
-                          <span>{deviceName}</span>
-                          {hint && <span className={styles.hint}>{hint}</span>}
-                        </div>
+                      <ListRow key={d.kid} label={deviceName} hint={hint || undefined}>
                         {/* the list of /me: an administrator opening a kid's cannot let its devices go */}
                         {userId === undefined && (
                           <Button
@@ -424,18 +400,18 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                             {t('comp.notify.push.remove')}
                           </Button>
                         )}
-                      </li>
+                      </ListRow>
                     )
                   })}
-                </ul>
-              </section>
+                </GroupedSection>
+              </>
             )}
           </>
         )}
         {error && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {error}
-          </p>
+          </InlineError>
         )}
       </div>
     </Sheet>

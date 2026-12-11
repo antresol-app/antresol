@@ -18,6 +18,7 @@ import {
 } from '../api/client'
 import { locale, t as tr, useT } from '../i18n'
 import { Sheet } from '../ui/Sheet'
+import { InlineError } from '../ui/InlineError'
 import styles from './AppPasswordSheet.module.css'
 
 export interface AppPasswordSheetProps {
@@ -181,8 +182,8 @@ export function AppPasswordSheet({ userName, passwordless, managed, onClose }: A
 
           {state.status === 'loading' && <p className={styles.note}>{t('common.loadingEllipsis')}</p>}
           {state.status === 'error' && (
-            <div className={styles.retry} role="alert">
-              <span className={styles.error}>{state.message}</span>
+            <div className={styles.retry}>
+              <InlineError className={styles.error}>{state.message}</InlineError>
               <Button variant="secondary" size="small" onClick={load}>
                 {t('common.retry')}
               </Button>
@@ -224,9 +225,9 @@ export function AppPasswordSheet({ userName, passwordless, managed, onClose }: A
             </div>
           )}
           {error && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {error}
-            </p>
+            </InlineError>
           )}
 
           <p className={styles.opds}>

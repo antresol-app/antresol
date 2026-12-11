@@ -31,17 +31,14 @@
   border-color: var(--label);
   box-shadow: inset 0 0 0 2px var(--bg-elevated);
 }
-.hint,
-.error {
+.hint {
   margin: 0;
   font: var(--t-footnote);
-  text-align: center;
-}
-.hint {
   color: var(--label-2);
 }
+.hint,
 .error {
-  color: var(--warning);
+  text-align: center;
 }
 /* a finger's 44 pt target (HIG): the hit area grows, the look does not */
 @media (pointer: coarse) {

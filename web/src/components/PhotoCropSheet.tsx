@@ -7,6 +7,7 @@ import { IconButton } from '../ui/IconButton'
 import { Sheet } from '../ui/Sheet'
 import { useT } from '../i18n'
 import { MAX_ZOOM, baseScale, centered, clampCrop, renderCrop, sourceRect, zoomAt, type Crop } from './photoCrop'
+import { InlineError } from '../ui/InlineError'
 import styles from './PhotoCropSheet.module.css'
 
 export interface PhotoCropSheetProps {
@@ -178,9 +179,9 @@ export function PhotoCropSheet({ file, onCancel, onDone }: PhotoCropSheetProps) 
           <IconButton icon="plus" label={t('comp.photo.zoomIn')} disabled={!crop || crop.zoom >= MAX_ZOOM} onClick={() => zoomBy(STEP)} />
         </div>
         {error ? (
-          <p className={styles.error} role="alert">
+          <InlineError className={styles.error}>
             {error}
-          </p>
+          </InlineError>
         ) : (
           <p className={styles.hint}>{t('comp.photo.cropHint')}</p>
         )}

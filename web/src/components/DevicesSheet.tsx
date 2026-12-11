@@ -21,6 +21,7 @@ import { GroupedSection, ListRow } from '../ui/List'
 import { Sheet } from '../ui/Sheet'
 import { Toggle } from '../ui/Toggle'
 import { ManagedAccountsSection } from './ManagedAccountsSection'
+import { InlineError } from '../ui/InlineError'
 import styles from './DevicesSheet.module.css'
 
 export interface DevicesSheetProps {
@@ -133,8 +134,8 @@ export function DevicesSheet({ onClose, all = false }: DevicesSheetProps) {
         <div className={styles.body} tabIndex={-1} data-autofocus>
           {state.status === 'loading' && <p className={styles.note}>{t('common.loadingEllipsis')}</p>}
           {state.status === 'error' && (
-            <div className={styles.retry} role="alert">
-              <span className={styles.error}>{state.message}</span>
+            <div className={styles.retry}>
+              <InlineError className={styles.error}>{state.message}</InlineError>
               <Button variant="secondary" size="small" onClick={() => load()}>
                 {t('common.retry')}
               </Button>
@@ -201,9 +202,9 @@ export function DevicesSheet({ onClose, all = false }: DevicesSheetProps) {
             ))}
           {state.status === 'ready' && !kid && <ManagedAccountsSection items={state.managed} me={session.get().user?.id ?? 0} onChanged={reload} />}
           {error && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {error}
-            </p>
+            </InlineError>
           )}
         </div>
       </Sheet>

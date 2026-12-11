@@ -16,6 +16,7 @@ import { SegmentedControl } from '../ui/SegmentedControl'
 import { Select } from '../ui/Select'
 import { Sheet } from '../ui/Sheet'
 import { Toggle } from '../ui/Toggle'
+import { InlineError } from '../ui/InlineError'
 import styles from './PlaybackPrefsSheet.module.css'
 import { useAutosave } from './useAutosave'
 
@@ -118,9 +119,9 @@ export function PlaybackPrefsSheet({ userId, name, onClose }: PlaybackPrefsSheet
           </p>
         )}
         {state.status === 'error' && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {state.message}
-          </p>
+          </InlineError>
         )}
         {prefs && (
           <>
@@ -228,9 +229,9 @@ export function PlaybackPrefsSheet({ userId, name, onClose }: PlaybackPrefsSheet
           </>
         )}
         {error && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {error}
-          </p>
+          </InlineError>
         )}
       </div>
     </Sheet>

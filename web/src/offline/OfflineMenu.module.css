@@ -42,5 +42,5 @@
   transition: width var(--d-base) var(--ease-out);
 }
 .error {
-  color: var(--orange);
+  color: var(--destructive-text);
 }

@@ -1,0 +1,5 @@
+/* ui/InlineError: an error line in small type; the caller sets its margin (a paragraph has none) */
+.error {
+  font: var(--t-footnote);
+  color: var(--destructive-text);
+}

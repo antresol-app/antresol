@@ -9,10 +9,14 @@ import type { ScreenLimits, ScreenReport, ScreenWindow } from '../api/types'
 import { humanMinutes } from '../player/timeline'
 import { locale, t as tr, useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { GroupedSection, ListRow } from '../ui/List'
+import { Notice } from '../ui/Notice'
 import { NumberField } from '../ui/NumberField'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Sheet } from '../ui/Sheet'
 import { TextField } from '../ui/TextField'
 import { Toggle } from '../ui/Toggle'
+import { InlineError } from '../ui/InlineError'
 import styles from './ScreenTimeSheet.module.css'
 
 export interface ScreenTimeSheetProps {
@@ -118,40 +122,38 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
   const hours = (key: 'weekday' | 'weekend', label: string) => {
     if (!draft) return null
     const w = draft[key]
+    const time = (part: 'from' | 'to') => (
+      <TextField
+        type="time"
+        size="small"
+        hideLabel
+        label={`${label}: ${t(`comp.screen.${part}`)}`}
+        value={w![part]}
+        required
+        onChange={(e) => e.target.value && change({ [key]: { ...w!, [part]: e.target.value } })}
+      />
+    )
     return (
-      <div className={styles.limit}>
-        <div className={styles.limitHead}>
-          <span id={`${id}-${key}`}>{label}</span>
+      <>
+        <ListRow label={label}>
           <Toggle label={`${label}: ${t('comp.screen.hoursOn')}`} checked={w !== null} onChange={(on) => change({ [key]: on ? DEFAULT_WINDOW : null })} />
-        </div>
-        {w && (
-          <div className={styles.times} role="group" aria-labelledby={`${id}-${key}`}>
-            <div className={styles.time}>
-              <span aria-hidden>{t('comp.screen.from')}</span>
-              <TextField type="time" size="small" hideLabel label={t('comp.screen.from')} value={w.from} required onChange={(e) => e.target.value && change({ [key]: { ...w, from: e.target.value } })} />
-            </div>
-            <div className={styles.time}>
-              <span aria-hidden>{t('comp.screen.to')}</span>
-              <TextField type="time" size="small" hideLabel label={t('comp.screen.to')} value={w.to} required onChange={(e) => e.target.value && change({ [key]: { ...w, to: e.target.value } })} />
-            </div>
-          </div>
-        )}
-      </div>
+        </ListRow>
+        {w && <ListRow label={t('comp.screen.from')}>{time('from')}</ListRow>}
+        {w && <ListRow label={t('comp.screen.to')}>{time('to')}</ListRow>}
+      </>
     )
   }
   const minutes = (on: boolean, value: number, label: string, set: (p: Partial<Draft>) => void, k: 'video' | 'audio') => (
-    <div className={styles.limit}>
-      <div className={styles.limitHead}>
-        <span>{label}</span>
+    <>
+      <ListRow label={label}>
         <Toggle label={`${label}: ${t('comp.screen.limitOn')}`} checked={on} onChange={(x) => set({ [`${k}On`]: x })} />
-      </div>
+      </ListRow>
       {on && (
-        <div className={styles.time}>
-          <span aria-hidden>{t('comp.screen.minutes')}</span>
+        <ListRow label={t('comp.screen.minutes')}>
           <NumberField label={t('comp.screen.minutes')} value={value} min={0} max={1440} chars={4} onChange={(n) => set({ [k]: n })} />
-        </div>
+        </ListRow>
       )}
-    </div>
+    </>
   )
 
   return (
@@ -173,14 +175,12 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
           </p>
         )}
         {loadError && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {loadError}
-          </p>
+          </InlineError>
         )}
         {report && report.passwordless.length > 0 && (
-          <p className={styles.warning} role="note">
-            {t('comp.screen.passwordless', { names: report.passwordless.join(', ') })}
-          </p>
+          <Notice>{t('comp.screen.passwordless', { names: report.passwordless.join(', ') })}</Notice>
         )}
         {report && v && (
           <section className={styles.section} aria-labelledby={`${id}-today`}>
@@ -192,11 +192,7 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
                 ? t('comp.screen.usedOf', { used: spent(v.usedSec), limit: humanMinutes(v.limitMin + v.bonusMin) || spent(0) })
                 : t('comp.screen.used', { used: spent(v.usedSec) })}
             </p>
-            {v.limitMin !== null && (
-              <div className={styles.meter} aria-hidden>
-                <span style={{ width: `${Math.min(100, (v.usedSec / Math.max(60, (v.limitMin + v.bonusMin) * 60)) * 100)}%` }} />
-              </div>
-            )}
+            {v.limitMin !== null && <ProgressBar value={v.usedSec / Math.max(60, (v.limitMin + v.bonusMin) * 60)} />}
             {report.status.audio && <p className={styles.hint}>{t('comp.screen.listened', { used: spent(report.status.audio.usedSec) })}</p>}
             {v.message && <p className={styles.hint}>{v.message}</p>}
             <div className={styles.row}>
@@ -208,14 +204,11 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
             {report.titles.length === 0 ? (
               <p className={styles.hint}>{t('comp.screen.nothing')}</p>
             ) : (
-              <ul className={styles.titles}>
+              <GroupedSection>
                 {report.titles.map((x) => (
-                  <li key={`${x.category}-${x.itemId}`} className={styles.titleRow}>
-                    <span className={styles.titleName}>{x.title || '—'}</span>
-                    <span className={styles.hint}>{spent(x.seconds)}</span>
-                  </li>
+                  <ListRow key={`${x.category}-${x.itemId}`} label={x.title || '—'} value={spent(x.seconds)} />
                 ))}
-              </ul>
+              </GroupedSection>
             )}
           </section>
         )}
@@ -242,28 +235,28 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
           </section>
         )}
         {draft && (
-          <section className={styles.section} aria-labelledby={`${id}-limits`}>
-            <h3 className={styles.label} id={`${id}-limits`}>
-              {t('comp.screen.limits')}
-            </h3>
+          <GroupedSection id={`${id}-limits`} title={t('comp.screen.limits')} footer={t('comp.screen.note')}>
             {minutes(draft.videoOn, draft.video, t('comp.screen.video'), change, 'video')}
             {minutes(draft.audioOn, draft.audio, t('comp.screen.audio'), change, 'audio')}
             {hours('weekday', t('comp.screen.weekday'))}
             {hours('weekend', t('comp.screen.weekend'))}
-            <div className={styles.limit}>
-              <div className={styles.time}>
-                <span aria-hidden>{t('comp.screen.dayStart')}</span>
-                <TextField type="time" size="small" hideLabel label={t('comp.screen.dayStart')} value={draft.dayStart} required onChange={(e) => e.target.value && change({ dayStart: e.target.value })} />
-              </div>
-              <p className={styles.hint}>{t('comp.screen.dayStartHint')}</p>
-            </div>
-            <p className={styles.hint}>{t('comp.screen.note')}</p>
-          </section>
+            <ListRow label={t('comp.screen.dayStart')} hint={t('comp.screen.dayStartHint')}>
+              <TextField
+                type="time"
+                size="small"
+                hideLabel
+                label={t('comp.screen.dayStart')}
+                value={draft.dayStart}
+                required
+                onChange={(e) => e.target.value && change({ dayStart: e.target.value })}
+              />
+            </ListRow>
+          </GroupedSection>
         )}
         {error && (
-          <p className={styles.error} role="alert">
+          <InlineError>
             {error}
-          </p>
+          </InlineError>
         )}
       </div>
     </Sheet>
