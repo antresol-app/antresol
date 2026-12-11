@@ -5,8 +5,6 @@ export default {
   'settings.loadFailed': 'Couldn’t load settings',
   'settings.saveFailed': 'Couldn’t save',
   'settings.loading': 'Loading…',
-  'settings.saving': 'Saving…',
-  'settings.saved': 'Changes saved',
   'settings.metadataLanguage': 'Library metadata language',
   'settings.metadataLanguage.hint': 'Applies to new scans: titles and descriptions from TMDB',
   'settings.languages': 'Languages',
@@ -111,9 +109,6 @@ export default {
   'stats.transcoding.cpu': 'Video transcoding: CPU',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'settings.uploadLimit.aria': 'Upload speed, MB/s',
-  'stats.ratio': ' · {n}× what was downloaded',
-  'stats.uploaded': 'uploaded to others',
   // a profile's «Settings» (pages/ProfileSettings.tsx)
   'prefs.watching': 'Watching',
   'prefs.playback': 'Audio & Subtitles',

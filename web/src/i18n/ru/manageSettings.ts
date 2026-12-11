@@ -3,8 +3,6 @@ export default {
   'settings.loadFailed': 'Не удалось загрузить настройки',
   'settings.saveFailed': 'Не удалось сохранить',
   'settings.loading': 'Загружаем…',
-  'settings.saving': 'Сохраняем…',
-  'settings.saved': 'Изменения сохранены',
   'settings.metadataLanguage': 'Язык описаний медиатеки',
   'settings.metadataLanguage.hint': 'Для новых сканирований: названия и описания из TMDB',
   'settings.languages': 'Языки',
@@ -109,9 +107,6 @@ export default {
   'stats.transcoding.cpu': 'Перекодирование видео: процессор',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'settings.uploadLimit.aria': 'Скорость отдачи, МБ/с',
-  'stats.ratio': ' · в {n} раза больше, чем скачано',
-  'stats.uploaded': 'отдано другим',
   // «Настройки» of a profile (pages/ProfileSettings.tsx)
   'prefs.watching': 'Просмотр',
   'prefs.playback': 'Звук и субтитры',

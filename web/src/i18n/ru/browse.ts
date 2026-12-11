@@ -73,8 +73,6 @@ export default {
   'item.ratings.rt': 'Rotten Tomatoes: критики {pct}',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'item.addSeason.aria': 'Добавить сезон…',
-  'item.addSeason.tile': 'Добавить',
   'search.hintAcquire': 'Ищите фильмы, музыку и книги в медиатеке и по всему миру: чего ещё нет на сервере, можно добавить.',
   'search.hintAsk': 'Ищи фильмы, музыку и книги в медиатеке и по всему миру: чего ещё нет, можно попросить.',
 } as const

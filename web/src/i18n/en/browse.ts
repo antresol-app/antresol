@@ -73,8 +73,6 @@ export default {
   'item.ratings.rt': 'Rotten Tomatoes: critics {pct}',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'item.addSeason.aria': 'Add Season…',
-  'item.addSeason.tile': 'Add',
   'search.hintAcquire': 'Search for movies, music and books in your library and beyond: anything not on the server yet can be added.',
   'search.hintAsk': 'Search for movies, music and books in the library and beyond: anything not here yet you can ask for.',
 } satisfies EnOf<typeof ru>

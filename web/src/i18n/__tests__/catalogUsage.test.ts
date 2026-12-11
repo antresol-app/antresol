@@ -1,9 +1,10 @@
 // What can reach the screen as a raw key or as a text in the wrong language:
 // every catalog namespace file has its twin with the same keys, every key
 // the code names (a literal, or the fixed start of a template that is cast to
-// Key) is in both languages, and no Russian sentence is left in English
-// letters. The type of `t` already checks a literal key; these catch the
-// dynamic ones (`t(`acct.err.${x}` as Key)`) and a copied English text.
+// Key) is in both languages, every key of the catalog is named in the code,
+// and no Russian sentence is left in English letters. The type of `t` already
+// checks a literal key; these catch the dynamic ones
+// (`t(`acct.err.${x}` as Key)`) and a copied English text.
 import { describe, expect, it } from 'vitest'
 import { ru } from '../ru'
 import { en } from '../en'
@@ -91,6 +92,18 @@ describe('keys named in the code', () => {
       }
     }
     expect([...missing]).toEqual([])
+  })
+
+  it('every key of the catalog is named in the code: a literal, or the fixed start of a template that builds it', () => {
+    const named = new Set<string>()
+    const starts = new Set<string>()
+    for (const src of Object.values(sources)) {
+      for (const m of src.matchAll(/(['"`])([\w.-]+)\1/g)) named.add(m[2]!)
+      for (const m of src.matchAll(dynamic)) starts.add(m[1]!)
+    }
+    const unused = Object.keys(ru).filter((k) => !named.has(k) && !sourcesKeys.has(k) && ![...starts].some((p) => k.startsWith(p)))
+    // a key whose screen was removed stays in the catalogs as dead text; delete it from both languages
+    expect(unused).toEqual([])
   })
 
   it('every template that starts with a namespace has keys under its fixed start in both languages', () => {

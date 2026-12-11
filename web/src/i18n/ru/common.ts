@@ -100,7 +100,6 @@ export default {
   'common.error': 'Ошибка',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'common.downloads': 'Загрузки',
   'common.kind.folder': 'Папка',
   'common.perSecond': '{size}/с',
   'common.download.waitingSpace': 'Ждёт места на диске',

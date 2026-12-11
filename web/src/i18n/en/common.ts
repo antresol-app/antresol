@@ -95,7 +95,6 @@ export default {
   'common.error': 'Error',
 
   // the sources build's, but named by core code (were in ./full.ts)
-  'common.downloads': 'Downloads',
   'common.kind.folder': 'Folder',
   'common.perSecond': '{size}/s',
   'common.download.waitingSpace': 'Waiting for disk space',
