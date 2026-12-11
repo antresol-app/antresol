@@ -4,6 +4,8 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+
+	"github.com/antresol-app/antresol/internal/auth"
 )
 
 // csrf guards every state-changing request. The session cookie is
@@ -18,6 +20,13 @@ import (
 // notification letters (notifyLinkPrefix): they use no cookie — a signed
 // token in the address is the whole authority — and a mail app's
 // one-click unsubscribe is a cross-site form POST by design (RFC 8058).
+//
+// A request with an API key and no cookie (apiKeyOnly) skips the origin
+// check but not the JSON one: a page cannot send an Authorization header
+// across origins without the preflight we never answer, so the key is the
+// whole authority, as for a script. A browser extension's background fetch
+// carries its own origin (Origin: chrome-extension://…, moz-extension://…,
+// Sec-Fetch-Site cross-site), which the origin check would refuse.
 func csrf(next http.Handler) http.Handler {
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,12 +39,33 @@ func csrf(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if apiKeyOnly(r) {
+			jsonOnly(next).ServeHTTP(w, r)
+			return
+		}
 		guarded.ServeHTTP(w, r)
 	})
 }
 
+// apiKeyOnly: r carries an API key (Authorization: Bearer antresol_…) and
+// no cookie at all, so no session of the browser's can ride along (the
+// guard would take a session cookie before the header: auth.RequestToken).
+func apiKeyOnly(r *http.Request) bool {
+	if r.Header.Get("Cookie") != "" {
+		return false
+	}
+	h := r.Header.Get("Authorization")
+	return len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") && auth.IsAPIKey(strings.TrimSpace(h[7:]))
+}
+
 func csrfGuarded(next http.Handler, cop *http.CrossOriginProtection) http.Handler {
-	return cop.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return cop.Handler(jsonOnly(next))
+}
+
+// jsonOnly: a state-changing request with a body is JSON (or one of the
+// fileUpload forms).
+func jsonOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
@@ -48,7 +78,7 @@ func csrfGuarded(next http.Handler, cop *http.CrossOriginProtection) http.Handle
 			}
 		}
 		next.ServeHTTP(w, r)
-	}))
+	})
 }
 
 // fileUpload: the «Файл» import (POST /api/import/files), «Добавить книги»

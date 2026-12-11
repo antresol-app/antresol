@@ -66,3 +66,8 @@ tools above do): changing the settings, installing, updating or removing an
 addon, and the file manager need the signed-in web app, so a leaked key
 cannot install code or redirect mail. A key may make about 120 requests
 a minute (`429` with `Retry-After` beyond that).
+
+A request with a key and no cookie is accepted from any origin, a browser
+extension's background requests (which carry their own `Origin`) included;
+the body of a request that changes something must still be JSON. The
+server answers no CORS, so another site's page cannot send such a request.
