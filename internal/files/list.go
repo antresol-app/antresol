@@ -19,7 +19,7 @@ import (
 
 // Library is the part of *library.Repo the browser uses to link files to items.
 type Library interface {
-	FilesUnder(ctx context.Context, dir string) ([]library.File, error)
+	FilesUnderNoProbe(ctx context.Context, dir string) ([]library.File, error)
 	Item(ctx context.Context, id int64) (library.Item, error)
 }
 
@@ -361,7 +361,7 @@ func (b *Browser) decorate(ctx context.Context, root, base string, es []Entry) {
 }
 
 func (b *Browser) linkItems(ctx context.Context, base string, es []Entry) {
-	fs, err := b.Library.FilesUnder(ctx, base)
+	fs, err := b.Library.FilesUnderNoProbe(ctx, base)
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("files: library files under %s: %v", base, err)

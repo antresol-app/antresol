@@ -319,7 +319,7 @@ func (p *planner) whole(dir string) bool {
 		return v
 	}
 	ok := true
-	others, err := p.d.Library.FilesUnder(p.ctx, dir)
+	others, err := p.d.Library.FilesUnderNoProbe(p.ctx, dir)
 	if err != nil {
 		ok = false
 	}
@@ -617,7 +617,7 @@ func (d *ItemDelete) linked(ctx context.Context, set library.DeleteSet, links []
 		if _, _, err := d.sandboxPath(s); err != nil {
 			continue
 		}
-		under, err := d.Library.FilesUnder(ctx, s)
+		under, err := d.Library.FilesUnderNoProbe(ctx, s)
 		if err != nil {
 			continue
 		}
