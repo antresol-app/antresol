@@ -142,8 +142,8 @@ type Config struct {
 	importPathsSet bool
 
 	// LibraryOnly: the server serves its library alone. Always true in the
-	// core build (built without -tags sources); in the sources build it is
-	// VAULT_LIBRARY_ONLY (see config_full.go).
+	// core build (built without -tags sources); the sources build's own
+	// configuration sets it from VAULT_LIBRARY_ONLY.
 	LibraryOnly bool
 
 	// Acquisition holds the settings of the sources build's features that

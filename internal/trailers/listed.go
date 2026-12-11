@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 // listedFor: how long a listed key stays playable without being listed
@@ -119,7 +120,7 @@ func (l *Listed) save() {
 	if err != nil {
 		return
 	}
-	if err := writeFileAtomic(l.path, b); err != nil {
+	if err := fsutil.WriteFileAtomic(l.path, b, 0o644); err != nil {
 		log.Printf("trailers: save listed keys: %v", err)
 	}
 }
@@ -131,19 +132,4 @@ func containsID(ids []int64, id int64) bool {
 		}
 	}
 	return false
-}
-
-func writeFileAtomic(p string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
 }

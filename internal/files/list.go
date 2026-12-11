@@ -11,10 +11,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/natsort"
 )
 
 // Library is the part of *library.Repo the browser uses to link files to items.
@@ -465,7 +464,7 @@ func sortEntries(es []Entry, key string, desc bool) {
 				return strings.Compare(a.Kind, b.Kind)
 			}
 		}
-		return naturalCompare(a.Name, b.Name)
+		return natsort.Compare(a.Name, b.Name)
 	}
 	sort.SliceStable(es, func(i, j int) bool {
 		a, b := &es[i], &es[j]
@@ -488,41 +487,4 @@ func cmp64(a, b int64) int {
 		return 1
 	}
 	return 0
-}
-
-// naturalCompare compares case-insensitively with digit runs as numbers
-// ("Серия 2" < "Серия 10").
-func naturalCompare(a, b string) int {
-	for a != "" && b != "" {
-		ra, na := utf8.DecodeRuneInString(a)
-		rb, nb := utf8.DecodeRuneInString(b)
-		if isDigit(ra) && isDigit(rb) {
-			da, db := digitRun(a), digitRun(b)
-			ta, tb := strings.TrimLeft(da, "0"), strings.TrimLeft(db, "0")
-			if len(ta) != len(tb) {
-				return cmp64(int64(len(ta)), int64(len(tb)))
-			}
-			if c := strings.Compare(ta, tb); c != 0 {
-				return c
-			}
-			a, b = a[len(da):], b[len(db):]
-			continue
-		}
-		la, lb := unicode.ToLower(ra), unicode.ToLower(rb)
-		if la != lb {
-			return cmp64(int64(la), int64(lb))
-		}
-		a, b = a[na:], b[nb:]
-	}
-	return cmp64(int64(len(a)), int64(len(b)))
-}
-
-func isDigit(r rune) bool { return r >= '0' && r <= '9' }
-
-func digitRun(s string) string {
-	i := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-	}
-	return s[:i]
 }

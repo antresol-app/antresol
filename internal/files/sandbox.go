@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"github.com/antresol-app/antresol/internal/config"
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 var (
@@ -267,9 +268,7 @@ func cleanRel(rel string) (string, error) {
 }
 
 // within reports whether p is base or below it.
-func within(base, p string) bool {
-	return p == base || strings.HasPrefix(p, base+string(filepath.Separator))
-}
+func within(base, p string) bool { return fsutil.Within(base, p) }
 
 // realPath resolves symlinks of the longest existing prefix of abs and
 // appends the rest. A dangling symlink is reported as ErrOutside: creating

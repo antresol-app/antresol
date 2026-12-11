@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 const segmentSeconds = 6
@@ -532,7 +534,7 @@ func (m *HLSManager) Playlist(id string) (string, error) {
 			if !ok {
 				return false
 			}
-			return writeAtomic(web, []byte(out)) == nil
+			return fsutil.WriteFileAtomic(web, []byte(out), 0o644) == nil
 		}
 	}
 	deadline := time.NewTimer(m.PlaylistWait)
@@ -633,24 +635,6 @@ func dropLead(playlist string, lead float64) (string, bool) {
 }
 
 var mediaSequence = regexp.MustCompile(`#EXT-X-MEDIA-SEQUENCE:\d+`)
-
-// writeAtomic replaces path with b (a reader never sees half of it).
-func writeAtomic(path string, b []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return err
-	}
-	if err := f.Close(); err != nil {
-		os.Remove(f.Name())
-		return err
-	}
-	return os.Rename(f.Name(), path)
-}
 
 func cleanDir(dir string) {
 	es, _ := os.ReadDir(dir)
@@ -1156,21 +1140,15 @@ func scaleFilter(h int, pixFmt string) string {
 	return "format=" + pixFmt
 }
 
-// encTimeBase is the time base the video encoder runs in on the encodes that
-// keep the source's frame timing: the QSV ones and the optimizer's, which run
-// with -fps_mode passthrough. ffmpeg sets the encoder's to 1/frame_rate, even
-// with passthrough, and a source whose segments run faster than its nominal
-// rate (a 29.97 cut among 23.976 ones, a web release) then has frames that
-// share a tick: their timestamps collapse, and the picture stutters. The
-// 90 kHz clock of MPEG-TS is finer than any frame spacing.
-//
-// Only with passthrough. Under a constant-rate sync, which is what the hls
-// muxer gets by default, the time base IS the output's frame rate: 1:90000
-// made ffmpeg write each frame of a 312-frame source 3 500 times (1.08 million
-// frames, declared 90000 fps) on the software transcode. So the encoders
-// without passthrough (software, VA-API, NVENC, VideoToolbox in HLS, live and
-// device copy) keep their own, as they have always run. Never -r 1000
-// either: that is a frame rate too.
+// encTimeBase is the time base of the video encoder on the encodes that run
+// with -fps_mode passthrough (the QSV ones and the optimizer's). ffmpeg sets it
+// to 1/frame_rate even then, and a source whose segments run faster than its
+// nominal rate has frames that share a tick: their timestamps collapse and the
+// picture stutters. The 90 kHz clock of MPEG-TS is finer than any spacing.
+// Only with passthrough: under a constant-rate sync (the hls muxer's default)
+// the time base is the output's frame rate, and 1:90000 made ffmpeg write every
+// frame thousands of times. The other encoders keep their own; never -r 1000
+// either, that is a frame rate too.
 const encTimeBase = "1:90000"
 
 // encTimeBaseArgs are the -enc_time_base option for the output streams that

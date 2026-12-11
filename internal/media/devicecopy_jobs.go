@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 var (
@@ -445,17 +447,9 @@ func (c *DeviceCopies) writeMetaLocked(j *copyJob, f *storedFile, created time.T
 		}
 	}
 	b, _ := json.Marshal(copyMeta{FileID: j.key.FileID, Size: f.size, CreatedAt: created.UTC(), AccessedAt: f.accessed.UTC(), Quality: j.quality})
-	if err := writeFileAtomic(mp, b); err != nil {
+	if err := fsutil.WriteFileAtomic(mp, b, 0o644); err != nil {
 		log.Printf("media: device copy %s: %v", j.id, err)
 	}
-}
-
-func writeFileAtomic(p string, b []byte) error {
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p)
 }
 
 func (c *DeviceCopies) loop() {

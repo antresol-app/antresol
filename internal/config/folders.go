@@ -3,7 +3,8 @@ package config
 import (
 	"encoding/json"
 	"path/filepath"
-	"strings"
+
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 // Folder is one library folder: its path (relative to MediaRoot, or
@@ -259,7 +260,4 @@ func (c Config) sharedBooksParent() (string, bool) {
 }
 
 // within: p is dir or inside it (both clean).
-func within(dir, p string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
+func within(dir, p string) bool { return fsutil.Within(dir, p) }

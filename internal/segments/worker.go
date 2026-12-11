@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
+	"github.com/antresol-app/antresol/internal/fsutil"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 )
@@ -1198,22 +1199,20 @@ func (w *Worker) cacheBase(f file) string {
 	return hex.EncodeToString(h[:16])
 }
 
+// cacheWrite stores b in the cache at p: the cache is only a shortcut, so a
+// failure is logged and the work goes on.
+func (w *Worker) cacheWrite(p string, b []byte) {
+	if err := fsutil.WriteFileAtomic(p, b, 0o644); err != nil {
+		w.log().Warn("segments: cache write", "file", filepath.Base(p), "err", err)
+	}
+}
+
 func (w *Worker) cachePath(f file, part string) string {
 	b := w.cacheBase(f)
 	if b == "" {
 		return ""
 	}
 	return filepath.Join(w.CacheDir, b+"."+part)
-}
-
-func writeAtomic(p string, b []byte) {
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return
-	}
-	tmp := p + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		os.Rename(tmp, p)
-	}
 }
 
 func (w *Worker) cachedFingerprint(ctx context.Context, f file, part string, idx int, from, dur float64) ([]uint32, error) {
@@ -1239,7 +1238,7 @@ func (w *Worker) cachedFingerprint(ctx context.Context, f file, part string, idx
 		for i, x := range fp {
 			binary.LittleEndian.PutUint32(b[i*4:], x)
 		}
-		writeAtomic(p, b)
+		w.cacheWrite(p, b)
 	}
 	return fp, nil
 }
@@ -1263,7 +1262,7 @@ func (w *Worker) cachedBlack(ctx context.Context, f file, from, dur float64) ([]
 	}
 	if p != "" {
 		if b, err := json.Marshal(bl); err == nil {
-			writeAtomic(p, b)
+			w.cacheWrite(p, b)
 		}
 	}
 	return bl, nil

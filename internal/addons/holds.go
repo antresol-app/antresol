@@ -11,11 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"syscall"
 
 	"github.com/antresol-app/antresol/addonkit"
+
+	"github.com/antresol-app/antresol/internal/fsutil"
 )
 
 // Limits of one addon's set of holds.
@@ -490,15 +491,7 @@ func cleanAbs(p string) bool {
 }
 
 // within: p is base or below it (both clean).
-func within(base, p string) bool {
-	if p == base {
-		return true
-	}
-	if base == string(filepath.Separator) {
-		return strings.HasPrefix(p, base)
-	}
-	return strings.HasPrefix(p, base+string(filepath.Separator))
-}
+func within(base, p string) bool { return fsutil.Within(base, p) }
 
 // buildHoldIndex indexes every listed path of every hold and its folders
 // up to the hold's root, and keeps the listed paths apart (they cover

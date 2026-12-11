@@ -9,11 +9,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/natsort"
 	"github.com/antresol-app/antresol/internal/release"
 )
 
@@ -309,56 +309,11 @@ func (c Catalog) picksPool(ctx context.Context, units []Unit, r Rules) (Pool, er
 func pathLess(a, b string) bool {
 	as, bs := strings.Split(filepath.ToSlash(a), "/"), strings.Split(filepath.ToSlash(b), "/")
 	for i := 0; i < len(as) && i < len(bs); i++ {
-		if c := naturalCompare(as[i], bs[i]); c != 0 {
+		if c := natsort.Compare(as[i], bs[i]); c != 0 {
 			return c < 0
 		}
 	}
 	return len(as) < len(bs)
-}
-
-// naturalCompare compares case-insensitively with digit runs as numbers.
-func naturalCompare(a, b string) int {
-	for a != "" && b != "" {
-		ra, na := utf8.DecodeRuneInString(a)
-		rb, nb := utf8.DecodeRuneInString(b)
-		if isDigit(ra) && isDigit(rb) {
-			da, db := digitRun(a), digitRun(b)
-			ta, tb := strings.TrimLeft(da, "0"), strings.TrimLeft(db, "0")
-			if len(ta) != len(tb) {
-				return cmpInt(len(ta), len(tb))
-			}
-			if c := strings.Compare(ta, tb); c != 0 {
-				return c
-			}
-			a, b = a[len(da):], b[len(db):]
-			continue
-		}
-		if la, lb := unicode.ToLower(ra), unicode.ToLower(rb); la != lb {
-			return cmpInt(int(la), int(lb))
-		}
-		a, b = a[na:], b[nb:]
-	}
-	return cmpInt(len(a), len(b))
-}
-
-func isDigit(r rune) bool { return r >= '0' && r <= '9' }
-
-func digitRun(s string) string {
-	i := 0
-	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
-		i++
-	}
-	return s[:i]
-}
-
-func cmpInt(a, b int) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
 
 // ---- the editor's options ----
@@ -449,7 +404,7 @@ func (c Catalog) searchTitles(ctx context.Context, norm, maxRating string) ([]Se
 		if score[titles[i].ID] != score[titles[j].ID] {
 			return score[titles[i].ID] > score[titles[j].ID]
 		}
-		return naturalCompare(titles[i].Sort, titles[j].Sort) < 0
+		return natsort.Compare(titles[i].Sort, titles[j].Sort) < 0
 	})
 	out := []SearchHit{}
 	for _, u := range titles[:min(len(titles), SearchLimit)] {
@@ -487,7 +442,7 @@ func (c Catalog) searchEpisodes(ctx context.Context, norm, maxRating string, ser
 	sort.SliceStable(eps, func(i, j int) bool {
 		a, b := eps[i], eps[j]
 		if a.sort != b.sort {
-			return naturalCompare(a.sort, b.sort) < 0
+			return natsort.Compare(a.sort, b.sort) < 0
 		}
 		if a.season != b.season {
 			return a.season < b.season

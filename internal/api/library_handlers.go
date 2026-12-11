@@ -61,7 +61,6 @@ type CastMember struct {
 	Photo string `json:"photo,omitempty"`
 }
 
-// castPhoto is the server URL of a cast member's TMDB profile path.
 // roleIn is the role as shown in lang: TMDB keeps one role name per credit
 // as it was entered (the request language translates the actor's name, not
 // the role), so a role in another script than the interface's («waitress»
@@ -92,6 +91,7 @@ func roleIn(role, lang string) string {
 	return ""
 }
 
+// castPhoto is the server URL of a cast member's TMDB profile path.
 func castPhoto(profile string) string {
 	name, ok := strings.CutPrefix(profile, "/")
 	if !ok || !tmdb.ProfileFile.MatchString(name) {

@@ -19,6 +19,7 @@ import (
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/fsutil"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/releaseprefs"
@@ -1040,7 +1041,4 @@ func resolveDeepest(p string) (real string, exists, ok bool) {
 }
 
 // within: p is root or below it (both clean and absolute).
-func within(root, p string) bool {
-	rel, err := filepath.Rel(root, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
+func within(root, p string) bool { return fsutil.Within(root, p) }

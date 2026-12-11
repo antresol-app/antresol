@@ -100,7 +100,7 @@ func main() {
 
 // core is what every build serves: the library, its playback and the
 // client protocols. The sources build adds its own features on top of it
-// (wire_full.go); the core build has none (wire_library.go).
+// through its own wiring; the core build has none (wire_library.go).
 type core struct {
 	cfg      config.Config
 	ctx      context.Context
@@ -113,10 +113,10 @@ type core struct {
 	disk     *disk.Monitor
 	progress *progress.Store
 	// mediaImport is «Переезд»: the import from Jellyfin, Kavita and
-	// Audiobookshelf (the sources build adds its own sources, wire_full.go).
+	// Audiobookshelf (the sources build adds its own sources).
 	mediaImport *mediaimport.Service
 	// playlists is «Импорт медиатеки»: playlists and favourites from files
-	// (another build adds more, wire_full.go).
+	// (another build adds more).
 	playlists *playlistimport.Service
 	// LibraryReady says whether the first scan is done (and why not).
 	libraryReady func() (bool, string)
