@@ -18,6 +18,7 @@ import { AddonRouteParams } from '../addons/routeParams'
 import { AddonBoundary, addonRest, useAddonLabel, useAddonPageFrame, useAddonRoute } from '../addons/slots'
 import { ManageFrame, PageFrame } from './manage/Manage'
 import { ComingSoon } from './ComingSoon'
+import { Spinner } from '../ui/Spinner'
 import appStyles from '../app/App.module.css'
 
 export default function AddonPage() {
@@ -38,7 +39,13 @@ export default function AddonPage() {
     if (title) document.title = `${title} — ${APP_NAME}`
   }, [title])
   if (!found) {
-    if (loading) return <div aria-busy="true" aria-label={t('common.loading')} />
+    if (loading) {
+      return (
+        <div className={appStyles.loading} aria-busy="true" aria-label={t('common.loading')}>
+          <Spinner size="lg" />
+        </div>
+      )
+    }
     return <ComingSoon title={t('app.notFound.title')} icon="info" text={t('addons.pageMissing')} />
   }
   const Element = found.route.element

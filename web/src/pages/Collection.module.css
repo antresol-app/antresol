@@ -8,5 +8,9 @@
   padding: var(--s-6) var(--gutter) 0;
 }
 .loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 60vh;
+  color: var(--label-3);
 }

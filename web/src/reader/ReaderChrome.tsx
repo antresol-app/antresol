@@ -414,7 +414,7 @@ export function ReaderSettings({ prefs, onChange, compact }: { prefs: ReaderPref
             <span className={styles.swatchDot} style={{ background: THEMES[th].bg, color: THEMES[th].fg }} aria-hidden>
               {t('reader.aa')}
             </span>
-            <span className={styles.swatchLabel}>{t(THEMES[th].label)}</span>
+            <span>{t(THEMES[th].label)}</span>
           </button>
         ))}
       </div>

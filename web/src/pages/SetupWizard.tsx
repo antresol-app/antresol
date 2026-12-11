@@ -22,6 +22,7 @@ import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { GroupedSection, ListRow } from '../ui/List'
 import { Notice } from '../ui/Notice'
+import { Spinner } from '../ui/Spinner'
 import { statusLine } from './manage/TranscodingSettings'
 import styles from './SetupWizard.module.css'
 
@@ -111,7 +112,9 @@ export function SetupWizard() {
   if (pending === null) {
     return (
       <main className={styles.screen}>
-        <div className={styles.busy} role="status" aria-label={t('common.loading')} />
+        <div className={styles.busy} role="status" aria-label={t('common.loading')}>
+          <Spinner size="lg" />
+        </div>
       </main>
     )
   }

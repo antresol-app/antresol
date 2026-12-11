@@ -437,7 +437,7 @@ function FewSection({ title, cards }: { title: string; cards: Card[] }) {
   const id = useId()
   const square = cards[0] && isSquareKind(cards[0].kind)
   return (
-    <section className={`${styles.fewSection} ${square ? styles.fewSquare : styles.fewPoster}`} aria-labelledby={id}>
+    <section className={square ? styles.fewSquare : styles.fewPoster} aria-labelledby={id}>
       <h2 id={id} className={styles.sectionTitle}>
         {title}
       </h2>

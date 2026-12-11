@@ -636,7 +636,6 @@ export function ComicReader({ book, onExit }: ComicReaderProps) {
         <Menu
           label={t('reader.comic.view')}
           placement="bottom-end"
-          className={styles.viewMenu}
           onOpenChange={setMenuOpen}
           trigger={(p) => (
             <ToolButton {...p} icon="sliders" label={t('reader.comic.view')} />

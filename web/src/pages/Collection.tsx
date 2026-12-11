@@ -8,6 +8,7 @@ import { useParams } from 'react-router'
 import { ApiError, getCollection, imageUrl, errorText } from '../api/client'
 import type { CollectionRow } from '../api/types'
 import { ButtonLink, Button } from '../ui/Button'
+import { Spinner } from '../ui/Spinner'
 import { Icon } from '../components/Icon'
 import { PosterGrid } from '../components/PosterGrid'
 import { t as tr, useT } from '../i18n'
@@ -40,7 +41,13 @@ export function Collection() {
     if (name) document.title = `${name} — ${APP_NAME}`
   }, [name])
 
-  if (state.status === 'loading') return <div className={styles.loading} aria-busy="true" aria-label={t('common.loading')} />
+  if (state.status === 'loading') {
+    return (
+      <div className={styles.loading} aria-busy="true" aria-label={t('common.loading')}>
+        <Spinner size="lg" />
+      </div>
+    )
+  }
   if (state.status === 'error') {
     return (
       <div className={detail.error} role="alert">

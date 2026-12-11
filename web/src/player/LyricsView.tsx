@@ -105,7 +105,7 @@ export function LyricsView({ trackId, hasLyrics, positionSec, onSeek, canAdjust 
     <div className={styles.syncedWrap}>
       <div
         ref={boxRef}
-        className={`${styles.box} ${styles.synced}`}
+        className={styles.box}
         aria-label={t('player.lyrics.aria')}
         onWheel={manual}
         onTouchMove={manual}

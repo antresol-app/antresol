@@ -230,7 +230,7 @@ function MonthGrid({
           // one per title, as the day's row («С1 Э1–3»)
           const titles = dayCards(t, items)
           const other = d.getMonth() !== month
-          const cls = [styles.cell, other ? styles.other : '', key === today ? styles.today : '', key === selected ? styles.selected : '', titles.length ? styles.busyDay : '']
+          const cls = [styles.cell, other ? styles.other : '', key === today ? styles.today : '', key === selected ? styles.selected : '']
             .filter(Boolean)
             .join(' ')
           const names = titles.map((c) => c.title).join(', ')

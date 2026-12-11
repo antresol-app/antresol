@@ -44,7 +44,7 @@ export function Sidebar({ roots, isAdmin, overview, usageRefresh }: SidebarProps
     return (
       <nav className={styles.overview} aria-label={t('files.places')}>
         {gs.map((g) => (
-          <section key={g.title} className={styles.ogroup} aria-label={g.title}>
+          <section key={g.title} aria-label={g.title}>
             <h2 className={styles.otitle}>{g.title}</h2>
             <ul className={styles.olist}>
               {g.links.map((l) => (

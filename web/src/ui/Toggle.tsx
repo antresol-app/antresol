@@ -30,7 +30,7 @@ export function Toggle({ label, checked, onChange, disabled, hideLabel = true, d
       <span className={styles.track} aria-hidden>
         <span className={styles.knob} />
       </span>
-      {!hideLabel && <span className={styles.label}>{label}</span>}
+      {!hideLabel && <span>{label}</span>}
     </button>
   )
 }

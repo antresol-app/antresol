@@ -145,7 +145,7 @@ export function TrackMenu({ audio, audioIndex, subtitles, subIndex, onAudio, onS
               )
             })}
             {onSubOffset && subIndex >= 0 && (
-              <div role="group" aria-labelledby={offsetId} className={styles.offset}>
+              <div role="group" aria-labelledby={offsetId}>
                 <MenuSeparator />
                 <MenuHeading>
                   <span id={offsetId}>{t('player.tracks.offset')}</span>

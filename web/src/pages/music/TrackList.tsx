@@ -153,7 +153,7 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
   return (
     <div className={styles.list}>
       {discs.map((disc) => (
-        <section key={disc} className={styles.disc} aria-label={multi ? tx('music.disc', { n: disc }) : undefined}>
+        <section key={disc} aria-label={multi ? tx('music.disc', { n: disc }) : undefined}>
           {multi && <h2 className={styles.discTitle}>{tx('music.disc', { n: disc })}</h2>}
           <ol className={`${styles.rows} ${songs ? styles.songs : ''}`} aria-label={label}>
             {tracks.map((t, i) => {
