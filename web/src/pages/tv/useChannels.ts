@@ -24,7 +24,15 @@ export function useNow(every = REFRESH_MS / 3) {
  * times carry seconds: 21:39:50 is shown as 21:40, where the guide draws it). */
 export function clock(t: string | number): string {
   const ms = Math.round(new Date(t).getTime() / 60_000) * 60_000
-  return new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+  return clockFormat().format(ms)
+}
+
+// the guide formats thousands of times a frame: one formatter per language, not one per call
+let formatter: { lang: string; fmt: Intl.DateTimeFormat } | undefined
+function clockFormat(): Intl.DateTimeFormat {
+  const lang = locale()
+  if (formatter?.lang !== lang) formatter = { lang, fmt: new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }) }
+  return formatter.fmt
 }
 
 /** The channel list with stars that turn at once. */

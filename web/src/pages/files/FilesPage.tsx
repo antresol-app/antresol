@@ -7,10 +7,11 @@ import { Spinner } from '../../ui/Spinner'
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router'
-import { useEvents, errorText } from '../../api/client'
+import { errorText } from '../../api/client'
 import { downloadFileUrl, getRoots, type FileSort, type SortOrder } from '../../api/files'
 import type { FileEntry, FileRoot } from '../../api/types'
 import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu'
+import { useEventReload } from '../../state/useEventReload'
 import { useSession } from '../../state/session'
 import { useIsCompact } from '../../state/useMediaQuery'
 import { ColumnView } from './ColumnView'
@@ -204,7 +205,7 @@ export function FilesPage() {
   }, [sel.lead])
 
   // Library rescans change the «Фильм в медиатеке» links.
-  useEvents(() => invalidateDirs(), ['library.updated'])
+  useEventReload(() => invalidateDirs(), ['library.updated'])
 
   useEffect(() => {
     if (!toast) return

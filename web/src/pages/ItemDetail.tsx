@@ -4,7 +4,7 @@
 import { APP_NAME } from '../brand'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, markItemSeen, useEvents, errorText } from '../api/client'
+import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, markItemSeen, errorText } from '../api/client'
 import type { Episode, ItemDetail as Detail, MediaFile, SourceChoice, TitleEpisode, TitleInfo, Trailer } from '../api/types'
 import { MarkButton } from '../components/MarkButton'
 import { ItemPanels } from '../components/ItemPanels'
@@ -25,6 +25,7 @@ import { FamilyProgress, TitleFamily, useFamily, useTitleFamily, type FamilyKind
 import { Icon } from '../components/Icon'
 import { useTrimmedLogo } from '../components/useTrimmedImage'
 import { durationSec, humanMinutes, isMultiPart, languageName, playbackParts } from '../player/timeline'
+import { useEventReload } from '../state/useEventReload'
 import { useSession } from '../state/session'
 import { useScreenLimits } from '../state/screenTime'
 import { Badges } from '../ui/Badge'
@@ -196,7 +197,9 @@ export function ItemDetail() {
     return () => abortRef.current?.abort()
   }, [load, autoplay])
 
-  useEvents(() => !autoplay && load(true), ['library.updated'])
+  useEventReload(() => {
+    if (!autoplay) load(true)
+  }, ['library.updated'])
 
   const item = state.status === 'ready' ? state.item : undefined
   useEffect(() => {

@@ -3,10 +3,10 @@
 // follows the moved track).
 import { Artwork } from '../ui/Artwork'
 import { ToolButton } from '../ui/ToolButton'
-import { useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import { Icon } from '../components/Icon'
 import { audio, type QueueItem } from './audio/engine'
-import { useAudio } from './audio/useAudio'
+import { useAudioQueue } from './audio/useAudio'
 import styles from './QueueList.module.css'
 import { useT } from '../i18n'
 
@@ -32,9 +32,10 @@ export interface QueueListProps {
   hideNow?: boolean
 }
 
-export function QueueList({ hideNow }: QueueListProps) {
+// memo: the player that holds it redraws at the audio's timeupdate rate
+export const QueueList = memo(function QueueList({ hideNow }: QueueListProps) {
   const t = useT()
-  const s = useAudio()
+  const s = useAudioQueue()
   const listRef = useRef<HTMLOListElement>(null)
   /** After a move: the button to focus again (`<key>|up` or `<key>|down`). */
   const refocus = useRef<string | null>(null)
@@ -116,4 +117,4 @@ export function QueueList({ hideNow }: QueueListProps) {
       </section>
     </div>
   )
-}
+})

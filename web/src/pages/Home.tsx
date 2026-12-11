@@ -7,7 +7,7 @@
 // anyway); the picker is in the profile menu and on the section pages.
 import { APP_NAME } from '../brand'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { getHome, useEvents, errorText } from '../api/client'
+import { getHome, errorText } from '../api/client'
 import type { CardKind, Home as HomeData, Shelf as ShelfData } from '../api/types'
 import { isSquareKind } from '../components/Card'
 import { Button } from '../ui/Button'
@@ -21,6 +21,7 @@ import { Shelf } from '../components/Shelf'
 import { OnAirShelf } from './tv/OnAirShelf'
 import { UpcomingShelf } from './UpcomingShelf'
 import { answerSlot, forgetAnswer, lastAnswer, rememberAnswer } from '../state/lastAnswer'
+import { useEventReload } from '../state/useEventReload'
 import { useLibraryScope } from '../state/libraryScope'
 import { usePendingCards, withPending } from '../state/pendingCards'
 import { useSession } from '../state/session'
@@ -107,7 +108,7 @@ export function Home() {
     return () => abortRef.current?.abort()
   }, [load, answerKey])
 
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
 
   useEffect(() => {
     document.title = t('browse.home.documentTitle', { app: APP_NAME })

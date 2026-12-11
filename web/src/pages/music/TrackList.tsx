@@ -142,6 +142,15 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
   const songs = variant === 'songs'
   const discs = songs ? [1] : [...new Set(tracks.map((t) => t.discNo || 1))]
   const multi = discs.length > 1
+  // each track's place on its disc, for one without a number (one pass: rows are many)
+  const onDisc = new Map<number, number>()
+  const place = songs
+    ? []
+    : tracks.map((t) => {
+        const n = (onDisc.get(t.discNo || 1) ?? 0) + 1
+        onDisc.set(t.discNo || 1, n)
+        return n
+      })
   const waiting = songs && pending?.length ? [...pending].sort((a, b) => a.position - b.position) : []
   const slots = pendingSlots(waiting, tracks.length)
   const downloads = useServerDownloads(waiting.length > 0)
@@ -159,7 +168,6 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
             {tracks.map((t, i) => {
               if (!songs && (t.discNo || 1) !== disc) return null
               const current = nowId === t.id
-              const inDisc = tracks.slice(0, i + 1).filter((x) => (x.discNo || 1) === disc).length
               const second =
                 songs && subtitle === 'both'
                   ? [t.artist, t.album].filter(Boolean).join(' · ')
@@ -198,7 +206,7 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
                         ) : (
                           <>
                             <span className={styles.no} aria-hidden>
-                              {t.trackNo || inDisc}
+                              {t.trackNo || place[i]}
                             </span>
                             <span className={styles.hoverPlay}>
                               <Icon name="play" size={14} />

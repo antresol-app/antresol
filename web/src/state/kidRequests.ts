@@ -4,7 +4,8 @@
 // request.changed (asked, answered, approved by a download) and
 // library.updated (a requested title may be in the library now).
 import { useEffect, useSyncExternalStore } from 'react'
-import { getMyRequests, getRequestCount, useEvents } from '../api/client'
+import { getMyRequests, getRequestCount } from '../api/client'
+import { useEventReload } from './useEventReload'
 import type { KidRequest } from '../api/types'
 
 interface Store<T> {
@@ -102,7 +103,9 @@ export const requestKey = (kind: string, key: string) => `${kind}|${key}`
 export function useMyRequests(profileId: number) {
   const { mine, none } = kidStores()
   useEffect(() => mine.load(profileId), [mine, profileId])
-  useEvents(() => profileId && mine.refresh(), RELOAD_ON)
+  useEventReload(() => {
+    if (profileId) mine.refresh()
+  }, RELOAD_ON)
   const map = useSyncExternalStore(mine.subscribe, mine.get)
   return {
     requests: profileId ? map : none,
@@ -115,7 +118,9 @@ export function usePendingRequests(profileId: number, admin: boolean) {
   const { pending } = kidStores()
   const id = admin ? profileId : 0
   useEffect(() => pending.load(id), [pending, id])
-  useEvents(() => id && pending.refresh(), RELOAD_ON)
+  useEventReload(() => {
+    if (id) pending.refresh()
+  }, RELOAD_ON)
   const n = useSyncExternalStore(pending.subscribe, pending.get)
   return id ? n : 0
 }

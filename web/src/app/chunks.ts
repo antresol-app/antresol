@@ -10,11 +10,13 @@ export const browse = chunk(() => import('../pages/libraryPages'))
 export const search = chunk(() => import('../pages/Search'))
 export const auth = chunk(() => import('../pages/auth'))
 export const tv = chunk(() => import('../pages/tv'))
+export const tvManage = chunk(() => import('../pages/tv/manage'))
+export const item = chunk(() => import('../pages/ItemDetail'))
 export const calendar = chunk(() => import('../pages/Calendar'))
 
 /** Loads the navigation's sections in the background (not on a metered connection that asks to save data). */
 export function prefetchSections() {
   const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
   if (saveData) return
-  for (const c of [browse, search, music, books, tv]) void c.load().catch(() => undefined)
+  for (const c of [item, browse, search, music, books, tv]) void c.load().catch(() => undefined)
 }

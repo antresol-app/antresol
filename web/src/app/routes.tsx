@@ -7,13 +7,12 @@ import { Icon } from '../components/Icon'
 import { LogoMark } from '../components/Logo'
 import { ComingSoon } from '../pages/ComingSoon'
 import { Home } from '../pages/Home'
-import { ItemDetail } from '../pages/ItemDetail'
 import { OfflineHome } from '../pages/OfflineHome'
 import { offlineAvailable } from '../offline/store'
 import { session, useSession } from '../state/session'
 import { useFullWindowAddon } from '../addons/slots'
 import { ChunkBoundary } from './ChunkBoundary'
-import { auth, books, browse, calendar, music, search, tv } from './chunks'
+import { auth, books, browse, calendar, item, music, search, tv, tvManage } from './chunks'
 import { chunk, lazyFrom, type Chunk } from './lazyChunk'
 import { Shell } from './Shell'
 import styles from './App.module.css'
@@ -106,7 +105,7 @@ const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 
 // «Управление каналами»: an admin's are in «Настройки» (/manage/channels,
 // the old address leads there, «Новый канал» too); a profile that is not an
 // admin manages its own channels from «ТВ».
-const tvManageOwn = page(tv, (m) => m.TvManage)
+const tvManageOwn = page(tvManage, (m) => m.TvManage)
 function TvManageRoute() {
   const { user } = useSession()
   const { search } = useLocation()
@@ -292,10 +291,10 @@ export const routes: RouteObject[] = [
               { path: '*', element: <BooksSoon /> },
             ],
           },
-          { path: 'item/:id', element: <ItemDetail /> },
+          { path: 'item/:id', element: page(item, (m) => m.ItemDetail) },
           { path: 'item/:id/collection', element: page(browse, (m) => m.Collection) },
           // a TMDB title that may not be in the library (a kid's has «Попросить»)
-          { path: 'title/:kind/:tmdbId', element: <ItemDetail /> },
+          { path: 'title/:kind/:tmdbId', element: page(item, (m) => m.ItemDetail) },
           {
             element: <RequestsOnly />,
             children: [
@@ -338,10 +337,10 @@ export const routes: RouteObject[] = [
                   { path: 'migrate', element: section('Migrate') },
                   { path: 'import', element: section('Import') },
                   { path: 'addons', element: section('Addons') },
-                  { path: 'channels', element: page(tv, (m) => m.TvManage) },
-                  { path: 'channels/sources', element: page(tv, (m) => m.SourcesPage) },
-                  { path: 'channels/sources/:id', element: page(tv, (m) => m.SourceChannels) },
-                  { path: 'channels/franchises', element: page(tv, (m) => m.FranchisesPage) },
+                  { path: 'channels', element: page(tvManage, (m) => m.TvManage) },
+                  { path: 'channels/sources', element: page(tvManage, (m) => m.SourcesPage) },
+                  { path: 'channels/sources/:id', element: page(tvManage, (m) => m.SourceChannels) },
+                  { path: 'channels/franchises', element: page(tvManage, (m) => m.FranchisesPage) },
                   { path: 'health', element: section('Health') },
                   { path: 'tasks', element: section('Tasks') },
                   { path: 'optimize', element: section('OptimizeHistory') },
