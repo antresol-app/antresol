@@ -554,27 +554,8 @@
   color: var(--warning);
   margin-bottom: var(--s-2);
 }
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-2h);
-  margin-top: 12vh;
-  text-align: center;
-  color: var(--label-2);
-}
-.empty h2 {
-  font: var(--t-title-2);
-  color: var(--label);
-}
-.skeleton,
-.skeletonLine {
-  background: var(--fill-3);
-  animation: pulse 1.6s var(--ease-in-out) infinite;
-}
 .skeletonLine {
   height: 12px;
-  border-radius: var(--r-sm);
   margin-top: var(--s-1h);
 }
 /* the widths and the tall one of a skeleton card's lines */
@@ -595,17 +576,6 @@
 }
 .lineTall {
   height: 18px;
-}
-@keyframes pulse {
-  50% {
-    opacity: 0.5;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .skeleton,
-  .skeletonLine {
-    animation: none;
-  }
 }
 @media (max-width: 699px) {
   .page {
@@ -731,10 +701,10 @@
   color: var(--label-2);
 }
 /* nothing in the library, «Найти и добавить» below: a smaller empty state,
-   centred under the field like the larger one */
-.emptyCompact {
+   centred under the field like the larger one (two classes: it wins over the kit's own margin) */
+.page .emptyCompact {
   margin-top: var(--section-gap);
 }
-.emptyCompact h2 {
+.page .emptyCompact h2 {
   font: var(--t-headline);
 }

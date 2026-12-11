@@ -75,23 +75,6 @@
   min-width: 140px;
 }
 
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-3);
-  text-align: center;
-  color: var(--label-2);
-}
-.empty svg {
-  color: var(--label-3);
-}
-.empty h1 {
-  font: var(--t-title-2);
-  color: var(--label);
-}
-
 @media (max-width: 699px) {
   .page {
     padding-top: var(--page-top);
@@ -191,8 +174,6 @@
 }
 .error {
   margin-top: var(--s-2h);
-  font: var(--t-footnote);
-  color: var(--red);
 }
 .emptyList {
   padding: var(--s-10) var(--s-3);

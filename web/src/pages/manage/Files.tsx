@@ -25,6 +25,7 @@ import { ago, formatSize } from '../../state/format'
 import { locale, useT, type Key } from '../../i18n'
 import { FILE_SEGMENTS, FILE_SORTS, FILE_WATCHES, filterStorage, sortStorage, type FileSegment, type FileSort, type FileView, type FileWatch } from './filesView'
 import { Spinner } from '../../ui/Spinner'
+import { EmptyState } from '../../ui/EmptyState'
 import m from './Manage.module.css'
 import styles from './Files.module.css'
 
@@ -266,15 +267,17 @@ export function Files() {
           </ViewToolbar>
           <h3 className={m.groupTitle}>{t(view.sort === 'watched' ? STALE_TITLE[segmentVerb(view.segment)] : SORT_TITLE[view.sort])}</h3>
           {list.length === 0 ? (
-            <div className={m.empty}>
-              <Icon name={mediaSegmentIcon(view.segment, 'folder')} size={40} strokeWidth={1.4} />
-              <p>{t('mfiles.emptyFiltered')}</p>
-              {view.watch !== 'all' && (
-                <Button size="small" variant="secondary" onClick={() => setViewDone({ watch: 'all' })}>
-                  {t('mfiles.filter.reset')}
-                </Button>
-              )}
-            </div>
+            <EmptyState
+              icon={<Icon name={mediaSegmentIcon(view.segment, 'folder')} size={40} strokeWidth={1.4} />}
+              title={t('mfiles.emptyFiltered')}
+              actions={
+                view.watch !== 'all' && (
+                  <Button size="small" variant="secondary" onClick={() => setViewDone({ watch: 'all' })}>
+                    {t('mfiles.filter.reset')}
+                  </Button>
+                )
+              }
+            />
           ) : (
             <>
               <p className={`${m.groupFoot} ${m.footSummary}`} data-testid="storage-summary">

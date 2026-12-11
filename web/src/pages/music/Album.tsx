@@ -20,6 +20,7 @@ import { useSession } from '../../state/session'
 import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
 import { TrackList } from './TrackList'
 import { useLoad } from '../../state/useLoad'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './Album.module.css'
 import { t as tr, useT } from '../../i18n'
 
@@ -71,13 +72,8 @@ export function Album() {
 
   if (state.status === 'error') {
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="music" size={44} strokeWidth={1.5} />
-        <h1>{t('music.album.openFailed')}</h1>
-        <p>{state.message}</p>
-        <Button variant="secondary" onClick={() => load()}>
-          {t('music.retry')}
-        </Button>
+      <div className={styles.page}>
+        <LoadFailed as="h1" icon="music" title={t('music.album.openFailed')} message={state.message} retry={t('music.retry')} onRetry={() => load()} />
       </div>
     )
   }

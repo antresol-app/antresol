@@ -23,6 +23,7 @@ import type { Contribution } from '../../addons/registry'
 import { useT } from '../../i18n'
 import { RequestCard } from '../RequestCard'
 import s from '../Search.module.css'
+import { EmptyState } from '../../ui/EmptyState'
 import { GroupedSection, ListRow } from '../../ui/List'
 import { Spinner } from '../../ui/Spinner'
 import { Toggle } from '../../ui/Toggle'
@@ -173,10 +174,7 @@ export function Requests() {
         <>
           <h3 className={m.groupTitle}>{t('requests.waiting')}</h3>
           {waiting.length === 0 ? (
-            <div className={m.empty}>
-              <Icon name="checkCircle" size={40} strokeWidth={1.4} />
-              <p>{t('requests.empty')}</p>
-            </div>
+            <EmptyState icon={<Icon name="checkCircle" size={40} strokeWidth={1.4} />} title={t('requests.empty')} />
           ) : (
             <ul className={s.candidates} aria-label={t('requests.waiting')}>
               {waiting.map((r) => (

@@ -110,8 +110,6 @@
 }
 .error {
   margin-top: var(--s-3);
-  font: var(--t-footnote);
-  color: var(--red);
 }
 
 .about {
@@ -201,23 +199,6 @@
 }
 .now .name {
   font-weight: var(--w-semibold);
-}
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-3);
-  text-align: center;
-  color: var(--label-2);
-}
-.empty svg {
-  color: var(--label-3);
-}
-.empty h1 {
-  font: var(--t-title-2);
-  color: var(--label);
 }
 
 @media (max-width: 699px) {

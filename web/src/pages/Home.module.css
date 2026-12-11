@@ -17,34 +17,6 @@
   height: calc(var(--nav-height) + var(--s-6));
 }
 
-/* ---- Empty & error ---- */
-.empty {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-3h);
-  padding: var(--nav-height) var(--gutter);
-  text-align: center;
-  color: var(--label-2);
-}
-.empty > svg {
-  color: var(--label-3);
-  margin-bottom: var(--s-1h);
-}
-.empty h1 {
-  font: var(--t-title-1);
-  letter-spacing: var(--track-display);
-  color: var(--label);
-}
-.empty p {
-  max-width: 44ch;
-  font: var(--t-body);
-  text-wrap: balance;
-  margin-bottom: var(--s-2h);
-}
-
 /* ---- Skeleton (static: no shimmer) ---- */
 .heroSkeleton {
   height: 70svh;

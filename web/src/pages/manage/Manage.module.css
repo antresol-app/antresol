@@ -267,29 +267,6 @@
   max-width: 1080px;
   margin: 0 auto;
 }
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-2h);
-  padding: 56px var(--s-4);
-  text-align: center;
-  color: var(--label-2);
-  border-radius: var(--r-sheet);
-  background: var(--fill-4);
-  border: 1px solid var(--glass-border);
-}
-.empty svg {
-  color: var(--label-3);
-}
-.empty h3 {
-  font: var(--t-title-3);
-  color: var(--label);
-}
-.empty p {
-  max-width: 46ch;
-  text-wrap: balance;
-}
 /* a footnote that sets its own gap: under a status, over a list (two classes:
    the footnote's own margins come from ui/List.module.css's .foot) */
 .groupFoot.footGap {

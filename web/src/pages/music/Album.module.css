@@ -99,23 +99,6 @@ a.artist:hover {
   color: var(--label-2);
 }
 
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-3);
-  text-align: center;
-  color: var(--label-2);
-}
-.empty svg {
-  color: var(--label-3);
-}
-.empty h1 {
-  font: var(--t-title-2);
-  color: var(--label);
-}
-
 @media (max-width: 699px) {
   .page {
     padding-top: var(--page-top);

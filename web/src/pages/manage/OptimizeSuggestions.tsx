@@ -26,6 +26,7 @@ import { formatSize } from '../../state/format'
 import { Button } from '../../ui/Button'
 import { Checkbox } from '../../ui/Checkbox'
 import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
+import { EmptyState } from '../../ui/EmptyState'
 import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
@@ -169,11 +170,7 @@ export function OptimizeSuggestions() {
         </p>
       )}
       {data && files.length === 0 && (
-        <div className={m.empty}>
-          <Icon name="collapse" size={40} strokeWidth={1.4} />
-          <h3>{t('optimize.suggest.empty')}</h3>
-          <p>{t('optimize.suggest.emptyHint')}</p>
-        </div>
+        <EmptyState as="h3" icon={<Icon name="collapse" size={40} strokeWidth={1.4} />} title={t('optimize.suggest.empty')} hint={t('optimize.suggest.emptyHint')} />
       )}
       {data && files.length > 0 && (
         <>

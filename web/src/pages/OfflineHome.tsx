@@ -22,6 +22,7 @@ import { nextVolume } from './books/ComicSeries'
 import { session, useSession } from '../state/session'
 import styles from './OfflineHome.module.css'
 import { useT, type Key } from '../i18n'
+import { EmptyState } from '../ui/EmptyState'
 
 const SHELVES: { title: Key; kind: OfflineEntry['kind'] }[] = [
   { title: 'common.music', kind: 'album' },
@@ -104,11 +105,7 @@ export function OfflineHome() {
         <h1 className={styles.heading}>{t('app.offlineHome.title')}</h1>
         <p className={styles.used}>{used || t('app.offlineHome.hint')}</p>
         {list.length === 0 ? (
-          <div className={styles.empty}>
-            <Icon name="download" size={44} strokeWidth={1.4} />
-            <h2>{t('app.offlineHome.nothingSaved')}</h2>
-            <p>{t('app.offlineHome.nothingSavedHint')}</p>
-          </div>
+          <EmptyState icon={<Icon name="download" size={44} strokeWidth={1.4} />} title={t('app.offlineHome.nothingSaved')} hint={t('app.offlineHome.nothingSavedHint')} />
         ) : (
           shelves
         )}
@@ -136,11 +133,7 @@ export function OfflineHome() {
           </p>
         )}
         {list.length === 0 ? (
-          <div className={styles.empty}>
-            <Icon name="cloud" size={44} strokeWidth={1.4} />
-            <h2>{t('app.offlineHome.nothingOnDevice')}</h2>
-            <p>{t('app.offline.hint')}</p>
-          </div>
+          <EmptyState icon={<Icon name="cloud" size={44} strokeWidth={1.4} />} title={t('app.offlineHome.nothingOnDevice')} hint={t('app.offline.hint')} />
         ) : (
           shelves
         )}

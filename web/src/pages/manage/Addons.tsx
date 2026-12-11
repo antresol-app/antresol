@@ -31,6 +31,7 @@ import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/IconButton";
 import { GroupedSection, ListRow } from "../../ui/List";
 import { Menu, MenuItem, MenuSeparator } from "../../ui/Menu";
+import { EmptyState } from "../../ui/EmptyState";
 import { Notice } from "../../ui/Notice";
 import { Sheet } from "../../ui/Sheet";
 import { TextField } from "../../ui/TextField";
@@ -235,11 +236,7 @@ export function Addons() {
         </Notice>
       )}
       {state.status === "ready" && list.length === 0 && (
-        <div className={m.empty}>
-          <Icon name="puzzle" size={40} strokeWidth={1.4} />
-          <h3>{t("addons.emptyTitle")}</h3>
-          <p>{t("addons.emptyText")}</p>
-        </div>
+        <EmptyState as="h3" icon={<Icon name="puzzle" size={40} strokeWidth={1.4} />} title={t("addons.emptyTitle")} hint={t("addons.emptyText")} />
       )}
       {list.length > 0 && (
         <GroupedSection>

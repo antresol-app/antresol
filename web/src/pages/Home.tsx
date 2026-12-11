@@ -10,7 +10,6 @@ import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { getHome, errorText } from '../api/client'
 import type { CardKind, Home as HomeData, Shelf as ShelfData } from '../api/types'
 import { isSquareKind } from '../components/Card'
-import { Button } from '../ui/Button'
 import { RescanLink } from '../components/RescanLink'
 import { EmptyStateActions } from '../components/EmptyStateActions'
 import { Hero } from '../components/Hero'
@@ -27,6 +26,8 @@ import { usePendingCards, withPending } from '../state/pendingCards'
 import { useSession } from '../state/session'
 import styles from './Home.module.css'
 import { t as tr, useT } from '../i18n'
+import { LoadFailed } from '../components/LoadFailed'
+import { EmptyState } from '../ui/EmptyState'
 
 type State = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: HomeData }
 
@@ -118,14 +119,7 @@ export function Home() {
 
   if (state.status === 'error') {
     return (
-      <div className={styles.empty} role="alert">
-        <Icon name="cloud" size={44} strokeWidth={1.5} />
-        <h1>{t('browse.home.loadFailed')}</h1>
-        <p>{state.message}</p>
-        <Button variant="secondary" onClick={() => load()}>
-          {t('common.retry')}
-        </Button>
-      </div>
+      <LoadFailed as="h1" inset title={t('browse.home.loadFailed')} message={state.message} retry={t('common.retry')} onRetry={() => load()} />
     )
   }
 
@@ -134,23 +128,25 @@ export function Home() {
     .map((s) => (PENDING[s.id] ? { ...s, cards: withPending(s.cards, pending, PENDING[s.id]!) } : s))
     .filter((s) => s.cards.length > 0)
 
-  if (hero.length === 0 && filled.length === 0 && scope === 'mine') return <MineEmpty className={styles.empty} heading="h1" />
+  if (hero.length === 0 && filled.length === 0 && scope === 'mine') return <MineEmpty heading="h1" inset />
 
   if (hero.length === 0 && filled.length === 0) {
     return (
-      <div className={styles.empty}>
-        <Icon name="film" size={48} strokeWidth={1.4} />
-        <h1>{t('browse.home.empty')}</h1>
-        {user?.isAdmin ? (
-          <>
-            <p>{t('browse.home.emptyAdmin')}</p>
-            <RescanLink />
-            <EmptyStateActions scope="home" />
-          </>
-        ) : (
-          <p>{t('browse.home.emptyOthers')}</p>
-        )}
-      </div>
+      <EmptyState
+        as="h1"
+        inset
+        icon={<Icon name="film" size={48} strokeWidth={1.4} />}
+        title={t('browse.home.empty')}
+        hint={user?.isAdmin ? t('browse.home.emptyAdmin') : t('browse.home.emptyOthers')}
+        actions={
+          user?.isAdmin && (
+            <>
+              <RescanLink />
+              <EmptyStateActions scope="home" />
+            </>
+          )
+        }
+      />
     )
   }
 

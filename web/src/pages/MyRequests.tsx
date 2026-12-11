@@ -13,6 +13,7 @@ import { useMyRequests } from '../state/kidRequests'
 import { useSession } from '../state/session'
 import { useT } from '../i18n'
 import { RequestCard } from './RequestCard'
+import { EmptyState } from '../ui/EmptyState'
 import m from './manage/Manage.module.css'
 import s from './Search.module.css'
 
@@ -37,10 +38,7 @@ export function MyRequests() {
           <h1 className={m.title}>{t('requests.mine')}</h1>
         </header>
         {list.length === 0 ? (
-          <div className={m.empty}>
-            <Icon name="send" size={40} strokeWidth={1.4} />
-            <p>{t('requests.mineEmpty')}</p>
-          </div>
+          <EmptyState icon={<Icon name="send" size={40} strokeWidth={1.4} />} title={t('requests.mineEmpty')} />
         ) : (
           <ul className={s.candidates}>
             {list.map((r) => (

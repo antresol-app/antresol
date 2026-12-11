@@ -1,21 +1,47 @@
 // A page whose data did not load: the kit's empty state with the server's
 // message and a retry. `inset`: the page has no gutters of its own.
+//   icon     the glyph (the cloud by default; the item's own for a page that opens one)
+//   as       the heading's level (h2; h1 when it is the page's only heading)
+//   actions  in place of the retry button («К книгам» when the item is gone)
+import type { ReactNode } from 'react'
 import { Button } from '../ui/Button'
 import { EmptyState } from '../ui/EmptyState'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
 
-export function LoadFailed({ title, message, retry, onRetry, inset }: { title: string; message: string; retry: string; onRetry: () => void; inset?: boolean }) {
+export function LoadFailed({
+  title,
+  message,
+  retry,
+  onRetry,
+  inset,
+  icon = 'cloud',
+  as,
+  actions,
+}: {
+  title: string
+  message?: string
+  retry?: string
+  onRetry?: () => void
+  inset?: boolean
+  icon?: IconName
+  as?: 'h1' | 'h2' | 'h3'
+  actions?: ReactNode
+}) {
   return (
     <EmptyState
       role="alert"
+      as={as}
       inset={inset}
-      icon={<Icon name="cloud" size={44} strokeWidth={1.5} />}
+      icon={<Icon name={icon} size={44} strokeWidth={1.5} />}
       title={title}
       hint={message}
       actions={
-        <Button variant="secondary" onClick={onRetry}>
-          {retry}
-        </Button>
+        actions ??
+        (onRetry && (
+          <Button variant="secondary" onClick={onRetry}>
+            {retry}
+          </Button>
+        ))
       }
     />
   )

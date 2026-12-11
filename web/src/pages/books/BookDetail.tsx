@@ -12,7 +12,6 @@ import type { BookDetail as BookDetailData } from '../../api/types'
 import { formatSize } from '../../components/ActionBar'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
-import { Icon } from '../../components/Icon'
 import { MenuItem, MenuSeparator, Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
 import { discardProgress } from '../../offline/store'
@@ -22,6 +21,8 @@ import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { useSession } from '../../state/session'
 import { KindleButton } from './KindleButton'
 import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { InlineError } from '../../ui/InlineError'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './BookDetail.module.css'
 import { locale, t, useT } from '../../i18n'
 
@@ -111,13 +112,8 @@ export function BookDetail() {
 
   if (state.status === 'error') {
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="book" size={44} strokeWidth={1.5} />
-        <h1>{t('books.book.openFailed')}</h1>
-        <p>{state.message}</p>
-        <Button variant="secondary" onClick={() => load()}>
-          {t('common.retry')}
-        </Button>
+      <div className={styles.page}>
+        <LoadFailed as="h1" icon="book" title={t('books.book.openFailed')} message={state.message} retry={t('common.retry')} onRetry={() => load()} />
       </div>
     )
   }
@@ -239,9 +235,9 @@ export function BookDetail() {
           <FamilyProgress members={family} kind="book" onOpen={(m) => navigate(`/read/${m.itemId}`)} />
           <OfflineStatus target={{ kind: 'book', id: b.card.id }} />
           {actionError && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {actionError}
-            </p>
+            </InlineError>
           )}
         </div>
       </header>

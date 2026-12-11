@@ -245,29 +245,6 @@
 }
 
 /* ---------- Error & skeleton ---------- */
-.error {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--s-3);
-  padding: var(--nav-height) var(--gutter);
-  text-align: center;
-  color: var(--label-2);
-}
-.error svg {
-  color: var(--label-3);
-  margin-bottom: var(--s-1h);
-}
-.error h1 {
-  font: var(--t-title-1);
-  color: var(--label);
-}
-.error p {
-  max-width: 42ch;
-  margin-bottom: var(--s-2);
-}
 .skeletonBackdrop {
   position: absolute;
   inset: 0;

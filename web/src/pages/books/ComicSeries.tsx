@@ -10,7 +10,6 @@ import { addToWatchlist, ApiError, getBook, imageUrl, removeFromWatchlist, useEv
 import type { BookDetail, VolumeCard } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
-import { Icon } from '../../components/Icon'
 import { Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
 import { useIsCompact } from '../../state/useMediaQuery'
@@ -18,6 +17,8 @@ import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { WatchedMark, dimClass } from '../../components/WatchedMark'
 import { useSession } from '../../state/session'
 import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { InlineError } from '../../ui/InlineError'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './ComicSeries.module.css'
 import { formatPercent, useT } from '../../i18n'
 
@@ -135,19 +136,22 @@ export function ComicSeries() {
 
   if (state.status === 'error') {
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="book" size={44} strokeWidth={1.5} />
-        <h1>{t('books.comic.openFailed')}</h1>
-        <p>{state.message}</p>
-        {state.gone ? (
-          <ButtonLink to="/books" variant="secondary">
-            {t('books.toBooks')}
-          </ButtonLink>
-        ) : (
-          <Button variant="secondary" onClick={() => load()}>
-            {t('common.retry')}
-          </Button>
-        )}
+      <div className={styles.page}>
+        <LoadFailed
+          as="h1"
+          icon="book"
+          title={t('books.comic.openFailed')}
+          message={state.message}
+          retry={t('common.retry')}
+          onRetry={() => load()}
+          actions={
+            state.gone ? (
+              <ButtonLink to="/books" variant="secondary">
+                {t('books.toBooks')}
+              </ButtonLink>
+            ) : undefined
+          }
+        />
       </div>
     )
   }
@@ -225,9 +229,9 @@ export function ComicSeries() {
           <FamilyProgress members={family} kind="comic" onOpen={(m) => navigate(`/read/${m.itemId}`)} />
           <OfflineStatus target={{ kind: 'comic', id: b.card.id }} />
           {actionError && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {actionError}
-            </p>
+            </InlineError>
           )}
           {b.description && <p className={styles.description}>{b.description}</p>}
         </div>

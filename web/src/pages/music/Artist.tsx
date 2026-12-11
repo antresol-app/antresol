@@ -15,6 +15,8 @@ import { playShuffled } from './shuffle'
 import { SongMenu } from './SongMenu'
 import { TrackList } from './TrackList'
 import { useLoad } from '../../state/useLoad'
+import { InlineError } from '../../ui/InlineError'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './Artist.module.css'
 import { useT } from '../../i18n'
 
@@ -45,13 +47,8 @@ export function Artist() {
     )
   if (state.status === 'error')
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="person" size={44} strokeWidth={1.5} />
-        <h1>{t('music.artist.openFailed')}</h1>
-        <p>{state.message}</p>
-        <Button variant="secondary" onClick={() => load()}>
-          {t('music.retry')}
-        </Button>
+      <div className={styles.page}>
+        <LoadFailed as="h1" icon="person" title={t('music.artist.openFailed')} message={state.message} retry={t('music.retry')} onRetry={() => load()} />
       </div>
     )
 
@@ -98,9 +95,9 @@ export function Artist() {
             </Button>
           </div>
           {shuffleError && (
-            <p className={styles.shuffleError} role="alert">
+            <InlineError className={styles.shuffleError}>
               {shuffleError}
-            </p>
+            </InlineError>
           )}
         </div>
       </header>

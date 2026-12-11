@@ -21,6 +21,7 @@ import { useSession } from '../state/session'
 import { useIsCompact } from '../state/useMediaQuery'
 import { ManageFrame } from './manage/Manage'
 import { Spinner } from '../ui/Spinner'
+import { EmptyState } from '../ui/EmptyState'
 import m from './manage/Manage.module.css'
 import styles from './ProfileSettings.module.css'
 
@@ -89,11 +90,7 @@ export function AccountsSettings() {
             <Spinner track className={m.spinner} /> {t('common.loading')}
           </div>
         ) : offered === false ? (
-          <div className={m.empty}>
-            <Icon name="info" size={40} strokeWidth={1.4} />
-            <h3>{t('acct.empty.title')}</h3>
-            <p>{t('acct.empty.text')}</p>
-          </div>
+          <EmptyState as="h3" icon={<Icon name="info" size={40} strokeWidth={1.4} />} title={t('acct.empty.title')} hint={t('acct.empty.text')} />
         ) : (
           <>
             <ShikimoriAccount />

@@ -18,6 +18,8 @@ import { useSession } from '../state/session'
 import { usePagedList } from '../state/usePagedList'
 import styles from './Browse.module.css'
 import { t as tr, useT } from '../i18n'
+import { LoadFailed } from '../components/LoadFailed'
+import { EmptyState } from '../ui/EmptyState'
 
 const PAGE = 120
 
@@ -81,32 +83,25 @@ export function Browse({ kind, title, emptyTitle, tools }: BrowseProps) {
       )}
 
       {state.status === 'error' && (
-        <div className={styles.empty} role="alert">
-          <Icon name="cloud" size={44} strokeWidth={1.5} />
-          <h2>{t('common.loadFailed')}</h2>
-          <p>{state.message}</p>
-          <Button variant="secondary" onClick={() => load()}>
-            {t('common.retry')}
-          </Button>
-        </div>
+        <LoadFailed title={t('common.loadFailed')} message={state.message} retry={t('common.retry')} onRetry={() => load()} />
       )}
 
-      {state.status === 'ready' && items.length === 0 && scope === 'mine' && <MineEmpty className={styles.empty} />}
+      {state.status === 'ready' && items.length === 0 && scope === 'mine' && <MineEmpty />}
 
       {state.status === 'ready' && items.length === 0 && scope !== 'mine' && (
-        <div className={styles.empty}>
-          <Icon name={kind === 'movie' ? 'film' : 'tv'} size={48} strokeWidth={1.4} />
-          <h2>{emptyTitle}</h2>
-          {user?.isAdmin ? (
-            <>
-              <p>{t('browse.emptyAdmin')}</p>
-              <RescanLink variant="secondary" />
-              <EmptyStateActions scope="video" variant="secondary" />
-            </>
-          ) : (
-            <p>{t('browse.emptyOthers')}</p>
-          )}
-        </div>
+        <EmptyState
+          icon={<Icon name={kind === 'movie' ? 'film' : 'tv'} size={48} strokeWidth={1.4} />}
+          title={emptyTitle}
+          hint={user?.isAdmin ? t('browse.emptyAdmin') : t('browse.emptyOthers')}
+          actions={
+            user?.isAdmin && (
+              <>
+                <RescanLink variant="secondary" />
+                <EmptyStateActions scope="video" variant="secondary" />
+              </>
+            )
+          }
+        />
       )}
 
       {state.status === 'ready' && items.length > 0 && (

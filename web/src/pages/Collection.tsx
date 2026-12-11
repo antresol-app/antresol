@@ -7,11 +7,11 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { ApiError, getCollection, imageUrl, errorText } from '../api/client'
 import type { CollectionRow } from '../api/types'
-import { ButtonLink, Button } from '../ui/Button'
+import { ButtonLink } from '../ui/Button'
 import { Spinner } from '../ui/Spinner'
-import { Icon } from '../components/Icon'
 import { PosterGrid } from '../components/PosterGrid'
 import { t as tr, useT } from '../i18n'
+import { LoadFailed } from '../components/LoadFailed'
 import detail from './ItemDetail.module.css'
 import styles from './Collection.module.css'
 
@@ -50,20 +50,22 @@ export function Collection() {
   }
   if (state.status === 'error') {
     return (
-      <div className={detail.error} role="alert">
-        <Icon name={state.notFound ? 'info' : 'cloud'} size={44} strokeWidth={1.5} />
-        <h1>{state.notFound ? t('item.collection.notFound') : t('common.loadFailed')}</h1>
-        {!state.notFound && <p>{state.message}</p>}
-        {state.notFound ? (
-          <ButtonLink to={`/item/${id}`} variant="secondary">
-            {t('common.back')}
-          </ButtonLink>
-        ) : (
-          <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
-            {t('common.retry')}
-          </Button>
-        )}
-      </div>
+      <LoadFailed
+        as="h1"
+        inset
+        icon={state.notFound ? 'info' : 'cloud'}
+        title={state.notFound ? t('item.collection.notFound') : t('common.loadFailed')}
+        message={state.notFound ? undefined : state.message}
+        retry={t('common.retry')}
+        onRetry={() => setAttempt((n) => n + 1)}
+        actions={
+          state.notFound ? (
+            <ButtonLink to={`/item/${id}`} variant="secondary">
+              {t('common.back')}
+            </ButtonLink>
+          ) : undefined
+        }
+      />
     )
   }
 

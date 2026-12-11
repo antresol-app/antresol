@@ -35,6 +35,7 @@ import { Rail } from '../components/Rail'
 import { RelatedShelves, useRelated } from '../components/RelatedShelves'
 import styles from './ItemDetail.module.css'
 import { locale, t as tr, useT, type Key } from '../i18n'
+import { LoadFailed } from '../components/LoadFailed'
 
 /** The episode guide of a series: undefined while it loads, null when the server has none. */
 type Guide = { episodes: TitleEpisode[]; choice: SourceChoice | null } | null | undefined
@@ -270,29 +271,35 @@ export function ItemDetail() {
     // a kid's title page above its age limit: «Недоступно для этого профиля», nothing of the title
     if (state.forbidden)
       return (
-        <div className={styles.error} role="alert">
-          <Icon name="lock" size={44} strokeWidth={1.5} />
-          <h1>{state.message}</h1>
-          <ButtonLink to="/" variant="secondary">
-            {t('item.toHome')}
-          </ButtonLink>
-        </div>
+        <LoadFailed
+          as="h1"
+          inset
+          icon="lock"
+          title={state.message}
+          actions={
+            <ButtonLink to="/" variant="secondary">
+              {t('item.toHome')}
+            </ButtonLink>
+          }
+        />
       )
     return (
-      <div className={styles.error} role="alert">
-        <Icon name={state.notFound ? 'info' : 'cloud'} size={44} strokeWidth={1.5} />
-        <h1>{state.notFound ? t('item.notFound') : t('common.loadFailed')}</h1>
-        <p>{state.notFound && !isTitle ? t('item.notFoundText') : state.message}</p>
-        {state.notFound ? (
-          <ButtonLink to="/" variant="secondary">
-            {t('item.toHome')}
-          </ButtonLink>
-        ) : (
-          <Button variant="secondary" onClick={() => load()}>
-            {t('common.retry')}
-          </Button>
-        )}
-      </div>
+      <LoadFailed
+        as="h1"
+        inset
+        icon={state.notFound ? 'info' : 'cloud'}
+        title={state.notFound ? t('item.notFound') : t('common.loadFailed')}
+        message={state.notFound && !isTitle ? t('item.notFoundText') : state.message}
+        retry={t('common.retry')}
+        onRetry={() => load()}
+        actions={
+          state.notFound ? (
+            <ButtonLink to="/" variant="secondary">
+              {t('item.toHome')}
+            </ButtonLink>
+          ) : undefined
+        }
+      />
     )
   }
 

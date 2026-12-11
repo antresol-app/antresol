@@ -24,6 +24,8 @@ import { humanMinutes } from '../../player/timeline'
 import { PlaylistCover } from './PlaylistCover'
 import { SongMenu } from './SongMenu'
 import { TrackList } from './TrackList'
+import { InlineError } from '../../ui/InlineError'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './Playlist.module.css'
 import { t as tr, useT } from '../../i18n'
 
@@ -135,13 +137,8 @@ export function Playlist() {
     )
   if (state.status === 'error')
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="music" size={44} strokeWidth={1.5} />
-        <h1>{t('music.playlist.openFailed')}</h1>
-        <p>{state.message}</p>
-        <Button variant="secondary" onClick={() => load()}>
-          {t('music.retry')}
-        </Button>
+      <div className={styles.page}>
+        <LoadFailed as="h1" icon="music" title={t('music.playlist.openFailed')} message={state.message} retry={t('music.retry')} onRetry={() => load()} />
       </div>
     )
 
@@ -260,9 +257,9 @@ export function Playlist() {
             <IconButton icon="trash" label={t('music.playlist.delete')} onClick={() => setConfirmDelete(true)} />
           </div>
           {error && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {error}
-            </p>
+            </InlineError>
           )}
         </div>
       </header>

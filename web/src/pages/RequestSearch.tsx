@@ -14,6 +14,7 @@ import { Icon } from '../components/Icon'
 import { RequestButton, titlePath } from '../components/RequestButton'
 import { useT, type Key } from '../i18n'
 import { KIND_ICON, kindLabel, useDebounced, type Found } from '../state/searchKinds'
+import { Skeleton } from '../ui/Skeleton'
 import styles from './Search.module.css'
 
 /** The kind of the request search a scope of the page's filter picks. */
@@ -134,11 +135,11 @@ function CandidateSkeleton({ square }: { square: boolean }) {
     <ul className={styles.candidates} aria-busy="true" aria-label={t('requests.search.searching')}>
       {[0, 1, 2].map((i) => (
         <li key={i} className={styles.candidate}>
-          <div className={`${styles.poster} ${square ? styles.square : ''} ${styles.skeleton}`} />
+          <div className={`${styles.poster} ${square ? styles.square : ''}`} />
           <div className={styles.info}>
-            <div className={`${styles.skeletonLine} ${styles.w30}`} />
-            <div className={`${styles.skeletonLine} ${styles.w55} ${styles.lineTall}`} />
-            <div className={`${styles.skeletonLine} ${styles.w80}`} />
+            <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w30}`} />
+            <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w55} ${styles.lineTall}`} />
+            <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w80}`} />
           </div>
         </li>
       ))}

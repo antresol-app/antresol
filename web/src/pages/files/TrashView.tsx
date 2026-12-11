@@ -21,6 +21,7 @@ import { Sheet } from './Sheet'
 import { itemId } from './views'
 import styles from './TrashView.module.css'
 import { useT } from '../../i18n'
+import { EmptyState } from '../../ui/EmptyState'
 
 export interface TrashViewProps {
   roots: FileRoot[]
@@ -170,11 +171,7 @@ export function TrashView({ roots, compact, onChanged, toolbar }: TrashViewProps
           </p>
         )}
         {items && count === 0 ? (
-          <div className={styles.empty}>
-            <Glyph name="trash" size={56} strokeWidth={1.2} />
-            <h2>{tr('files.trash.isEmpty')}</h2>
-            <p>{tr('files.trash.emptyHint')}</p>
-          </div>
+          <EmptyState icon={<Glyph name="trash" size={56} strokeWidth={1.2} />} title={tr('files.trash.isEmpty')} hint={tr('files.trash.emptyHint')} />
         ) : compact ? (
           <ul className={styles.phoneList} aria-label={tr('files.trash')} aria-busy={!items || undefined}>
             {(items ?? []).map((t) => {

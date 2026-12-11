@@ -29,6 +29,8 @@ import { RequestSearch } from './RequestSearch'
 import { TrackList } from './music/TrackList'
 import { t as tr, useT, type Key } from '../i18n'
 import { KIND_ICON, kindLabel, useDebounced, type Found } from '../state/searchKinds'
+import { EmptyState } from '../ui/EmptyState'
+import { Skeleton } from '../ui/Skeleton'
 import styles from './Search.module.css'
 
 // (re-exported for the pages that import them from here)
@@ -333,11 +335,13 @@ export function Search() {
 
       {/* nothing in the library: the same empty state, shorter when «Найти и добавить» (or «попросить») follows */}
       {nothing && (
-        <div className={canAdd || asks ? `${styles.empty} ${styles.emptyCompact}` : styles.empty} role="status">
-          <Icon name="search" size={canAdd || asks ? 32 : 44} strokeWidth={1.4} />
-          <h2>{t('search.nothing')}</h2>
-          <p>{t('search.nothingHint')}</p>
-        </div>
+        <EmptyState
+          role="status"
+          className={canAdd || asks ? styles.emptyCompact : undefined}
+          icon={<Icon name="search" size={canAdd || asks ? 32 : 44} strokeWidth={1.4} />}
+          title={t('search.nothing')}
+          hint={t('search.nothingHint')}
+        />
       )}
 
       {!kid &&
@@ -584,26 +588,26 @@ function TopSkeleton() {
       <span className="visually-hidden">{t('search.loading')}</span>
       <div className={`${styles.top} ${styles.topSkeleton}`}>
         <div className={styles.topSection}>
-          <div className={`${styles.skeletonLine} ${styles.skeletonTitle}`} />
+          <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.skeletonTitle}`} />
           <Surface padding="lg" className={styles.topCard}>
-            <span className={`${styles.topArt} ${styles.skeleton}`} data-shape="square" />
+            <span className={styles.topArt} data-shape="square" />
             <div className={styles.topFoot}>
               <div className={`${styles.topText} ${styles.skeletonText}`}>
-                <div className={`${styles.skeletonLine} ${styles.w60} ${styles.lineTall}`} />
-                <div className={`${styles.skeletonLine} ${styles.w35}`} />
+                <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w60} ${styles.lineTall}`} />
+                <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w35}`} />
               </div>
             </div>
           </Surface>
         </div>
         <div className={styles.songs}>
-          <div className={`${styles.skeletonLine} ${styles.skeletonTitle}`} />
+          <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.skeletonTitle}`} />
           <ul className={styles.skeletonRows}>
             {[0, 1, 2, 3, 4].map((i) => (
               <li key={i}>
-                <span className={`${styles.skeletonThumb} ${styles.skeleton}`} />
+                <Skeleton tone="soft" className={styles.skeletonThumb} />
                 <span className={styles.skeletonText}>
-                  <div className={styles.skeletonLine} style={{ width: `${55 - i * 6}%` }} />
-                  <div className={`${styles.skeletonLine} ${styles.w30}`} />
+                  <Skeleton tone="soft" className={styles.skeletonLine} style={{ width: `${55 - i * 6}%` }} />
+                  <Skeleton tone="soft" className={`${styles.skeletonLine} ${styles.w30}`} />
                 </span>
               </li>
             ))}

@@ -49,18 +49,6 @@
   gap: var(--section-gap);
 }
 
-.empty,
-.problem {
-  padding: var(--s-5) var(--s-4);
-  text-align: center;
-  color: var(--label-2);
-  border-radius: var(--r-sheet);
-  background: var(--fill-4);
-  border: 1px solid var(--glass-border);
-}
-.empty {
-  margin-top: var(--s-6);
-}
 .dayEmpty {
   display: flex;
   flex-direction: column;

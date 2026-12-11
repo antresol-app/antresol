@@ -18,6 +18,8 @@ import { IconButton } from '../ui/IconButton'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { locale, useT, type TFunction } from '../i18n'
 import { dayCards, parseYmd, ymd } from './calendarCards'
+import { EmptyState } from '../ui/EmptyState'
+import { Notice } from '../ui/Notice'
 import styles from './Calendar.module.css'
 
 type Span = 'week' | 'month'
@@ -133,12 +135,10 @@ export function Calendar() {
       </header>
 
       {state.status === 'error' && (
-        <p className={styles.problem} role="alert">
-          {state.message}
-        </p>
+        <Notice tone="destructive">{state.message}</Notice>
       )}
 
-      {span === 'week' && state.status === 'ready' && days.length === 0 && <p className={styles.empty}>{t('tracking.calendar.empty')}</p>}
+      {span === 'week' && state.status === 'ready' && days.length === 0 && <EmptyState title={t('tracking.calendar.empty')} />}
       {span === 'week' && days.length > 0 && (
         <div className={styles.rails}>
           {days.map((d) => (
@@ -151,7 +151,7 @@ export function Calendar() {
         <>
           <MonthGrid from={from} to={to} month={anchor.getMonth()} today={today} selected={selected} byDate={byDate} onPick={setPicked} busy={state.status === 'loading'} />
           {state.status === 'ready' && days.length === 0 ? (
-            <p className={styles.empty}>{t('tracking.calendar.empty')}</p>
+            <EmptyState title={t('tracking.calendar.empty')} />
           ) : (
             state.status === 'ready' && (
               <div className={styles.rails} id="cal-day" aria-live="polite">

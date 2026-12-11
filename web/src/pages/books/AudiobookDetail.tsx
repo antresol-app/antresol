@@ -27,6 +27,8 @@ import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { useSession } from '../../state/session'
 import { useScreenLimits } from '../../state/screenTime'
 import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { InlineError } from '../../ui/InlineError'
+import { LoadFailed } from '../../components/LoadFailed'
 import styles from './AudiobookDetail.module.css'
 import { useT } from '../../i18n'
 
@@ -104,19 +106,22 @@ export function AudiobookDetail() {
 
   if (state.status === 'error') {
     return (
-      <div className={`${styles.page} ${styles.empty}`} role="alert">
-        <Icon name="headphones" size={44} strokeWidth={1.5} />
-        <h1>{t('books.audiobook.openFailed')}</h1>
-        <p>{state.message}</p>
-        {state.gone ? (
-          <ButtonLink to="/books" variant="secondary">
-            {t('books.toBooks')}
-          </ButtonLink>
-        ) : (
-          <Button variant="secondary" onClick={() => load()}>
-            {t('common.retry')}
-          </Button>
-        )}
+      <div className={styles.page}>
+        <LoadFailed
+          as="h1"
+          icon="headphones"
+          title={t('books.audiobook.openFailed')}
+          message={state.message}
+          retry={t('common.retry')}
+          onRetry={() => load()}
+          actions={
+            state.gone ? (
+              <ButtonLink to="/books" variant="secondary">
+                {t('books.toBooks')}
+              </ButtonLink>
+            ) : undefined
+          }
+        />
       </div>
     )
   }
@@ -256,9 +261,9 @@ export function AudiobookDetail() {
           />
           <OfflineStatus target={{ kind: 'audiobook', id: b.card.id }} />
           {actionError && (
-            <p className={styles.error} role="alert">
+            <InlineError className={styles.error}>
               {actionError}
-            </p>
+            </InlineError>
           )}
         </div>
       </header>
