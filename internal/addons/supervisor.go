@@ -356,11 +356,13 @@ func (s *Supervisor) spawn(ctx context.Context, e *entry, in Installed) (*proc, 
 	sock := filepath.Join(dir, sockName(e.id, n))
 	_ = os.Remove(sock) // stale file from an earlier server run
 
-	emit := func(line string) {
+	// the process's output, stdout and stderr together, reaches the ring and
+	// the core's log through one filter (see lineFilter)
+	filter := &lineFilter{out: func(line string) {
 		e.ring.add(line)
 		lg.Printf("addon %s: %s", e.id, line)
-	}
-	stdout, stderr := &lineWriter{emit: emit}, &lineWriter{emit: emit}
+	}}
+	stdout, stderr := &lineWriter{emit: filter.line}, &lineWriter{emit: filter.line}
 	cmd := exec.Command(s.Binary(e.id, in.Version))
 	cmd.Dir = data
 	cmd.Env = s.childEnv(e.id, sock, token)
@@ -376,6 +378,7 @@ func (s *Supervisor) spawn(ctx context.Context, e *entry, in Installed) (*proc, 
 		err := cmd.Wait()
 		stdout.flush()
 		stderr.flush()
+		filter.flush()
 		lg.Printf("addon %s: process %d exited: %v", e.id, cmd.Process.Pid, exitText(err))
 		close(p.done)
 	}()
