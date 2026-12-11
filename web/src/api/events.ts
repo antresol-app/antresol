@@ -30,23 +30,65 @@ function dispatch(type: string, raw: string) {
   for (const h of handlers) h({ type, data })
 }
 
+// EventSource.CLOSED (a stub in a test has no statics)
+const CLOSED = 2
+const RETRY_FIRST = 5_000
+const RETRY_MAX = 60_000
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let retryDelay = RETRY_FIRST
+
 function connect() {
   if (source || typeof EventSource === 'undefined') return
+  clearTimeout(retryTimer)
+  retryTimer = undefined
   // EventSource cannot send Accept-Language: the language goes in the query
-  source = new EventSource(`/api/events?lang=${getLanguage()}`)
-  source.onmessage = (m) => dispatch('message', m.data as string)
+  const s = new EventSource(`/api/events?lang=${getLanguage()}`)
+  source = s
+  s.onmessage = (m) => dispatch('message', m.data as string)
   // (re)connected: what was sent while it was away is lost, so «open» is said too
-  source.onopen = () => {
+  s.onopen = () => {
+    retryDelay = RETRY_FIRST
     for (const h of openers) h({ type: 'open', data: '' })
   }
-  for (const t of KNOWN) listen(source, t)
-  for (const t of extra) listen(source, t)
-  // EventSource reconnects by itself; errors never surface to the UI.
+  // A dropped connection the browser retries by itself. A refused one (a proxy's 502/503/504 during a restart,
+  // a 401) it gives up on for good: the source stays CLOSED, so a new one is opened here, later each time.
+  s.onerror = () => {
+    if (s === source && s.readyState === CLOSED) reconnectLater()
+  }
+  for (const t of KNOWN) listen(s, t)
+  for (const t of extra) listen(s, t)
+}
+
+function reconnectLater() {
+  source?.close()
+  source = null
+  if (handlers.size === 0 || retryTimer !== undefined) return
+  retryTimer = setTimeout(() => {
+    retryTimer = undefined
+    if (handlers.size > 0) connect()
+  }, retryDelay)
+  retryDelay = Math.min(retryDelay * 2, RETRY_MAX)
 }
 
 function disconnect() {
   source?.close()
   source = null
+  clearTimeout(retryTimer)
+  retryTimer = undefined
+  retryDelay = RETRY_FIRST
+}
+
+// A tab that comes back to the front, or a network that comes back, does not wait out the delay.
+function retryNow() {
+  if (source || retryTimer === undefined) return
+  retryDelay = RETRY_FIRST
+  connect()
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') retryNow()
+  })
+  window.addEventListener('online', retryNow)
 }
 
 // A new interface language: reconnect so event texts come in it.
