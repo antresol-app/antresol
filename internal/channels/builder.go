@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"math/rand/v2"
+	"slices"
 	"sort"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/db"
 )
 
 // Defaults of Builder.
@@ -473,4 +476,31 @@ func (s *Store) Range(ctx context.Context, id int64, from, to time.Time) ([]Entr
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// RangeOf is Range of several channels in one read: the entries by channel id.
+func (s *Store) RangeOf(ctx context.Context, ids []int64, from, to time.Time) (map[int64][]Entry, error) {
+	out := make(map[int64][]Entry, len(ids))
+	for part := range slices.Chunk(ids, 500) {
+		in, args := db.InList(part)
+		rows, err := s.DB.QueryContext(ctx, `SELECT `+entryCols+` FROM channel_playout WHERE channel_id IN `+in+` AND end_ms > ? AND start_ms < ? ORDER BY channel_id, seq`,
+			append(args, ms(from), ms(to))...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			e, err := scanEntry(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[e.Channel] = append(out[e.Channel], e)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }

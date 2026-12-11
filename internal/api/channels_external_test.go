@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -309,5 +311,47 @@ func TestFavoritesFirstOrder(t *testing.T) {
 	w := e.do("GET", "/api/channels/prefs", "", other)
 	if !strings.Contains(w.Body.String(), `"favoritesFirst":true`) {
 		t.Fatalf("other's prefs %s", w.Body)
+	}
+}
+
+// An IPTV player asks for every logo of its playlist at once: the link's
+// view of the channels is built once for them, and again after its TTL.
+func TestLinkViewsShareOneBuild(t *testing.T) {
+	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	v := &extViews{now: func() time.Time { return clock }}
+	var builds atomic.Int32
+	load := func() map[int64]bool {
+		builds.Add(1)
+		time.Sleep(20 * time.Millisecond)
+		return map[int64]bool{7: true}
+	}
+	k := extViewKey{uid: 1, token: "t"}
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if !v.sees(k, 7, load) || v.sees(k, 8, load) {
+				t.Error("wrong answer")
+			}
+		}()
+	}
+	wg.Wait()
+	if n := builds.Load(); n != 1 {
+		t.Fatalf("%d builds for a burst", n)
+	}
+	if !v.sees(k, 7, load) || builds.Load() != 1 {
+		t.Fatalf("a kept view was built again: %d", builds.Load())
+	}
+	clock = clock.Add(extViewTTL + time.Second)
+	if !v.sees(k, 7, load) || builds.Load() != 2 {
+		t.Fatalf("an old view was kept: %d", builds.Load())
+	}
+	// another link has its own view; a failed build answers no and is not kept
+	if v.sees(extViewKey{uid: 2, token: "t"}, 7, func() map[int64]bool { return nil }) {
+		t.Fatal("a failed build let a channel through")
+	}
+	if !v.sees(extViewKey{uid: 2, token: "t"}, 7, load) || builds.Load() != 3 {
+		t.Fatalf("a failure was kept: %d", builds.Load())
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/antresol-app/antresol/internal/channels"
 	"github.com/antresol-app/antresol/internal/iptv"
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/singleflight"
 )
 
 // «ТВ»: external channels (internal/iptv) in the viewer's list, guide,
@@ -86,6 +87,71 @@ func (a *channelsAPI) extFor(r *http.Request, u auth.User, token string) map[int
 		return nil
 	}
 	return m
+}
+
+type extViewKey struct {
+	uid   int64
+	token string
+}
+
+type extView struct {
+	at  time.Time
+	ids map[int64]bool
+}
+
+// extViewTTL is how long extViews reuses what an IPTV link sees.
+const extViewTTL = 10 * time.Second
+
+// extViews keeps the external channels an IPTV link sees. A player asks
+// for every logo of its playlist at once, and building the view of all the
+// channels for each one costs N views of N channels for N logos: the view
+// is kept for extViewTTL and callers that come together share one build.
+// (A channel the link gained or lost shows in its logo within that time.)
+// The zero value is ready.
+type extViews struct {
+	cache boundedCache[extViewKey, extView]
+	loads singleflight.Group
+	now   func() time.Time // nil: time.Now
+}
+
+func (v *extViews) clock() time.Time {
+	if v.now != nil {
+		return v.now()
+	}
+	return time.Now()
+}
+
+// sees: the link k sees channel id. load builds the view (a nil one is a
+// failure: it answers no, and is not kept).
+func (v *extViews) sees(k extViewKey, id int64, load func() map[int64]bool) bool {
+	if c, ok := v.cache.get(k); ok && v.clock().Sub(c.at) < extViewTTL {
+		return c.ids[id]
+	}
+	got, _, _ := v.loads.Do(strconv.FormatInt(k.uid, 10)+"/"+k.token, func() (any, error) {
+		ids := load()
+		c := extView{at: v.clock(), ids: ids}
+		if ids != nil {
+			v.cache.put(k, c, 256)
+		}
+		return c, nil
+	})
+	return got.(extView).ids[id]
+}
+
+// linkSees: the IPTV link of u sees the external channel id (see extViews).
+func (a *channelsAPI) linkSees(r *http.Request, u auth.User, token string, id int64) bool {
+	return a.links.sees(extViewKey{u.ID, token}, id, func() map[int64]bool {
+		// not the first caller's request: its client may go and fail the build for the rest
+		m := a.extFor(r.Clone(context.WithoutCancel(r.Context())), u, token)
+		if m == nil {
+			return nil
+		}
+		ids := make(map[int64]bool, len(m))
+		for cid := range m {
+			ids[cid] = true
+		}
+		return ids
+	})
 }
 
 // sees: u sees channel c (an own channel by its rules, an external one in

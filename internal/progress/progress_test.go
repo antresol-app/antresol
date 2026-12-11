@@ -163,6 +163,30 @@ func TestContinueWatchingLimitIsPrefix(t *testing.T) {
 	}
 }
 
+// A series watched to its last episode has no «continue»; one with an
+// episode left (a special too) has, wherever the watching stopped.
+func TestContinueWatchingSkipsSeriesWatchedToTheEnd(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("a")
+	d1, d2 := e.ep("Done", 1, 1), e.ep("Done", 1, 2)
+	e.must(e.s.Save(ctx, u, d1, 99, 100))
+	e.must(e.s.Save(ctx, u, d2, 99, 100))
+	h1, h2, h3 := e.ep("Half", 1, 1), e.ep("Half", 1, 2), e.ep("Half", 1, 3)
+	e.must(e.s.Save(ctx, u, h1, 99, 100))
+	e.must(e.s.Save(ctx, u, h3, 99, 100)) // stopped at the last one: wraps to the one skipped
+	sp := e.ep("Special", 0, 1)
+	s1 := e.ep("Special", 1, 1)
+	e.must(e.s.Save(ctx, u, s1, 99, 100))
+	got, err := e.s.ContinueWatching(ctx, u, 0, false)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	ids := map[int64]bool{got[0].ItemID: true, got[1].ItemID: true}
+	if !ids[h2] || !ids[sp] || ids[d1] || ids[d2] {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestNextEpisodeAfterFinished(t *testing.T) {
 	e := newEnv(t)
 	u := e.user("a")

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -770,6 +771,23 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, o
 	for _, e := range all {
 		byItem[e.ItemID] = e
 	}
+	// a series whose last watched episode is finished has a next one only
+	// while it has an unfinished episode: one query tells which, so the
+	// ones watched to the end cost no more than that
+	var finishedSeries []int64
+	counted := map[int64]bool{}
+	for _, e := range all {
+		if e.SeriesID != 0 && !counted[e.SeriesID] {
+			counted[e.SeriesID] = true
+			if e.Finished {
+				finishedSeries = append(finishedSeries, e.SeriesID)
+			}
+		}
+	}
+	open, err := s.seriesWithUnfinished(ctx, userID, finishedSeries, ownOnly)
+	if err != nil {
+		return nil, err
+	}
 	var out []Entry
 	seen := map[int64]bool{}
 	for _, e := range all { // newest first
@@ -790,6 +808,9 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, o
 			out = append(out, e)
 			continue
 		}
+		if !open[e.SeriesID] {
+			continue
+		}
 		next, ok, err := s.nextEpisode(ctx, userID, e.SeriesID, ownOnly)
 		if err != nil {
 			return nil, err
@@ -808,6 +829,35 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, o
 	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
 	if limit > 0 && len(out) > limit {
 		out = out[:limit]
+	}
+	return out, nil
+}
+
+// seriesWithUnfinished returns which of the series have an episode the user
+// has not finished (in the profile's own rows only with ownOnly): the ones
+// nextEpisode can answer for.
+func (s *Store) seriesWithUnfinished(ctx context.Context, userID int64, seriesIDs []int64, ownOnly bool) (map[int64]bool, error) {
+	out := map[int64]bool{}
+	for part := range slices.Chunk(seriesIDs, 500) {
+		rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT se.parent_id FROM items e JOIN items se ON se.id=e.parent_id
+		  WHERE e.kind='episode' AND e.missing_since IS NULL AND se.parent_id IN `+db.In(len(part))+`
+		  AND NOT EXISTS (SELECT 1 FROM progress p WHERE p.item_id=e.id AND p.user_id=? AND p.finished<>0`+ownOnlyCond(ownOnly)+`)`, append(db.Args(part), userID)...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = true
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

@@ -46,6 +46,9 @@ type channelsAPI struct {
 	cards *lib
 	// relay: the web's relay of external streams (nil: no external channels)
 	relay *extRelay
+	// links: the external channels an IPTV link sees, kept for a few
+	// seconds for its logos (linkSees)
+	links extViews
 }
 
 func newChannelsAPI(deps Deps, cards *lib) *channelsAPI {
@@ -244,14 +247,25 @@ func (a *channelsAPI) display(ctx context.Context, c channels.Channel) (string, 
 // movie are one) with their descriptions, for u (a kid gets no programme
 // an addon gave: kidHides); at most limit of them (0: all).
 func (a *channelsAPI) programs(ctx context.Context, u auth.User, es []channels.Entry, limit int) ([]programJSON, error) {
+	info, err := a.svc.Describe(ctx, itemIDsOf(es))
+	if err != nil {
+		return nil, err
+	}
+	return a.programsOf(ctx, u, es, limit, info, a.lib.Item), nil
+}
+
+func itemIDsOf(es []channels.Entry) []int64 {
 	ids := make([]int64, len(es))
 	for i, e := range es {
 		ids[i] = e.ItemID
 	}
-	info, err := a.svc.Describe(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
+	return ids
+}
+
+// programsOf is programs with the entries' items already described (info,
+// from one Describe for however many channels) and item the way to read a
+// library item (the guide grid keeps the ones it has read).
+func (a *channelsAPI) programsOf(ctx context.Context, u auth.User, es []channels.Entry, limit int, info map[int64]channels.Info, item func(context.Context, int64) (library.Item, error)) []programJSON {
 	var out []programJSON
 	for i := 0; i < len(es) && (limit <= 0 || len(out) < limit); i++ {
 		e := es[i]
@@ -273,7 +287,7 @@ func (a *channelsAPI) programs(ctx context.Context, u auth.User, es []channels.E
 		if x.External {
 			// a title outside the library: its TMDB art through the image cache
 			p.External, p.Poster, p.Backdrop = true, tmdbArtURL(x.Poster), tmdbArtURL(x.Backdrop)
-		} else if it, err := a.lib.Item(ctx, x.ArtItem); err == nil {
+		} else if it, err := item(ctx, x.ArtItem); err == nil {
 			p.Backdrop = library.ImageURL(it.ID, "backdrop", it.Backdrop)
 			a.cards.localizeProgram(ctx, &x, it) // the viewer's language
 		}
@@ -283,7 +297,7 @@ func (a *channelsAPI) programs(ctx context.Context, u auth.User, es []channels.E
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out
 }
 
 // withNameLanguage is ctx with the renditions' NAMEs as profile u's master
@@ -1327,17 +1341,39 @@ func (a *channelsAPI) epgGrid(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]channelEPGJSON, 0, len(cs))
 	tctx := a.withNameLanguage(ctx, u) // once for every channel's tracks
+	// the programmes of every channel in one read, described together: a
+	// guide of hundreds of channels is not hundreds of queries per channel
+	chIDs := make([]int64, len(cs))
+	for i, c := range cs {
+		chIDs[i] = c.ID
+	}
+	entries, err := a.svc.Store.RangeOf(ctx, chIDs, from, to)
+	if err != nil {
+		internalErr(w, r, "epg", err)
+		return
+	}
+	var all []int64
 	for _, c := range cs {
-		es, err := a.svc.Store.Range(ctx, c.ID, from, to)
-		if err != nil {
-			internalErr(w, r, "epg", err)
-			return
+		all = append(all, itemIDsOf(entries[c.ID])...)
+	}
+	info, err := a.svc.Describe(ctx, all)
+	if err != nil {
+		internalErr(w, r, "epg", err)
+		return
+	}
+	read := map[int64]library.Item{} // the same series art serves many programmes
+	item := func(ctx context.Context, id int64) (library.Item, error) {
+		if it, ok := read[id]; ok {
+			return it, nil
 		}
-		ps, err := a.programs(ctx, u, es, 0)
-		if err != nil {
-			internalErr(w, r, "epg", err)
-			return
+		it, err := a.lib.Item(ctx, id)
+		if err == nil {
+			read[id] = it
 		}
+		return it, err
+	}
+	for _, c := range cs {
+		ps := a.programsOf(ctx, u, entries[c.ID], 0, info, item)
 		a.withTracks(tctx, c.ID, ps, now)
 		if ps == nil {
 			ps = []programJSON{}
@@ -1483,7 +1519,7 @@ func (a *channelsAPI) iptvLogo(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(strings.TrimSuffix(chi.URLParam(r, "name"), ".png"), 10, 64)
 	c, gerr := a.svc.Store.Get(r.Context(), id)
 	if err == nil && gerr == nil && c.External() {
-		_, ok := a.extFor(r, u, chi.URLParam(r, "token"))[c.ID]
+		ok := a.linkSees(r, u, chi.URLParam(r, "token"), c.ID)
 		if !ok {
 			gerr = channels.ErrNotFound
 		}

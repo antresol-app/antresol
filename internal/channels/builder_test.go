@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -156,6 +157,38 @@ func TestBuildExtendsKeepsHistoryAndTrims(t *testing.T) {
 	cur, err := f.st.At(ctx, c.ID, f.now.Add(time.Minute))
 	if err != nil || cur.ItemID != eps[2] && cur.ItemID != eps[0] {
 		t.Fatalf("on air: %+v %v", cur, err)
+	}
+}
+
+// RangeOf is Range of many channels: the same entries, by channel.
+func TestRangeOfIsRangeOfEachChannel(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	s, _ := f.series("S", 1, 3, 60, itemOpt{})
+	m := f.movie("M", 90, itemOpt{})
+	a := f.create(Channel{Name: "A", Rules: Rules{Titles: []int64{s}, Order: OrderOrdered}})
+	b := f.create(Channel{Name: "B", Rules: Rules{Titles: []int64{m}}})
+	empty := f.create(Channel{Name: "C", Rules: Rules{Titles: []int64{m}}}) // never built
+	bld := f.builder()
+	bld.Horizon = 6 * time.Hour
+	for _, c := range []Channel{a, b} {
+		if _, err := bld.Build(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	from, to := f.now, f.now.Add(4*time.Hour)
+	got, err := f.st.RangeOf(ctx, []int64{a.ID, b.ID, empty.ID, 9999}, from, to)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{a.ID, b.ID} {
+		want, _ := f.st.Range(ctx, id, from, to)
+		if len(want) == 0 || !reflect.DeepEqual(got[id], want) {
+			t.Fatalf("channel %d: %+v, want %+v", id, got[id], want)
+		}
+	}
+	if len(got[empty.ID]) != 0 || len(got[9999]) != 0 || len(got) != 2 {
+		t.Fatalf("%+v", got)
 	}
 }
 
