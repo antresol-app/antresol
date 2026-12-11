@@ -240,8 +240,9 @@ func run() error {
 	defer hls.Close()
 	// The native app's offline copies (MP4) and comic page zips; copies run
 	// one at a time, beside the HLS segments on the media disk by default.
-	deviceCopies := &media.DeviceCopies{Dir: cfg.DeviceCopyDir, MaxBytes: cfg.DeviceCopyMaxBytes, FFmpeg: cfg.FFmpeg, HW: hw, Accel: accel}
-	deviceCopies.Start() // deletes partial copies left by a crash
+	// The type's zero MaxAge is its 7-day default, so "off" is negative there.
+	deviceCopies := &media.DeviceCopies{Dir: cfg.DeviceCopyDir, MaxBytes: cfg.DeviceCopyMaxBytes, MaxAge: cmp.Or(cfg.DeviceCopyMaxAge, -1), FFmpeg: cfg.FFmpeg, HW: hw, Accel: accel}
+	deviceCopies.Start() // deletes partial copies left by a crash and copies idle past MaxAge
 	defer deviceCopies.Close()
 
 	bus := &events.Bus{}

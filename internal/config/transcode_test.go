@@ -3,6 +3,7 @@ package config
 import (
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestTranscodeDir(t *testing.T) {
@@ -55,5 +56,22 @@ func TestDeviceCopyDir(t *testing.T) {
 	t.Setenv("VAULT_DEVICE_COPY_MAX_BYTES", "lots")
 	if _, err := Load(); err == nil {
 		t.Fatal("bad VAULT_DEVICE_COPY_MAX_BYTES accepted")
+	}
+}
+
+func TestDeviceCopyMaxAge(t *testing.T) {
+	t.Setenv("VAULT_DATA_DIR", "/config")
+	t.Setenv("VAULT_MEDIA_ROOT", "/srv/media")
+	for env, want := range map[string]time.Duration{"": 7 * 24 * time.Hour, "30": 30 * 24 * time.Hour, "0": 0} {
+		t.Setenv("VAULT_DEVICE_COPY_MAX_AGE", env)
+		if c, err := Load(); err != nil || c.DeviceCopyMaxAge != want {
+			t.Fatalf("%q: %v %v", env, c.DeviceCopyMaxAge, err)
+		}
+	}
+	for _, bad := range []string{"week", "-1", "1.5", "99999999"} {
+		t.Setenv("VAULT_DEVICE_COPY_MAX_AGE", bad)
+		if _, err := Load(); err == nil {
+			t.Fatalf("VAULT_DEVICE_COPY_MAX_AGE=%q accepted", bad)
+		}
 	}
 }

@@ -189,6 +189,168 @@ func TestDeviceCopyKeepsRecentlyAccessed(t *testing.T) {
 	}
 }
 
+// gone reports whether the copy id is forgotten and its files are deleted.
+func gone(f *DeviceCopies, id string) bool {
+	_, err := f.Status(id)
+	_, e1 := os.Stat(filepath.Join(f.Dir, id+".mp4"))
+	_, e2 := os.Stat(filepath.Join(f.Dir, id+".json"))
+	return errors.Is(err, ErrNotFound) && os.IsNotExist(e1) && os.IsNotExist(e2)
+}
+
+func TestDeviceCopyExpiresIdle(t *testing.T) {
+	f := newFakeCopies(t, t.TempDir(), 1000) // default MaxAge: 7 days
+	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, a.ID, "ready")
+	b, _ := f.Request(t.Context(), 1, testKey(2), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, b.ID, "ready")
+	mod := time.Unix(1_700_000_000, 0)
+	zip, err := f.ComicZip(t.Context(), 7, 5, mod, func(w io.Writer) error { _, err := w.Write([]byte("zip")); return err })
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.add(2 * time.Minute)
+	if _, err := f.ComicZip(t.Context(), 7, 5, mod, nil); err != nil { // fetched: its access file is written
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(zip + atimeSuffix); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.add(6 * 24 * time.Hour)
+	if _, _, err := f.Path(b.ID); err != nil { // b is fetched on day 6, a is not
+		t.Fatal(err)
+	}
+	f.clock.add(23 * time.Hour)
+	f.evict()
+	if gone(f.DeviceCopies, a.ID) || gone(f.DeviceCopies, b.ID) {
+		t.Fatal("a copy idle for 6 days 23 hours was deleted")
+	}
+	f.clock.add(2 * time.Hour) // a and the zip: 7 days 1 hour idle
+	f.evict()
+	if !gone(f.DeviceCopies, a.ID) {
+		t.Fatal("a copy idle past MaxAge kept")
+	}
+	if _, err := os.Stat(zip); !os.IsNotExist(err) {
+		t.Fatal("a comic zip idle past MaxAge kept")
+	}
+	if _, err := os.Stat(zip + atimeSuffix); !os.IsNotExist(err) {
+		t.Fatal("the zip's access file kept")
+	}
+	if st, err := f.Status(b.ID); err != nil || st.State != "ready" {
+		t.Fatalf("b: %+v %v", st, err)
+	}
+	f.clock.add(7 * 24 * time.Hour) // b is idle too now
+	f.evict()
+	if !gone(f.DeviceCopies, b.ID) {
+		t.Fatal("b kept")
+	}
+}
+
+func TestDeviceCopyExpireRespectsKeepRecentAndOff(t *testing.T) {
+	f := newFakeCopies(t, t.TempDir(), 1000)
+	f.MaxAge = time.Hour // under KeepRecent (48h): that one wins
+	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, a.ID, "ready")
+	f.clock.add(47 * time.Hour)
+	f.evict()
+	if gone(f.DeviceCopies, a.ID) {
+		t.Fatal("a copy fetched within KeepRecent was deleted")
+	}
+	f.clock.add(2 * time.Hour)
+	f.evict()
+	if !gone(f.DeviceCopies, a.ID) {
+		t.Fatal("copy kept past KeepRecent and MaxAge")
+	}
+
+	g := newFakeCopies(t, t.TempDir(), 1000)
+	g.MaxAge = -1 // off
+	b, _ := g.Request(t.Context(), 1, testKey(2), "/m/a.mkv", testPlan)
+	waitState(t, g.DeviceCopies, b.ID, "ready")
+	g.clock.add(400 * 24 * time.Hour)
+	g.evict()
+	if gone(g.DeviceCopies, b.ID) {
+		t.Fatal("MaxAge off, copy deleted")
+	}
+}
+
+func TestDeviceCopyExpireSkipsCopiesBeingMade(t *testing.T) {
+	f := newFakeCopies(t, t.TempDir(), 1000)
+	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, a.ID, "ready")
+	f.gate = make(chan struct{})
+	b, _ := f.Request(t.Context(), 1, testKey(2), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, b.ID, "running")
+	f.clock.add(30 * 24 * time.Hour)
+	f.evict()
+	if !gone(f.DeviceCopies, a.ID) {
+		t.Fatal("the idle copy kept")
+	}
+	if st, err := f.Status(b.ID); err != nil || st.State != "running" {
+		t.Fatalf("the copy being made: %+v %v", st, err)
+	}
+	close(f.gate)
+	if st := waitState(t, f.DeviceCopies, b.ID, "ready"); st.Size != 1000 {
+		t.Fatalf("%+v", st)
+	}
+	if _, _, err := f.Path(b.ID); err != nil {
+		t.Fatal("the copy made during the sweep was lost", err)
+	}
+}
+
+func TestDeviceCopyExpiresAtStartAndEveryHour(t *testing.T) {
+	dir := t.TempDir()
+	f := newFakeCopies(t, dir, 100)
+	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, a.ID, "ready")
+	b, _ := f.Request(t.Context(), 1, testKey(2), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, b.ID, "ready")
+	f.clock.add(5 * 24 * time.Hour)
+	if _, _, err := f.Path(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	// the server was down for 3 days: a is 8 days idle, b 3
+	g := newFakeCopies(t, dir, 100)
+	g.clock.add(8 * 24 * time.Hour)
+	g.Start()
+	if !gone(g.DeviceCopies, a.ID) {
+		t.Fatal("a copy idle past MaxAge survived the start")
+	}
+	if st, err := g.Status(b.ID); err != nil || st.State != "ready" {
+		t.Fatalf("b: %+v %v", st, err)
+	}
+
+	// then the loop's sweep, here every few milliseconds
+	h := newFakeCopies(t, dir, 100)
+	h.clock.add(8 * 24 * time.Hour)
+	h.SweepEvery = 5 * time.Millisecond
+	g.Close()
+	h.Start()
+	if _, err := h.Status(b.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.clock.add(6 * 24 * time.Hour) // b: 9 days idle
+	waitFor(t, 5*time.Second, "the sweep to delete b", func() bool { return gone(h.DeviceCopies, b.ID) })
+}
+
+func TestDeviceCopyRestartKeepsCopyWithoutAccessTime(t *testing.T) {
+	dir := t.TempDir()
+	f := newFakeCopies(t, dir, 100)
+	st, _ := f.Request(t.Context(), 1, testKey(3), "/m/a.mkv", testPlan)
+	waitState(t, f.DeviceCopies, st.ID, "ready")
+	f.Close()
+	// an old json without accessedAt: the file's mtime stands in, not "never"
+	mp4, js := filepath.Join(dir, st.ID+".mp4"), filepath.Join(dir, st.ID+".json")
+	os.WriteFile(js, []byte(`{"fileId":3,"size":100}`), 0o644)
+	at := f.clock.Now().Add(-time.Hour)
+	os.Chtimes(mp4, at, at)
+	g := newFakeCopies(t, dir, 100)
+	g.Start()
+	if got, err := g.Status(st.ID); err != nil || got.State != "ready" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestDeviceCopyRestartKeepsReadyDropsPartial(t *testing.T) {
 	dir := t.TempDir()
 	f := newFakeCopies(t, dir, 100)

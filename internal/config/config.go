@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/extsvc"
 	"github.com/antresol-app/antresol/internal/mediaimport"
@@ -93,9 +94,13 @@ type Config struct {
 	// comic page zips (VAULT_DEVICE_COPY_DIR; a relative path is under
 	// MediaRoot; default TranscodeDir/device); DeviceCopyMaxBytes is their
 	// total size (VAULT_DEVICE_COPY_MAX_BYTES, 50 GiB): above it the least
-	// recently downloaded ones are deleted.
+	// recently downloaded ones are deleted. DeviceCopyMaxAge is how long a
+	// copy may sit without being fetched (VAULT_DEVICE_COPY_MAX_AGE, a count
+	// of days, default 7; 0 keeps them until the size limit): a longer idle
+	// one is deleted, never one fetched within the last 48 hours.
 	DeviceCopyDir      string
 	DeviceCopyMaxBytes int64
+	DeviceCopyMaxAge   time.Duration
 	// ChannelsMax is how many «ТВ-каналы» may stream at once, one live
 	// encoder each, in TranscodeDir/live (VAULT_CHANNELS_MAX, default 3;
 	// 0 turns channel streaming off).
@@ -341,6 +346,14 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("VAULT_DEVICE_COPY_MAX_BYTES: %w", err)
 		}
 		c.DeviceCopyMaxBytes = n
+	}
+	c.DeviceCopyMaxAge = 7 * 24 * time.Hour
+	if v := os.Getenv("VAULT_DEVICE_COPY_MAX_AGE"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 36500 {
+			return c, fmt.Errorf("VAULT_DEVICE_COPY_MAX_AGE: %q is not a count of days", v)
+		}
+		c.DeviceCopyMaxAge = time.Duration(n) * 24 * time.Hour
 	}
 	c.ChannelsMax = 3
 	switch strings.ToLower(os.Getenv("VAULT_IPTV")) {

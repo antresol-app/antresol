@@ -69,19 +69,24 @@ type CopyStatus struct {
 
 // DeviceCopies makes device copies (MP4 files AVPlayer plays offline) one
 // at a time in Dir and keeps the finished ones, with the comic page zips,
-// within MaxBytes: after each new copy or zip the least recently fetched
-// ones are deleted while the total is above it, except those fetched
-// within KeepRecent (unless the disk has less than MinFreeBytes free). A
-// copy does not start unless the disk keeps MinFreeBytes free after it.
-// The same key is one job, whoever asks; a profile may have PerUserLimit
-// copies queued or running.
+// within MaxBytes and MaxAge. After each new copy or zip the least
+// recently fetched ones are deleted while the total is above MaxBytes,
+// and any not fetched for MaxAge goes at start, after each copy and every
+// SweepEvery; neither touches a file fetched within KeepRecent (MaxBytes
+// does when the disk has less than MinFreeBytes free). A copy does not
+// start unless the disk keeps MinFreeBytes free after it. The same key is
+// one job, whoever asks; a profile may have PerUserLimit copies queued or
+// running.
 //
-// Zero values pick defaults (MaxBytes 50 GiB, MinFreeBytes 2 GiB,
-// PerUserLimit 3, KeepRecent 48h, FFmpeg "ffmpeg", Now time.Now); a
-// negative value turns that limit off. Call Close when done.
+// Zero values pick defaults (MaxBytes 50 GiB, MaxAge 7 days,
+// MinFreeBytes 2 GiB, PerUserLimit 3, KeepRecent 48h, SweepEvery 1h,
+// FFmpeg "ffmpeg", Now time.Now); a negative value turns that limit off.
+// Call Close when done.
 type DeviceCopies struct {
 	Dir          string
 	MaxBytes     int64
+	MaxAge       time.Duration
+	SweepEvery   time.Duration
 	MinFreeBytes int64
 	PerUserLimit int
 	KeepRecent   time.Duration
@@ -150,6 +155,12 @@ func (c *DeviceCopies) init() {
 		if c.MaxBytes == 0 {
 			c.MaxBytes = 50 << 30
 		}
+		if c.MaxAge == 0 {
+			c.MaxAge = 7 * 24 * time.Hour
+		}
+		if c.SweepEvery == 0 {
+			c.SweepEvery = time.Hour
+		}
 		if c.MinFreeBytes == 0 {
 			c.MinFreeBytes = 2 << 30
 		}
@@ -172,6 +183,7 @@ func (c *DeviceCopies) init() {
 		c.done = make(chan struct{})
 		c.ctx, c.stop = context.WithCancel(context.Background())
 		c.load()
+		c.evict() // what sat idle past MaxAge while the server was down
 		go c.loop()
 	})
 }
@@ -220,6 +232,9 @@ func (c *DeviceCopies) load() {
 				os.Remove(filepath.Join(c.Dir, n))
 				os.Remove(mp4)
 				continue
+			}
+			if m.AccessedAt.IsZero() { // a json without it: not "never fetched"
+				m.AccessedAt = st.ModTime()
 			}
 			c.jobs[id] = &copyJob{id: id, key: DeviceCopyKey{FileID: m.FileID}, quality: m.Quality, state: CopyReady, progress: 1, size: st.Size()}
 			c.files[mp4] = &storedFile{path: mp4, id: id, size: st.Size(), accessed: m.AccessedAt}
@@ -445,12 +460,20 @@ func writeFileAtomic(p string, b []byte) error {
 
 func (c *DeviceCopies) loop() {
 	defer close(c.done)
+	var tick <-chan time.Time
+	if c.SweepEvery > 0 {
+		t := time.NewTicker(c.SweepEvery)
+		defer t.Stop()
+		tick = t.C
+	}
 	for {
 		c.mu.Lock()
 		for len(c.queue) == 0 {
 			c.mu.Unlock()
 			select {
 			case <-c.wake:
+			case <-tick:
+				c.evict()
 			case <-c.ctx.Done():
 				return
 			}
@@ -579,18 +602,43 @@ func runFFmpegProgress(ctx context.Context, bin string, args []string, progress 
 	return nil
 }
 
-// evict deletes the least recently fetched copies and zips while they
-// hold more than MaxBytes (see evictLocked).
+// evict drops what sat idle past MaxAge, then the least recently fetched
+// copies and zips while they hold more than MaxBytes (see evictLocked).
 func (c *DeviceCopies) evict() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.evictLocked("")
 }
 
-// evictLocked deletes stored files, least recently fetched first, while
-// they total more than MaxBytes. except (the file just made) stays, and so
-// does any fetched within KeepRecent unless the disk is low.
+// expireLocked deletes the stored files nobody has fetched for MaxAge.
+// A copy being made is not stored yet, and a file fetched within KeepRecent
+// stays whatever MaxAge says.
+func (c *DeviceCopies) expireLocked() {
+	if c.MaxAge < 0 {
+		return
+	}
+	age := max(c.MaxAge, c.KeepRecent)
+	now := c.Now()
+	var n int
+	var bytes int64
+	for _, f := range c.files {
+		if now.Sub(f.accessed) > age {
+			c.removeLocked(f)
+			n++
+			bytes += f.size
+		}
+	}
+	if n > 0 {
+		log.Printf("media: device copies: deleted %d not fetched for over %d h, %d MiB", n, age/time.Hour, bytes>>20)
+	}
+}
+
+// evictLocked deletes the files idle past MaxAge, then stored files, least
+// recently fetched first, while they total more than MaxBytes. except (the
+// file just made) stays, and so does any fetched within KeepRecent unless
+// the disk is low.
 func (c *DeviceCopies) evictLocked(except string) {
+	c.expireLocked()
 	if c.MaxBytes < 0 {
 		return
 	}

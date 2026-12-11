@@ -37,6 +37,9 @@ reset.
 | `VAULT_HWACCEL_DEVICE` | first node | Render node for `vaapi` when there are several, e.g. `/dev/dri/renderD128`. |
 | `VAULT_TRANSCODE_DIR` | `/media/tmp/antresol-hls` | HLS segments, live TV and offline copies. Keep it off `/config`. To move it with compose, use a `compose.override.yml`. |
 | `VAULT_TRANSCODE_MAX_BYTES` | `21474836480` (20 GB) | Total size limit of HLS segments. |
+| `VAULT_DEVICE_COPY_DIR` | `<VAULT_TRANSCODE_DIR>/device` | The apps' offline copies of videos and comic page files. A relative path is under the media root. |
+| `VAULT_DEVICE_COPY_MAX_BYTES` | `53687091200` (50 GB) | Total size limit of the offline copies: above it the ones fetched longest ago are deleted. |
+| `VAULT_DEVICE_COPY_MAX_AGE` | `7` | Days a copy may sit on the server without an app fetching it; then it is deleted (what an app already downloaded is not affected, and asking again makes a new copy). `0` keeps copies until the size limit. A copy fetched in the last 48 hours stays whatever this says. |
 | `VAULT_REPACK_TS` | off | `on` repacks `.ts`/`.m2ts` films into `.mkv` after a scan, keeping the original for a week; originals kept from earlier repacks are removed after a week either way. |
 
 ## Network
