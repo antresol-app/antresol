@@ -209,7 +209,7 @@ func (h *lib) title(ctx context.Context, kind string, id int) (TitleInfo, error)
 		iid := it.ID
 		t.InLibrary, t.LibraryItemID = true, &iid
 	} else if !errors.Is(err, library.ErrNotFound) {
-		log.Printf("api: title %s %d: library: %v", kind, id, err)
+		logReq(ctx, "api: title %s %d: library: %v", kind, id, err)
 	}
 	return t, nil
 }

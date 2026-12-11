@@ -1,9 +1,16 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/library"
@@ -159,4 +166,30 @@ func profileID(t *testing.T, e *libEnv, name string) int64 {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// A request whose client has gone fails every query with "context canceled":
+// that is no fault to log, once per query of a batch, or to answer with a 500.
+func TestGoneClientLeavesNoLogAndNoAnswer(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	boom := errors.New("context canceled")
+
+	logReq(gone, "api: cards: files: %v", boom)
+	r := httptest.NewRequest("GET", "/api/home", nil).WithContext(gone)
+	w := httptest.NewRecorder()
+	internalErr(w, r, "home", boom)
+	if logged.Len() != 0 || w.Body.Len() != 0 {
+		t.Fatalf("logged %q, answered %d %q", logged.String(), w.Code, w.Body.String())
+	}
+
+	logReq(context.Background(), "api: cards: files: %v", boom)
+	w = httptest.NewRecorder()
+	internalErr(w, httptest.NewRequest("GET", "/api/home", nil), "home", boom)
+	if got := logged.String(); strings.Count(got, "\n") != 2 || w.Code != http.StatusInternalServerError {
+		t.Fatalf("a live client: %d, logged %q", w.Code, got)
+	}
 }

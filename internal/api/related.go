@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -156,7 +155,7 @@ func (h *lib) libraryMatches(ctx context.Context, u auth.User, it library.Item, 
 	for kind, ids := range byKind {
 		found, err := h.Library.EditionsByTMDB(ctx, kind, ids)
 		if err != nil {
-			log.Printf("api: related %d: %v", it.ID, err) // degrade: no library cards
+			logReq(ctx, "api: related %d: %v", it.ID, err) // degrade: no library cards
 			continue
 		}
 		for tmdbID, eds := range found {
@@ -221,7 +220,7 @@ func (h *lib) markWatched(ctx context.Context, uid int64, cards []Card, editions
 	}
 	done, err := h.Progress.WatchedOf(ctx, uid, leaves, series)
 	if err != nil {
-		log.Printf("api: related watched: %v", err) // degrade: no marks
+		logReq(ctx, "api: related watched: %v", err) // degrade: no marks
 		return
 	}
 	for i := range cards {

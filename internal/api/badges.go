@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,14 +256,14 @@ const showCacheMax = 2048
 func (h *lib) showBadges(ctx context.Context, id int64) []string {
 	key, err := h.showFilesKey(ctx, id)
 	if err != nil {
-		log.Printf("api: badges %d: %v", id, err)
+		logReq(ctx, "api: badges %d: %v", id, err)
 		return nil
 	}
 	e, hit := h.shows.get(id)
 	if !hit || e.key != key {
 		files, err := h.Library.ShowFiles(ctx, id)
 		if err != nil {
-			log.Printf("api: badges %d: %v", id, err)
+			logReq(ctx, "api: badges %d: %v", id, err)
 			return nil
 		}
 		e = showEntry{key: key}
@@ -298,7 +297,7 @@ func (h *lib) myLanguages(ctx context.Context) []string {
 	}
 	s, err := LoadAppSettings(ctx, h.DB, h.SettingsDefaults)
 	if err != nil {
-		log.Printf("api: badges: settings: %v", err)
+		logReq(ctx, "api: badges: settings: %v", err)
 		return nil
 	}
 	h.langs.at, h.langs.v = time.Now(), s.LanguagesOrDefault()
@@ -372,7 +371,7 @@ func (h *lib) badges(ctx context.Context, it library.Item) []string {
 	case library.KindMovie, library.KindEpisode:
 		files, err := h.filesOf(ctx, it.ID)
 		if err != nil {
-			log.Printf("api: badges %d: %v", it.ID, err)
+			logReq(ctx, "api: badges %d: %v", it.ID, err)
 			return nil
 		}
 		return videoBadges(i18n.FromContext(ctx), files, h.myLanguages(ctx))
@@ -391,7 +390,7 @@ func (h *lib) badges(ctx context.Context, it library.Item) []string {
 	case library.KindBook, library.KindAudiobook:
 		files, err := h.filesOf(ctx, it.ID)
 		if err != nil {
-			log.Printf("api: badges %d: %v", it.ID, err)
+			logReq(ctx, "api: badges %d: %v", it.ID, err)
 			return nil
 		}
 		if it.Kind == library.KindBook {

@@ -792,7 +792,7 @@ func (h *lib) lyrics(w http.ResponseWriter, r *http.Request) {
 		res, err := h.Lyrics.Find(ctx, lyrics.QueryOf(tr))
 		cancel()
 		if err != nil {
-			log.Printf("lyrics: lrclib: %v", err)
+			logReq(r.Context(), "lyrics: lrclib: %v", err)
 			if text == "" && r.Context().Err() == nil {
 				// not «Текста нет»: LRCLIB did not answer, the words may well be there
 				writeErr(w, r, http.StatusServiceUnavailable, "Сервис текстов песен не отвечает. Попробуйте позже")

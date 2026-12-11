@@ -513,7 +513,7 @@ func (h *lib) episodeCard(ctx context.Context, uid int64, ep library.Item, tr *t
 	ec.Watched = ec.Card.Watched || ec.Progress >= 1
 	fs, err := h.filesOf(ctx, ep.ID)
 	if err != nil {
-		log.Printf("api: episode %d files: %v", ep.ID, err) // degrade: no duration
+		logReq(ctx, "api: episode %d files: %v", ep.ID, err) // degrade: no duration
 	} else if len(fs) > 0 {
 		ec.DurationMs = fs[0].DurationMs
 	}
@@ -622,7 +622,7 @@ func (h *lib) detail(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			ep, err := h.itemByID(ctx, next)
 			if err != nil {
-				log.Printf("api: series %d next episode %d: %v", it.ID, next, err) // degrade: no "next"
+				logReq(ctx, "api: series %d next episode %d: %v", it.ID, next, err) // degrade: no "next"
 			} else {
 				ec := h.episodeCard(ctx, auth.HistoryID(ctx), ep, tr)
 				d.Next = &ec

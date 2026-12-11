@@ -425,6 +425,9 @@ func (g *Guard) serveKey(w http.ResponseWriter, r *http.Request, key string, nex
 		return
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			return // the client went away mid-lookup
+		}
 		jsonErr(w, r, http.StatusInternalServerError, "Что-то пошло не так")
 		return
 	}

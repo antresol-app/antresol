@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"log"
 
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/progress"
@@ -86,7 +85,7 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 	if len(withProgress) > 0 && h.Progress != nil {
 		es, err := h.Progress.Of(ctx, []int64{uid}, withProgress, false)
 		if err != nil {
-			log.Printf("api: cards: progress: %v", err)
+			logReq(ctx, "api: cards: progress: %v", err)
 		} else {
 			for _, id := range withProgress {
 				b.askedP[id] = true
@@ -102,7 +101,7 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 	if len(withFiles) > 0 {
 		fs, err := h.Library.FilesOfItems(ctx, withFiles)
 		if err != nil {
-			log.Printf("api: cards: files: %v", err)
+			logReq(ctx, "api: cards: files: %v", err)
 		} else {
 			if b.files == nil {
 				b.files = map[int64][]library.File{}
@@ -115,7 +114,7 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 	if len(shows) > 0 {
 		keys, err := h.Library.ShowFilesKeys(ctx, shows)
 		if err != nil {
-			log.Printf("api: cards: show keys: %v", err)
+			logReq(ctx, "api: cards: show keys: %v", err)
 		} else {
 			if b.showKeys == nil {
 				b.showKeys = map[int64]string{}
@@ -129,7 +128,7 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 	for depth := 0; depth < 3 && len(parents) > 0; depth++ {
 		got, err := h.Library.ItemsByID(ctx, parents)
 		if err != nil {
-			log.Printf("api: cards: parents: %v", err)
+			logReq(ctx, "api: cards: parents: %v", err)
 			break
 		}
 		var next []int64
@@ -153,7 +152,7 @@ func (h *lib) batchWatched(ctx context.Context, b *cardBatch, series, seasons, c
 	if len(series) > 0 {
 		done, err := h.Progress.WatchedOf(ctx, b.uid, nil, series)
 		if err != nil {
-			log.Printf("api: cards: series watched: %v", err)
+			logReq(ctx, "api: cards: series watched: %v", err)
 		} else {
 			for _, id := range series {
 				b.askedW[id], b.watched[id] = true, done[id]
@@ -163,7 +162,7 @@ func (h *lib) batchWatched(ctx context.Context, b *cardBatch, series, seasons, c
 	if len(seasons) > 0 {
 		done, err := h.Progress.SeasonsWatchedOf(ctx, b.uid, seasons)
 		if err != nil {
-			log.Printf("api: cards: seasons watched: %v", err)
+			logReq(ctx, "api: cards: seasons watched: %v", err)
 		} else {
 			for _, id := range seasons {
 				b.askedW[id], b.watched[id] = true, done[id]
@@ -173,7 +172,7 @@ func (h *lib) batchWatched(ctx context.Context, b *cardBatch, series, seasons, c
 	if len(comics) > 0 {
 		done, err := h.Progress.ComicsReadOf(ctx, b.uid, comics)
 		if err != nil {
-			log.Printf("api: cards: comics read: %v", err)
+			logReq(ctx, "api: cards: comics read: %v", err)
 		} else {
 			for _, id := range comics {
 				b.askedW[id], b.watched[id] = true, done[id]
@@ -202,7 +201,7 @@ func (h *lib) showWatched(ctx context.Context, uid int64, it library.Item) bool 
 		done, err = h.Progress.SeasonsWatchedOf(ctx, uid, []int64{it.ID})
 	}
 	if err != nil {
-		log.Printf("api: card %d watched: %v", it.ID, err) // degrade: not marked
+		logReq(ctx, "api: card %d watched: %v", it.ID, err) // degrade: not marked
 		return false
 	}
 	return done[it.ID]
@@ -216,7 +215,7 @@ func (h *lib) withItems(ctx context.Context, uid int64, ids []int64) context.Con
 	}
 	got, err := h.Library.ItemsByID(ctx, ids)
 	if err != nil {
-		log.Printf("api: cards: items: %v", err)
+		logReq(ctx, "api: cards: items: %v", err)
 		return ctx
 	}
 	items := make([]library.Item, 0, len(got))

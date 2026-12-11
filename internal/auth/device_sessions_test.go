@@ -1,10 +1,14 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +117,37 @@ func TestGuardRemotePasswordlessNative(t *testing.T) {
 	w := req("203.0.113.7:1")
 	if w.Code != 403 || w.Header().Get("X-Vault-Error") != "remote-passwordless" {
 		t.Fatalf("remote %d %v", w.Code, w.Header())
+	}
+}
+
+// A client that disconnects mid-lookup cancels the request's context and
+// the lookup fails with that: not a server fault, so no 500 and no log
+// line. The same failure with the client still there is both.
+func TestGuardLookupFailureOfAGoneClientIsSilent(t *testing.T) {
+	ctx := context.Background()
+	s, ss, d := newStoresDB(t)
+	a, _ := s.CreateFirstAdmin(ctx, "Papa", "secret-pass")
+	tok, _ := ss.CreateDevice(ctx, a.ID, DeviceInfo{ID: "phone-0001"})
+	h := (&Guard{Sessions: ss}).Require(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("the handler ran")
+	}))
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	serve := func(rctx context.Context) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", "/", nil).WithContext(rctx)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if w := serve(gone); w.Body.Len() != 0 || logged.Len() != 0 {
+		t.Fatalf("gone client: %d %q, logged %q", w.Code, w.Body.String(), logged.String())
+	}
+	d.Close() // a lookup that fails for a client still waiting
+	if w := serve(ctx); w.Code != http.StatusInternalServerError || !strings.Contains(logged.String(), "auth: session lookup") {
+		t.Fatalf("live client: %d, logged %q", w.Code, logged.String())
 	}
 }

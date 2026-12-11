@@ -64,7 +64,7 @@ func serveTMDBImage(w http.ResponseWriter, r *http.Request, p *tmdb.Photos, name
 		file, err = p.Fetch(ctx, "/"+name)
 		cancel()
 		if err != nil {
-			log.Printf("api: %s %s: %v", what, name, err)
+			logReq(r.Context(), "api: %s %s: %v", what, name, err)
 			writeErr(w, r, http.StatusNotFound, "Картинка не найдена")
 			return
 		}

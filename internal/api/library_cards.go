@@ -311,9 +311,25 @@ func pageParams(r *http.Request, def int) (limit, offset int) {
 	return limit, max(offset, 0)
 }
 
+// internalErr answers a failed request with a 500 and logs the error. A
+// request whose client has gone is neither: its context is canceled, so
+// every query failed with that, and nobody is there to read the answer.
 func internalErr(w http.ResponseWriter, r *http.Request, what string, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
 	log.Printf("api: %s: %v", what, err)
 	writeErr(w, r, http.StatusInternalServerError, "Что-то пошло не так")
+}
+
+// logReq logs an error of the work of a request unless the request is
+// gone (its client disconnected, which fails what was running with
+// "context canceled": one line per query of a card batch otherwise).
+func logReq(ctx context.Context, format string, args ...any) {
+	if ctx.Err() != nil {
+		return
+	}
+	log.Printf(format, args...)
 }
 
 func ratio(e progress.Entry) float64 {
@@ -332,7 +348,7 @@ func (h *lib) progressDone(ctx context.Context, uid, itemID int64) (float64, boo
 	e, err := h.progressEntry(ctx, uid, itemID)
 	if err != nil {
 		if !errors.Is(err, progress.ErrNotFound) {
-			log.Printf("api: progress %d: %v", itemID, err)
+			logReq(ctx, "api: progress %d: %v", itemID, err)
 		}
 		return 0, false
 	}
@@ -384,7 +400,7 @@ func (h *lib) card(ctx context.Context, uid int64, it library.Item) Card {
 		}
 		s, err := h.root(ctx, it)
 		if err != nil {
-			log.Printf("api: card %d: series lookup: %v", it.ID, err) // degrade: card without series art/title
+			logReq(ctx, "api: card %d: series lookup: %v", it.ID, err) // degrade: card without series art/title
 			break
 		}
 		if s.Kind != library.KindSeries {
@@ -511,13 +527,13 @@ func (h *lib) mediaCard(ctx context.Context, uid int64, it library.Item, c *Card
 			if ar, err := h.itemByID(ctx, it.ParentID); err == nil {
 				c.Subtitle = ar.Title
 			} else {
-				log.Printf("api: card %d: artist: %v", it.ID, err) // degrade: no subtitle
+				logReq(ctx, "api: card %d: artist: %v", it.ID, err) // degrade: no subtitle
 			}
 		}
 	case library.KindArtist:
 		row, err := h.Library.ArtistInfo(ctx, it)
 		if err != nil {
-			log.Printf("api: card %d: artist cover: %v", it.ID, err)
+			logReq(ctx, "api: card %d: artist cover: %v", it.ID, err)
 		} else if c.Poster == "" {
 			c.Poster = row.Cover
 		}
@@ -532,7 +548,7 @@ func (h *lib) mediaCard(ctx context.Context, uid int64, it library.Item, c *Card
 	case library.KindComic:
 		n, err := h.Library.VolumeCount(ctx, it.ID)
 		if err != nil {
-			log.Printf("api: card %d: volumes: %v", it.ID, err)
+			logReq(ctx, "api: card %d: volumes: %v", it.ID, err)
 		}
 		c.Subtitle = i18n.Plural(ctx, n, "том", "тома", "томов")
 		c.Watched = h.showWatched(ctx, uid, it)
@@ -544,7 +560,7 @@ func (h *lib) mediaCard(ctx context.Context, uid int64, it library.Item, c *Card
 		}
 		s, err := h.itemByID(ctx, it.ParentID)
 		if err != nil {
-			log.Printf("api: card %d: series: %v", it.ID, err) // degrade: the volume's own title
+			logReq(ctx, "api: card %d: series: %v", it.ID, err) // degrade: the volume's own title
 			c.Title, c.Subtitle = it.Title, ""
 			break
 		}

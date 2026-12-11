@@ -133,6 +133,9 @@ func (g *Guard) Require(next http.Handler) http.Handler {
 			return
 		}
 		if err != nil {
+			if r.Context().Err() != nil {
+				return // the client went away mid-lookup: nothing failed, nobody to answer
+			}
 			log.Printf("auth: session lookup: %v", err)
 			jsonErr(w, r, http.StatusInternalServerError, "Что-то пошло не так")
 			return
