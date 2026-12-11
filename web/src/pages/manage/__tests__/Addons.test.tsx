@@ -319,3 +319,47 @@ describe('«Расширения»: update checks', () => {
     expect(calls.some((c) => c.url === '/api/addons?fresh=1')).toBe(true)
   })
 })
+
+describe('«Расширения»: «Обновлять дополнения автоматически»', () => {
+  const name = 'Обновлять дополнения автоматически'
+  beforeEach(() => {
+    vi.spyOn(loader, 'reloadAddons').mockResolvedValue(undefined)
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is the server switch: shown as saved, turned on and off again', async () => {
+    let auto = false
+    const calls = serve((c) => {
+      if (c.url !== '/api/settings') return undefined
+      if (c.method === 'PUT') auto = (c.body as { addonsAutoUpdate: boolean }).addonsAutoUpdate
+      return json({ addonsAutoUpdate: auto })
+    })
+    open()
+    const toggle = await screen.findByRole('switch', { name })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByText('Раз в несколько часов, только когда ничего не воспроизводится')).toBeInTheDocument()
+    await userEvent.click(toggle)
+    await waitFor(() => expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'true'))
+    expect(calls.filter((c) => c.url === '/api/settings' && c.method === 'PUT').map((c) => c.body)).toEqual([{ addonsAutoUpdate: true }])
+    await userEvent.click(screen.getByRole('switch', { name }))
+    await waitFor(() => expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'false'))
+    expect(auto).toBe(false)
+  })
+
+  it('goes back when the save fails', async () => {
+    serve((c) =>
+      c.url === '/api/settings' ? (c.method === 'PUT' ? json({ error: 'Нет прав' }, 403) : json({ addonsAutoUpdate: false })) : undefined,
+    )
+    open()
+    await userEvent.click(await screen.findByRole('switch', { name }))
+    expect(await screen.findByText('Нет прав')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('is left out on a server without the setting', async () => {
+    serve((c) => (c.url === '/api/settings' ? json({}) : undefined))
+    open()
+    await screen.findByText('Привет')
+    expect(screen.queryByRole('switch', { name })).toBeNull()
+  })
+})

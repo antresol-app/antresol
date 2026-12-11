@@ -11,16 +11,20 @@
 // развёртывании» and has no «Обновить» or «Удалить»: only its switch and
 // «Журнал»; one whose pin failed at boot says so and cannot be switched
 // on.
+// Above the list, the server's «Обновлять дополнения автоматически» (off
+// by default), saved at once.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_NAME } from "../../brand";
 import {
   errorText,
   getAddonLog,
   getAddons,
+  getSettings,
   installAddon,
   previewAddon,
   removeAddon,
   setAddonEnabled,
+  setAddonsAutoUpdate,
   updateAddon,
 } from "../../api/client";
 import type { AddonInfo, AddonPreview } from "../../api/types";
@@ -76,6 +80,47 @@ function permissionText(p: string): string {
   const key = `addons.permission.${p}` as Key;
   const s = tr(key);
   return s === key ? p : s;
+}
+
+/** «Обновлять дополнения автоматически»: the server setting (an older server has none: the row is left out). */
+function AutoUpdateSwitch() {
+  const t = useT();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const ac = new AbortController();
+    getSettings(ac.signal).then(
+      (v) => setOn(v.addonsAutoUpdate ?? null),
+      () => undefined, // the list below says what failed
+    );
+    return () => ac.abort();
+  }, []);
+  if (on === null) return null;
+  const change = (next: boolean) => {
+    setOn(next);
+    setError("");
+    setAddonsAutoUpdate(next).then(
+      (v) => setOn(v.addonsAutoUpdate ?? next),
+      (e: unknown) => {
+        setOn(!next);
+        setError(errorText(e, tr("settings.saveFailed")));
+      },
+    );
+  };
+  return (
+    <>
+      {error && (
+        <div className={m.problem} role="alert">
+          {error}
+        </div>
+      )}
+      <GroupedSection>
+        <ListRow label={t("addons.autoUpdate")} hint={t("addons.autoUpdate.hint")}>
+          <Toggle label={t("addons.autoUpdate")} checked={on} onChange={change} />
+        </ListRow>
+      </GroupedSection>
+    </>
+  );
 }
 
 export function Addons() {
@@ -218,6 +263,7 @@ export function Addons() {
           {problem}
         </div>
       )}
+      <AutoUpdateSwitch />
       {state.status === "loading" && (
         <div className={m.spinnerRow} role="status">
           <Spinner track className={m.spinner} /> {t("addons.loading")}

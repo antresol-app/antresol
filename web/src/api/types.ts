@@ -860,6 +860,8 @@ export interface Settings {
   kidRequests?: boolean
   /** «Вход на ТВ»: false asks at every change of profile on a TV, true remembers everyone who signed in on it (off by default; absent on older servers). */
   tvRememberProfiles?: boolean
+  /** «Обновлять дополнения автоматически»: the server installs the addons' newer releases by itself, only while nothing plays (off by default; absent on older servers). */
+  addonsAutoUpdate?: boolean
   /** «Превью при перемотке»: the server makes scrub previews in the background (on by default). */
   trickplay?: boolean
   /** «Место для превью», GB (10 by default; the least recently viewed go first). */

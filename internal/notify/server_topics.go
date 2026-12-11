@@ -106,6 +106,20 @@ func (s *Service) ServerProblem(ctx context.Context, kind, subject string) error
 		Data: Data{Title: text[i18n.RU], Subject: text, Path: "/manage"}})
 }
 
+// AddonUpdated tells the admins that turned «Состояние сервера» on that the
+// server updated an addon by itself («Обновлять дополнения автоматически»).
+func (s *Service) AddonUpdated(ctx context.Context, id, name, version string) error {
+	if s == nil {
+		return nil
+	}
+	text := map[string]string{}
+	for _, l := range []string{i18n.RU, i18n.EN} {
+		text[l] = i18n.TL(l, "Дополнение «%s» обновлено до версии %s", name, version)
+	}
+	return s.EnqueueAdmins(ctx, Event{Topic: ServerHealth, Key: "addon_updated:" + id + ":" + version,
+		Data: Data{Title: text[i18n.RU], Subject: text, Path: "/manage/addons"}})
+}
+
 // problemText is a server problem in lang.
 func problemText(lang, kind, subject string) string {
 	switch {

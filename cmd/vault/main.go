@@ -1073,6 +1073,23 @@ func run() error {
 				log.Printf("addons: pin %v", err)
 			}
 		}()
+		// «Обновлять дополнения автоматически»: newer releases installed by
+		// the server itself, only while nothing plays
+		auto := &addons.AutoUpdate{M: addonMgr,
+			On: func(ctx context.Context) bool {
+				s, err := api.LoadAppSettings(ctx, database, settingsDefaults)
+				if err != nil {
+					log.Printf("addons: auto-update: settings: %v", err)
+				}
+				return err == nil && s.AddonsAutoUpdate
+			},
+			Playing: func() bool { return watching() || len(players.Items()) > 0 },
+			Updated: func(ctx context.Context, in addons.Installed, _ string) {
+				if err := notifier.AddonUpdated(ctx, in.ID, addonDisplayName(in), in.Version); err != nil && ctx.Err() == nil {
+					log.Printf("addons: %s: tell the admins of the update: %v", in.ID, err)
+				}
+			}}
+		go auto.Run(ctx)
 	}
 
 	select {

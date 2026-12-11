@@ -315,6 +315,38 @@ func TestServerProblemOncePerDay(t *testing.T) {
 	}
 }
 
+// An addon the server updated by itself is told once a version, in the
+// reader's language, to the admins with «Состояние сервера» on.
+func TestAddonUpdated(t *testing.T) {
+	f, r := pushFixture(t)
+	ru := f.user(t, "Аня", true, false)
+	en := f.user(t, "Вера", true, false)
+	f.pushDevice(t, ru, "a", PushAPNs, "ru")
+	f.pushDevice(t, en, "c", PushFCM, "en")
+	f.healthOn(t, ru)
+	f.healthOn(t, en)
+	for range 2 {
+		if err := f.svc.AddonUpdated(f.ctx, "dl", "Каталог", "1.2.0"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := f.eventsOf(t, ru.ID, ServerHealth); n != 1 {
+		t.Fatalf("%d events, want 1", n)
+	}
+	f.at(11 * time.Minute)
+	f.flushPush(t)
+	var got []string
+	for _, m := range r.visible() {
+		pm := open(t, m)
+		got = append(got, pm.Title+"|"+pm.Body)
+	}
+	slices.Sort(got)
+	want := []string{"Server|Addon “Каталог” updated to version 1.2.0", "Сервер|Дополнение «Каталог» обновлено до версии 1.2.0"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sent %q", got)
+	}
+}
+
 // The disk's levels become problems of their own kinds, with the fill in
 // percent.
 func TestDiskProblem(t *testing.T) {

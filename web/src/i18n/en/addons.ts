@@ -17,6 +17,8 @@ export default {
   'addons.updateChecking': 'Checking for updates…',
   'addons.updateCheckFailed': 'Could not check for updates: {reason}',
   'addons.recheck': 'Check Again',
+  'addons.autoUpdate': 'Update Addons Automatically',
+  'addons.autoUpdate.hint': 'Every few hours, only when nothing is playing',
   'addons.pinned': 'Pinned by the deployment',
   'addons.webFailed': 'Its part in the app did not load ({reason}): the addon’s pages and settings are not shown. Reload the page; if that does not help, update the addon',
   'addons.needsCore': 'Server version {version} or newer is needed — update the server',

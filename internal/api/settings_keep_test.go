@@ -53,6 +53,27 @@ func TestSaveSettingsKeepsTVRemember(t *testing.T) {
 	}
 }
 
+// TestAddonsAutoUpdateSetting: «Обновлять дополнения автоматически» is off
+// until an admin turns it on, and a PUT without it keeps it.
+func TestAddonsAutoUpdateSetting(t *testing.T) {
+	e := newSettingsEnv(t)
+	var v map[string]any
+	w := e.do("GET", "/api/settings", "", e.admin)
+	if json.Unmarshal(w.Body.Bytes(), &v); v["addonsAutoUpdate"] != false {
+		t.Fatalf("default %v", v["addonsAutoUpdate"])
+	}
+	if w := e.do("PUT", "/api/settings", `{"addonsAutoUpdate":true}`, e.admin); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := e.do("PUT", "/api/settings", `{"remoteQuality":"480"}`, e.admin); w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	s, err := LoadAppSettings(context.Background(), e.db, AppSettings{})
+	if err != nil || !s.AddonsAutoUpdate {
+		t.Fatalf("stored %+v, %v", s.AddonsAutoUpdate, err)
+	}
+}
+
 // TestSaveSettingsClearsOwnKeys: an omitempty key this build defines is
 // cleared by leaving it out, never brought back from the stored row (the
 // merge copies only keys this build does not define).
@@ -91,7 +112,7 @@ func TestSaveSettingsClearsOwnKeys(t *testing.T) {
 func TestAppSettingsKeysCoverStruct(t *testing.T) {
 	keys := ownedKeys(reflect.TypeOf(AppSettings{}))
 	for _, k := range []string{"remoteQuality", "remoteMusic", "autoSubtitles", "subtitleLangs", "languages",
-		"metadataLanguage", "mail", "trickplay", "trickplayBudgetGB", "tvRememberProfiles"} {
+		"metadataLanguage", "mail", "trickplay", "trickplayBudgetGB", "tvRememberProfiles", "addonsAutoUpdate"} {
 		if !keys[k] {
 			t.Errorf("%s missing from %v", k, keys)
 		}
