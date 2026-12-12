@@ -87,8 +87,9 @@
   font: var(--t-callout);
 }
 
-/* A search field (Apple's): the magnifier before the text, the clear
-   button after it; focused, a little lighter, with the focus ring. */
+/* A search field (Apple's): a capsule, as iOS 26 draws every search field
+   (a text field keeps the field corner); the magnifier before the text, the
+   clear button after it; focused, a little lighter, with the focus ring. */
 .glass {
   position: absolute;
   top: 50%;
@@ -102,6 +103,7 @@
   color: var(--label-2);
 }
 .search .input {
+  border-radius: var(--r-pill);
   padding-left: calc(var(--s-3h) + var(--icon-md) + var(--s-2));
   padding-right: calc(var(--s-3) * 2 + var(--icon-md));
   background: var(--fill-3);
@@ -151,6 +153,7 @@
   left: var(--s-2h);
 }
 .small.search .input {
+  border-radius: var(--r-pill);
   padding-left: calc(var(--s-2h) + var(--icon-xs) + var(--s-1h));
   padding-right: calc(var(--s-2) * 2 + var(--icon-xs));
 }
