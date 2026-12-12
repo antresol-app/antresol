@@ -57,7 +57,7 @@ func TestTasks(t *testing.T) {
 		t.Fatalf("%s", body)
 	}
 	_, body = getAdmin(t, Deps{}, "/api/admin/tasks", true)
-	if string(body) != "{\"workers\":[]}\n" {
+	if string(body) != "{\"workers\":[],\"running\":[]}\n" {
 		t.Fatalf("none: %s", body)
 	}
 }

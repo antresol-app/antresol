@@ -217,6 +217,11 @@ type Deps struct {
 	// /api/admin/optimize/*); nil: none.
 	Optimize *optimize.Service
 
+	// Live is what the handlers note of the work for people that no manager
+	// lists (direct plays, players' positions, who asked for a device copy,
+	// downloads under way), for «Задачи → Сейчас»; nil: the router makes one.
+	Live *LiveWork
+
 	// Background are the workers «Задачи» shows the progress of
 	// (/api/admin/tasks), besides the scan (Jobs) and Voclean.
 	Background []BackgroundTask
@@ -386,6 +391,9 @@ func NewRouter(deps Deps) http.Handler { return newRouter(deps, nil) }
 // newRouter builds the router; onLib (optional) gets the library handlers
 // when they are mounted (NewRouterWithPlayer).
 func newRouter(deps Deps, onLib func(*lib)) http.Handler {
+	if deps.Live == nil {
+		deps.Live = &LiveWork{}
+	}
 	r := chi.NewRouter()
 	r.Use(securityHeaders)
 	// the request's interface language (ru | en) for everything below

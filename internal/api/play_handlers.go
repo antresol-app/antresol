@@ -184,8 +184,11 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 	if d.Mode == "direct" {
 		h.dropReplaced(r, in)
 		out["url"] = "/api/stream/" + strconv.FormatInt(f.ID, 10)
+		h.Live.DirectPlay(userOf(r).ID, f.ID, it.ID, deviceOf(r))
 	} else if !h.startHLS(w, r, out, f.ID, it.ID, f.Path, d, in, p.DurationMs) {
 		return
+	} else {
+		h.Live.StopDirect(userOf(r).ID, f.ID)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -315,7 +318,7 @@ func (h *lib) startSession(r *http.Request, fileID, itemID int64, input string, 
 		replace = ""
 	}
 	sid, err := h.HLS.Start(r.Context(), media.StartOptions{UserID: uid, FileID: fileID, Input: input, Decision: d,
-		AudioIndex: -1, StartSec: ffStart, StreamStart: start, Replace: replace, DurationSec: float64(durationMs) / 1000})
+		AudioIndex: -1, StartSec: ffStart, StreamStart: start, Replace: replace, DurationSec: float64(durationMs) / 1000, Device: deviceOf(r)})
 	if replace != "" {
 		h.sessions.remove(replace)
 	}
@@ -388,6 +391,14 @@ func (h *lib) stream(download bool) http.HandlerFunc {
 		}
 		if !h.screenAllowed(w, r, it.Kind) || (download && !h.screenDownloadAllowed(w, r, it.Kind)) {
 			return
+		}
+		if download {
+			// a download under way is listed in «Задачи → Сейчас»
+			var end func()
+			w, end = h.Live.trackTransfer(w, r, f.ID, "", f.Size)
+			defer end()
+		} else {
+			h.Live.Streamed(userOf(r).ID, f.ID)
 		}
 		// a download of a kid without rules counts and stops like a stream
 		serveFile(w, r, f, download, h.screenWrap(r, it))

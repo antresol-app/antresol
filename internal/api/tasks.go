@@ -47,6 +47,8 @@ type tasksView struct {
 	Voclean      *vocleanView       `json:"voclean,omitempty"`
 	VocleanQueue heavy.State        `json:"vocleanQueue,omitzero"`
 	Workers      []taskItem         `json:"workers"`
+	// Running is «Сейчас»: every piece of work going on now (runningOf).
+	Running []RunningJob `json:"running"`
 }
 
 // netResult is one row of GET /api/admin/health/network.
@@ -63,7 +65,7 @@ const netTimeout = 6 * time.Second
 
 // mountTasks: the admin's «Задачи» and «Состояние → Сеть».
 //
-//   - GET /api/admin/tasks: tasksView;
+//   - GET /api/admin/tasks: tasksView (with «Сейчас», what runs now);
 //   - GET /api/admin/health/network: each NetTarget reached or not, with
 //     the time it took (all at once, each within netTimeout).
 func mountTasks(r chi.Router, deps Deps) {
@@ -80,7 +82,7 @@ func mountTasks(r chi.Router, deps Deps) {
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAdmin)
 		r.Get("/api/admin/tasks", func(w http.ResponseWriter, r *http.Request) {
-			out := tasksView{Workers: []taskItem{}}
+			out := tasksView{Workers: []taskItem{}, Running: runningOf(r.Context(), deps, userOf(r))}
 			if deps.Jobs != nil {
 				st := deps.Jobs.Status()
 				out.Scan = &st

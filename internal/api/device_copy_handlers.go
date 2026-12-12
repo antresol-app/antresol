@@ -133,6 +133,9 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "device copy", err)
 		return
 	}
+	if cs.State != media.CopyReady {
+		h.Live.CopyAsked(cs.ID, userOf(r).ID, deviceOf(r))
+	}
 	cs.Quality = media.QualityInfo{Selected: q.Selected, Applied: q.Applied, Remote: q.Remote}
 	code := http.StatusAccepted
 	if cs.State == media.CopyReady {
@@ -266,6 +269,8 @@ func (h *lib) deviceCopyFile(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "device copy stat", err)
 		return
 	}
+	w, end := h.Live.trackTransfer(w, r, cs.FileID, cs.ID, st.Size())
+	defer end()
 	w.Header().Set("Content-Type", "video/mp4")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	var content io.ReadSeeker = fh

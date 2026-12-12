@@ -91,8 +91,10 @@ type Service struct {
 	// by a run. nil: none.
 	ExtraLeftovers func(ctx context.Context) []Line
 
-	mu        sync.Mutex
-	running   string // report id of the run in progress
+	mu      sync.Mutex
+	running string // report id of the run in progress
+	// progress: the run's last migrate.progress (Current)
+	progress  Progress
 	switching bool
 	runs      sync.WaitGroup
 
@@ -254,13 +256,31 @@ func (s *Service) Save(rep *Report) {
 	}
 }
 
-// Publish sends the migrate.progress event.
+// Publish sends the migrate.progress event, and keeps it for Current.
 func (s *Service) Publish(rep *Report, source string, done, total int) {
+	p := Progress{ReportID: rep.ID, Source: source, Done: done, Total: total, Counts: rep.Tally(), Finished: !rep.FinishedAt.IsZero()}
+	s.mu.Lock()
+	s.progress = p
+	s.mu.Unlock()
 	if s.Bus == nil {
 		return
 	}
-	s.Bus.Publish(events.Event{Type: events.MigrateProgress, Data: Progress{ReportID: rep.ID, Source: source, Done: done, Total: total,
-		Counts: rep.Tally(), Finished: !rep.FinishedAt.IsZero()}})
+	s.Bus.Publish(events.Event{Type: events.MigrateProgress, Data: p})
+}
+
+// Current is the run in progress: its report id, and how many of its
+// sources are done of how many (from its last progress; 0 done before the
+// first source ends). ok false when no run goes on.
+func (s *Service) Current() (id string, done, total int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.running == "" {
+		return "", 0, 0, false
+	}
+	if s.progress.ReportID == s.running {
+		done, total = s.progress.Done, s.progress.Total
+	}
+	return s.running, done, total, true
 }
 
 // RunTmp makes a private folder for snapshots.

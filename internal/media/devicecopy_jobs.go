@@ -124,6 +124,10 @@ type copyJob struct {
 	progress float64
 	size     int64
 	err      string
+	// queuedAt: when it was asked for; startedAt: when its ffmpeg started
+	// (zero while queued); hw: the hardware mode it runs with
+	queuedAt, startedAt time.Time
+	hw                  string
 }
 
 func (j *copyJob) status() CopyStatus {
@@ -387,7 +391,7 @@ func (c *DeviceCopies) Request(ctx context.Context, userID int64, k DeviceCopyKe
 	if c.lowDisk(estimate(k, pl)) {
 		return CopyStatus{}, ErrNoSpace
 	}
-	j := &copyJob{id: id, uid: userID, key: k, input: input, plan: pl, quality: keyQuality(k), state: CopyQueued}
+	j := &copyJob{id: id, uid: userID, key: k, input: input, plan: pl, quality: keyQuality(k), state: CopyQueued, queuedAt: c.Now()}
 	c.jobs[id] = j
 	c.queue = append(c.queue, j)
 	select {
@@ -475,7 +479,7 @@ func (c *DeviceCopies) loop() {
 		}
 		j := c.queue[0]
 		c.queue = c.queue[1:]
-		j.state = CopyRunning
+		j.state, j.startedAt = CopyRunning, c.Now()
 		c.mu.Unlock()
 		if c.ctx.Err() != nil {
 			return
@@ -504,6 +508,7 @@ func (c *DeviceCopies) runJob(j *copyJob) {
 	j.plan.Tonemap = c.Accel.Tonemap(hw, j.plan.HDRTransfer, !j.plan.VideoCopy && !j.plan.HDRNoMastering &&
 		(hw == HWQSV && qsvDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt) || hw == HWVAAPI && vaapiDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt)))
 	j.plan.OutHEVC = j.plan.HEVC && !j.plan.VideoCopy && c.Accel.HEVC(hw)
+	c.setHW(j, hw)
 	err := c.ffmpeg(j, hw, part)
 	if err != nil && c.ctx.Err() == nil && !j.plan.VideoCopy && IsHW(hw) {
 		log.Printf("media: device copy %s: %s ffmpeg failed, retrying in software: %v", j.id, hw, err)
@@ -511,6 +516,7 @@ func (c *DeviceCopies) runJob(j *copyJob) {
 			j.plan.Tonemap = c.Accel.Tonemap(HWNone, j.plan.HDRTransfer, false)
 		}
 		j.plan.OutHEVC = false // software encodes H.264
+		c.setHW(j, "none")
 		err = c.ffmpeg(j, "none", part)
 	}
 	if err != nil {

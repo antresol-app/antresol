@@ -117,6 +117,9 @@ type StartOptions struct {
 	// Replace is the profile's previous session (a seek or track change):
 	// it is stopped first, so a reload never hits the limit.
 	Replace string
+	// Device names the device that plays it («iPhone Анны», «Safari, Mac»;
+	// "": unknown), for the admin's «Задачи → Сейчас».
+	Device string
 }
 
 // SessionStatus is what the player's heartbeat learns about its session.
@@ -132,6 +135,8 @@ type session struct {
 	id         string
 	uid        int64
 	fileID     int64
+	device     string
+	created    time.Time
 	dir        string
 	input      string
 	d          Decision
@@ -405,7 +410,7 @@ func (m *HLSManager) Start(ctx context.Context, o StartOptions) (string, error) 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	s := &session{id: id, uid: o.UserID, fileID: o.FileID, dir: dir, input: o.Input, d: d, startSec: o.StartSec, reqSeg: -1,
+	s := &session{id: id, uid: o.UserID, fileID: o.FileID, device: o.Device, dir: dir, input: o.Input, d: d, startSec: o.StartSec, reqSeg: -1,
 		complete: completeTotal(d, o.Input, o.DurationSec, o.StartSec), remux: m.remuxFor(d, o)}
 
 	m.mu.Lock()
@@ -442,7 +447,7 @@ func (m *HLSManager) Start(ctx context.Context, o StartOptions) (string, error) 
 		return "", err
 	}
 	s.last = m.Now()
-	s.lastData = s.last
+	s.lastData, s.created = s.last, s.last
 	m.sessions[id] = s
 	return id, nil
 }
