@@ -1,6 +1,6 @@
 // «Очищенные озвучки» in the server settings («Обработка»): «Обработать всю
 // медиатеку» and «Перепроверить неподходящие» posted to
-// /api/admin/voclean/backfill; the counts are in «Задачи», a row leads there.
+// /api/admin/voclean/backfill, and the counts (done of all, queued, failed).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render as rtlRender, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -44,13 +44,23 @@ function stub(first: VocleanStatus, after: (body: { on: boolean; recheck?: boole
 afterEach(() => vi.unstubAllGlobals())
 
 describe('cleaned voice-overs settings', () => {
-  it('leads to «Задачи» for the counts, which it no longer shows', async () => {
+  it('shows the counts on the page itself, not a link back to «Задачи»', async () => {
     stub(status(), () => status())
     render(<VocleanSection />)
     expect(await screen.findByRole('switch', { name: 'Обработать всю медиатеку' })).toHaveAttribute('aria-checked', 'false')
-    expect(screen.queryByText(/Готово 120/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /Ход обработки/ }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/tasks')
+    expect(screen.getByText('Готово')).toBeInTheDocument()
+    expect(screen.getByText(/^120 из 154 · 77\s?%$/)).toBeInTheDocument()
+    expect(screen.getByText('В очереди').closest('li')).toHaveTextContent('34')
+    expect(screen.getByText('Ошибки').closest('li')).toHaveTextContent('2')
+    expect(screen.getByText('Не подходят или с ошибкой: 7')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Ход обработки/ })).toBeNull()
+  })
+
+  it('hides the failed row while nothing failed', async () => {
+    stub(status({ failed: 0 }), () => status())
+    render(<VocleanSection />)
+    await screen.findByText('В очереди')
+    expect(screen.queryByText('Ошибки')).toBeNull()
   })
 
   it('turns the whole library on', async () => {
