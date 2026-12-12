@@ -53,6 +53,10 @@ type Card struct {
 	Season    int     `json:"season,omitempty"`
 	Episode   int     `json:"episode,omitempty"`
 	ResumeSec float64 `json:"resumeSec,omitempty"`
+	// DurationSec: a «Продолжить» card's length in seconds (the apps show
+	// what is left of it past Progress, the TV apps' «С1 Э2 · 48 мин»); a
+	// library episode's card there carries its Season and Episode too.
+	DurationSec int `json:"durationSec,omitempty"`
 	// Addon cards of «Продолжить» (home.continue, only for
 	// /api/home?addons=1; ID 0): AddonID is the addon that sent it, Key its
 	// key as "addon:<id>:<key>", Href the app page it opens. TmdbKind,
@@ -334,6 +338,27 @@ func logReq(ctx context.Context, format string, args ...any) {
 		return
 	}
 	log.Printf(format, args...)
+}
+
+// continueFacts gives a «Продолжить» card of it the episode's numbers
+// and the length: the progress row's, else (an episode next up, not
+// started) its longest file's.
+func (h *lib) continueFacts(ctx context.Context, c *Card, it library.Item, e progress.Entry) {
+	if it.Kind == library.KindEpisode {
+		c.Season, c.Episode = it.SeasonNo, it.EpisodeNo
+	}
+	ms := e.DurationMs
+	if ms <= 0 || e.Locator != "" {
+		ms = 0
+		files, err := h.filesOf(ctx, it.ID)
+		if err != nil {
+			logReq(ctx, "api: continue %d: files: %v", it.ID, err) // degrade: no length on the card
+		}
+		for _, f := range files {
+			ms = max(ms, f.DurationMs)
+		}
+	}
+	c.DurationSec = int(ms / 1000)
 }
 
 func ratio(e progress.Entry) float64 {

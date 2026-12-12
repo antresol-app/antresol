@@ -61,7 +61,8 @@ export function positionFree(data: HomeData): HomeData {
 }
 
 function shelfVariant(s: ShelfData) {
-  if (s.id === 'continue' || s.id === 'family') return 'wide'
+  if (s.id === 'continue') return 'continue'
+  if (s.id === 'family') return 'wide'
   if (s.id === 'recently-played') return 'square'
   return s.cards[0] && isSquareKind(s.cards[0].kind) ? 'square' : 'poster'
 }
@@ -167,6 +168,7 @@ export function Home() {
               title={s.title}
               cards={s.cards}
               variant={shelfVariant(s)}
+              onChanged={s.id === 'continue' ? () => load(true) : undefined}
               seeAllTo={SEE_ALL[s.id]}
               priority={i === 0}
             />

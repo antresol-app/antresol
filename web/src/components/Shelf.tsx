@@ -3,6 +3,7 @@ import { useId } from 'react'
 import { Link } from 'react-router'
 import type { Card as CardData } from '../api/types'
 import { Card, cardKey, type CardVariant } from './Card'
+import { ContinueCard } from './ContinueCard'
 import { Icon } from './Icon'
 import { Rail } from './Rail'
 import styles from './Shelf.module.css'
@@ -10,7 +11,10 @@ import styles from './Shelf.module.css'
 export interface ShelfProps {
   title: string
   cards: CardData[]
-  variant?: CardVariant
+  /** `continue`: «Продолжить» as the TV apps draw it (ContinueCard). */
+  variant?: CardVariant | 'continue'
+  /** «Продолжить»: a card's menu changed what the shelf holds (a mark): the page asks again. */
+  onChanged?: () => void
   /** «Все» link to the full list. */
   seeAllTo?: string
   /** Eager-load the first visible cards (top shelf). */
@@ -23,7 +27,7 @@ export interface ShelfProps {
   contained?: boolean
 }
 
-export function Shelf({ title, cards, variant = 'poster', seeAllTo, priority = false, contained = false }: ShelfProps) {
+export function Shelf({ title, cards, variant = 'poster', onChanged, seeAllTo, priority = false, contained = false }: ShelfProps) {
   const headingId = useId()
   if (cards.length === 0) return null
 
@@ -44,7 +48,11 @@ export function Shelf({ title, cards, variant = 'poster', seeAllTo, priority = f
       <Rail>
         {cards.map((c, i) => (
           <li key={cardKey(c)} className={styles.cell}>
-            <Card card={c} variant={variant} priority={priority && i < 8} />
+            {variant === 'continue' ? (
+              <ContinueCard card={c} priority={priority && i < 8} onChanged={onChanged} />
+            ) : (
+              <Card card={c} variant={variant} priority={priority && i < 8} />
+            )}
           </li>
         ))}
       </Rail>

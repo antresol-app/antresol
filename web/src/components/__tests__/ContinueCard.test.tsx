@@ -1,0 +1,110 @@
+// «Продолжить» as the TV apps draw it (owner round 12.12): the words over the
+// art («▶ С1 Э2 · 48 мин», a film's «2 ч 11 мин», what is left of one under
+// way), no words under the card, and the «•••» with the card's actions.
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import type { Card as CardData } from '../../api/types'
+import { ContinueCard, continueMeta, continueTitle } from '../ContinueCard'
+import { card } from './fixtures'
+
+const setWatched = vi.fn((_id: number, _w: boolean) => Promise.resolve())
+vi.mock('../../api/client', async (original) => {
+  const mod = await original<typeof import('../../api/client')>()
+  return { ...mod, setWatched: (id: number, w: boolean) => setWatched(id, w) }
+})
+
+const episode = (over: Partial<CardData> = {}): CardData =>
+  card(7, {
+    kind: 'episode',
+    title: 'Серия 2',
+    subtitle: 'Мастер и Маргарита · Сезон 1, серия 2',
+    seriesId: 4,
+    season: 1,
+    episode: 2,
+    durationSec: 2880,
+    ...over,
+  })
+
+describe('the words', () => {
+  it('an episode: the show, «С1 Э2 · 48 мин»; under way, the time left', () => {
+    expect(continueTitle(episode())).toBe('Мастер и Маргарита')
+    expect(continueMeta(episode())).toBe('С1 Э2 · 48 мин')
+    expect(continueMeta(episode({ progress: 0.25 }))).toBe('С1 Э2 · 36 мин')
+  })
+
+  it('a film: its length only; an older server without numbers keeps the subtitle’s words', () => {
+    expect(continueMeta(card(1, { durationSec: 7860 }))).toBe('2 ч 11 мин')
+    expect(continueMeta(card(1))).toBe('')
+    expect(
+      continueMeta(
+        episode({
+          season: undefined,
+          episode: undefined,
+          durationSec: undefined,
+        }),
+      ),
+    ).toBe('Сезон 1, серия 2')
+    expect(continueMeta(episode({ season: 0, episode: 3 }))).toBe('Спецвыпуск 3 · 48 мин')
+  })
+
+  it('a Family member’s card starts with their name', () => {
+    expect(
+      continueMeta(
+        episode({
+          viewer: { userId: 2, name: 'Вася', avatar: '', positionMs: 0 },
+        }),
+      ),
+    ).toBe('Вася · С1 Э2 · 48 мин')
+  })
+})
+
+describe('the card', () => {
+  const show = (c: CardData, onChanged = () => {}) =>
+    render(
+      <MemoryRouter>
+        <ContinueCard card={c} onChanged={onChanged} />
+      </MemoryRouter>,
+    )
+
+  it('links to its page with its words, the bar while under way, nothing under the art', () => {
+    show(episode({ progress: 0.4 }))
+    const link = screen.getByRole('link', {
+      name: 'Мастер и Маргарита · С1 Э2 · 29 мин',
+    })
+    expect(link).toHaveAttribute('href', '/item/7')
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+  })
+
+  it('the logo stands for the title when there is one', () => {
+    show(episode({ logo: '/api/images/local/4/logo' }))
+    expect(screen.getByRole('img', { name: 'Мастер и Маргарита' })).toHaveAttribute('src', '/api/images/local/4/logo')
+  })
+
+  it('«•••»: resume, the episode, the show, the mark (which asks Home again)', async () => {
+    const onChanged = vi.fn()
+    show(episode(), onChanged)
+    fireEvent.click(screen.getByRole('button', { name: 'Действия: Мастер и Маргарита' }))
+    expect(await screen.findByRole('menuitem', { name: 'Продолжить' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Перейти к серии' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Перейти к сериалу' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Отметить как просмотренное' }))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+    expect(setWatched).toHaveBeenCalledWith(7, true)
+  })
+
+  it('a film has «Подробнее» and no show; a title off the library has no mark', () => {
+    show(
+      card(0, {
+        onServer: false,
+        tmdbKind: 'movie',
+        tmdbId: 5,
+        durationSec: 600,
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Действия/ }))
+    expect(screen.getByRole('menuitem', { name: 'Подробнее' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Перейти к сериалу' })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: 'Отметить как просмотренное' })).toBeNull()
+  })
+})

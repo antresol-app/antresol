@@ -492,3 +492,28 @@ func TestRoleIn(t *testing.T) {
 		}
 	}
 }
+
+// «Продолжить» cards carry the length (the apps' «С1 Э2 · 48 мин»): the
+// progress row's, else, for the next episode nobody started, its file's;
+// an episode's card has its season and number.
+func TestContinueCardsCarryLengthAndEpisode(t *testing.T) {
+	e := newLibEnv(t)
+	m, _ := e.movie("Брат", "16+", "0123456789")
+	_, eps := e.series("Тьма", "16+", 2)
+	if _, err := e.db.Exec(`UPDATE files SET duration_ms=2880000`); err != nil {
+		t.Fatal(err)
+	}
+	e.do("PUT", "/api/progress/"+itoa(m), `{"positionMs":600000,"durationMs":7860000}`, e.admin)
+	e.do("PUT", "/api/progress/"+itoa(eps[0]), `{"positionMs":2880000,"durationMs":2880000}`, e.admin)
+	out := decodeJSON[shelvesOut](t, e.do("GET", "/api/home", "", e.admin).Body.Bytes())
+	got := map[int64]Card{}
+	for _, c := range out.Shelves[0].Cards {
+		got[c.ID] = c
+	}
+	if c := got[m]; c.DurationSec != 7860 || c.Season != 0 || c.Episode != 0 {
+		t.Fatalf("movie %+v", c)
+	}
+	if c := got[eps[1]]; c.DurationSec != 2880 || c.Season != 1 || c.Episode != 2 || c.Progress != 0 {
+		t.Fatalf("next episode %+v (shelf %+v)", c, out.Shelves[0].Cards)
+	}
+}
