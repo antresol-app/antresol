@@ -16,11 +16,11 @@ func TestStudiosInTitles(t *testing.T) {
 		"Офис / The Office (2005) WEB-DLRip | MVO (Кураж-Бамбей)":                     {"Кураж-Бамбей"},
 		"Рик и Морти / Rick and Morty S07 WEBRip 1080p MVO (Кубик в Кубе, NewStudio)": {"Кубик в Кубе", "NewStudio"},
 		"Бойцовский клуб / Fight Club (1999) BDRip Dub":                               nil,
-		"Lost S01 1080p RHS":                     {"Red Head Sound"},
+		"Lost S01 1080p RHS":                      {"Red Head Sound"},
 		"Something.S01.1080p.WEB-DL.NewStudio.TV": {"NewStudio"},
 		// several studios, aliases and spellings; repeated names count once
 		"Сериал (2020) WEB-DL 720p | Dub + MVO (кубик³, Lost Film, LostFilm, New Studio)": {"Кубик в Кубе", "LostFilm", "NewStudio"},
-		"Сериал S02 1080p | Кураж Бамбей, ColdFilm, Пифагор":                                     {"Кураж-Бамбей", "Coldfilm", "Pifagor"},
+		"Сериал S02 1080p | Кураж Бамбей, ColdFilm, Пифагор":                              {"Кураж-Бамбей", "Coldfilm", "Pifagor"},
 		// word boundaries: no studio inside another word
 		"Сериал S01 1080p rhsomething amediateka": nil,
 	}
@@ -108,6 +108,19 @@ func TestStudios(t *testing.T) {
 	if got := Studios("MVO (Jaskier, LostFilm) + Jaskier"); !slices.Equal(got, []string{"Jaskier", "LostFilm"}) {
 		t.Errorf("%v", got)
 	}
+	// anime releases
+	for title, want := range map[string][]string{
+		"[AniLibria.TV] Sousou no Frieren [1080p]":                      {"AniLibria"},
+		"Провожающая в последний путь Фрирен | AniLiberty, Анидаб":      {"AniLibria", "AniDUB"},
+		"Ван-Пис (MVO: SHIZA Project, AnimeVost, Dream Cast)":           {"SHIZA Project", "AnimeVost", "Dream Cast"},
+		"Магическая битва / Jujutsu Kaisen [TV] (Reanimedia, Анимедиа)": {"Reanimedia", "Animedia"},
+		"Amedia, Animedia":          {"Amedia", "Animedia"},
+		"Kansai Gaidai documentary": nil,
+	} {
+		if got := Studios(title); !slices.Equal(got, want) {
+			t.Errorf("%q → %v, want %v", title, got, want)
+		}
+	}
 	if got := Studios(""); got != nil {
 		t.Errorf("%v", got)
 	}
@@ -132,7 +145,8 @@ func TestCanonicalStudio(t *testing.T) {
 
 func TestKnownStudios(t *testing.T) {
 	want := []string{"LostFilm", "Кубик в Кубе", "NewStudio", "AlexFilm", "Jaskier", "TVShows",
-		"Кураж-Бамбей", "Red Head Sound", "BaibaKo", "Pifagor", "Novamedia", "SDI Media", "Amedia", "Coldfilm", "IdeaFilm"}
+		"Кураж-Бамбей", "Red Head Sound", "BaibaKo", "Pifagor", "Novamedia", "SDI Media", "Amedia", "Coldfilm", "IdeaFilm",
+		"AniLibria", "AniDUB", "AnimeVost", "SHIZA Project", "Anistar", "Animedia", "Dream Cast", "StudioBand", "Reanimedia", "AniFilm", "AniMaunt", "JAM Club", "Kansai Studio", "Wakanim"}
 	var core []string
 	for _, s := range coreStudios {
 		core = append(core, s.name)

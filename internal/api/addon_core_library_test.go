@@ -546,7 +546,7 @@ func TestAddonCore_Studios(t *testing.T) {
 		t.Fatalf("none saved: %s", body)
 	}
 	// what the Settings screen saves («Любимые озвучки»), in its order
-	want := []string{"Кубик в Кубе", "LostFilm", "AniDub"}
+	want := []string{"Кубик в Кубе", "LostFilm", "Гоблин"}
 	if err := (releaseprefs.Store{DB: c.db}).SetStudios(context.Background(), want); err != nil {
 		t.Fatal(err)
 	}

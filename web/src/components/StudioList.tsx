@@ -25,6 +25,21 @@ export const STUDIOS: [name: string, aliases: string[]][] = [
   ['Amedia', []],
   ['Coldfilm', ['cold film']],
   ['IdeaFilm', ['idea film']],
+  // anime
+  ['AniLibria', ['anilibria.tv', 'анилибрия', 'aniliberty', 'анилиберти']],
+  ['AniDUB', ['ani dub', 'анидаб']],
+  ['AnimeVost', ['anime vost', 'анимевост']],
+  ['SHIZA Project', ['shiza', 'шиза проджект']],
+  ['Anistar', ['ani star', 'анистар']],
+  ['Animedia', ['anime media', 'анимедиа']],
+  ['Dream Cast', ['dreamcast', 'дрим каст']],
+  ['StudioBand', ['studio band', 'студиобэнд']],
+  ['Reanimedia', ['реанимедиа']],
+  ['AniFilm', ['ani film', 'анифильм']],
+  ['AniMaunt', ['анимаунт']],
+  ['JAM Club', ['jamclub']],
+  ['Kansai Studio', ['кансай студио']],
+  ['Wakanim', ['ваканим']],
 ]
 
 /** The known studios in suggestion order (the core's own of internal/release KnownStudios; any other can be typed). */
