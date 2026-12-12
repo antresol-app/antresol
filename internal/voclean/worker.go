@@ -999,12 +999,36 @@ func (w *Worker) probeTrack(ctx context.Context, path string) (media.AudioStream
 
 // voiceOvers picks a file's voice-overs to clean, each with its original:
 // each Russian track (or an untagged one titled after a known studio), the
-// favourite studios first, then by stream. Its original is a track of
-// another known language, English first (a film made in another language
-// has its own): of its layout, or for a stereo voice-over a 5.1 or 7.1 one
-// (stereoOver: cleaned from its centre), else the first (measured: not
-// eligible, the layouts differ).
+// favourite studios first, then by stream. Its original is OriginalOf's.
 func voiceOvers(audio []media.AudioStream, studios []string) []track {
+	var out []track
+	for _, a := range audio {
+		named := release.Studios(a.Title)
+		ru := langIs(a.Lang, "rus", "ru", "russian")
+		if !ru && !(langIs(a.Lang, "", "und") && len(named) > 0) {
+			continue
+		}
+		orig, ok := OriginalOf(audio, a)
+		if !ok {
+			return nil
+		}
+		t := track{Pair: Pair{Vo: a, Orig: orig}, studio: strings.TrimSpace(a.Title), rank: StudioRank(a.Title, studios)}
+		if len(named) > 0 {
+			t.studio = named[0]
+		}
+		out = append(out, t)
+	}
+	sort.SliceStable(out, func(a, b int) bool { return out[a].rank < out[b].rank })
+	return out
+}
+
+// OriginalOf is the track of audio a voice-over vo is cleaned against: a
+// track of another known language, English first (a film made in another
+// language has its own): of its layout, or for a stereo voice-over a 5.1 or
+// 7.1 one (stereoOver: cleaned from its centre), else the first (measured:
+// not eligible, the layouts differ). false: audio has no such track. The
+// optimizer keeps it when it drops tracks.
+func OriginalOf(audio []media.AudioStream, vo media.AudioStream) (media.AudioStream, bool) {
 	var english, other []media.AudioStream
 	for _, a := range audio {
 		switch {
@@ -1016,49 +1040,36 @@ func voiceOvers(audio []media.AudioStream, studios []string) []track {
 	}
 	foreign := append(english, other...)
 	if len(foreign) == 0 {
-		return nil
+		return media.AudioStream{}, false
 	}
-	originalOf := func(vo media.AudioStream) media.AudioStream {
-		if vo.Channels == 2 {
-			for _, e := range foreign {
-				if hasCentre(e.Channels) {
-					return e
-				}
-			}
-		}
+	if vo.Channels == 2 {
 		for _, e := range foreign {
-			if e.Channels == vo.Channels {
-				return e
+			if hasCentre(e.Channels) {
+				return e, true
 			}
 		}
-		return foreign[0]
 	}
-	keys := make([]string, len(studios))
-	for i, s := range studios {
-		keys[i] = release.StudioKey(s)
+	for _, e := range foreign {
+		if e.Channels == vo.Channels {
+			return e, true
+		}
 	}
-	var out []track
-	for _, a := range audio {
-		named := release.Studios(a.Title)
-		ru := langIs(a.Lang, "rus", "ru", "russian")
-		if !ru && !(langIs(a.Lang, "", "und") && len(named) > 0) {
-			continue
-		}
-		t := track{Pair: Pair{Vo: a, Orig: originalOf(a)}, studio: strings.TrimSpace(a.Title), rank: len(keys)}
-		if len(named) > 0 {
-			t.studio = named[0]
-		}
-		for _, n := range append(named, a.Title) {
-			for r, k := range keys {
-				if r < t.rank && (release.StudioKey(n) == k || release.NamesStudio(a.Title, studios[r])) {
-					t.rank = r
-				}
+	return foreign[0], true
+}
+
+// StudioRank is the place of the voice-over titled title among the
+// favourite studios (best first): len(studios) when it names none of them.
+func StudioRank(title string, studios []string) int {
+	rank := len(studios)
+	named := release.Studios(title)
+	for _, n := range append(named, title) {
+		for r, s := range studios {
+			if r < rank && (release.StudioKey(n) == release.StudioKey(s) || release.NamesStudio(title, s)) {
+				rank = r
 			}
 		}
-		out = append(out, t)
 	}
-	sort.SliceStable(out, func(a, b int) bool { return out[a].rank < out[b].rank })
-	return out
+	return rank
 }
 
 func langIs(l string, codes ...string) bool {

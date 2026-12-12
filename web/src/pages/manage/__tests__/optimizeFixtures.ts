@@ -9,6 +9,7 @@ export const json = (b: unknown, status = 200) => new Response(JSON.stringify(b)
 export const defaults = (): OptimizeSettings => ({
   video: { maxHeight: 0, hevc: false, quality: 'balanced' },
   music: { lossless: false, mp3: '320' },
+  audio: { slim: false, tracks: 'all' },
   auto: false,
   autoLibrary: false,
   when: { mode: 'inherit', windows: [] },

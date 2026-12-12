@@ -102,6 +102,12 @@ type AudioStream struct {
 	SampleRate int   `json:",omitempty"` // Hz, 0 when unknown
 	BitDepth   int   // bits per sample of lossless audio, 0 when unknown
 	BitRate    int64 // bit/s; the container's for an audio-only file without one
+	// StatBytes and StatBitRate are the stream's size and average bit rate
+	// as a Matroska muxer's statistics tags give them (NUMBER_OF_BYTES,
+	// BPS): ffprobe gives no bit rate of a lossless track in Matroska. 0:
+	// no such tag (a probe-cache row made before they were recorded, too).
+	StatBytes   int64 `json:",omitempty"`
+	StatBitRate int64 `json:",omitempty"`
 }
 
 type SubStream struct {
@@ -397,6 +403,7 @@ func parseProbe(js []byte, path string) (ProbeResult, error) {
 				Title: title, Profile: s.Profile, Channels: s.Channels, Default: s.Disposition["default"] == 1}
 			a.SampleRate, _ = strconv.Atoi(s.SampleRate)
 			a.BitRate, _ = strconv.ParseInt(s.BitRate, 10, 64)
+			a.StatBytes, a.StatBitRate = statTag(s.Tags, "NUMBER_OF_BYTES"), statTag(s.Tags, "BPS")
 			if n, err := strconv.Atoi(s.RawBits); err == nil && n > 0 {
 				a.BitDepth = n
 			} else if s.BitsPerSample > 0 {
@@ -416,6 +423,19 @@ func parseProbe(js []byte, path string) (ProbeResult, error) {
 		r.Audio[0].BitRate, _ = strconv.ParseInt(o.Format.BitRate, 10, 64)
 	}
 	return r, nil
+}
+
+// statTag is the value of a Matroska statistics tag of a stream: name, or
+// name-<lang> as mkvmerge writes it (BPS-eng); 0 when there is none.
+func statTag(tags map[string]string, name string) int64 {
+	for k, v := range tags {
+		if k == name || strings.HasPrefix(k, name+"-") {
+			if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 // containerName normalizes ffprobe's format_name ("matroska,webm",

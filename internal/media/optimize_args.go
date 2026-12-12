@@ -2,6 +2,7 @@ package media
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 )
 
@@ -38,24 +39,139 @@ func (a *Accel) OptimizeEncoder() OptimizeEncoder {
 // indices of the mov_text subtitles, which Matroska cannot hold as they are.
 // DataStreams are the indices of the file's data streams, which the command
 // leaves out: every stream after one has an output index lower by one.
+//
+// Audio, when given, is every audio stream of the file in input order with
+// what becomes of it (a nil list copies them all): a stream may be copied,
+// re-encoded to E-AC-3 or left out, which also lowers the output index of
+// every stream after it.
 type OptimizeVideo struct {
 	Index, OutHeight int
 	Bitrate          int64
 	Src              VideoStream
 	MovTextSubs      []int
 	DataStreams      []int
+	Audio            []OptimizeAudio
+}
+
+// The fates of an audio stream (OptimizeAudio.Action).
+const (
+	AudioCopy   = "copy"
+	AudioEncode = "encode"
+	AudioDrop   = "drop"
+)
+
+// OptimizeAudio is one audio stream of a video the optimizer writes again:
+// Index is its ffprobe index, Action what becomes of it. An encoded one
+// becomes E-AC-3 at Bitrate (bit/s), mixed down to Channels (0: as it is)
+// and resampled to SampleRate (0: as it is).
+type OptimizeAudio struct {
+	Index      int
+	Action     string
+	Bitrate    int64
+	Channels   int
+	SampleRate int
+}
+
+// dropped reports whether the input stream i is left out of the output: a
+// data stream (-map -0:d), or an audio stream whose action is drop.
+func (v OptimizeVideo) dropped(i int) bool {
+	if slices.Contains(v.DataStreams, i) {
+		return true
+	}
+	for _, a := range v.Audio {
+		if a.Index == i {
+			return a.Action == AudioDrop
+		}
+	}
+	return false
 }
 
 // outIndex is the output index of the input stream i: ffmpeg numbers the
-// streams it writes, and the data streams (-map -0:d) are not among them.
+// streams it writes, and the ones left out (dropped) are not among them.
 func (v OptimizeVideo) outIndex(i int) int {
 	n := i
-	for _, d := range v.DataStreams {
-		if d < i {
+	for j := 0; j < i; j++ {
+		if v.dropped(j) {
 			n--
 		}
 	}
 	return n
+}
+
+// statsTags are the Matroska statistics tags a muxer writes for a stream
+// (mkvmerge names them with the -eng suffix): ffmpeg copies a source
+// stream's tags onto the stream it encodes from it, where these would be
+// the source's numbers, so an encoded stream gets them cleared.
+var statsTags = []string{"BPS", "NUMBER_OF_BYTES", "NUMBER_OF_FRAMES",
+	"_STATISTICS_TAGS", "_STATISTICS_WRITING_APP", "_STATISTICS_WRITING_DATE_UTC"}
+
+// audioArgs are the options that leave out and re-encode the audio streams
+// of v.Audio: a -map that removes each dropped one (they follow -map 0),
+// and the codec options of each encoded one, named by its place among the
+// output's audio streams (a:N).
+func (v OptimizeVideo) audioArgs() (maps, opts []string, err error) {
+	n := 0
+	for _, a := range v.Audio {
+		switch a.Action {
+		case AudioDrop:
+			maps = append(maps, "-map", "-0:"+strconv.Itoa(a.Index))
+			continue
+		case AudioEncode:
+			if a.Bitrate <= 0 {
+				return nil, nil, fmt.Errorf("optimize: audio stream %d: bitrate %d", a.Index, a.Bitrate)
+			}
+			sp := ":a:" + strconv.Itoa(n)
+			opts = append(opts, "-c"+sp, "eac3", "-b"+sp, strconv.FormatInt(a.Bitrate, 10))
+			if a.Channels > 0 {
+				opts = append(opts, "-ac"+sp, strconv.Itoa(a.Channels))
+			}
+			if a.SampleRate > 0 {
+				opts = append(opts, "-ar"+sp, strconv.Itoa(a.SampleRate))
+			}
+			for _, t := range statsTags {
+				opts = append(opts, "-metadata:s"+sp, t+"=", "-metadata:s"+sp, t+"-eng=")
+			}
+		case AudioCopy:
+		default:
+			return nil, nil, fmt.Errorf("optimize: audio stream %d: action %q", a.Index, a.Action)
+		}
+		n++
+	}
+	return maps, opts, nil
+}
+
+// optimizeTail are the options every Matroska output of the optimizer ends
+// with: the mov_text subtitles made SubRip, the file's tags and chapters
+// kept, the progress to stdout.
+func (v OptimizeVideo) optimizeTail(out string) []string {
+	var a []string
+	for _, i := range v.MovTextSubs {
+		a = append(a, "-c:"+strconv.Itoa(v.outIndex(i)), "srt")
+	}
+	return append(a, "-map_metadata", "0", "-map_chapters", "0", "-max_muxing_queue_size", "4096",
+		"-f", "matroska", "-progress", "pipe:1", "-nostats", out)
+}
+
+// OptimizeRemuxArgs assembles the ffmpeg command line (without the binary
+// name) that copies in to out, a Matroska file, with only its audio
+// changed as v.Audio says: the picture, the subtitles, the other audio
+// streams, the tags, dispositions and chapters are copied as they are, in
+// the same order. Only v.Audio, v.DataStreams and v.MovTextSubs are read.
+func OptimizeRemuxArgs(in, out string, v OptimizeVideo) ([]string, error) {
+	opts, operand, err := InputArgs(in)
+	if err != nil {
+		return nil, err
+	}
+	maps, aopts, err := v.audioArgs()
+	if err != nil {
+		return nil, err
+	}
+	a := append(optimizeBase(), opts...)
+	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d")
+	a = append(a, maps...)
+	a = append(a, "-c", "copy")
+	a = append(a, aopts...)
+	return append(a, v.optimizeTail(out)...), nil
 }
 
 // tenBit: the source is deeper than 8 bits, SDR or HDR. It is encoded as
@@ -71,8 +187,9 @@ func optimizeBase() []string {
 
 // OptimizeVideoArgs assembles the ffmpeg command line (without the binary
 // name) that copies in to out, a Matroska file, with the main video stream
-// re-encoded to HEVC. Everything else is copied as it is, in the same order,
-// so the stream indices that other tables key on stay valid. The progress
+// re-encoded to HEVC, and the audio streams as v.Audio says. Everything else
+// is copied as it is, in the same order, so the stream indices that other
+// tables key on stay valid (but for the audio streams v.Audio leaves out). The progress
 // goes to stdout.
 func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]string, error) {
 	opts, operand, err := InputArgs(in)
@@ -155,9 +272,16 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 		vf = scaleFilter(h, pix)
 		venc = append([]string{codec, "libx265", "-preset", "medium"}, rate...)
 	}
+	maps, aopts, err := v.audioArgs()
+	if err != nil {
+		return nil, err
+	}
 	a = append(a, opts...)
-	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d", "-c", "copy")
+	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d")
+	a = append(a, maps...)
+	a = append(a, "-c", "copy")
 	a = append(a, venc...)
+	a = append(a, aopts...)
 	if vf != "" {
 		a = append(a, "-filter"+idx, vf)
 	}
@@ -175,11 +299,7 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 		// BT.2020 with the source's transfer
 		a = append(a, "-color_primaries"+idx, "bt2020", "-color_trc"+idx, src.HDRTransfer(), "-colorspace"+idx, "bt2020nc")
 	}
-	for _, i := range v.MovTextSubs {
-		a = append(a, "-c:"+strconv.Itoa(v.outIndex(i)), "srt")
-	}
-	return append(a, "-map_metadata", "0", "-map_chapters", "0", "-max_muxing_queue_size", "4096",
-		"-f", "matroska", "-progress", "pipe:1", "-nostats", out), nil
+	return append(a, v.optimizeTail(out)...), nil
 }
 
 // OptimizeAudioArgs assembles the ffmpeg command line (without the binary

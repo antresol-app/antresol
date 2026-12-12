@@ -9,12 +9,17 @@ import (
 )
 
 // Input is what Decide knows of a file: what ffprobe found, where it is,
-// how big it is, and whether a CUE sheet splits it into tracks.
+// how big it is, and whether a CUE sheet splits it into tracks. OrigLang
+// (the title's original language, ISO 639-1; "" unknown) and Studios (the
+// favourite voice-over studios, best first) choose the audio tracks a video
+// keeps under the «ru_orig» track choice.
 type Input struct {
 	Probe    media.ProbeResult
 	Path     string
 	Size     int64
 	CueSplit bool
+	OrigLang string
+	Studios  []string
 }
 
 // Decision says whether and how a file is re-encoded. Skip is the reason it
@@ -22,6 +27,11 @@ type Input struct {
 // false then. OutHeight and VideoBitrate are the picture's size and rate
 // (bit/s); EstBytes is the whole file's size to expect; EncodeTime how long
 // the encode takes on the GPU, to be fitted into a schedule window.
+//
+// Audio is what the audio rule does with each audio track of a video (nil:
+// the rule is off, every track is copied), AudioSaving what that saves.
+// AudioOnly: the picture is copied as it is and only the audio changes
+// (VideoBitrate is 0, OutHeight the source's).
 type Decision struct {
 	Do           bool
 	Skip         string
@@ -30,6 +40,9 @@ type Decision struct {
 	EstBytes     int64
 	OutExt       string
 	EncodeTime   time.Duration
+	Audio        []AudioPlan
+	AudioSaving  int64
+	AudioOnly    bool
 }
 
 // The bitrate a video gets is the source's, scaled down by the quality's
@@ -93,7 +106,65 @@ func worth(est, size int64, minSavingPct int) bool {
 	return float64(est) <= float64(size)*float64(100-minSavingPct)/100
 }
 
+// slimWorthBytes: an audio-only job is worth it when it saves at least this
+// much, whatever share of the file that is (or when it meets the minimum
+// saving's share, if that is less). The audio's re-encode is cheap (no
+// GPU, minutes) and transparent, where a picture's costs hours and some
+// quality: the share that gates a picture is the wrong gate for it.
+const slimWorthBytes = 300_000_000
+
+// slimWorth reports whether an audio-only job saving saved bytes of a file
+// of size is worth it.
+func slimWorth(saved, size int64, minSavingPct int) bool {
+	return saved >= slimWorthBytes || worth(size-saved, size, minSavingPct)
+}
+
+// decideVideo is the picture's decision (decidePicture) with the audio
+// rule's on top: the heavy audio is slimmed in the same pass as the
+// picture, and a file whose picture is left alone (it conforms, or it is
+// Dolby Vision or interlaced, which a copy keeps as they are) but whose
+// audio would change becomes an audio-only job. A picture's job is judged
+// by the minimum saving's share as before, on both savings; when it is not
+// worth it, the audio alone still makes an audio-only job if it is
+// (slimWorth).
 func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
+	d := decidePicture(in, p)
+	if d.Skip == "no_probe" {
+		return d
+	}
+	plan := planAudio(in, p)
+	saved, changes := audioSaving(plan)
+	audioOnly := func() Decision {
+		v := in.Probe.Video
+		return Decision{Do: true, AudioOnly: true, OutHeight: v.Height, OutExt: ".mkv", Audio: plan, AudioSaving: saved,
+			EstBytes: max(in.Size-saved, 0), EncodeTime: slimTime(plan, in.Probe.DurationMs, in.Size)}
+	}
+	if d.Do {
+		if changes {
+			d.Audio, d.AudioSaving = plan, saved
+			d.EstBytes = max(d.EstBytes-saved, 0)
+		}
+		if manual || worth(d.EstBytes, in.Size, minSavingPct) {
+			return d
+		}
+		if changes && slimWorth(saved, in.Size, minSavingPct) {
+			return audioOnly()
+		}
+		return Decision{Skip: "not_worth"}
+	}
+	if !changes {
+		return d
+	}
+	if manual || slimWorth(saved, in.Size, minSavingPct) {
+		return audioOnly()
+	}
+	return Decision{Skip: "not_worth"}
+}
+
+// decidePicture judges the picture of a video: whether it is re-encoded, at
+// what height and bit rate, and what the file comes to then. The worth of
+// it is decideVideo's to judge.
+func decidePicture(in Input, p Params) Decision {
 	v := in.Probe.Video
 	dur := in.Probe.DurationMs
 	if v == nil || v.Height <= 0 || dur <= 0 || in.Size <= 0 {
@@ -135,15 +206,14 @@ func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 
 	// The stream's own rate may be the container's (probe.go falls back to
 	// it), which includes the audio: the size arithmetic bounds it.
+	// The audio's size is its tracks' own when the file says (trackBytes),
+	// else what their layout usually takes.
 	audio := int64(0)
 	for _, a := range in.Probe.Audio {
-		if a.Channels > 2 {
-			audio += surroundBitrate
-		} else {
-			audio += stereoBitrate
-		}
+		n, _ := trackBytes(a, dur)
+		audio += n
 	}
-	srcVideo := in.Size*8*1000/dur - audio
+	srcVideo := (in.Size - audio) * 8 * 1000 / dur
 	if (v.BitRate > 0 && v.BitRate < srcVideo) || srcVideo <= 0 {
 		srcVideo = v.BitRate
 	}
@@ -171,9 +241,6 @@ func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 	rest := max(in.Size-srcVideo*dur/8000, 0)
 	d.EstBytes = d.VideoBitrate*dur/8000 + rest
 	d.EncodeTime = time.Duration(dur) * time.Millisecond / encodeSpeed
-	if !manual && !worth(d.EstBytes, in.Size, minSavingPct) {
-		return Decision{Skip: "not_worth"}
-	}
 	return d
 }
 
@@ -198,4 +265,28 @@ func decideAudio(in Input, p Params, minSavingPct int, manual bool) Decision {
 		return Decision{Skip: "not_worth"}
 	}
 	return d
+}
+
+// audioArgs is the audio plan as the ffmpeg command takes it; nil when every
+// track is copied.
+func (d Decision) audioArgs() []media.OptimizeAudio {
+	if d.Audio == nil {
+		return nil
+	}
+	out := make([]media.OptimizeAudio, len(d.Audio))
+	for i, pl := range d.Audio {
+		out[i] = pl.OptimizeAudio
+	}
+	return out
+}
+
+// dropped are the audio tracks (by index) the plan leaves out.
+func (d Decision) dropped() map[int]bool {
+	out := map[int]bool{}
+	for _, pl := range d.Audio {
+		if pl.Action == media.AudioDrop {
+			out[pl.Index] = true
+		}
+	}
+	return out
 }

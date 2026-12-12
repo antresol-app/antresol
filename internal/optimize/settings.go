@@ -32,6 +32,24 @@ type MusicRule struct {
 	MP3      string `json:"mp3"` // 320|v0|256
 }
 
+// The choices of AudioRule.Tracks.
+const (
+	// TracksAll keeps every audio track.
+	TracksAll = "all"
+	// TracksRuOrig keeps one Russian track and one in the title's original
+	// language (and the original the cleaned voice-over needs), and drops
+	// the rest, commentaries among them.
+	TracksRuOrig = "ru_orig"
+)
+
+// AudioRule: what to do with the sound of videos. Slim re-encodes the heavy
+// audio tracks (lossless, DTS at full rate) to E-AC-3; Tracks says which
+// tracks the file keeps.
+type AudioRule struct {
+	Slim   bool   `json:"slim"`
+	Tracks string `json:"tracks"` // all|ru_orig
+}
+
 // When the library's compression runs.
 const (
 	// WhenInherit: in the shared window of the heavy tasks.
@@ -88,6 +106,8 @@ func (w When) Own() *schedule.Schedule {
 type Settings struct {
 	Video VideoRule `json:"video"`
 	Music MusicRule `json:"music"`
+	// Audio: «Сжимать тяжёлый звук» of videos.
+	Audio AudioRule `json:"audio"`
 	// Auto: the worker takes files added after AutoSince by itself, without
 	// anyone asking for them.
 	Auto bool `json:"auto"`
@@ -118,21 +138,41 @@ type Settings struct {
 // Params are the encoding parameters of one job: a copy of the rule that was
 // current when it was made, so a later change of the settings leaves it as
 // it was. Kind is video or audio; the fields of the other kind stay zero.
+// SlimAudio and AudioTracks are a video's audio rule; they are left out of
+// the JSON while off (all tracks), so the stamps of the jobs and skips made
+// before the rule stay what they were.
 type Params struct {
-	Kind      string `json:"kind"` // video|audio
-	MaxHeight int    `json:"maxHeight"`
-	HEVC      bool   `json:"hevc"`
-	Quality   string `json:"quality"`
-	MP3       string `json:"mp3"`
+	Kind        string `json:"kind"` // video|audio
+	MaxHeight   int    `json:"maxHeight"`
+	HEVC        bool   `json:"hevc"`
+	Quality     string `json:"quality"`
+	MP3         string `json:"mp3"`
+	SlimAudio   bool   `json:"slimAudio,omitempty"`
+	AudioTracks string `json:"audioTracks,omitempty"` // ""|ru_orig
 }
 
-// ParamsFor copies the video rule (kind "video") or the MP3 choice of the
-// music rule (kind "audio") out of s.
+// ParamsFor copies the video and audio rules (kind "video") or the MP3
+// choice of the music rule (kind "audio") out of s.
 func ParamsFor(s Settings, kind string) Params {
 	if kind == "audio" {
 		return Params{Kind: "audio", MP3: s.Music.MP3}
 	}
-	return Params{Kind: "video", MaxHeight: s.Video.MaxHeight, HEVC: s.Video.HEVC, Quality: s.Video.Quality}
+	p := Params{Kind: "video", MaxHeight: s.Video.MaxHeight, HEVC: s.Video.HEVC, Quality: s.Video.Quality}
+	return p.WithAudio(s.Audio)
+}
+
+// WithAudio is p with the audio rule r (a video's params only): nothing
+// when it is off, the track choice only when it is not «all».
+func (p Params) WithAudio(r AudioRule) Params {
+	p.SlimAudio, p.AudioTracks = false, ""
+	if p.Kind != "video" || !r.Slim {
+		return p
+	}
+	p.SlimAudio = true
+	if r.Tracks == TracksRuOrig {
+		p.AudioTracks = TracksRuOrig
+	}
+	return p
 }
 
 // noSchedule is what the deprecated Schedule always holds. The windows are
@@ -148,6 +188,7 @@ func Defaults() Settings {
 	return Settings{
 		Video:        VideoRule{Quality: "balanced"},
 		Music:        MusicRule{MP3: "320"},
+		Audio:        AudioRule{Tracks: TracksAll},
 		MinSavingPct: 15,
 		KeepDays:     7,
 		FreeFloorPct: 10,
@@ -158,7 +199,7 @@ func Defaults() Settings {
 
 // AnyRule reports whether some rule is on.
 func (s Settings) AnyRule() bool {
-	return s.Video.MaxHeight > 0 || s.Video.HEVC || s.Music.Lossless
+	return s.Video.MaxHeight > 0 || s.Video.HEVC || s.Music.Lossless || s.Audio.Slim
 }
 
 // Validate checks every field against what the worker understands (the
@@ -172,6 +213,9 @@ func (s Settings) Validate() error {
 	}
 	if !slices.Contains([]string{"320", "v0", "256"}, s.Music.MP3) {
 		return fmt.Errorf("music: mp3 %q is not 320, v0 or 256", s.Music.MP3)
+	}
+	if !slices.Contains([]string{TracksAll, TracksRuOrig}, s.Audio.Tracks) {
+		return fmt.Errorf("audio: tracks %q is not all or ru_orig", s.Audio.Tracks)
 	}
 	if s.MinSavingPct < 0 || s.MinSavingPct > 99 {
 		return fmt.Errorf("minSavingPct %d is outside 0..99", s.MinSavingPct)
@@ -197,6 +241,9 @@ func Load(ctx context.Context, q db.Querier) (Settings, error) {
 	if s.When.Mode == "" {
 		s.When.Mode = WhenInherit
 	}
+	if s.Audio.Tracks == "" {
+		s.Audio.Tracks = TracksAll
+	}
 	if s.When.Windows == nil {
 		s.When.Windows = []schedule.Window{}
 	}
@@ -205,8 +252,8 @@ func Load(ctx context.Context, q db.Querier) (Settings, error) {
 
 // Save validates s and stores it. AutoSince is never taken from s: it stays
 // what is stored, and moves to the newest file id whenever a rule or Auto
-// goes from off to on or is widened (a lower height cap, another quality
-// or MP3 choice while its rule is on: more of the existing files become
+// goes from off to on or is widened (a lower height cap, another quality,
+// MP3 or track choice while its rule is on: more of the existing files become
 // eligible), so that auto mode takes only the files added after
 // the switch and never the library that was already there (that is the job
 // of the full pass, on command). The stored settings come back.
@@ -232,6 +279,7 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 		(s.Video.HEVC && !prev.Video.HEVC) ||
 		(s.Video.MaxHeight > 0 || s.Video.HEVC) && s.Video.Quality != prev.Video.Quality ||
 		(s.Music.Lossless && (!prev.Music.Lossless || s.Music.MP3 != prev.Music.MP3)) ||
+		(s.Audio.Slim && (!prev.Audio.Slim || s.Audio.Tracks != prev.Audio.Tracks)) ||
 		(s.Auto && !prev.Auto)
 	if switched {
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM files`).Scan(&s.AutoSince); err != nil {

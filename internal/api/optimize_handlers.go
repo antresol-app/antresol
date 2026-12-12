@@ -173,7 +173,17 @@ func checkParams(p *optimize.Params) error {
 	switch p.Kind {
 	case "video":
 		s.Video = optimize.VideoRule{MaxHeight: p.MaxHeight, HEVC: p.HEVC, Quality: p.Quality}
+		switch {
+		case p.AudioTracks == "":
+		case p.AudioTracks == optimize.TracksRuOrig && p.SlimAudio:
+			s.Audio.Tracks = p.AudioTracks
+		default:
+			return fmt.Errorf("params: audioTracks %q is not ru_orig with slimAudio", p.AudioTracks)
+		}
 	case "audio":
+		if p.SlimAudio || p.AudioTracks != "" {
+			return errors.New("params: the audio rule is a video's")
+		}
 		s.Music.MP3 = p.MP3
 	default:
 		return errors.New("params: kind is not video or audio")

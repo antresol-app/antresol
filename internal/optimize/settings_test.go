@@ -424,3 +424,40 @@ func TestSaveForgetsFilmsTooLongForTheWindowsWhenTheyChange(t *testing.T) {
 		t.Fatalf("after the mode changed: %v", r)
 	}
 }
+
+// The audio rule: off by default with every track kept; switched on, or its
+// track choice changed while on, it moves the watermark like any rule; a
+// choice the worker does not know is refused.
+func TestAudioRuleSettings(t *testing.T) {
+	ctx := context.Background()
+	d := openDB(t)
+	addFile(t, d, "/m/a.mkv")
+	s := Defaults()
+	if s.Audio != (AudioRule{Tracks: TracksAll}) {
+		t.Fatalf("default %+v", s.Audio)
+	}
+	s.Audio.Tracks = "some"
+	if err := s.Validate(); err == nil {
+		t.Fatal("tracks some accepted")
+	}
+	s.Audio = AudioRule{Slim: true, Tracks: TracksAll}
+	got, err := Save(ctx, d, s)
+	if err != nil || got.AutoSince != 1 || !got.AnyRule() || !ruleOn(got, "video") || ruleOn(got, "audio") {
+		t.Fatalf("on: %+v %v", got, err)
+	}
+	id2 := addFile(t, d, "/m/b.mkv")
+	got.Audio.Tracks = TracksRuOrig
+	if got, err = Save(ctx, d, got); err != nil || got.AutoSince != id2 {
+		t.Fatalf("tracks changed: %d %v, want %d", got.AutoSince, err, id2)
+	}
+	if p := ParamsFor(got, "video"); p != (Params{Kind: "video", Quality: "balanced", SlimAudio: true, AudioTracks: TracksRuOrig}) {
+		t.Fatalf("params %+v", p)
+	}
+	// a row from before the rule reads as off, with every track kept
+	if _, err := d.Exec(`UPDATE settings SET value=json_remove(value, '$.audio') WHERE key='optimize'`); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := Load(ctx, d); err != nil || l.Audio != (AudioRule{Tracks: TracksAll}) {
+		t.Fatalf("old row: %+v %v", l.Audio, err)
+	}
+}

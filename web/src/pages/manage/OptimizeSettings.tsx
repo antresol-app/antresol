@@ -1,6 +1,6 @@
 // «Настройки сервера → Обработка → Сжатие медиатеки»: what the server
 // re-encodes smaller (a video to HEVC and/or a lower height, lossless music
-// to MP3) and for how long the original is kept for the undo. Every rule is
+// to MP3, the heavy audio of videos to E-AC-3 — «Звук видео») and for how long the original is kept for the undo. Every rule is
 // off until switched on. «Когда сжимать»: «Сразу после загрузки» takes only the
 // files added after it was turned on, as soon as nobody watches;
 // «Сжимать медиатеку автоматически» checks the rest of the library once a day
@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { errorText } from '../../api/client'
-import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizeQuality, type OptimizeSettings, type OptimizeView } from '../../api/optimize'
+import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizeQuality, type OptimizeSettings, type OptimizeTracks, type OptimizeView } from '../../api/optimize'
 import { totalsLine } from '../../components/optimize/format'
 import { CompressSheet, HEIGHTS, MP3S, QUALITIES } from '../../components/optimize/CompressSheet'
 import { savable, ScheduleWindowsEditor } from '../../components/schedule/ScheduleWindowsEditor'
@@ -29,6 +29,7 @@ import styles from './OptimizeSettings.module.css'
 const KEEP_DAYS = [0, 1, 3, 7, 14, 30]
 const MIN_SAVINGS = [10, 15, 25]
 const FLOORS = [5, 10, 20]
+const TRACKS: OptimizeTracks[] = ['all', 'ru_orig']
 /** A list of numbers with the saved value among them (a value set through the API is shown, not lost). */
 const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
 
@@ -102,6 +103,8 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
   }
 
   const s = view.settings
+  // a server from before the audio rule sends none: it is off
+  const audio = s.audio ?? { slim: false, tracks: 'all' }
 
   return (
     <>
@@ -192,6 +195,22 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
           </div>
         </ListRow>
         {checking && <CompressSheet scope={{ library: true }} onClose={() => setChecking(false)} onQueued={(n) => setNote(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))} />}
+      </GroupedSection>
+      <GroupedSection title={t('optimize.audio.title')} footer={t('optimize.audio.footer')}>
+        <ListRow label={t('optimize.audio.slim')}>
+          <Toggle label={t('optimize.audio.slim')} checked={audio.slim} onChange={(slim) => change({ audio: { ...audio, slim } })} />
+        </ListRow>
+        {audio.slim && (
+          <ListRow stack label={t('optimize.audio.tracks')} hint={audio.tracks === 'ru_orig' ? t('optimize.audio.tracks.ru_orig.hint') : undefined}>
+            <Select
+              label={t('optimize.audio.tracks')}
+              placement="bottom-end"
+              value={audio.tracks}
+              options={TRACKS.map((v) => ({ value: v, label: t(`optimize.audio.tracks.${v}` as Key) }))}
+              onChange={(tracks: OptimizeTracks) => change({ audio: { ...audio, tracks } })}
+            />
+          </ListRow>
+        )}
       </GroupedSection>
       <GroupedSection title={t('optimize.when.title')} footer={t('optimize.when.footer')}>
         <ListRow label={t('optimize.auto')} hint={t('optimize.auto.hint')}>

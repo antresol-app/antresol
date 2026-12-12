@@ -16,23 +16,29 @@ import (
 // the sound's (audio) in bit/s as the cached probe has it, 0 when unknown;
 // OutBitrate the video's bit rate after, 0 for music. Quality is the
 // preset: the video quality (high, balanced, compact) or the MP3 choice.
+// AudioOnly: only the heavy audio of the video changes («тяжёлый звук»),
+// the picture is copied (offered when it saves slimWorthBytes or the
+// minimum share); AudioSaving is what the audio rule saves of the
+// file (all of the saving of an audio-only one).
 type Suggestion struct {
-	FileID     int64  `json:"fileId"`
-	Title      string `json:"title"`
-	Show       string `json:"show"`
-	Season     int    `json:"season"`
-	Episode    int    `json:"episode"`
-	Kind       string `json:"kind"`
-	Size       int64  `json:"size"`
-	DurationMs int64  `json:"durationMs"`
-	Codec      string `json:"codec"`
-	Width      int    `json:"width"`
-	Height     int    `json:"height"`
-	Bitrate    int64  `json:"bitrate"`
-	OutHeight  int    `json:"outHeight"`
-	OutBitrate int64  `json:"outBitrate"`
-	Quality    string `json:"quality"`
-	EstBytes   int64  `json:"estBytes"`
+	FileID      int64  `json:"fileId"`
+	Title       string `json:"title"`
+	Show        string `json:"show"`
+	Season      int    `json:"season"`
+	Episode     int    `json:"episode"`
+	Kind        string `json:"kind"`
+	Size        int64  `json:"size"`
+	DurationMs  int64  `json:"durationMs"`
+	Codec       string `json:"codec"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Bitrate     int64  `json:"bitrate"`
+	OutHeight   int    `json:"outHeight"`
+	OutBitrate  int64  `json:"outBitrate"`
+	Quality     string `json:"quality"`
+	EstBytes    int64  `json:"estBytes"`
+	AudioOnly   bool   `json:"audioOnly,omitempty"`
+	AudioSaving int64  `json:"audioSaving,omitempty"`
 }
 
 // Suggestions is the library as the optimizer's rules see it now. Files are
@@ -368,11 +374,12 @@ func skippedOf(c Candidate, reason, detail string) SkippedFile {
 
 func suggestionOf(pl planned) Suggestion {
 	sg := Suggestion{FileID: pl.FileID, Title: pl.Title, Kind: pl.Kind, Size: pl.Size, DurationMs: pl.Probe.DurationMs,
-		EstBytes: pl.dec.EstBytes, OutHeight: pl.dec.OutHeight, OutBitrate: pl.dec.VideoBitrate}
+		EstBytes: pl.dec.EstBytes, OutHeight: pl.dec.OutHeight, OutBitrate: pl.dec.VideoBitrate,
+		AudioOnly: pl.dec.AudioOnly, AudioSaving: pl.dec.AudioSaving}
 	sg.Codec, sg.Width, sg.Height, sg.Bitrate = facts(pl.Candidate)
 	switch pl.Kind {
 	case "video":
-		if pl.Probe.Video != nil {
+		if pl.Probe.Video != nil && !pl.dec.AudioOnly {
 			sg.Quality = pl.params.Quality
 		}
 	case "audio":

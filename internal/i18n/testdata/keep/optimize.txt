@@ -1,0 +1,2 @@
+# group "optimize": Russian kept on purpose
+internal/optimize/audio.go: (?i)comment|коммент  # audio-track title word matched to drop commentaries under the track choice (parser data, never shown)

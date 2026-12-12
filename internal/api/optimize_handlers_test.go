@@ -870,3 +870,62 @@ func TestOptimizeSavingsDeletedFileAndAwayDisk(t *testing.T) {
 		t.Errorf("the bar of the disk that is there: %+v", sv.Disks)
 	}
 }
+
+// «Сжимать тяжёлый звук»: off by default, saved with its track choice, its
+// files offered as audio-only («тяжёлый звук») with the saving the tracks'
+// sizes give; a wrong choice is refused.
+func TestOptimizeSlimAudio(t *testing.T) {
+	x := newOptimizeEnv(t)
+	heavy, _ := x.video("heavy.mkv", optGiB)
+	x.video("plain.mkv", optGiB)
+	// an HEVC picture (it conforms) with a FLAC 5.1 track of 400 MB beside the AC-3 one
+	if _, err := x.db.Exec(`UPDATE files SET probe_json=? WHERE id=?`,
+		`{"DurationMs":600000,"Video":{"Codec":"hevc","Width":1920,"Height":1080,"BitDepth":8},
+		"Audio":[{"Index":1,"Codec":"ac3","Channels":6,"Lang":"rus","BitRate":640000},{"Index":2,"Codec":"flac","Channels":6,"Lang":"eng","StatBytes":400000000}]}`, heavy); err != nil {
+		t.Fatal(err)
+	}
+	type view struct {
+		Settings optimize.Settings `json:"settings"`
+	}
+	v := optJSON[view](t, x.call("GET", "/api/settings/optimize", ""), 200)
+	if v.Settings.Audio != (optimize.AudioRule{Slim: false, Tracks: "all"}) {
+		t.Fatalf("default %+v", v.Settings.Audio)
+	}
+	saved := optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"audio":{"slim":true}}`), 200)
+	if saved.Audio != (optimize.AudioRule{Slim: true, Tracks: "all"}) || !saved.AnyRule() {
+		t.Fatalf("saved %+v", saved.Audio)
+	}
+	sg := optJSON[optimize.Suggestions](t, x.call("GET", "/api/admin/optimize/suggestions", ""), 200)
+	if sg.Preview || !sg.VideoRule || len(sg.Files) != 1 || !sg.VideoParams.SlimAudio {
+		t.Fatalf("suggestions %+v", sg)
+	}
+	f := sg.Files[0]
+	want := int64(400000000 - 640000*600/8)
+	if f.FileID != heavy || !f.AudioOnly || f.AudioSaving != want || f.EstBytes != optGiB-want || f.Quality != "" {
+		t.Errorf("file %+v", f)
+	}
+	if !strings.Contains(x.call("GET", "/api/admin/optimize/suggestions", "").Body.String(), `"audioOnly":true`) {
+		t.Error("audioOnly not in the answer")
+	}
+	saved = optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"audio":{"tracks":"ru_orig"}}`), 200)
+	if saved.Audio != (optimize.AudioRule{Slim: true, Tracks: "ru_orig"}) {
+		t.Fatalf("tracks %+v", saved.Audio)
+	}
+	if w := x.call("PUT", "/api/settings/optimize", `{"audio":{"tracks":"some"}}`); w.Code != 400 {
+		t.Errorf("tracks some: %d", w.Code)
+	}
+	for _, bad := range []string{`{"kind":"video","quality":"balanced","audioTracks":"ru_orig"}`, `{"kind":"audio","mp3":"320","slimAudio":true}`,
+		`{"kind":"video","quality":"balanced","slimAudio":true,"audioTracks":"x"}`} {
+		if w := x.call("POST", "/api/admin/optimize/estimate", `{"scope":{"library":true},"params":`+bad+`}`); w.Code != 400 {
+			t.Errorf("%s: %d", bad, w.Code)
+		}
+	}
+	q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200)
+	if q.Queued != 1 {
+		t.Fatalf("queued %+v", q)
+	}
+	jobs := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs", ""), 200)
+	if len(jobs.Jobs) != 1 || jobs.Jobs[0].FileID != heavy {
+		t.Fatalf("jobs %+v", jobs)
+	}
+}
