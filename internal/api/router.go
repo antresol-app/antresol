@@ -29,6 +29,7 @@ import (
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/mediaimport"
 	"github.com/antresol-app/antresol/internal/metadata"
+	"github.com/antresol-app/antresol/internal/metadata/animeseason"
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/antresol-app/antresol/internal/music"
 	"github.com/antresol-app/antresol/internal/notify"
@@ -148,6 +149,11 @@ type Deps struct {
 	// episodes) in the request's language when the library stores them in
 	// another (nil: the stored text).
 	Translations Translator
+	// AnimeSeasons gives an anime series' own seasons (what its releases
+	// call «Season 3» while TMDB lists one long season), for the «Как в
+	// релизах» view of the episode list (/api/tracking/series/{tmdbId}/
+	// episodes, animeSeasons); nil without a TMDB key: no such view.
+	AnimeSeasons animeseason.Source
 	// Related are the «Похожие» and «Коллекция» rows of movie and series
 	// pages (/api/items/{id}/related, /api/items/{id}/collection); nil
 	// without a TMDB key: no rows.

@@ -2107,9 +2107,23 @@ export interface TitleEpisode {
   sources: EpisodeSource[]
 }
 
+/**
+ * One season of an anime as its releases count them (TMDB lists such a series
+ * as one long season): `episodes` are the TMDB [season, number] of its
+ * episodes 1, 2, …
+ */
+export interface AnimeSeason {
+  season: number
+  /** TMDB's name of the group («Season 3»). */
+  name?: string
+  episodes: [number, number][]
+}
+
 export interface TitleEpisodes {
   title: { kind: string; tmdbId: number; name: string; poster: string; status: string; itemId?: number }
   episodes: TitleEpisode[]
+  /** Only an anime series whose seasons TMDB lacks: its own seasons, over the same episodes. */
+  animeSeasons?: AnimeSeason[]
 }
 
 /** A profile's preferred source of a title; every field is optional. */

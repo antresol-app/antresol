@@ -13,6 +13,7 @@ import (
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/metadata/animeseason"
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/antresol-app/antresol/internal/progress"
 	"github.com/go-chi/chi/v5"
@@ -143,6 +144,9 @@ type lib struct {
 	// scans are the rest of those refreshes (the addons' scanners), in the
 	// background, one per title (finishInBackground).
 	scans detached[struct{}]
+	// animeMaps load an anime series' season map (animeSeasonsOf), one per
+	// title at a time, outside the request that asked.
+	animeMaps detached[*animeseason.Map]
 	// trailerKeys are the trailer keys the server listed (nil: no trailer
 	// provider, nothing to play)
 	trailerKeys *trailers.Listed

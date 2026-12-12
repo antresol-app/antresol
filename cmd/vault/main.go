@@ -49,6 +49,7 @@ import (
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/mediaimport"
 	"github.com/antresol-app/antresol/internal/metadata"
+	"github.com/antresol-app/antresol/internal/metadata/animeseason"
 	"github.com/antresol-app/antresol/internal/metadata/booknames"
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/antresol-app/antresol/internal/music"
@@ -702,6 +703,8 @@ func run() error {
 	if metaSrc.TMDB != nil {
 		deps.Requests = api.TMDBRequests(metaSrc.TMDB, repo)
 		deps.Titles = metaSrc.TMDB // the title page of one not in the library
+		// an anime series' own seasons for the episode list; one map cache for the server
+		deps.AnimeSeasons = &animeseason.Loader{TMDB: metaSrc.TMDB, Log: slog.Default().With("component", "animeseason")}
 	}
 	if !cfg.LibraryOnly {
 		deps.DiskUsage = mon.Usage

@@ -15,6 +15,7 @@ import (
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/metadata/animeseason"
 	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 	"github.com/antresol-app/antresol/internal/tracking"
 	"github.com/go-chi/chi/v5"
@@ -669,7 +670,8 @@ func (h *lib) choiceKindOK(u auth.User, kind string) bool {
 //	{title, episodes: [{season, number, name, airDate,
 //	    watched: bool, positionSec?: int, new: bool,
 //	    sources: [{kind, ref, provider?, quality?, labels[], firstSeen,
-//	               meta: SourceMeta}]}]}
+//	               meta: SourceMeta}]}],
+//	 animeSeasons?: [{season, name?, episodes: [[tmdbSeason, tmdbEpisode], ...]}]}
 //
 // Sources are those the caller may use (sourceKindsFor). meta is
 // tracking.SourceMeta (itemId and fileId play a library row; ref of a
@@ -679,8 +681,11 @@ func (h *lib) choiceKindOK(u auth.User, kind string) bool {
 // by the feed's rule (tracking.IsNews over its earliest source of any kind,
 // since the feed's default window, feedDays). name of the title (off the
 // library) and of the episodes is in the request's language where TMDB has
-// it (trackingTranslation), else the stored one. 404 when the rating gate
-// hides the title.
+// it (trackingTranslation), else the stored one. animeSeasons (only an anime
+// series whose TMDB seasons differ from its own, see animeSeasonsOf) lists the
+// anime's seasons by the TMDB {season, episode} of their episodes 1, 2, …; the
+// episodes themselves stay as TMDB has them. 404 when the rating gate hides
+// the title.
 func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	kind, tmdbID, ok := titleParams(w, r)
@@ -776,7 +781,47 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 	if tr != nil && res.item == nil && tr.Title != "" {
 		title.Name = tr.Title // a library title keeps its library name
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"title": title, "episodes": out})
+	body := map[string]any{"title": title, "episodes": out}
+	if seasons := h.animeSeasonsOf(ctx, kind, tmdbID); len(seasons) > 0 {
+		body["animeSeasons"] = seasons
+	}
+	writeJSON(w, http.StatusOK, body)
+}
+
+// animeSeasonWait is how long the episode list waits for an anime series'
+// season map when it is not loaded yet (the next request has it). A var so a
+// test can shorten it.
+var animeSeasonWait = 1500 * time.Millisecond
+
+// animeSeasonOut is one season of an anime series as its releases count
+// them: episodes are the TMDB {season, episode} of its episodes 1, 2, …
+type animeSeasonOut struct {
+	Season   int      `json:"season"`
+	Name     string   `json:"name,omitempty"`
+	Episodes [][2]int `json:"episodes"`
+}
+
+// animeSeasonsOf is the anime seasons of a series (nil: not an anime split
+// into seasons TMDB lacks, no source, or the map is not there within
+// animeSeasonWait). The load runs outside the request and is kept by the
+// source, so the episode list never waits long for it or fails with it.
+func (h *lib) animeSeasonsOf(ctx context.Context, kind string, tmdbID int64) []animeSeasonOut {
+	if h.AnimeSeasons == nil || kind != "series" || tmdbID <= 0 {
+		return nil
+	}
+	m, err := h.animeMaps.do(ctx, strconv.FormatInt(tmdbID, 10), animeSeasonWait, time.Minute, func(ctx context.Context) (*animeseason.Map, error) {
+		return h.AnimeSeasons.Map(ctx, int(tmdbID)), nil
+	})
+	if err != nil || m == nil {
+		return nil
+	}
+	out := make([]animeSeasonOut, 0, len(m.Seasons))
+	for _, s := range m.Seasons {
+		if len(s.Episodes) > 0 {
+			out = append(out, animeSeasonOut{Season: s.Number, Name: s.Name, Episodes: s.Episodes})
+		}
+	}
+	return out
 }
 
 // trackingTranslation is TMDB's text of a tracked title in the viewer's

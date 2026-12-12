@@ -4,7 +4,10 @@
 // they say). A library source plays here, any other kind through the addon
 // whose episodeActions declare it (useEpisodeActions); a long press, a
 // right-click or ▾ opens the source sheet. Renders nothing when the server has
-// no guide for the title: the caller keeps its own UI then.
+// no guide for the title: the caller keeps its own UI then. An anime series
+// that TMDB lists as one long season comes with the anime's own seasons: a
+// «Вид» switch above the season selector groups the same episodes «Как в
+// релизах» (the default, remembered per title) or «Как в TMDB».
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getSourceChoice, getTitleEpisodes, putSourceChoice } from '../../api/client'
@@ -13,6 +16,7 @@ import type { EpisodeCtx } from './episodeTypes'
 import { clock } from '../../player/timeline'
 import { locale, useLang, useT } from '../../i18n'
 import { useSourceKinds } from '../../addons/slots'
+import { readEpisodeView, writeEpisodeView } from '../../state/episodeView'
 import { bestSource, choiceOf, groupSources, pickSource } from '../../state/pickSource'
 import { Badge } from '../../ui/Badge'
 import { IconButton } from '../../ui/IconButton'
@@ -22,6 +26,7 @@ import { useLongPress } from '../../ui/useLongPress'
 import { episodeTitle, seasonLabel } from '../EpisodeList'
 import { useEpisodePlayers } from './useEpisodePlayers'
 import { SourceSheet } from './SourceSheet'
+import { hasReleasedView, releasedSeasons, tmdbSeasons, type GuideSeason, type GuideView } from './animeSeasons'
 import styles from './episodes.module.css'
 
 export interface EpisodeGuideProps {
@@ -49,7 +54,6 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 const isUpcoming = (e: TitleEpisode) => e.sources.length === 0 && e.airDate > today()
-const seasonOrder = (a: number, b: number) => (a === 0 ? 1 : b === 0 ? -1 : a - b)
 
 const providerOf = (s: EpisodeSource) => s.provider || s.meta.providerId || ''
 
@@ -65,10 +69,24 @@ function tagsOf(sources: EpisodeSource[], kindLabel: (k: string) => string): str
   return [...seen.values()]
 }
 
-function EpisodeRow({ ep, canOther, kindLabel, onTap, onSheet }: { ep: TitleEpisode; canOther: boolean; kindLabel: (kind: string) => string; onTap: () => void; onSheet: () => void }) {
+interface EpisodeRowProps {
+  ep: TitleEpisode
+  /** The number shown first (the guide's view: TMDB's, or the one in the anime's season). */
+  no: number
+  /** TMDB's own number, shown small beside `no` (the released view of an anime). */
+  tmdbNo?: number
+  /** The released view: every row keeps room for the second number, so the first ones line up. */
+  paired: boolean
+  canOther: boolean
+  kindLabel: (kind: string) => string
+  onTap: () => void
+  onSheet: () => void
+}
+
+function EpisodeRow({ ep, no, tmdbNo, paired, canOther, kindLabel, onTap, onSheet }: EpisodeRowProps) {
   const t = useT()
   const press = useLongPress(onSheet)
-  const name = episodeTitle({ title: ep.name, episodeNo: ep.number })
+  const name = episodeTitle({ title: ep.name, episodeNo: no })
   const upcoming = isUpcoming(ep)
   // nothing to play and nowhere to look (a kid's row with no disk file): no sheet to open
   const inert = upcoming || (ep.sources.length === 0 && !canOther)
@@ -78,7 +96,14 @@ function EpisodeRow({ ep, canOther, kindLabel, onTap, onSheet }: { ep: TitleEpis
   const date = upcoming ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(new Date(`${ep.airDate}T00:00:00`)) : ''
   const body = (
     <>
-      <span className={styles.number}>{ep.number}</span>
+      {paired ? (
+        <span className={styles.numberPair}>
+          <span className={styles.numberMain}>{no}</span>
+          {tmdbNo !== undefined && <span className={styles.numberTmdb}>· {tmdbNo}</span>}
+        </span>
+      ) : (
+        <span className={styles.number}>{no}</span>
+      )}
       <span className={styles.text}>
         <span className={styles.label}>{name}</span>
         <span className={styles.hint}>
@@ -113,7 +138,9 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
   const navigate = useNavigate()
   const [data, setData] = useState<TitleEpisodes | null>(null)
   const [choice, setChoice] = useState<SourceChoice | null>(null)
-  const [season, setSeason] = useState<number | null>(null)
+  // the selected season's id (animeSeasons.ts); null: the default one
+  const [season, setSeason] = useState<string | null>(null)
+  const [view, setView] = useState<GuideView>(() => readEpisodeView(kind, tmdbId))
   const [sheet, setSheet] = useState<TitleEpisode | null>(null)
   const loadedRef = useRef(onLoaded)
   loadedRef.current = onLoaded
@@ -121,6 +148,8 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
   useEffect(() => {
     const ctl = new AbortController()
     setData(null)
+    setView(readEpisodeView(kind, tmdbId))
+    setSeason(null)
     Promise.all([getTitleEpisodes(kind, tmdbId, ctl.signal), getSourceChoice(kind, tmdbId, ctl.signal).catch(() => null)]).then(
       ([d, c]) => {
         if (ctl.signal.aborted) return
@@ -145,14 +174,37 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
   const addonHosts = players.hosts
   // how the kinds sort and what they are called (the core's, and the addons' entries')
   const kinds = useSourceKinds()
-  const seasons = useMemo(() => [...new Set(episodes.map((e) => e.season))].sort(seasonOrder), [episodes])
+  const animeSeasons = data?.animeSeasons
+  const tmdb = useMemo(() => tmdbSeasons(episodes), [episodes])
+  // the anime's own seasons over the episodes; null (and no «Вид» switch) when the series has none that hold an episode of the list
+  const released = useMemo(() => {
+    const r = animeSeasons?.length ? releasedSeasons(episodes, animeSeasons) : null
+    return r && hasReleasedView(r) ? r : null
+  }, [episodes, animeSeasons])
+  const seasons = released && view === 'released' ? released : tmdb
+  const asReleased = seasons === released
   // the Hosts stay first in the same fragment, so a guide that loads keeps their hook state
   if (!data || episodes.length === 0) return <>{addonHosts}</>
 
   const firstOpen = episodes.find((e) => !e.watched && !isUpcoming(e))
-  const wanted = season ?? initialSeason ?? firstOpen?.season ?? seasons[0]!
-  const current = seasons.includes(wanted) ? wanted : seasons[0]!
-  const rows = episodes.filter((e) => e.season === current)
+  const seasonOf = (e: TitleEpisode | undefined) => seasons.find((g) => g.rows.some((r) => r.ep === e))?.id
+  // the first season with something left to watch; the page's next episode (its TMDB season) leads only in TMDB's own view
+  const firstOpenSeason = asReleased ? seasons.find((g) => g.rows.some((r) => !r.ep.watched && !isUpcoming(r.ep)))?.id : initialSeason === undefined ? seasonOf(firstOpen) : `t${initialSeason}`
+  const wanted = season ?? firstOpenSeason ?? seasons[0]!.id
+  const current = seasons.find((g) => g.id === wanted) ?? seasons[0]!
+  // «Вид»: the place stays on the same episode in the other grouping
+  const chooseView = (v: GuideView) => {
+    const here = current.rows[0]?.ep
+    const next = v === 'released' && released ? released : tmdb
+    setView(v)
+    writeEpisodeView(kind, tmdbId, v)
+    setSeason(next.find((g) => g.rows.some((r) => r.ep === here))?.id ?? null)
+  }
+  // an anime's own seasons are «Сезон N»; what lies outside them, in TMDB's season N, says so
+  const seasonName = (g: GuideSeason) => (asReleased && g.kind === 'tmdb' && g.number > 0 ? t('episodes.tmdbSeason', { n: g.number }) : seasonLabel({ number: g.number }))
+  const seasonControl = seasons.length > 1 && (
+    <SegmentedControl label={t('common.kind.season')} segments={seasons.map((g) => ({ value: g.id, label: seasonName(g) }))} value={current.id} onChange={setSeason} row align="start" />
+  )
 
   const playLibrary = (s: EpisodeSource): boolean => {
     const itemId = s.meta.itemId ?? data.title.itemId
@@ -186,22 +238,38 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
     run(ep, s)
   }
 
-  const open = sheet ? (rows.concat(episodes).find((e) => e.season === sheet.season && e.number === sheet.number) ?? sheet) : null
+  const open = sheet ? (episodes.find((e) => e.season === sheet.season && e.number === sheet.number) ?? sheet) : null
+  const openNo = open ? (current.rows.find((r) => r.ep === open)?.no ?? open.number) : 0
   return (
     <>
       {addonHosts}
       <section className={styles.guide} aria-label={t('episodes.guide')}>
-        {seasons.length > 1 && (
-          <SegmentedControl label={t('common.kind.season')} segments={seasons.map((n) => ({ value: String(n), label: seasonLabel({ number: n }) }))} value={String(current)} onChange={(v) => setSeason(Number(v))} row align="start" />
+        {released ? (
+          <div className={styles.controls}>
+            <SegmentedControl
+              label={t('episodes.view')}
+              segments={[
+                { value: 'released', label: t('episodes.view.released') },
+                { value: 'tmdb', label: t('episodes.view.tmdb') },
+              ]}
+              value={view}
+              onChange={chooseView}
+              row
+              align="start"
+            />
+            {seasonControl}
+          </div>
+        ) : (
+          seasonControl
         )}
-        <GroupedSection title={seasons.length > 1 ? undefined : seasonLabel({ number: current })}>
-          {rows.map((e) => (
-            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} canOther={Boolean(anyPlay)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
+        <GroupedSection title={seasons.length > 1 ? undefined : seasonName(current)}>
+          {current.rows.map(({ ep: e, no, tmdbNo }) => (
+            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
           ))}
         </GroupedSection>
         {open && (
           <SourceSheet
-            episode={{ number: open.number, name: open.name }}
+            episode={{ number: openNo, name: open.name }}
             groups={groupSources(open.sources, lang, kinds.order)}
             current={pickSource(open.sources, choice, prefer, kinds.order)}
             onPick={(s) => choose(open, s)}

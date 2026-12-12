@@ -36,6 +36,31 @@
   margin: 0;
   text-align: right;
 }
+/* an anime's released view: the number in the season, and TMDB's small beside
+   it; both fixed in width, so the first numbers of all rows line up */
+.numberPair {
+  composes: hint from '../../ui/List.module.css';
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--s-1);
+  min-width: 8ch;
+  margin: 0;
+}
+.numberMain {
+  min-width: 3ch;
+  text-align: right;
+}
+.numberTmdb {
+  font: var(--t-caption);
+  color: var(--label-3);
+}
+/* «Вид» and the seasons, one under the other */
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
 .text {
   composes: text from '../../ui/List.module.css';
 }
