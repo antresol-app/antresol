@@ -122,6 +122,35 @@ const CARD_SIZES: Record<CardVariant, string> = {
   wide: '(max-width: 699px) 80vw, (max-width: 1099px) 34vw, 26vw',
 }
 
+/**
+ * Where a card leads, and how: a member's card on a Family's «Продолжить»
+ * takes their place as the Family's own first, then the player starts there.
+ */
+export function useCardLink(card: CardData): { href: string | null; onClick?: (e: MouseEvent<HTMLAnchorElement>) => void } {
+  const navigate = useNavigate()
+  const jumping = useRef(false)
+  const own = !!card.pending && !(card.id > 0)
+  const href = own ? pendingHref(card) : cardHref(card)
+  const viewer = card.viewer
+  const resumeAt = viewer && !own && card.id > 0 && (card.kind === 'movie' || card.kind === 'episode') ? Math.floor(viewer.positionMs / 1000) : 0
+  const onClick =
+    resumeAt > 0 && viewer && href
+      ? (e: MouseEvent<HTMLAnchorElement>) => {
+          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          if (jumping.current) return
+          jumping.current = true
+          adoptProgress(card.id, viewer.userId)
+            .then(() => navigate(`/watch/${card.id}?t=${resumeAt}`))
+            .catch(() => navigate(href)) // the title's page, as a card without it opens
+            .finally(() => {
+              jumping.current = false
+            })
+        }
+      : undefined
+  return { href, onClick }
+}
+
 // memo: a grid that gets its next page (or a pending title) keeps the objects
 // of the cards it already had, so only the new ones render
 export const Card = memo(function Card({ card, variant = 'poster', priority = false }: CardProps) {
@@ -148,25 +177,7 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
       : viewer.name
     : ''
 
-  // a member's card on a Family's «Продолжить»: its place becomes the Family's own, then the player starts there
-  const navigate = useNavigate()
-  const jumping = useRef(false)
-  const resumeAt = viewer && !own && card.id > 0 && (card.kind === 'movie' || card.kind === 'episode') ? Math.floor(viewer.positionMs / 1000) : 0
-  const onClick =
-    resumeAt > 0 && viewer && href
-      ? (e: MouseEvent<HTMLAnchorElement>) => {
-          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-          e.preventDefault()
-          if (jumping.current) return
-          jumping.current = true
-          adoptProgress(card.id, viewer.userId)
-            .then(() => navigate(`/watch/${card.id}?t=${resumeAt}`))
-            .catch(() => navigate(href)) // the title's page, as a card without it opens
-            .finally(() => {
-              jumping.current = false
-            })
-        }
-      : undefined
+  const { onClick } = useCardLink(card)
 
   const className = [
     styles.card,

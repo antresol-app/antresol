@@ -483,6 +483,22 @@
   /* a window drawn in the page (Files' Finder window) */
   --r-window: 16px;
 
+  /* ---------- «Продолжить» card (components/ContinueCard: the TV app's
+     «Continue Watching» on an iPad, 261 × 181 pt) ----------
+     The art a little taller than 16:9; the words 14 px from the sides and
+     10 px over the bottom; ▶ (10 px), a 26 × 4 bar and the time 6 px apart;
+     the logo at most 60 % of the card's width and 30 % of its height; the
+     scrim clear down to 40 %, darker to the bottom. */
+  --continue-ratio: 1.44;
+  --continue-glyph: 10px;
+  --continue-bar-w: 26px;
+  --continue-bar-h: 4px;
+  /* the meta line's height (--t-footnote's 13 px on 1.38): the «•••» centres on it */
+  --continue-line: 18px;
+  --continue-logo-w: 60%;
+  --continue-logo-h: 30%;
+  --continue-scrim: linear-gradient(transparent 40%, var(--scrim-art-strong) 75%, var(--scrim-art-heavy));
+
   /* ---------- Menu (ui/Menu: an iOS 26 menu, measured on the simulator) ----------
      A 250 pt panel, 10 pt of padding round 42 pt rows; the highlighted row
      is a capsule inset by that padding, so the panel's corner is concentric

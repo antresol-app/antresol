@@ -90,6 +90,9 @@ export default {
   'comp.card.why.list': '{list}: {state}',
   // «Продолжить» of a Family profile: whose place the card shows, and where
   'comp.card.viewerAt': '{name} · {time}',
+  'comp.card.actions': 'Actions: {title}',
+  'comp.card.goToEpisode': 'Go to Episode',
+  'comp.card.goToShow': 'Go to Show',
   'comp.devices.title': 'Devices',
   'comp.devices.allTitle': 'Devices of All Profiles',
   'comp.devices.lastSeen': 'Last sign-in: {date}',

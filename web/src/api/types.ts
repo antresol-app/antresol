@@ -220,6 +220,8 @@ export interface Card {
   season?: number
   episode?: number
   resumeSec?: number
+  /** «Продолжить»: the card's length in seconds (what is left is the rest past `progress`); a library episode's card has `season` and `episode` too. */
+  durationSec?: number
   /** «Продолжить» from an addon (home.continue, /api/home?addons=1; id is 0): the addon that sent it. */
   addonId?: string
   /** An addon card's key, namespaced by the core («addon:<id>:<key>»). */

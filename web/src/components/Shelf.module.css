@@ -105,3 +105,30 @@
     margin-block: calc(-1 * var(--s-3));
   }
 }
+
+/* «Продолжить» (ContinueCard): the TV app's 4.2 cards across an iPad, the
+   next one peeking; a phone's card is 62 % of its width */
+.continue {
+  --cols: 4.2;
+  --rail-pager-top: calc(14px + var(--card-w) / var(--continue-ratio) / 2);
+}
+@media (min-width: 1800px) {
+  .continue {
+    --cols: 5.2;
+  }
+}
+@media (max-width: 1099px) {
+  .continue {
+    --cols: 3.2;
+  }
+}
+@media (max-width: 899px) {
+  .continue {
+    --cols: 2.2;
+  }
+}
+@media (max-width: 699px) {
+  .continue {
+    --cols: 1.6;
+  }
+}
