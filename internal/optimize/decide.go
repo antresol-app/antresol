@@ -106,12 +106,27 @@ func worth(est, size int64, minSavingPct int) bool {
 	return float64(est) <= float64(size)*float64(100-minSavingPct)/100
 }
 
+// slimWorthBytes: an audio-only job is worth it when it saves at least this
+// much, whatever share of the file that is (or when it meets the minimum
+// saving's share, if that is less). The audio's re-encode is cheap (no
+// GPU, minutes) and transparent, where a picture's costs hours and some
+// quality: the share that gates a picture is the wrong gate for it.
+const slimWorthBytes = 300_000_000
+
+// slimWorth reports whether an audio-only job saving saved bytes of a file
+// of size is worth it.
+func slimWorth(saved, size int64, minSavingPct int) bool {
+	return saved >= slimWorthBytes || worth(size-saved, size, minSavingPct)
+}
+
 // decideVideo is the picture's decision (decidePicture) with the audio
 // rule's on top: the heavy audio is slimmed in the same pass as the
 // picture, and a file whose picture is left alone (it conforms, or it is
 // Dolby Vision or interlaced, which a copy keeps as they are) but whose
-// audio would change becomes an audio-only job. The worth of the whole is
-// judged once, on both savings.
+// audio would change becomes an audio-only job. A picture's job is judged
+// by the minimum saving's share as before, on both savings; when it is not
+// worth it, the audio alone still makes an audio-only job if it is
+// (slimWorth).
 func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 	d := decidePicture(in, p)
 	if d.Skip == "no_probe" {
@@ -119,23 +134,31 @@ func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 	}
 	plan := planAudio(in, p)
 	saved, changes := audioSaving(plan)
-	if changes {
-		if d.Do {
+	audioOnly := func() Decision {
+		v := in.Probe.Video
+		return Decision{Do: true, AudioOnly: true, OutHeight: v.Height, OutExt: ".mkv", Audio: plan, AudioSaving: saved,
+			EstBytes: max(in.Size-saved, 0), EncodeTime: slimTime(plan, in.Probe.DurationMs, in.Size)}
+	}
+	if d.Do {
+		if changes {
 			d.Audio, d.AudioSaving = plan, saved
 			d.EstBytes = max(d.EstBytes-saved, 0)
-		} else {
-			v := in.Probe.Video
-			d = Decision{Do: true, AudioOnly: true, OutHeight: v.Height, OutExt: ".mkv", Audio: plan, AudioSaving: saved,
-				EstBytes: max(in.Size-saved, 0), EncodeTime: slimTime(plan, in.Probe.DurationMs, in.Size)}
 		}
-	}
-	if !d.Do {
-		return d
-	}
-	if !manual && !worth(d.EstBytes, in.Size, minSavingPct) {
+		if manual || worth(d.EstBytes, in.Size, minSavingPct) {
+			return d
+		}
+		if changes && slimWorth(saved, in.Size, minSavingPct) {
+			return audioOnly()
+		}
 		return Decision{Skip: "not_worth"}
 	}
-	return d
+	if !changes {
+		return d
+	}
+	if manual || slimWorth(saved, in.Size, minSavingPct) {
+		return audioOnly()
+	}
+	return Decision{Skip: "not_worth"}
 }
 
 // decidePicture judges the picture of a video: whether it is re-encoded, at

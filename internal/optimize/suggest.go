@@ -17,7 +17,8 @@ import (
 // OutBitrate the video's bit rate after, 0 for music. Quality is the
 // preset: the video quality (high, balanced, compact) or the MP3 choice.
 // AudioOnly: only the heavy audio of the video changes («тяжёлый звук»),
-// the picture is copied; AudioSaving is what the audio rule saves of the
+// the picture is copied (offered when it saves slimWorthBytes or the
+// minimum share); AudioSaving is what the audio rule saves of the
 // file (all of the saving of an audio-only one).
 type Suggestion struct {
 	FileID      int64  `json:"fileId"`

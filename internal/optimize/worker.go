@@ -1057,7 +1057,11 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 		return StateFailed, reasonVerify, err.Error()
 	}
 	// a result that saves nothing is never worth it, not even by hand
-	if fi.Size() >= srcSize || !manual && !worth(fi.Size(), srcSize, minSavingPct) {
+	enough := worth(fi.Size(), srcSize, minSavingPct)
+	if d.AudioOnly {
+		enough = slimWorth(srcSize-fi.Size(), srcSize, minSavingPct)
+	}
+	if fi.Size() >= srcSize || !manual && !enough {
 		return StateSkipped, "not_worth", ""
 	}
 	failed := func(format string, a ...any) (string, string, string) {

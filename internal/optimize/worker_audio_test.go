@@ -103,6 +103,26 @@ func TestWorkerAudioOnlyJob(t *testing.T) {
 	x.noTemp()
 }
 
+// An audio-only result that saves 400 MB of the 10 GB film (4%, under the
+// 15% share) is worth it: 300 MB is.
+func TestWorkerAudioOnlyWorthByBytes(t *testing.T) {
+	x := newWfx(t)
+	_, _, j := slimFilm(x, TracksAll)
+	x.encode(filmSize-400_000_000, 0, false)
+	x.cycle()
+	if got := x.job(j.ID); got.State != StateDone || got.SizeAfter != filmSize-400_000_000 {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	// 200 MB is not
+	x2 := newWfx(t)
+	_, _, j2 := slimFilm(x2, TracksAll)
+	x2.encode(filmSize-200_000_000, 0, false)
+	x2.cycle()
+	if got := x2.job(j2.ID); got.State != StateSkipped || got.Reason != "not_worth" {
+		t.Fatalf("job %+v", got)
+	}
+}
+
 func TestWorkerAudioOnlyDropsTracks(t *testing.T) {
 	x := newWfx(t)
 	_, _, j := slimFilm(x, TracksRuOrig)

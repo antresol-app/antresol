@@ -172,12 +172,40 @@ func TestSlimDTSCoreFullRate(t *testing.T) {
 	if d.AudioSaving != 663024420-enc(3518.112, 640_000) {
 		t.Fatalf("saving %d", d.AudioSaving)
 	}
-	// 5% of the file: below the default threshold, taken by hand
+	// 5% of the file, below the default share, but 382 MB: an audio-only
+	// job saving 300 MB is worth it whatever the share
+	if d := Decide(in, slim(TracksAll), 15, false); !d.Do || d.AudioSaving < slimWorthBytes {
+		t.Fatalf("300 MB: %+v", d)
+	}
+	// a 45-minute episode of it saves 293 MB, 5% of it: not worth it, but by hand
+	in.Probe.DurationMs = 2_700_000
+	in.Probe.Audio[1].StatBytes = 1508994 * 2700 / 8
 	if d := Decide(in, slim(TracksAll), 15, false); d.Do || d.Skip != "not_worth" {
 		t.Fatalf("threshold: %+v", d)
 	}
 	if d := Decide(in, slim(TracksAll), 15, true); !d.Do {
 		t.Fatalf("by hand: %+v", d)
+	}
+	// or where the share is met: 293 MB of a 2 GB file
+	in.Size = 2e9
+	if d := Decide(in, slim(TracksAll), 10, false); !d.Do || !d.AudioOnly {
+		t.Fatalf("share: %+v", d)
+	}
+}
+
+// A picture whose re-encode is not worth its share keeps the old rule (no
+// job for it), but heavy audio of 300 MB still makes an audio-only job.
+func TestSlimPictureNotWorthAudioIs(t *testing.T) {
+	in := film("h264", 20e9, 7200,
+		media.AudioStream{Codec: "dts", Profile: "DTS-HD MA", Channels: 6, Lang: "eng", StatBytes: 1e9})
+	in.Probe.Video.BitRate = 2_000_000 // already small: HEVC gains little
+	pic := hevcRule(0, "high")
+	if d := Decide(in, pic, 50, false); d.Do || d.Skip != "not_worth" {
+		t.Fatalf("picture alone: %+v", d)
+	}
+	d := Decide(in, pic.WithAudio(AudioRule{Slim: true, Tracks: TracksAll}), 50, false)
+	if !d.Do || !d.AudioOnly || d.VideoBitrate != 0 || d.AudioSaving != 1e9-enc(7200, 640_000) {
+		t.Fatalf("audio alone: %+v", d)
 	}
 }
 

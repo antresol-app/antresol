@@ -91,6 +91,7 @@ describe('«Сжатие медиатеки»: settings', () => {
       expect(screen.getByText('Звук видео')).toBeInTheDocument()
       expect(screen.getByText(/E-AC-3 640\sкбит\/с/)).toBeInTheDocument()
       expect(screen.getByText(/7\.1 сводится в 5\.1/)).toBeInTheDocument()
+      expect(screen.getByText(/от 300\sМБ/)).toBeInTheDocument()
       expect(screen.queryByText('Дорожки')).toBeNull()
     })
 
