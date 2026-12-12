@@ -624,7 +624,12 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		return jobEnded
 	}
 	manual := j.Source == "manual"
-	d := Decide(Input{Probe: pr, Path: src, Size: cand.Size, CueSplit: cand.CueSplit}, j.Params, st.MinSavingPct, manual)
+	in := cand.input(nil)
+	in.Probe = pr
+	if j.Params.SlimAudio && j.Params.AudioTracks != "" {
+		in.Studios = w.Svc.studios(jobCtx)
+	}
+	d := Decide(in, j.Params, st.MinSavingPct, manual)
 	if !d.Do {
 		w.skip(ctx, j, d.Skip, true)
 		return jobEnded
@@ -786,7 +791,6 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		args, err = media.OptimizeAudioArgs(src, tmp, a.SampleRate, a.Channels, j.Params.MP3)
 	} else {
 		v := *pr.Video
-		frameRate = v.FrameRate
 		outH := 0 // the size stays
 		if d.OutHeight < v.Height {
 			outH = d.OutHeight
@@ -797,12 +801,19 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 				movText = append(movText, s.Index)
 			}
 		}
-		var enc media.OptimizeEncoder
-		if w.Accel != nil {
-			enc = w.Accel.OptimizeEncoder()
+		ov := media.OptimizeVideo{Index: v.Index, OutHeight: outH, Bitrate: d.VideoBitrate,
+			Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs()}
+		if d.AudioOnly {
+			// the picture is copied: the progress is the media time
+			args, err = media.OptimizeRemuxArgs(src, tmp, ov)
+		} else {
+			frameRate = v.FrameRate
+			var enc media.OptimizeEncoder
+			if w.Accel != nil {
+				enc = w.Accel.OptimizeEncoder()
+			}
+			args, err = media.OptimizeVideoArgs(src, tmp, ov, enc)
 		}
-		args, err = media.OptimizeVideoArgs(src, tmp, media.OptimizeVideo{Index: v.Index, OutHeight: outH, Bitrate: d.VideoBitrate,
-			Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams}, enc)
 	}
 	if err != nil {
 		return encodeRun{}, err
@@ -876,6 +887,8 @@ type streamFacts struct {
 	PixFmt              string
 	BitDepth            int // bits_per_raw_sample, 0 when not given
 	Mastering           bool
+	DolbyVision         bool // a Dolby Vision configuration record
+	Channels            int  // of an audio stream
 }
 
 // tenBit reports whether the picture has more than 8 bits per sample.
@@ -940,6 +953,7 @@ func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 			Primaries string            `json:"color_primaries"`
 			PixFmt    string            `json:"pix_fmt"`
 			RawBits   string            `json:"bits_per_raw_sample"`
+			Channels  int               `json:"channels"`
 			Tags      map[string]string `json:"tags"`
 			SideData  []struct {
 				Type string `json:"side_data_type"`
@@ -963,11 +977,14 @@ func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 			lang = s.Tags["LANGUAGE"]
 		}
 		sf := streamFacts{Type: s.Type, Codec: s.Codec, Lang: normLang(lang), Height: s.Height, Transfer: s.Transfer,
-			Primaries: s.Primaries, PixFmt: s.PixFmt}
+			Primaries: s.Primaries, PixFmt: s.PixFmt, Channels: s.Channels}
 		sf.BitDepth, _ = strconv.Atoi(s.RawBits)
 		for _, d := range s.SideData {
-			if d.Type == "Mastering display metadata" {
+			switch d.Type {
+			case "Mastering display metadata":
 				sf.Mastering = true
+			case "DOVI configuration record":
+				sf.DolbyVision = true
 			}
 		}
 		f.streams = append(f.streams, sf)
@@ -1073,9 +1090,10 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 			return failed("decode at %.0f%%: %v", frac*100, err)
 		}
 	}
-	// the whole file's timestamps, last: it reads the file through
-	if kind != "audio" {
-		if st, r, det := w.verifyTimestamps(ctx, hold, src, tmp, a, pr); st != "" {
+	// the whole file's timestamps, last: it reads the file through; a
+	// picture that was copied keeps the source's
+	if kind != "audio" && !d.AudioOnly {
+		if st, r, det := w.verifyTimestamps(ctx, hold, src, tmp, a, pr, d); st != "" {
 			return st, r, det
 		}
 	}
@@ -1120,23 +1138,32 @@ func verifyAudio(a, b fileFacts) (string, string, string) {
 }
 
 // verifyVideo checks the streams of a video's encode: the same streams in
-// the same order but the data ones (which the command leaves out), each of
-// the same type and language; the main one HEVC at the height asked for,
-// with the source's HDR.
+// the same order but the data ones (which the command leaves out) and the
+// audio tracks the audio rule drops, each of the same type and language;
+// the main one HEVC at the height asked for, with the source's HDR, or for
+// an audio-only job the source's picture as it was (Dolby Vision too); each
+// audio track the rule encodes E-AC-3 of at most 5.1, each other one the
+// source's codec.
 func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr media.ProbeResult, d Decision) (string, string, string) {
 	failed := func(format string, args ...any) (string, string, string) {
 		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
 	}
+	actions := map[int]string{}
+	for _, pl := range d.Audio {
+		actions[pl.Index] = pl.Action
+	}
 	var want []streamFacts
+	var wantAction []string
 	mainOut := -1
 	for i, s := range a.streams {
-		if s.Type == "data" {
+		if s.Type == "data" || actions[i] == media.AudioDrop {
 			continue
 		}
 		if i == pr.Video.Index {
 			mainOut = len(want)
 		}
 		want = append(want, s)
+		wantAction = append(wantAction, actions[i])
 	}
 	if len(b.streams) != len(want) || mainOut < 0 {
 		return failed("%d streams, want %d", len(b.streams), len(want))
@@ -1145,8 +1172,31 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 		if b.streams[i].Type != s.Type || b.streams[i].Lang != s.Lang {
 			return failed("stream %d: %s/%q, source %s/%q", i, b.streams[i].Type, b.streams[i].Lang, s.Type, s.Lang)
 		}
+		if s.Type != "audio" {
+			continue
+		}
+		got := b.streams[i]
+		if wantAction[i] == media.AudioEncode {
+			if got.Codec != "eac3" || got.Channels < 1 || got.Channels > slimMaxChannels {
+				return failed("audio stream %d: %s %d ch, want eac3 of at most %d", i, got.Codec, got.Channels, slimMaxChannels)
+			}
+		} else if got.Codec != s.Codec {
+			return failed("audio stream %d: %s, source %s copied", i, got.Codec, s.Codec)
+		}
 	}
 	v, sv := b.streams[mainOut], want[mainOut]
+	if d.AudioOnly {
+		if v.Codec != sv.Codec || v.Height != sv.Height || v.PixFmt != sv.PixFmt {
+			return failed("video %s %dp %s, source %s %dp %s copied", v.Codec, v.Height, v.PixFmt, sv.Codec, sv.Height, sv.PixFmt)
+		}
+		if sv.DolbyVision && !v.DolbyVision {
+			return StateFailed, reasonHDRLost, "the Dolby Vision configuration of the copied picture is lost"
+		}
+		if sv.Mastering && !v.Mastering {
+			return StateFailed, reasonHDRLost, "the mastering metadata of the copied picture is lost"
+		}
+		return "", "", ""
+	}
 	wantH := pr.Video.Height
 	if d.OutHeight < wantH {
 		wantH = d.OutHeight &^ 1
@@ -1194,11 +1244,11 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 // frames share a tick. The source is looked at only when the encode has
 // such frames, to tell what the encode did from what the source had (a
 // damaged file keeps its flaws through a copy of its timestamps).
-func (w *Worker) verifyTimestamps(ctx context.Context, hold func() bool, src, tmp string, a fileFacts, pr media.ProbeResult) (string, string, string) {
+func (w *Worker) verifyTimestamps(ctx context.Context, hold func() bool, src, tmp string, a fileFacts, pr media.ProbeResult, d Decision) (string, string, string) {
 	failed := func(format string, args ...any) (string, string, string) {
 		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
 	}
-	main := mainOutIndex(a, pr.Video.Index)
+	main := mainOutIndex(a, pr.Video.Index, d.dropped())
 	if main < 0 {
 		return failed("no main video stream to look at")
 	}
@@ -1224,18 +1274,20 @@ func (w *Worker) verifyTimestamps(ctx context.Context, hold func() bool, src, tm
 }
 
 // mainOutIndex is the index, in the encode, of the stream of the source's
-// facts a at index in: the command leaves the data streams out, so the ones
-// before it do not count. -1 when a has no such stream.
-func mainOutIndex(a fileFacts, in int) int {
+// facts a at index in: the command leaves the data streams and the dropped
+// audio tracks (by index) out, so the ones before it do not count. -1 when
+// a has no such stream.
+func mainOutIndex(a fileFacts, in int, dropped map[int]bool) int {
 	n := 0
 	for i, s := range a.streams {
+		left := s.Type == "data" || dropped[i]
 		if i == in {
-			if s.Type == "data" {
+			if left {
 				return -1
 			}
 			return n
 		}
-		if s.Type != "data" {
+		if !left {
 			n++
 		}
 	}

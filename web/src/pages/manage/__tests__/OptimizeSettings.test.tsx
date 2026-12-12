@@ -84,6 +84,42 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(await screen.findByRole('button', { name: 'Битрейт MP3: 320 кбит/с' })).toBeInTheDocument()
   })
 
+  describe('«Звук видео»', () => {
+    it('is off by default with its footer, and the track choice waits for it', async () => {
+      mount()
+      expect(await screen.findByRole('switch', { name: 'Сжимать тяжёлый звук' })).not.toBeChecked()
+      expect(screen.getByText('Звук видео')).toBeInTheDocument()
+      expect(screen.getByText(/E-AC-3 640 кбит\/с/)).toBeInTheDocument()
+      expect(screen.getByText(/7\.1 сводится в 5\.1/)).toBeInTheDocument()
+      expect(screen.queryByText('Дорожки')).toBeNull()
+    })
+
+    it('turned on is saved with every track kept, then «Русская и оригинал» is saved and explained', async () => {
+      const calls = mount()
+      await userEvent.click(await screen.findByRole('switch', { name: 'Сжимать тяжёлый звук' }))
+      await waitFor(() => expect(puts(calls)).toHaveLength(1))
+      expect(puts(calls)[0]!.audio).toEqual({ slim: true, tracks: 'all' })
+      await userEvent.click(await screen.findByRole('button', { name: 'Дорожки: Оставить все' }))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Русская и оригинал' }))
+      await waitFor(() => expect(puts(calls)).toHaveLength(2))
+      expect(puts(calls)[1]!.audio).toEqual({ slim: true, tracks: 'ru_orig' })
+      expect(await screen.findByText(/Комментарии и другие языки удаляются/)).toBeInTheDocument()
+    })
+
+    it('shows what is saved; a server from before the rule has it off', async () => {
+      mount({ ...defaults(), audio: { slim: true, tracks: 'ru_orig' } })
+      expect(await screen.findByRole('switch', { name: 'Сжимать тяжёлый звук' })).toBeChecked()
+      expect(screen.getByRole('button', { name: 'Дорожки: Русская и оригинал' })).toBeInTheDocument()
+    })
+
+    it('a server that sends no audio rule shows it off', async () => {
+      const old = defaults()
+      delete old.audio
+      mount(old)
+      expect(await screen.findByRole('switch', { name: 'Сжимать тяжёлый звук' })).not.toBeChecked()
+    })
+  })
+
   it('«Сразу после загрузки» says that only new files are taken', async () => {
     const calls = mount()
     expect(await screen.findByText('Новые файлы, добавленные после включения, сжимаются, как только никто не смотрит.')).toBeInTheDocument()

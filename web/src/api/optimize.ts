@@ -5,10 +5,14 @@ import { qs, request } from './client'
 
 export type OptimizeQuality = 'high' | 'balanced' | 'compact'
 export type OptimizeMP3 = '320' | 'v0' | '256'
+/** «Дорожки» of the audio rule: every track, or one Russian and one in the original language */
+export type OptimizeTracks = 'all' | 'ru_orig'
 
 export interface OptimizeSettings {
   video: { maxHeight: number; hevc: boolean; quality: OptimizeQuality }
   music: { lossless: boolean; mp3: OptimizeMP3 }
+  /** «Сжимать тяжёлый звук» of videos: lossless and full-rate DTS tracks to E-AC-3; absent from a server that predates it */
+  audio?: { slim: boolean; tracks: OptimizeTracks }
   /** new files are compressed whenever nobody watches («Сразу после загрузки») */
   auto: boolean
   /** the optimizer queues the library's suggestions itself, once a day at most */
@@ -84,6 +88,9 @@ export interface OptimizeParams {
   hevc: boolean
   quality: OptimizeQuality | ''
   mp3: OptimizeMP3 | ''
+  /** a video's audio rule (the settings' «Сжимать тяжёлый звук»), absent while off */
+  slimAudio?: boolean
+  audioTracks?: 'ru_orig'
 }
 
 export interface OptimizeRequest {
@@ -122,6 +129,10 @@ export interface OptimizeSuggestion {
   /** the preset: the video quality, or the MP3 choice */
   quality: string
   estBytes: number
+  /** only the heavy audio changes («Тяжёлый звук»), the picture is copied */
+  audioOnly?: boolean
+  /** what the audio rule saves of the file, bytes */
+  audioSaving?: number
 }
 
 /** A library file the suggestions leave out (GET /api/admin/optimize/skipped), with why. */

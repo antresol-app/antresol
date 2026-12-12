@@ -21,12 +21,15 @@ export function fileFacts(s: { kind: string; codec: string; height: number; bitr
   return [codecName(s.codec), picture, bitrateText(s.bitrate, t)].filter(Boolean).join(' · ')
 }
 
-/** What a suggested file is and what it would become: «H.264 · 1080p · 11,3 Мбит/с → HEVC · Сбалансированное · 6,1 Мбит/с». */
+/** What a suggested file is and what it would become: «H.264 · 1080p · 11,3 Мбит/с → HEVC · Сбалансированное · 6,1 Мбит/с» (and «· и тяжёлый звук» when its audio is slimmed too), or «Тяжёлый звук · …» when only the audio changes. */
 export function suggestionLine(s: OptimizeSuggestion, t: TFunction): string {
   const from = fileFacts(s, t)
   if (s.kind === 'audio') return t('optimize.suggest.change', { from, to: `MP3 · ${t(`optimize.mp3.${s.quality}` as Key)}` })
+  // the picture is copied, only the heavy audio changes
+  if (s.audioOnly) return t('optimize.suggest.heavyAudio', { facts: from })
   const to = ['HEVC', s.outHeight !== s.height ? height(s.outHeight) : '', t(`optimize.quality.${s.quality}` as Key), bitrateText(s.outBitrate, t)].filter(Boolean).join(' · ')
-  return t('optimize.suggest.change', { from, to })
+  const line = t('optimize.suggest.change', { from, to })
+  return s.audioSaving ? t('optimize.suggest.withAudio', { line }) : line
 }
 
 /** Why a file is left out, in words: its code's, or for a file tried before how that ended («Раньше уже пробовали: отменено»). */

@@ -17,6 +17,7 @@ import (
 	"github.com/antresol-app/antresol/internal/disk"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/releaseprefs"
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
@@ -171,6 +172,7 @@ func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, rec
 		return ParamsFor(st, kind)
 	}
 	sc.Manual = manual || recheck
+	studios := s.studios(ctx)
 	cands, left, err := s.Checker.Judged(ctx, sc, paramsOf)
 	if err != nil {
 		return nil, nil, err
@@ -185,7 +187,7 @@ func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, rec
 		}
 		// a cached probe may lack the Dolby Vision flag or stream index: the
 		// estimate is approximate, and the worker probes again before it encodes
-		d := Decide(Input{Probe: c.Probe, Path: c.Path, Size: c.Size, CueSplit: c.CueSplit}, params, st.MinSavingPct, manual)
+		d := Decide(c.input(studios), params, st.MinSavingPct, manual)
 		out = append(out, planned{Candidate: c, params: params, stamp: Stamp(c.Size, c.MTime, params), dec: d})
 	}
 	return out, left, nil
@@ -195,7 +197,23 @@ func ruleOn(st Settings, kind string) bool {
 	if kind == "audio" {
 		return st.Music.Lossless
 	}
-	return st.Video.MaxHeight > 0 || st.Video.HEVC
+	return st.Video.MaxHeight > 0 || st.Video.HEVC || st.Audio.Slim
+}
+
+// studios are the household's favourite voice-over studios, best first:
+// the audio rule's choice of the Russian track a video keeps. None when
+// they cannot be read (the stream order decides then).
+func (s *Service) studios(ctx context.Context) []string {
+	list, err := releaseprefs.Store{DB: s.DB}.Studios(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.log().Warn("optimize: favourite studios", "err", err)
+	}
+	return list
+}
+
+// input is what Decide is told of the candidate.
+func (c Candidate) input(studios []string) Input {
+	return Input{Probe: c.Probe, Path: c.Path, Size: c.Size, CueSplit: c.CueSplit, OrigLang: c.OrigLang, Studios: studios}
 }
 
 // Estimate says what a request for the scope would do, without doing it.
