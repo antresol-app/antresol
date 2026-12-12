@@ -89,7 +89,7 @@ describe('«Сжатие медиатеки»: settings', () => {
       mount()
       expect(await screen.findByRole('switch', { name: 'Сжимать тяжёлый звук' })).not.toBeChecked()
       expect(screen.getByText('Звук видео')).toBeInTheDocument()
-      expect(screen.getByText(/E-AC-3 640 кбит\/с/)).toBeInTheDocument()
+      expect(screen.getByText(/E-AC-3 640\sкбит\/с/)).toBeInTheDocument()
       expect(screen.getByText(/7\.1 сводится в 5\.1/)).toBeInTheDocument()
       expect(screen.queryByText('Дорожки')).toBeNull()
     })

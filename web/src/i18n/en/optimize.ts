@@ -24,7 +24,7 @@ export default {
   'optimize.mp3.256': '256 kbps',
   'optimize.audio.title': 'Video Audio',
   'optimize.audio.slim': 'Slim Heavy Audio',
-  'optimize.audio.footer': 'Lossless audio (TrueHD, DTS-HD MA, FLAC, PCM) and 1.5 Mbps DTS is re-encoded to E-AC-3 at 640 kbps, stereo at 256 kbps; the picture and subtitles stay as they are. Atmos objects are lost and 7.1 is folded to 5.1: the E-AC-3 encoder goes no higher than 5.1.',
+  'optimize.audio.footer': 'Lossless audio (TrueHD, DTS-HD MA, FLAC, PCM) and 1.5\u00a0Mbps DTS is re-encoded to E-AC-3 at 640\u00a0kbps, stereo at 256\u00a0kbps; the picture and subtitles stay as they are. Atmos objects are lost and 7.1 is folded to 5.1: the E-AC-3 encoder goes no higher than 5.1.',
   'optimize.audio.tracks': 'Tracks',
   'optimize.audio.tracks.all': 'Keep All',
   'optimize.audio.tracks.ru_orig': 'Russian and Original',

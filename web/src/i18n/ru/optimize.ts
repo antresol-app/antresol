@@ -27,7 +27,7 @@ export default {
   'optimize.mp3.256': '256 кбит/с',
   'optimize.audio.title': 'Звук видео',
   'optimize.audio.slim': 'Сжимать тяжёлый звук',
-  'optimize.audio.footer': 'Звук без потерь (TrueHD, DTS-HD MA, FLAC, PCM) и DTS 1,5 Мбит/с перекодируется в E-AC-3 640 кбит/с, стерео — в 256 кбит/с; изображение и субтитры не трогаются. Объекты Atmos теряются, а 7.1 сводится в 5.1: кодировщик E-AC-3 выше 5.1 не умеет.',
+  'optimize.audio.footer': 'Звук без потерь (TrueHD, DTS-HD MA, FLAC, PCM) и DTS 1,5\u00a0Мбит/с перекодируется в E-AC-3 640\u00a0кбит/с, стерео — в\u00a0256\u00a0кбит/с; изображение и субтитры не трогаются. Объекты Atmos теряются, а 7.1 сводится в 5.1: кодировщик E-AC-3 выше 5.1 не умеет.',
   'optimize.audio.tracks': 'Дорожки',
   'optimize.audio.tracks.all': 'Оставить все',
   'optimize.audio.tracks.ru_orig': 'Русская и оригинал',
