@@ -107,6 +107,7 @@ const INNER: Record<string, Inner[]> = {
   'settings/address': [{ title: 'settings.address' }],
   'settings/external': [{ title: 'ext.wikidata' }, { title: 'ext.imdb' }, { title: 'ext.lyrics' }, { title: 'ext.segments' }],
   'optimize/suggestions': [{ title: 'manage.search.history' }],
+  tasks: [{ title: 'tasks.now.title', also: ['manage.search.kw.tasksNow'] }, { title: 'tasks.library.title' }],
 }
 
 /** Where an inner setting opens, when it is not its section's own screen. */

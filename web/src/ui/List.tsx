@@ -6,7 +6,10 @@
 // the control or the trailing actions on the right. ListLinkRow: a row that
 // opens something (a sheet, a page, with `to` a link to an address of the
 // app), as a System Settings row with a chevron. ListSelectRow: a row that
-// chooses, with the choice's check at the trailing edge.
+// chooses, with the choice's check at the trailing edge. ListRow and
+// ListLinkRow may carry a progress bar under their text (`progress`: work
+// under way, as iOS lists a download) and keep a title of any length to one
+// line and its hint to two (`clamp`).
 // A plain row keeps its text at least --row-text-min wide on a phone: a
 // control that would squeeze it goes under it. `stack` and `wide` put the
 // control under the text always; `shrink` lets a pop-up cut its choice with an
@@ -15,6 +18,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { IconButton } from './IconButton'
+import { ProgressBar, type ProgressTone } from './ProgressBar'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from './SettingsIcon'
 import styles from './List.module.css'
 
@@ -58,6 +62,17 @@ export function GroupedSection({
   )
 }
 
+/** A row's progress bar: how far its work is (0…1), named for assistive tech. */
+export interface RowProgress {
+  value: number
+  label: string
+  tone?: ProgressTone
+}
+
+/** The text classes of a clamped row: the label on one line, the hint on two. */
+const clampLabel = (clamp?: boolean) => [styles.label, clamp ? styles.clampOne : ''].filter(Boolean).join(' ')
+const clampHint = (clamp?: boolean) => [styles.hint, clamp ? styles.clampTwo : ''].filter(Boolean).join(' ')
+
 export interface ListRowProps {
   label: ReactNode
   hint?: ReactNode
@@ -82,24 +97,29 @@ export interface ListRowProps {
   /** The row also opens a screen: a chevron button after the control, where a link row has its chevron.
    * null: this row opens none, but its neighbours do — the chevron's place stays empty. */
   disclosure?: { label: string; onOpen: () => void } | null
+  /** A bar under the text: how far the row's work is. */
+  progress?: RowProgress
+  /** The label keeps to one line, the hint to two (cut with an ellipsis). */
+  clamp?: boolean
   className?: string
 }
 
-export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, shrink, value, disclosure, className }: ListRowProps) {
+export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, shrink, value, disclosure, progress, clamp, className }: ListRowProps) {
   const hasValue = value != null && value !== ''
   const trail = hasValue || disclosure !== undefined
   return (
     <li className={[styles.row, stack ? styles.stack : '', wide ? styles.wide : '', shrink ? styles.shrink : '', trail ? styles.trailed : '', className].filter(Boolean).join(' ')}>
       {leading && <div className={styles.leading}>{leading}</div>}
       <div className={styles.text}>
-        <div className={styles.label} id={id}>
+        <div className={clampLabel(clamp)} id={id}>
           {label}
         </div>
         {hint && (
-          <p className={styles.hint} id={hintId}>
+          <p className={clampHint(clamp)} id={hintId}>
             {hint}
           </p>
         )}
+        {progress && <ProgressBar className={styles.progress} value={progress.value} label={progress.label} tone={progress.tone} />}
         {status && (
           <p className={[styles.hint, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')} role="status">
             {status}
@@ -138,16 +158,21 @@ export interface ListLinkRowProps {
   disabled?: boolean
   /** The row is a link to this address of the app (no onOpen needed). */
   to?: string
+  /** A bar under the text: how far the row's work is. */
+  progress?: RowProgress
+  /** The label keeps to one line, the hint to two (cut with an ellipsis). */
+  clamp?: boolean
   className?: string
 }
 
-export function ListLinkRow({ label, hint, value, valueTone, icon, tint, leading, onOpen, disabled, to, className }: ListLinkRowProps) {
+export function ListLinkRow({ label, hint, value, valueTone, icon, tint, leading, onOpen, disabled, to, progress, clamp, className }: ListLinkRowProps) {
   const inner = (
     <>
       {icon ? <SettingsIcon glyph={icon} tint={tint ?? 'gray'} /> : leading}
       <span className={styles.text}>
-        <span className={styles.label}>{label}</span>
-        {hint && <span className={styles.hint}>{hint}</span>}
+        <span className={clampLabel(clamp)}>{label}</span>
+        {hint && <span className={clampHint(clamp)}>{hint}</span>}
+        {progress && <ProgressBar className={styles.progress} value={progress.value} label={progress.label} tone={progress.tone} />}
       </span>
       {value != null && value !== '' && (
         <span className={styles.value} data-tone={valueTone}>

@@ -4,16 +4,16 @@
 // task says what it waits for in the queue, and a waiting one has «Запустить
 // сейчас» («Вернуть в расписание» once pressed).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { TaskQueue } from '../../../api/heavy'
-import type { TasksView } from '../../../api/types'
+import type { RunningJob, TasksView } from '../../../api/types'
 import { t } from '../../../i18n'
 import en from '../../../i18n/en/manageLibrary'
 import ru from '../../../i18n/ru/manageLibrary'
 import { SettingsIcon } from '../../../ui/SettingsIcon'
-import { RUN_NOW_REREAD_MS, Tasks, workerLine } from '../Tasks'
+import { RUN_NOW_REREAD_MS, RUNNING_POLL_MS, Tasks, TASKS_POLL_MS, runningLine, runningTitle, workerLine } from '../Tasks'
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
@@ -263,5 +263,95 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
   it('says what the heavy tasks do', async () => {
     mount({ workers: [] })
     expect(await screen.findByText('Тяжёлые задачи идут по очереди с самым низким приоритетом и ждут, пока кто-то смотрит.')).toBeInTheDocument()
+  })
+})
+
+describe('«Задачи → Сейчас»', () => {
+  const long = 'Очень длинное название фильма, которое не помещается в одну строку на телефоне никак'
+  const running: RunningJob[] = [
+    { id: 'hls:a', kind: 'playback', title: 'Сериал', subtitle: 'Пилот', season: 2, episode: 3, mode: 'transcode', hw: 'qsv', height: 720, speed: 2.46,
+      user: 'Анна', device: 'iPhone', positionSec: 750, durationSec: 2700, percent: 27.7, link: '/item/9' },
+    { id: 'direct:1:7', kind: 'playback', title: long, mode: 'direct', user: 'Папа', device: 'Safari, Mac', link: '/item/7' },
+    { id: 'copy:c1', kind: 'deviceCopy', title: 'Дюна', mode: 'transcode', hw: 'none', user: 'Анна', device: 'iPad', percent: 40, etaSec: 600, link: '/item/5' },
+    { id: 'copy:c2', kind: 'deviceCopy', title: 'Интерстеллар', mode: 'copy', state: 'queued', percent: 0 },
+    { id: 'download:1', kind: 'download', title: 'Брат', mode: 'original', bytesDone: 1.5 * 1024 ** 3, bytesTotal: 3 * 1024 ** 3, bytesPerSec: 12 * 1024 ** 2, percent: 50, device: 'Pixel' },
+    { id: 'optimize:2', kind: 'optimize', title: 'Аватар', percent: 63, etaSec: 1500, bytesTotal: 8 * 1024 ** 3, link: '/manage/optimize' },
+    { id: 'voclean:4', kind: 'voclean', title: 'Сериал', season: 1, episode: 1, link: '/manage/settings/processing' },
+    { id: 'addon:downloads:a', kind: 'addon', title: 'Дюна: Часть вторая', subtitle: '12 источников', bytesDone: 1024 ** 3, bytesTotal: 4 * 1024 ** 3, percent: 25, link: '/addons/downloads/a' },
+    { id: 'scan', kind: 'scan', title: '', link: '/manage/settings/library' },
+  ]
+
+  function show(v: TasksView) {
+    const fetcher = vi.fn(async () => json(v))
+    vi.stubGlobal('fetch', fetcher)
+    render(
+      <MemoryRouter initialEntries={['/manage/tasks']}>
+        <Routes>
+          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    return fetcher
+  }
+
+  it('lists each piece of work with its title, details and bar, and a row opens its page', async () => {
+    show({ workers: [], running })
+    expect(await screen.findByRole('heading', { name: 'Сейчас' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Обработка медиатеки' })).toBeInTheDocument()
+    const row = (label: string) => within(screen.getByText(label).closest('li')!)
+    expect(row('Сериал · С2, Э3').getByText('Перекодирование в 720p, Quick Sync · ×2,5 · Анна, iPhone · 12:30 из 45:00 · «Пилот»')).toBeInTheDocument()
+    expect(row('Сериал · С2, Э3').getByRole('progressbar', { name: '«Сериал · С2, Э3»: просмотрено' })).toHaveAttribute('aria-valuenow', '27')
+    expect(row(long).getByText('Напрямую · Папа, Safari, Mac')).toBeInTheDocument()
+    expect(row('Дюна').getByText('Копия для скачивания · перекодирование, процессор · Анна, iPad · осталось ≈10 мин')).toBeInTheDocument()
+    expect(row('Дюна').getByText(/^40\s%$/)).toBeInTheDocument()
+    expect(row('Интерстеллар').getByText('Копия для скачивания · без перекодирования · ждёт очереди')).toBeInTheDocument()
+    expect(row('Интерстеллар').queryByRole('progressbar')).toBeNull()
+    expect(row('Брат').getByText('Скачивание на устройство · исходный файл · 1,5 ГБ из 3,0 ГБ · 12,0 МБ/с · Pixel')).toBeInTheDocument()
+    expect(row('Аватар').getByText('Сжатие медиатеки · 8,0 ГБ · осталось ≈25 мин')).toBeInTheDocument()
+    expect(row('Сериал · С1, Э1').getByText('Очищенные озвучки')).toBeInTheDocument()
+    expect(row('Дюна: Часть вторая').getByText('Загрузка расширения · 12 источников · 1,0 ГБ из 4,0 ГБ')).toBeInTheDocument()
+    expect(row('Сканирование медиатеки').getByRole('link')).toHaveAttribute('href', '/manage/settings/library')
+    await userEvent.click(screen.getByRole('link', { name: /Аватар/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
+  })
+
+  it('a row without a page is not a link; a long title is clamped to a line, its details to two', async () => {
+    show({ workers: [], running: [{ id: 'x', kind: 'download', title: long, mode: 'copy', bytesDone: 1, bytesTotal: 4, percent: 25 }] })
+    const label = await screen.findByText(long)
+    const li = label.closest('li')!
+    expect(within(li).queryByRole('link')).toBeNull()
+    expect(label.className).toMatch(/clampOne/)
+    expect(within(li).getByText(/^Скачивание на устройство · готовая копия/).className).toMatch(/clampTwo/)
+  })
+
+  it('says when nothing runs, and reads again every 5 s; every 2 s while something runs', async () => {
+    const setInterval = vi.spyOn(window, 'setInterval')
+    show({ workers: [], running: [] })
+    expect(await screen.findByText('Сейчас ничего не выполняется')).toBeInTheDocument()
+    expect(setInterval.mock.calls.some((c) => c[1] === TASKS_POLL_MS)).toBe(true)
+    cleanup()
+    setInterval.mockClear()
+    show({ workers: [], running: [running[0]!] })
+    await screen.findByText('Сериал · С2, Э3')
+    await waitFor(() => expect(setInterval.mock.calls.some((c) => c[1] === RUNNING_POLL_MS)).toBe(true))
+    setInterval.mockRestore()
+  })
+
+  it('an older server without «running» shows nothing runs', async () => {
+    show({ workers: [] })
+    expect(await screen.findByText('Сейчас ничего не выполняется')).toBeInTheDocument()
+  })
+
+  it('names the work in English too', () => {
+    const tEn = (k: string, p?: Record<string, string | number>) => {
+      let v = (en as Record<string, unknown>)[k] as string
+      for (const [n, x] of Object.entries(p ?? {})) v = v.replace(`{${n}}`, String(x))
+      return v
+    }
+    expect(tEn('tasks.now.none')).toBe('Nothing is running right now')
+    expect(runningTitle(running[0]!, t)).toBe('Сериал · С2, Э3')
+    expect(runningLine({ id: 's', kind: 'scan', title: '' }, t)).toBe('')
+    expect(Object.keys(ru).filter((k) => k.startsWith('tasks.now.')).sort()).toEqual(Object.keys(en).filter((k) => k.startsWith('tasks.now.')).sort())
   })
 })

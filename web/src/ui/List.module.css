@@ -372,3 +372,31 @@
     flex-wrap: wrap;
   }
 }
+
+/* a row's progress bar (work under way): under the text, as wide as it */
+.progress {
+  margin-top: var(--s-1h);
+}
+/* a clamped row: the title on one line, its detail on two at most, cut with
+   an ellipsis; the text then takes the row's room, not its longest word's */
+.clampOne,
+.linkButton .clampOne,
+.clampTwo,
+.linkButton .clampTwo {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.clampOne {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.clampTwo {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.text:has(> .clampOne),
+.linkButton .text:has(> .clampOne) {
+  min-width: 0;
+}

@@ -7,24 +7,38 @@
 // the queue has «Запустить сейчас», one hurried that way «Вернуть в
 // расписание». The settings of each stay where they belong (a row opens
 // them: «Медиатека», «Обработка»). Progress comes from /api/admin/tasks.
+//
+// Over them, «Сейчас»: every piece of work going on at this moment, each a
+// row with its kind's tile — a play (direct, remuxed or transcoded, on what
+// hardware and how fast, for whom on which device, where the viewer is), a
+// copy for a device's offline save being made, a download to a device, the
+// file being compressed, the scan, a heavy task on its title, an addon's
+// download, an import or a migration — its title on one line, the details on
+// the next, a bar of how far it is with the percent and what is left at the
+// trailing edge. A row opens its page. Read every RUNNING_POLL_MS while
+// something runs, TASKS_POLL_MS otherwise.
 import { useEffect, useId, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText, getTasks } from '../../api/client'
 import { returnTask, runTaskNow, type TaskQueue } from '../../api/heavy'
-import type { LibraryStatus, TaskProgress, TasksView, VocleanStatus } from '../../api/types'
+import type { LibraryStatus, RunningJob, TaskProgress, TasksView, VocleanStatus } from '../../api/types'
 import { formatPercent, locale, t as tr, useT, type Key } from '../../i18n'
-import { ago } from '../../state/format'
+import { clock, humanMinutes } from '../../player/timeline'
+import { ago, formatRate, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
-import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, type RowProgress } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from '../../ui/SettingsIcon'
 import { Spinner } from '../../ui/Spinner'
+import { serviceName } from './import/serviceName'
 import m from './Manage.module.css'
 
 /** How often the progress is read again while the page is open. */
 export const TASKS_POLL_MS = 5000
+/** How often while something runs now: its bar moves. */
+export const RUNNING_POLL_MS = 2000
 /** How soon after «Run Now» it is read once more: the read right after the press comes before the task has its turn. */
 export const RUN_NOW_REREAD_MS = 1000
 
@@ -38,6 +52,113 @@ const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: Settings
   optimize: { label: 'tasks.optimize', glyph: 'box', tint: 'green', to: '/manage/optimize' },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
   vofit: { label: 'tasks.vofit', glyph: 'waveform', tint: 'purple', to: '' },
+}
+
+/** A kind of work of «Сейчас»: its name and tile (an unknown kind: its id on a grey tile). */
+const RUN_KINDS: Record<string, { label: Key; glyph: SettingsGlyph; tint: SettingsTint }> = {
+  playback: { label: 'tasks.now.playback', glyph: 'playRect', tint: 'red' },
+  deviceCopy: { label: 'tasks.now.deviceCopy', glyph: 'phoneDown', tint: 'blue' },
+  download: { label: 'tasks.now.download', glyph: 'arrowDownCircle', tint: 'teal' },
+  optimize: { label: 'tasks.optimize', glyph: 'collapse', tint: 'green' },
+  scan: { label: 'tasks.scan', glyph: 'stack', tint: 'indigo' },
+  voclean: { label: 'settings.voclean.group', glyph: 'speaker', tint: 'purple' },
+  addon: { label: 'tasks.now.addon', glyph: 'puzzle', tint: 'green' },
+  import: { label: 'manage.section.import', glyph: 'trayDown', tint: 'green' },
+  migrate: { label: 'manage.section.migrate', glyph: 'box', tint: 'orange' },
+}
+
+/** A transcode's hardware by its mode («процессор» for software). */
+const HW_NAMES: Record<string, string> = { qsv: 'Quick Sync', vaapi: 'VA-API', nvenc: 'NVENC', videotoolbox: 'VideoToolbox' }
+
+const kindOf = (kind: string) => RUN_KINDS[kind] ?? (WORKERS[kind] ? { label: WORKERS[kind].label, glyph: WORKERS[kind].glyph, tint: WORKERS[kind].tint } : undefined)
+
+/** A running row's title: what it works on (an episode with its season and number), or its kind. */
+export function runningTitle(j: RunningJob, t: T): string {
+  const kind = kindOf(j.kind)
+  const name = j.title || (kind ? t(kind.label) : j.kind)
+  return j.season || j.episode ? `${name} · ${t('tasks.now.episode', { season: j.season ?? 0, episode: j.episode ?? 0 })}` : name
+}
+
+/** How a play or a copy is made: direct, the video kept, or transcoded (to what height, on what). */
+function makeText(j: RunningJob, t: T): string {
+  switch (j.mode) {
+    case 'direct':
+      return t('tasks.now.direct')
+    case 'remux':
+      return t('tasks.now.remux')
+    case 'copy':
+      return j.kind === 'download' ? t('tasks.now.download.copy') : t('tasks.now.copy')
+    case 'original':
+      return t('tasks.now.download.original')
+    case 'transcode': {
+      const parts = [j.height ? t('tasks.now.transcodeTo', { height: j.height }) : t('tasks.now.transcode')]
+      if (j.hevc) parts.push('HEVC')
+      if (j.hw) parts.push(HW_NAMES[j.hw] ?? t('tasks.now.software'))
+      return parts.join(', ')
+    }
+    default:
+      return ''
+  }
+}
+
+/** Whom it is for: the profile and the device («Анна, iPhone»). */
+const whom = (j: RunningJob) => [j.user, j.device].filter(Boolean).join(', ')
+
+/** What is left of it: «осталось ≈12 мин». */
+const left = (j: RunningJob, t: T) => (j.etaSec && j.etaSec > 0 ? t('tasks.now.eta', { time: humanMinutes(Math.max(1, j.etaSec / 60)) }) : '')
+
+/** A running row's details: how it is done, how fast, for whom, where the viewer is, what is left, why it stands. */
+export function runningLine(j: RunningJob, t: T): string {
+  const kind = kindOf(j.kind)
+  const parts: string[] = []
+  switch (j.kind) {
+    case 'playback':
+    case 'deviceCopy':
+    case 'download':
+      // the kind's name is the line's subject when a title took the label
+      if (j.kind !== 'playback' && j.title) parts.push(t(kind!.label))
+      parts.push(makeText(j, t))
+      break
+    case 'import':
+      if (j.source) parts.push(serviceName(j.source))
+      if (j.mode === 'matching' || j.mode === 'downloading') parts.push(t(`tasks.now.import.${j.mode}`))
+      break
+    case 'migrate':
+      parts.push(t(j.mode === 'dryRun' ? 'tasks.now.migrate.dryRun' : 'tasks.now.migrate.run'))
+      break
+    case 'scan':
+      break
+    default:
+      if (j.title && kind) parts.push(t(kind.label))
+  }
+  // an addon's hint says how its download goes: next to what is done
+  if (j.subtitle && j.kind === 'addon') parts.push(j.subtitle)
+  if (j.speed) parts.push(t('tasks.now.speed', { n: j.speed.toLocaleString(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }) }))
+  if (j.bytesTotal && j.bytesDone !== undefined && j.kind !== 'optimize') parts.push(t('tasks.now.bytes', { done: formatSize(j.bytesDone), total: formatSize(j.bytesTotal) }))
+  else if (j.bytesTotal && j.kind === 'optimize') parts.push(formatSize(j.bytesTotal))
+  if (j.bytesPerSec) parts.push(formatRate(j.bytesPerSec))
+  const who = whom(j)
+  if (who) parts.push(who)
+  if (j.positionSec !== undefined && j.durationSec) parts.push(t('tasks.now.position', { at: clock(j.positionSec), total: clock(j.durationSec) }))
+  if (j.state) parts.push(t(`tasks.now.state.${j.state}` as Key))
+  else if (j.kind === 'scan' && j.startedAt) parts.push(t('tasks.now.since', { ago: ago(j.startedAt) }))
+  const rest = left(j, t)
+  if (rest) parts.push(rest)
+  // an episode's own name, a track's album: last, the first to be cut on a phone
+  if (j.subtitle && j.kind !== 'addon') parts.push(`«${j.subtitle}»`)
+  const line = parts.filter(Boolean).join(' · ')
+  return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
+}
+
+/** A running row's bar: a play's is where the viewer is, the rest how much is done; none while it waits or when not known. */
+function runningBar(j: RunningJob, title: string, t: T): RowProgress | undefined {
+  if (j.percent === undefined || j.state === 'queued') return undefined
+  const watched = j.kind === 'playback'
+  return {
+    value: j.percent / 100,
+    label: t(watched ? 'tasks.now.watched' : 'tasks.now.progressOf', { name: title }),
+    tone: watched ? 'label' : j.state ? 'paused' : 'accent',
+  }
 }
 
 const percent = (done: number, total: number) => (total > 0 ? formatPercent(Math.floor((done / total) * 100)) : '')
@@ -102,6 +223,33 @@ function queueAction(q: TaskQueue | undefined): 'return' | 'runNow' | null {
   return q?.state === 'queued' || q?.state === 'window' || q?.state === 'playback' ? 'runNow' : null
 }
 
+/** «Сейчас»: a row for each piece of work going on. */
+function RunningGroup({ running }: { running: RunningJob[] }) {
+  const t = useT()
+  return (
+    <GroupedSection title={t('tasks.now.title')} id="tasks-now">
+      {running.length === 0 ? (
+        <ListRow label={<span className={m.nowEmpty}>{t('tasks.now.none')}</span>} />
+      ) : (
+        running.map((j) => {
+          const kind = kindOf(j.kind)
+          const title = runningTitle(j, t)
+          const line = runningLine(j, t)
+          const value = j.percent !== undefined && j.kind !== 'playback' && j.state !== 'queued' ? formatPercent(Math.floor(j.percent)) : ''
+          const bar = runningBar(j, title, t)
+          const glyph = kind?.glyph ?? 'sliders'
+          const tint = kind?.tint ?? 'gray'
+          return j.link ? (
+            <ListLinkRow key={j.id} to={j.link} icon={glyph} tint={tint} label={title} hint={line} value={value} progress={bar} clamp />
+          ) : (
+            <ListRow key={j.id} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={title} hint={line} value={value} progress={bar} clamp />
+          )
+        })
+      )}
+    </GroupedSection>
+  )
+}
+
 export function Tasks() {
   const t = useT()
   const navigate = useNavigate()
@@ -141,7 +289,7 @@ export function Tasks() {
           free()
         },
       ),
-    TASKS_POLL_MS,
+    (view?.running?.length ?? 0) > 0 ? RUNNING_POLL_MS : TASKS_POLL_MS,
     { key: presses },
   )
 
@@ -207,8 +355,9 @@ export function Tasks() {
           <Spinner track className={m.spinner} /> {t('tasks.loading')}
         </div>
       )}
+      {view && <RunningGroup running={view.running ?? []} />}
       {view && (
-        <GroupedSection footer={t('tasks.footer')}>
+        <GroupedSection title={t('tasks.library.title')} footer={t('tasks.footer')}>
           {view.scan && row('scan', t('tasks.scan'), 'stack', 'indigo', scanLine(view.scan, t), '', '/manage/settings/library')}
           {view.voclean &&
             row(

@@ -1011,6 +1011,48 @@ export interface TasksView {
   /** the cleaned voice-overs' TaskProgress.queue */
   vocleanQueue?: TaskQueue
   workers: TaskProgress[]
+  /** «Сейчас»: everything the server does at this moment (absent from an older server) */
+  running?: RunningJob[]
+}
+
+/** One piece of work going on now (GET /api/admin/tasks running[]). */
+export interface RunningJob {
+  id: string
+  /** playback, deviceCopy, download, optimize, scan, addon, import, migrate, or a heavy task's id (voclean, trickplay, segments, loudness, transcripts, vofit) */
+  kind: string
+  /** what it works on (a film, a series for an episode, an album); '' when the kind says it all */
+  title: string
+  /** an episode's own name, a track's album, an addon's hint */
+  subtitle?: string
+  season?: number
+  episode?: number
+  /** the profile it is for, and the device that plays or receives it */
+  user?: string
+  device?: string
+  /** an addon's id, an import's service, a migration's sources (comma-separated) */
+  source?: string
+  /** playback: direct | remux | transcode; deviceCopy: copy | transcode; download: original | copy; import: matching | downloading; migrate: dryRun */
+  mode?: string
+  /** a transcode's hardware mode (none: software), picture height (0: the source's) and HEVC output */
+  hw?: string
+  height?: number
+  hevc?: boolean
+  /** why it stands: queued, paused (a transcode far enough ahead), waiting (an addon's for disk space), organizing; absent: working */
+  state?: string
+  /** 0…100; absent: not known */
+  percent?: number
+  bytesDone?: number
+  bytesTotal?: number
+  /** × real time of an encode */
+  speed?: number
+  bytesPerSec?: number
+  /** where the viewer is */
+  positionSec?: number
+  durationSec?: number
+  etaSec?: number
+  startedAt?: string
+  /** the app page it opens */
+  link?: string
 }
 
 /** GET /api/addons/helpers: an enabled addon's helper service, as the addon itself uses it (helpers.status) or asked by the server. */

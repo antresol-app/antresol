@@ -54,4 +54,11 @@ describe('settings search', () => {
   it('a page that is not a row of the list is found too (Compression History)', () => {
     expect(searchSettings(index(), 'история сжатия')[0]).toMatchObject({ to: '/manage/optimize' })
   })
+
+  it('finds «Задачи» by what runs now: jobs, transcoding, downloads, progress', () => {
+    for (const q of ['jobs', 'перекодирование', 'скачивания', 'прогресс', 'задачи']) {
+      expect(searchSettings(index(), q).map((e) => e.to), q).toContain('/manage/tasks')
+    }
+    expect(searchSettings(index(), 'сейчас')[0]).toMatchObject({ title: 'Сейчас', to: '/manage/tasks', crumbs: ['Система', 'Задачи'] })
+  })
 })

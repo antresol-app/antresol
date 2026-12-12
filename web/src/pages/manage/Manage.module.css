@@ -501,3 +501,9 @@
   --r-list: var(--r-control);
   --t-list-row: var(--t-subhead);
 }
+
+/* «Задачи → Сейчас» with nothing going on: the line steps back, as iOS
+   Settings' empty lists say so */
+.nowEmpty {
+  color: var(--label-2);
+}

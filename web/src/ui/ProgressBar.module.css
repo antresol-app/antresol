@@ -1,4 +1,5 @@
 .track {
+  display: block;
   height: 4px;
   border-radius: var(--r-xs);
   background: var(--fill-2);
@@ -8,6 +9,7 @@
    component): the track's clip rounds its left end, the fill's own radius
    its right end, as a fill of that width would look. */
 .fill {
+  display: block;
   width: 100%;
   height: 100%;
   border-radius: inherit;
