@@ -246,6 +246,7 @@ export function Addons() {
           {list.some((a) => !a.pinned) && (
             <Button
               variant="secondary"
+              size="small"
               icon="restart"
               loading={state.status === "ready" && list.some((a) => a.updateState === "checking")}
               onClick={() => load(true, true)}
@@ -253,7 +254,7 @@ export function Addons() {
               {t("addons.checkUpdates")}
             </Button>
           )}
-          <Button icon="plus" onClick={() => setAdding(true)}>
+          <Button size="small" icon="plus" onClick={() => setAdding(true)}>
             {t("addons.add")}
           </Button>
         </div>

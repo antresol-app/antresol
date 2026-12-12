@@ -8,7 +8,6 @@
 // Read again while the page is open (the queue moves).
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import {
@@ -27,7 +26,8 @@ import { locale, useT, type Key } from '../../i18n'
 import { ago, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { ClampedText } from '../../ui/ClampedText'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { Sheet } from '../../ui/Sheet'
 import { Spinner } from '../../ui/Spinner'
@@ -40,7 +40,9 @@ const PAGE = 100
 
 type T = ReturnType<typeof useT>
 
-/** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера». */
+/** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера». A failure's
+ * error (ffmpeg's words, often a screenful) is not in it: it goes under the
+ * line, cut to two lines, the rest behind «Подробнее» (ui/ClampedText). */
 export function jobLine(j: OptimizeJob, t: T): string {
   const parts: string[] = []
   if (j.state === 'done' && j.sizeAfter > 0) {
@@ -51,7 +53,6 @@ export function jobLine(j: OptimizeJob, t: T): string {
   else if (j.sizeBefore > 0) parts.push(formatSize(j.sizeBefore))
   parts.push(t(`optimize.state.${j.state}` as Key))
   if (j.reason) parts.push(reasonText(j.reason, t))
-  if (j.error) parts.push(j.error)
   parts.push(ago(j.finishedAt ?? j.createdAt))
   if (j.canRevert && j.origUntil) parts.push(t('optimize.history.keptUntil', { date: new Date(j.origUntil).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }))
   return parts.filter(Boolean).join(' · ')
@@ -59,7 +60,6 @@ export function jobLine(j: OptimizeJob, t: T): string {
 
 export function OptimizeHistory() {
   const t = useT()
-  const navigate = useNavigate()
   const [limit, setLimit] = useState(PAGE)
   const [data, setData] = useState<OptimizeJobs | null>(null)
   const [error, setError] = useState('')
@@ -136,16 +136,15 @@ export function OptimizeHistory() {
         <h2 id="optimize-title" className={m.title}>
           {t('optimize.history.title')}
         </h2>
-        <div className={m.headerActions}>
-          <Button variant="secondary" onClick={() => navigate('/manage/optimize/suggestions')}>
-            {t('optimize.suggest.title')}
-          </Button>
-          <Button variant="secondary" icon="trash" disabled={!data || busy !== 0} onClick={() => setConfirm(true)}>
-            {t('optimize.history.deleteOriginals')}
-          </Button>
-        </div>
       </header>
       <SavingsCard refreshKey={savingsTick} />
+      {/* the page's two actions are rows of a group, as iOS Settings has them
+          (a way to another screen, and the destructive action in red), not two
+          capsules stacked over the page */}
+      <GroupedSection>
+        <ListLinkRow icon="collapse" tint="green" label={t('optimize.suggest.title')} to="/manage/optimize/suggestions" />
+        <ListSelectRow tone="destructive" label={t('optimize.history.deleteOriginals')} disabled={!data || busy !== 0} onSelect={() => setConfirm(true)} />
+      </GroupedSection>
       {(error || problem) && <Notice tone="destructive">{problem || error}</Notice>}
       {done && (
         <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">
@@ -162,7 +161,16 @@ export function OptimizeHistory() {
         <>
           <GroupedSection>
             {data.jobs.map((j) => (
-              <ListRow key={j.id} label={j.title} hint={jobLine(j, t)}>
+              <ListRow
+                key={j.id}
+                label={j.title}
+                hint={
+                  <>
+                    {jobLine(j, t)}
+                    {j.error && <ClampedText text={j.error} title={j.title} mono />}
+                  </>
+                }
+              >
                 {j.canRevert && (
                   <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
                     {t('optimize.revert')}

@@ -134,7 +134,7 @@ export function Profiles() {
           {t('manage.section.profiles')}
         </h2>
         <div className={m.headerActions}>
-          <Menu label={t('profiles.add')} placement="bottom-end" trigger={(p) => <Button {...p} icon="plus">{t('profiles.add')}</Button>}>
+          <Menu label={t('profiles.add')} placement="bottom-end" trigger={(p) => <Button {...p} size="small" icon="plus">{t('profiles.add')}</Button>}>
             {(close) => (
               <>
                 <MenuItem label={t('profiles.new')} onSelect={() => (close(false), setEdit({ user: null }))} />

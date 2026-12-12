@@ -92,3 +92,7 @@
   padding: 0;
   list-style: none;
 }
+/* the ways to the settings and the history, a group of their own over the page */
+.links {
+  margin-bottom: var(--list-section-gap);
+}

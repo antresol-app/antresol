@@ -39,7 +39,9 @@ describe('«История сжатия»', () => {
     expect(await screen.findByText('Дюна')).toBeInTheDocument()
     expect(screen.getByText(/4,0 ГБ → 2,0 ГБ · −50 % · Готово/)).toBeInTheDocument()
     expect(screen.getByText(/Пропущено · Dolby Vision не трогаем/)).toBeInTheDocument()
-    expect(screen.getByText(/Не удалось · Результат не прошёл проверку · ffmpeg: exit 1/)).toBeInTheDocument()
+    // the error is under the line, cut to two lines (ui/ClampedText), not in it
+    expect(screen.getByText(/Не удалось · Результат не прошёл проверку · /)).toBeInTheDocument()
+    expect(screen.getByText('ffmpeg: exit 1')).toBeInTheDocument()
     // what was freed is the card over the list, not a grey line
     const card = await screen.findByTestId('optimize-savings')
     expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
@@ -129,6 +131,15 @@ describe('«История сжатия»', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/originals/delete')).toBe(true))
     expect(await screen.findByText('Оригиналы удалены, освобождено 4,0 ГБ')).toBeInTheDocument()
+  })
+
+  it('the page\'s two actions are rows of a group, not capsules over the page', async () => {
+    mount(() => [job()])
+    const link = await screen.findByRole('link', { name: 'Предложения для сжатия' })
+    expect(link).toHaveAttribute('href', '/manage/optimize/suggestions')
+    const purge = screen.getByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' })
+    // both in one list, the way iOS Settings draws a screen's actions
+    expect(link.closest('ul')).toBe(purge.closest('ul'))
   })
 
   it('an empty history says so', async () => {

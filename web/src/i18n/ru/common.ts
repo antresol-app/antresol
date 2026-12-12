@@ -12,6 +12,7 @@ export default {
   'common.create': 'Создать',
   'common.rename': 'Переименовать',
   'common.more': 'Ещё',
+  'common.details': 'Подробнее',
   'common.collapse': 'Свернуть',
   'common.loading': 'Загрузка',
   'common.loadingEllipsis': 'Загрузка…',

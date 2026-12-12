@@ -1,0 +1,56 @@
+/* ui/ClampedText: a text cut to its lines, «Подробнее» after it, the whole
+   text in a sheet. */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.one {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.two {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+/* the disclosure: a link in the accent, the line's own type */
+.more {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+}
+.more:hover {
+  text-decoration: underline;
+}
+.more:focus-visible {
+  outline: none;
+  border-radius: var(--r-xs);
+  box-shadow: var(--focus-ring-inset);
+}
+/* a finger's 44 pt target (HIG): the hit area grows, the look does not */
+@media (pointer: coarse) {
+  .more {
+    padding-block: var(--s-3);
+    margin-block: calc(-1 * var(--s-3));
+  }
+}
+/* the whole text: it scrolls inside the sheet, left to right, breaking anywhere */
+.full {
+  width: 100%;
+  max-height: 50vh;
+  margin: 0;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--t-footnote);
+  color: var(--label-2);
+}
+.mono {
+  font-family: var(--font-mono);
+}

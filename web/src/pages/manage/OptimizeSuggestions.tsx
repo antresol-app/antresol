@@ -13,7 +13,6 @@
 // (what re-encoding to HEVC would give) and the queue names that choice.
 // Its own endpoint (/api/admin/optimize/suggestions).
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import { enqueueOptimize, getOptimizeSuggestions, type OptimizeSuggestion, type OptimizeSuggestions as Suggestions } from '../../api/optimize'
@@ -55,7 +54,6 @@ function groupHint(g: SkipGroup, minSaving: number, t: T): string {
 
 export function OptimizeSuggestions() {
   const t = useT()
-  const navigate = useNavigate()
   const [data, setData] = useState<Suggestions | null>(null)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState('')
@@ -133,16 +131,14 @@ export function OptimizeSuggestions() {
         <h2 id="optimize-suggest-title" className={m.title}>
           {t('optimize.suggest.title')}
         </h2>
-        <div className={m.headerActions}>
-          <Button variant="secondary" onClick={() => navigate('/manage/settings/processing')}>
-            {t('optimize.suggest.settings')}
-          </Button>
-          <Button variant="secondary" onClick={() => navigate('/manage/optimize')}>
-            {t('optimize.history')}
-          </Button>
-        </div>
       </header>
       <SavingsCard refreshKey={queueTick} />
+      {/* the ways to the settings and the history: rows of a group, as iOS
+          Settings has them, not capsules over the page */}
+      <GroupedSection className={styles.links}>
+        <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} to="/manage/settings/processing" />
+        <ListLinkRow icon="updates" tint="orange" label={t('optimize.history')} to="/manage/optimize" />
+      </GroupedSection>
       {(error || problem) && (
         <Notice tone="destructive" className={styles.notice} actions={error ? <Button size="small" variant="secondary" onClick={() => void load()}>{t('optimize.history.retry')}</Button> : undefined}>
           {problem || error}

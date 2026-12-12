@@ -218,7 +218,7 @@ export function Files() {
           {t('common.files')}
         </h2>
         <div className={m.headerActions}>
-          <ButtonLink to="/files" variant="secondary" icon="folder">
+          <ButtonLink to="/files" variant="secondary" size="small" icon="folder">
             {t('mfiles.openAll')}
           </ButtonLink>
         </div>

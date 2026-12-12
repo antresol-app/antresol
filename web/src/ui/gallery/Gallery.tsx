@@ -41,6 +41,7 @@ import { ToolButton } from '../ToolButton'
 import { FilterChips } from '../FilterChips'
 import { InlineError } from '../InlineError'
 import { Notice } from '../Notice'
+import { ClampedText } from '../ClampedText'
 import { VirtualList } from '../VirtualList'
 import styles from './Gallery.module.css'
 
@@ -623,6 +624,20 @@ export function Gallery() {
           <Toggle label="Маленький" size="small" checked={on} onChange={setOn} />
           <Toggle label="Маленький выкл." size="small" checked={false} onChange={() => {}} />
         </div>
+      </Section>
+
+      <Section title="ClampedText" note="A long text in a short place (a failed job's error under its row): two lines (or one), «Подробнее» when they are cut, the whole text in a sheet.">
+        <GroupedSection>
+          <ListRow
+            label="Серия 12"
+            hint={
+              <>
+                3,3 ГБ → ≈1,9 ГБ · Не удалось · 10 мин назад
+                <ClampedText title="Серия 12" mono text={'decode at 50%: [null @ 0x5cc87e402f00] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 1 >= 1 '.repeat(6)} />
+              </>
+            }
+          />
+        </GroupedSection>
       </Section>
 
       <Section title="Notice" note="A state that waits for the viewer or a problem worth reading: a tinted ground, the glyph in the tint, the actions under the words. as=&quot;li&quot; makes it a row of a group.">

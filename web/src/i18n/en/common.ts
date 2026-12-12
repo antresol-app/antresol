@@ -14,6 +14,7 @@ export default {
   'common.create': 'Create',
   'common.rename': 'Rename',
   'common.more': 'More',
+  'common.details': 'Details',
   'common.collapse': 'Collapse',
   'common.loading': 'Loading',
   'common.loadingEllipsis': 'Loading…',
