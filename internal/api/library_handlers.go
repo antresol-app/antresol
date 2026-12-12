@@ -287,6 +287,7 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			c := h.card(ctx, auth.HistoryID(ctx), it)
 			c.Progress = ratio(e)
+			h.continueFacts(ctx, &c, it, e)
 			if v, ok := viewers[e.ItemID]; ok {
 				// a member's place: the Family's own «watched» says nothing of it
 				c.Viewer, c.Watched = &cardViewer{UserID: v.ID, Name: v.Name, Avatar: v.Avatar, Photo: v.Photo, PositionMs: e.PositionMs}, false
