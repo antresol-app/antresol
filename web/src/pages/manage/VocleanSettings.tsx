@@ -2,18 +2,16 @@
 // of the files, not what the library holds): «Обработать всю медиатеку» (the
 // old files whenever nobody watches, not only in the heavy tasks' window) and
 // «Перепроверить неподходящие» (the not eligible and given-up tracks measured
-// again). How many are cleaned,
-// waiting, failed or not eligible is in «Задачи» with the other background
-// work (pages/manage/Tasks.tsx); a row leads there. Its own endpoint
-// (/api/admin/voclean), not the settings object.
+// again), and how many are cleaned, waiting, failed or not eligible (the same
+// counts «Задачи» sums up in one line, pages/manage/Tasks.tsx, whose row
+// leads here). Its own endpoint (/api/admin/voclean), not the settings object.
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
 import { errorText, getVoclean, setVocleanBackfill } from '../../api/client'
 import type { VocleanStatus } from '../../api/types'
-import { useT } from '../../i18n'
+import { formatPercent, useT } from '../../i18n'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
-import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
+import { GroupedSection, ListRow } from '../../ui/List'
 import { Toggle } from '../../ui/Toggle'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
@@ -21,9 +19,15 @@ import m from './Manage.module.css'
 /** How often the counts are read again while the section is open. */
 export const VOCLEAN_POLL_MS = 10_000
 
+/** «98 из 259 · 37 %»: what is cleaned of what there is to clean. */
+function doneValue(st: VocleanStatus, t: ReturnType<typeof useT>): string {
+  const total = st.done + st.queued
+  if (total === 0) return String(st.done)
+  return t('settings.voclean.done.value', { done: st.done, total, percent: formatPercent(Math.floor((st.done / total) * 100)) })
+}
+
 export function VocleanSection() {
   const t = useT()
-  const navigate = useNavigate()
   const [st, setSt] = useState<VocleanStatus | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState<'' | 'backfill' | 'recheck'>('')
@@ -75,7 +79,9 @@ export function VocleanSection() {
       {error && (
         <ListRow label={t('settings.voclean.group')} status={<span className={m.problem}>{error}</span>} />
       )}
-      <ListLinkRow label={t('settings.voclean.progress')} icon="updates" tint="orange" onOpen={() => navigate('/manage/tasks')} />
+      <ListRow label={t('settings.voclean.done')} value={doneValue(st, t)} />
+      <ListRow label={t('settings.voclean.queued')} value={String(st.queued)} />
+      {st.failed > 0 && <ListRow label={t('settings.voclean.failed')} value={String(st.failed)} />}
       <ListRow label={t('settings.voclean.backfill')} hint={t('settings.voclean.backfill.hint')}>
         <Toggle
           label={t('settings.voclean.backfill')}
@@ -87,7 +93,7 @@ export function VocleanSection() {
           }}
         />
       </ListRow>
-      <ListRow label={t('settings.voclean.recheck')}>
+      <ListRow label={t('settings.voclean.recheck')} hint={t('settings.voclean.recheck.count', { n: st.notEligible + st.failed })}>
         <Button
           size="small"
           variant="secondary"
