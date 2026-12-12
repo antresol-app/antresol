@@ -21,7 +21,7 @@
   list-style: none;
 }
 .source {
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
   background: var(--glass-fill);
   border: 1px solid var(--glass-border);
   transition: border-color var(--d-fast) var(--ease-out), background var(--d-fast) var(--ease-out);
@@ -135,7 +135,7 @@
 .report {
   margin-top: var(--s-2);
   padding: var(--s-4);
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
 }
 .reportHead {
   display: flex;

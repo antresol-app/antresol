@@ -1,7 +1,7 @@
 .meter {
   padding: 18px 18px var(--s-4);
   margin-bottom: var(--s-2);
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
   background: var(--glass-fill);
   border: 1px solid var(--glass-border);
 }

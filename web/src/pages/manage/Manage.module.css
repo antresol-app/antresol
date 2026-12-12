@@ -183,6 +183,10 @@
 .content {
   min-width: 0;
 }
+/* a page of settings: one readable column, never the window's width */
+.readable {
+  max-width: var(--column-settings);
+}
 .largeTitle {
   font: var(--t-large-title);
   letter-spacing: var(--track-tight);
@@ -197,6 +201,25 @@
   font: var(--t-body);
   line-height: 1;
   color: var(--accent);
+}
+/* A phone's back button floats as iOS 26's does: a glass capsule that stays
+   under the top bar while the page scrolls (in the page's flow it slid under
+   the bar's scrim and showed half hidden there). Its glass is the floating
+   bars' (design/glass.css .glass-float), drawn here through the same tokens
+   only on a phone. */
+@media (max-width: 699px) {
+  .backFloat {
+    position: sticky;
+    top: calc(var(--nav-height-compact) + var(--s-1));
+    z-index: var(--z-sticky);
+    padding: 0 var(--s-3h) 0 var(--s-2);
+    margin-left: calc(-1 * var(--s-1));
+    border-radius: var(--r-pill);
+    color: var(--label);
+  }
+  .backFloat > svg {
+    color: var(--accent);
+  }
 }
 
 /* ---------- Section building blocks ---------- */
@@ -318,21 +341,35 @@
   .page {
     padding-top: var(--page-top);
   }
+  /* the list is ui/List's group: its fill, corner, row and hairlines */
   .nav .navList {
-    border-radius: var(--r-group);
-    background: var(--glass-fill);
-    border: 1px solid var(--glass-border);
+    border-radius: var(--r-list);
+    background: var(--surface-grouped);
+    border: var(--hairline-w) solid var(--surface-grouped-border);
     overflow: hidden;
     gap: 0;
   }
-  .navItem {
-    min-height: var(--control-h-lg);
-    padding: var(--s-2) var(--s-3h);
-    border-radius: 0;
-    font-size: 17px;
+  .navList li {
+    position: relative;
   }
-  .navList li + li .navItem {
-    border-top: 1px solid var(--separator);
+  .navItem {
+    gap: var(--list-icon-gap);
+    min-height: var(--list-row-h);
+    padding: var(--list-pad-y) var(--list-pad-x) var(--list-pad-y) var(--list-icon-x);
+    border-radius: 0;
+    font: var(--t-list-row);
+  }
+  .navList li + li::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: var(--list-sep-text);
+    right: var(--list-pad-x);
+    border-top: var(--hairline-w) solid var(--separator);
+    pointer-events: none;
+  }
+  .navValue {
+    font: var(--t-list-row);
   }
   .navActive {
     background: transparent;
@@ -344,7 +381,7 @@
     display: block;
   }
   .navPart + .navPart {
-    margin-top: var(--s-8);
+    margin-top: var(--list-section-gap);
     padding-top: 0;
     border-top: 0;
   }
@@ -366,17 +403,20 @@
   .profileItem {
     min-height: var(--s-16);
     gap: var(--s-3h);
+    padding-block: var(--s-3);
   }
   .profileName {
     font: var(--t-title-3);
   }
   .navGroup + .navGroup,
   .navProfile + .navGroup {
-    margin-top: var(--s-6);
+    margin-top: var(--list-section-gap);
   }
+  /* ui/List's section name: 13 pt capitals at the rows' text inset */
   .navGroupTitle {
-    padding: 0 var(--s-4) var(--s-1h);
-    font: var(--t-group);
+    padding: 0 var(--list-pad-x) var(--list-head-gap);
+    font: var(--t-list-head);
+    text-transform: uppercase;
     color: var(--label-2);
   }
   .title {
@@ -424,7 +464,40 @@
 }
 /* a finger's 44 pt target (HIG): the hit area grows, the look does not */
 @media (pointer: coarse) {
-  .navItem {
+  .sidebar .navItem {
     min-height: var(--control-h-md);
   }
+}
+
+/* «Настройки»' search (SettingsSearch.tsx): a phone's field under the large
+   title, over the list; the sidebar's smaller one under its title */
+.search {
+  margin: calc(-1 * var(--s-2)) 0 var(--s-6);
+}
+.searchSmall {
+  flex: none;
+  padding: 0 var(--s-1) var(--s-2h);
+}
+/* nothing found: a line in the list's place */
+.searchNone {
+  padding: var(--s-8) var(--list-pad-x);
+  font: var(--t-subhead);
+  color: var(--label-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+/* the sidebar's results: its rows as narrow as the panel */
+.sidebar .searchResults .searchNone {
+  padding: var(--s-4) var(--s-2h);
+  font: var(--t-footnote);
+}
+/* the sidebar's results: rows as dense as the sidebar's own */
+.sidebar .searchResults {
+  --list-row-h: var(--control-h-sm);
+  --list-pad-y: var(--s-1h);
+  --list-pad-x: var(--s-2h);
+  --list-icon-x: var(--s-2);
+  --list-icon-gap: var(--s-2h);
+  --r-list: var(--r-control);
+  --t-list-row: var(--t-subhead);
 }

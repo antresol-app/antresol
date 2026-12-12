@@ -143,6 +143,20 @@ bar's sections and the library menu. Numbers that change
   and leaves `--page-end` under its content. `--safe-top/right/bottom/left`
   are the insets for script; `--keyboard-inset` (set by `ui/keyboard.ts`)
   is how much the on-screen keyboard covers.
+- Settings list (`ui/List`, Manage's list), measured on iOS 26 Settings
+  (iPhone 17, 3x): `--list-row-h` 52 on a phone, 44 wide; `--list-pad-y` 11,
+  `--list-pad-x` 16 (where a row's text starts and where a section's name and
+  footnote stand), `--list-icon-x` 14 and `--list-icon-gap` 14 (a tile 14 in,
+  its label 14 after it), `--list-sep-text` (a hairline under a tiled row
+  starts at the text; every hairline stops 16 short of the trailing edge),
+  `--r-list` 26 on a phone (14 wide; cards and notices take it too),
+  `--list-section-gap` 35, `--list-head-gap` 7, `--t-list-row` (17/22 on a
+  phone, 16/22 wide), `--t-list-head` (13 pt, in capitals, the secondary
+  label). A page of settings beside the sidebar is one column of
+  `--column-settings` 760, never the window's width; a long text in a row is
+  `ui/ClampedText` (two lines, «Подробнее» opens the rest), and a page's own
+  actions are rows of a group (a link row, a destructive `ListSelectRow`), not
+  capsules over it.
 - Tiles: `--icon-tile` 22 (ActionTiles on a phone); tiles `--s-2` apart (`--s-1h` below 360 px), padding `--s-3` above and below, `--s-1` at the sides (none below 360 px); a tile is as tall as its glyph and label.
 - Sheets: `--sheet-alert-w` 300, `--sheet-wide-w` 440, `--sheet-large-w`
   880, `--r-sheet-phone` 28, `--scrim`, `--shadow-sheet`, the alert's type

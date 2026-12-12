@@ -4,7 +4,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
   background: var(--fill-4);
   border: 1px solid var(--glass-border);
   overflow: hidden;

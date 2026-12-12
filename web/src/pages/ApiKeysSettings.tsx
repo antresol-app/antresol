@@ -7,12 +7,11 @@
 // with the keys are listed below. Not for a kid; an admin's page is drawn in
 // «Управление»'s frame like their other own settings.
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Navigate, NavLink } from 'react-router'
+import { Navigate } from 'react-router'
 import { createApiKey, errorText, getApiKeyLog, getApiKeys, revokeApiKey } from '../api/client'
 import type { ApiKey, ApiKeyEvent, ApiKeyScope, ApiKeysState } from '../api/types'
 import { APP_NAME } from '../brand'
 import { CopyRow } from '../components/AppPasswordSheet'
-import { Icon } from '../components/Icon'
 import { locale, t as tr, useT, type Key } from '../i18n'
 import { useSession } from '../state/session'
 import { useIsCompact } from '../state/useMediaQuery'
@@ -21,7 +20,7 @@ import { GroupedSection, ListRow } from '../ui/List'
 import { Select } from '../ui/Select'
 import { Sheet } from '../ui/Sheet'
 import { TextField } from '../ui/TextField'
-import { ManageFrame } from './manage/Manage'
+import { ManageFrame, SettingsBackLink } from './manage/Manage'
 import { Spinner } from '../ui/Spinner'
 import m from './manage/Manage.module.css'
 import page from './ProfileSettings.module.css'
@@ -122,10 +121,7 @@ export function ApiKeysSettings() {
     <Frame>
       <section aria-labelledby="apikeys-title" className={user.isAdmin ? page.pane : page.column}>
         {(compact || !user.isAdmin) && (
-          <NavLink to="/settings" className={m.back}>
-            <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
-            {t('common.settings')}
-          </NavLink>
+          <SettingsBackLink to="/settings" />
         )}
         <header className={m.header}>
           <div>
@@ -136,7 +132,7 @@ export function ApiKeysSettings() {
           </div>
           {ready && (
             <div className={m.headerActions}>
-              <Button icon="plus" disabled={busy} onClick={() => setCreating(true)}>
+              <Button size="small" icon="plus" disabled={busy} onClick={() => setCreating(true)}>
                 {t('apikeys.create')}
               </Button>
             </div>

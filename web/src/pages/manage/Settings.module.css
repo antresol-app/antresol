@@ -1,6 +1,6 @@
 /* one readable column, like System Settings' pane */
 .page {
-  max-width: 760px;
+  max-width: var(--column-settings);
 }
 
 /* «Почта и уведомления» */

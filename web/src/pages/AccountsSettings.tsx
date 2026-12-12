@@ -8,7 +8,7 @@
 // page is drawn in «Управление»'s frame like their other own settings.
 // Shikimori's sign-in comes back here (`?account=shikimori&…`).
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
-import { Navigate, NavLink, useSearchParams } from 'react-router'
+import { Navigate, useSearchParams } from 'react-router'
 import { APP_NAME } from '../brand'
 import { GoodreadsAccount } from '../components/accounts/GoodreadsAccount'
 import { MyShowsAccount } from '../components/accounts/MyShowsAccount'
@@ -19,7 +19,7 @@ import { loadAccountsState, resetAccounts } from '../state/accounts'
 import { showNotice } from '../state/notice'
 import { useSession } from '../state/session'
 import { useIsCompact } from '../state/useMediaQuery'
-import { ManageFrame } from './manage/Manage'
+import { ManageFrame, SettingsBackLink } from './manage/Manage'
 import { Spinner } from '../ui/Spinner'
 import { EmptyState } from '../ui/EmptyState'
 import m from './manage/Manage.module.css'
@@ -75,10 +75,7 @@ export function AccountsSettings() {
       <section aria-labelledby="accounts-title" className={user.isAdmin ? styles.pane : styles.column}>
         {/* an admin's wide window has the profile's row in the sidebar; everyone else needs the way back */}
         {(compact || !user.isAdmin) && (
-          <NavLink to="/settings" className={m.back}>
-            <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
-            {t('common.settings')}
-          </NavLink>
+          <SettingsBackLink to="/settings" />
         )}
         <header className={m.header}>
           <h1 id="accounts-title" className={m.title}>

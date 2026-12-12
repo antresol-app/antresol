@@ -3,19 +3,19 @@
    GroupedSection / ListRow render it, and pages that build rows by hand
    (Manage.module.css) compose these classes. */
 .section {
-  margin-top: var(--s-8);
+  margin-top: var(--list-section-gap);
 }
 .section:first-child {
   margin-top: 0;
 }
-/* sentence case, the label colour, close to its group and well apart from
-   the one above */
+/* iOS Settings' section name: 13 pt in capitals, the secondary label, at the
+   rows' text inset, 7 pt over its group and well apart from the one above */
 .title {
-  margin: 0 0 var(--s-2);
-  padding: 0;
-  font: var(--t-group);
-  letter-spacing: var(--track-text);
-  color: var(--label);
+  margin: 0 0 var(--list-head-gap);
+  padding: 0 var(--list-pad-x);
+  font: var(--t-list-head);
+  text-transform: uppercase;
+  color: var(--label-2);
 }
 /* a name with an action on the whole group at its trailing end: the two
    share the name's line and its gap to the group */
@@ -24,7 +24,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--s-2) var(--s-4);
-  margin-bottom: var(--s-2);
+  margin-bottom: var(--list-head-gap);
+  padding-right: var(--list-pad-x);
 }
 .head .title {
   margin: 0;
@@ -32,13 +33,13 @@
 }
 .action {
   flex: none;
-  font: var(--t-group);
+  font: var(--t-footnote);
 }
 .group {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
   background: var(--surface-grouped);
   border: var(--hairline-w) solid var(--surface-grouped-border);
   /* menus open in a portal, so nothing needs to hang out of a group */
@@ -61,8 +62,8 @@
   color: var(--warning);
 }
 .foot {
-  margin: var(--s-2) 0 0;
-  padding: 0;
+  margin: var(--list-head-gap) 0 0;
+  padding: 0 var(--list-pad-x);
   font: var(--t-footnote);
   color: var(--label-2);
 }
@@ -75,21 +76,35 @@
 }
 
 /* A row: optional leading media, the label and its hint, the control on
-   the trailing edge — one minimum height and one padding for every row. */
+   the trailing edge — one minimum height and one padding for every row
+   (iOS Settings: 52 pt on a phone, the text 16 pt in; media 14 pt in). */
 .row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-3);
-  min-height: var(--control-h-lg);
-  padding: var(--s-2h) var(--s-4);
+  gap: var(--list-icon-gap);
+  min-height: var(--list-row-h);
+  padding: var(--list-pad-y) var(--list-pad-x);
+}
+.row:has(> .leading) {
+  padding-left: var(--list-icon-x);
+  --sep-x: var(--list-sep-text);
 }
 /* the text keeps a wider berth from the control than media from the text */
 .text + .control {
   margin-left: var(--s-3);
 }
-.row + .row,
-.row + .live + .row {
-  border-top: 1px solid var(--separator);
+/* the hairline between two rows starts where the lower row's text does
+   (after its tile) and stops 16 pt short of the trailing edge, as iOS 26 */
+.row + .row::before,
+.row + .live + .row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--sep-x, var(--list-pad-x));
+  right: var(--list-pad-x);
+  border-top: var(--hairline-w) solid var(--separator);
+  pointer-events: none;
 }
 /* a list's live region (SortableList flush) between two rows keeps them one group */
 .live {
@@ -107,7 +122,7 @@
   overflow-wrap: break-word;
 }
 .label {
-  font: var(--t-callout);
+  font: var(--t-list-row);
   color: var(--label);
 }
 .hint {
@@ -148,7 +163,6 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--s-3);
-  padding: var(--s-3) var(--s-4) var(--s-3h);
 }
 .wide .control {
   margin-left: 0;
@@ -193,16 +207,23 @@
   text-decoration: none;
   display: flex;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--list-icon-gap);
   width: 100%;
-  min-height: var(--control-h-lg);
-  padding: var(--s-2h) var(--s-4);
+  min-height: var(--list-row-h);
+  padding: var(--list-pad-y) var(--list-pad-x);
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+/* a tile (or other media) first: it stands 14 pt in, the hairline starts at the text */
+.linkButton:has(> :first-child:not(.text)) {
+  padding-left: var(--list-icon-x);
+}
+.link:has(> .linkButton > :first-child:not(.text)) {
+  --sep-x: var(--list-sep-text);
 }
 .linkButton:hover:not(:disabled) {
   background: var(--surface-grouped-hover);
@@ -235,7 +256,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: var(--t-callout);
+  font: var(--t-list-row);
   color: var(--label-2);
 }
 /* A status value (valueTone): a dot in the tone before the words; only a
@@ -317,7 +338,7 @@
   }
   .row.trailed:not(.shrink, .wide) > .leading {
     grid-area: 1 / 1;
-    margin-right: var(--s-3);
+    margin-right: var(--list-icon-gap);
   }
   .row.trailed:not(.shrink, .wide) > .text {
     grid-area: 1 / 2;
@@ -335,19 +356,11 @@
   .row.link {
     padding: 0;
   }
-  .linkButton {
-    padding: var(--s-2h) var(--s-3h);
-  }
-  .row {
-    gap: var(--s-3);
-    padding: var(--s-2h) var(--s-3h);
-  }
   /* a control that needs the width (a segmented control) goes under the text on phones */
   /* the control wraps onto its own line; leading media stays beside the text */
   .stack {
     flex-wrap: wrap;
-    gap: var(--s-2h) var(--s-3);
-    padding: var(--s-3) var(--s-4) var(--s-3h);
+    gap: var(--s-2h) var(--list-icon-gap);
   }
   .stack .control {
     margin-left: 0;

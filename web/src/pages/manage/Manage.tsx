@@ -12,7 +12,7 @@
 // phones the list is its own screen and each section has a back button.
 // Every row's tile is ui/SettingsIcon: one glyph set, one palette colour
 // each; an addon's tile names its glyph, colour and group (`manageTiles`).
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
@@ -26,6 +26,7 @@ import { SettingsIcon, settingsGlyph, settingsTint, type SettingsGlyph, type Set
 import { getSettings } from '../../api/client'
 import type { Settings as ServerSettings } from '../../api/types'
 import { settingsSummary } from './settingsSummary'
+import { SettingsSearch } from './SettingsSearch'
 import styles from './Manage.module.css'
 
 /** A group of the list: the server's, and `addons` for an addon's tile that names none. */
@@ -41,6 +42,10 @@ const GROUPS: { id: Group; title: Key }[] = [
   { id: 'server', title: 'manage.group.server' },
 ]
 const ADDON_GROUPS: readonly string[] = ['family', 'library', 'playback', 'downloads', 'server']
+/** A group's name by its id (the search's rows say where a result is). */
+const GROUP_TITLES: Record<string, Key> = Object.fromEntries(GROUPS.map((g) => [g.id, g.title]))
+/** The group of an addon's tile: the one it names, or «Расширения». */
+const groupOf = (tile: Contribution<'manageTiles'>): Group => (tile.group && ADDON_GROUPS.includes(tile.group) ? tile.group : 'addons')
 
 // to: under /manage/ (every section is drawn in this frame: the settings
 // are apart from the app's own pages), or an app path starting with `/`.
@@ -78,13 +83,28 @@ export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; ti
   { to: 'settings/external', label: 'ext.title', glyph: 'antenna', tint: 'indigo', group: 'server' },
 ]
 
+/** The sections drawn over the pane's whole width (ManageFrame): the rest are a readable column. */
+const WIDE_SECTIONS = /^\/manage\/(files|stats|requests|channels)(\/|$)/
+
 /** Where a section's row leads. */
 const sectionHref = (to: string) => (to.startsWith('/') ? to : `/manage/${to}`)
 
 /** The sections this server has. */
 function useSections() {
   const { user } = useSession()
-  return MANAGE_SECTIONS.filter((s) => !(s.ifRequests && !user?.requests) && !(s.ifAddons && !user?.addons))
+  const requests = Boolean(user?.requests)
+  const addons = Boolean(user?.addons)
+  return useMemo(() => MANAGE_SECTIONS.filter((s) => !(s.ifRequests && !requests) && !(s.ifAddons && !addons)), [requests, addons])
+}
+
+/** The search over the list, the list while it is empty (SettingsSearch.tsx). */
+function SearchOverList({ small, frame }: { small?: boolean; frame?: (node: ReactNode) => ReactNode }) {
+  const sections = useSections()
+  return (
+    <SettingsSearch sections={sections} groupTitles={GROUP_TITLES} addonGroup={groupOf} small={small} frame={frame}>
+      <SectionList />
+    </SettingsSearch>
+  )
 }
 
 const navClass = ({ isActive }: { isActive: boolean }) => [styles.navItem, isActive ? styles.navActive : ''].join(' ')
@@ -111,7 +131,7 @@ function ProfileRow() {
     <ul className={`${styles.navList} ${styles.navProfile}`}>
       <li>
         <NavLink to="/settings" className={({ isActive }) => `${navClass({ isActive })} ${styles.profileItem}`}>
-          <Avatar name={user.name} avatar={user.avatar} photo={user.photo} size={compact ? 52 : 26} className={styles.profileAvatar} />
+          <Avatar name={user.name} avatar={user.avatar} photo={user.photo} size={compact ? 60 : 26} className={styles.profileAvatar} />
           <span className={styles.navLabel}>
             <span className={styles.profileName}>{user.name}</span>
             {compact && <span className={styles.profileHint}>{t('manage.profileHint')}</span>}
@@ -148,7 +168,6 @@ function SectionList() {
   const pending = usePendingRequests(user?.id ?? 0, Boolean(user?.requests))
   const addonTiles = useAddonSlot('manageTiles')
   const summaries = useSummaries()
-  const groupOf = (tile: Contribution<'manageTiles'>): Group => (tile.group && ADDON_GROUPS.includes(tile.group) ? tile.group : 'addons')
   return (
     <nav aria-label={t('common.settings')} className={styles.nav}>
       {/* two parts, each under its own title: what is this profile's, and
@@ -221,7 +240,7 @@ export function Manage() {
     return (
       <div className={styles.page}>
         <h1 className={styles.largeTitle}>{t('common.settings')}</h1>
-        <SectionList />
+        <SearchOverList />
       </div>
     )
   }
@@ -290,15 +309,15 @@ function SidebarScroll({ children }: { children: ReactNode }) {
 export function ManageFrame({ nested, children }: { nested: boolean; children: ReactNode }) {
   const t = useT()
   const compact = useIsCompact()
+  const { pathname } = useLocation()
+  // a page of settings is one readable column beside the sidebar; the pages
+  // that are tools of their own (the file browser, the charts, the cards of
+  // requests, the channels' grids) keep the pane's width
+  const wide = WIDE_SECTIONS.test(pathname)
   if (compact) {
     return (
       <div className={styles.page}>
-        {!nested && (
-          <NavLink to="/manage" className={styles.back}>
-            <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
-            {t('common.settings')}
-          </NavLink>
-        )}
+        {!nested && <SettingsBackLink to="/manage" />}
         {children}
       </div>
     )
@@ -308,13 +327,27 @@ export function ManageFrame({ nested, children }: { nested: boolean; children: R
       <div className={styles.layout}>
         <aside className={`${styles.sidebar} glass`}>
           <h1 className={styles.sidebarTitle}>{t('common.settings')}</h1>
-          <SidebarScroll>
-            <SectionList />
-          </SidebarScroll>
+          <SearchOverList small frame={(node) => <SidebarScroll>{node}</SidebarScroll>} />
         </aside>
-        <div className={styles.content}>{children}</div>
+        <div className={[styles.content, wide ? '' : styles.readable].filter(Boolean).join(' ')}>{children}</div>
       </div>
     </div>
+  )
+}
+
+/**
+ * «‹ Настройки»: the way back to a list of settings. On a phone it floats as
+ * iOS 26's back button, a glass capsule kept under the top bar while the page
+ * scrolls; on a wide window it is a plain link at the top of the page.
+ */
+export function SettingsBackLink({ to }: { to: string }) {
+  const t = useT()
+  const compact = useIsCompact()
+  return (
+    <NavLink to={to} className={[styles.back, compact ? `${styles.backFloat} glass-float` : ''].filter(Boolean).join(' ')}>
+      <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
+      {t('common.settings')}
+    </NavLink>
   )
 }
 

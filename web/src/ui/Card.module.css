@@ -1,5 +1,5 @@
 .card {
-  border-radius: var(--r-group);
+  border-radius: var(--r-list);
   background: var(--surface-grouped);
   border: var(--hairline-w) solid var(--surface-grouped-border);
   list-style: none;
