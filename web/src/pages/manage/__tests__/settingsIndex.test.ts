@@ -42,6 +42,11 @@ describe('settings search', () => {
     expect(quality.findIndex((e) => e.title === 'Музыка')).toBeGreaterThan(0)
   })
 
+  it('finds the audio rule of the compression by its rows («тяжёлый звук»)', () => {
+    const found = searchSettings(index(), 'тяжелый звук')
+    expect(found[0]).toMatchObject({ title: 'Звук видео', to: '/manage/settings/processing' })
+  })
+
   it('every word of the query has to be found', () => {
     expect(searchSettings(index(), 'качество zzzz')).toEqual([])
   })

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -92,6 +93,26 @@ func TestRunningPlayback(t *testing.T) {
 	live.StopDirect(3, 7)
 	if got := s.playback(context.Background()); len(got) != 2 {
 		t.Fatalf("after StopDirect: %+v", got)
+	}
+}
+
+// The writes sweep the stale entries now and then, so that LiveWork stays
+// small on a server whose «Задачи» nobody opens.
+func TestLiveWorkPrunesOnWrite(t *testing.T) {
+	clock := runAt
+	live := &LiveWork{Now: func() time.Time { return clock }}
+	for i := range int64(50) {
+		live.DirectPlay(1, i, i, "")
+		live.Progress(1, i, 1000, 2000)
+		live.CopyAsked(strconv.FormatInt(i, 10), 1, "")
+	}
+	clock = clock.Add(askerKeep + time.Hour)
+	live.Progress(2, 1, 1000, 2000) // one write, past pruneEvery
+	live.mu.Lock()
+	plays, pos, copies := len(live.plays), len(live.pos), len(live.copies)
+	live.mu.Unlock()
+	if plays != 0 || pos != 1 || copies != 0 {
+		t.Fatalf("after a write: %d plays, %d positions, %d askers", plays, pos, copies)
 	}
 }
 

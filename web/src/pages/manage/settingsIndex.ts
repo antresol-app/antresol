@@ -95,6 +95,7 @@ const INNER: Record<string, Inner[]> = {
     { title: 'optimize.auto' },
     { title: 'optimize.quality' },
     { title: 'optimize.keep' },
+    { title: 'optimize.audio.title', also: ['optimize.audio.slim', 'optimize.audio.tracks'] },
     { title: 'optimize.when.title' },
     { title: 'settings.trickplay', also: ['settings.trickplayGroup', 'settings.trickplay.hint'] },
     { title: 'settings.trickplayBudget' },

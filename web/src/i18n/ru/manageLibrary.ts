@@ -113,6 +113,7 @@ export default {
   'tasks.now.position': '{at} из {total}',
   'tasks.now.eta': 'осталось ≈{time}',
   'tasks.now.since': 'началось {ago}',
+  'tasks.now.quoted': '«{text}»',
   'tasks.now.state.queued': 'ждёт очереди',
   'tasks.now.state.paused': 'запас готов, ждёт зрителя',
   'tasks.now.state.waiting': 'ждёт места на диске',

@@ -126,18 +126,21 @@ const CARD_SIZES: Record<CardVariant, string> = {
  * Where a card leads, and how: a member's card on a Family's «Продолжить»
  * takes their place as the Family's own first, then the player starts there.
  */
-export function useCardLink(card: CardData): { href: string | null; onClick?: (e: MouseEvent<HTMLAnchorElement>) => void } {
+export function useCardLink(card: CardData): {
+  href: string | null
+  onClick?: (e: MouseEvent<HTMLAnchorElement>) => void
+  /** A member's place (card.viewer): adopt it and play from there, as the click does; undefined otherwise. */
+  resume?: () => void
+} {
   const navigate = useNavigate()
   const jumping = useRef(false)
   const own = !!card.pending && !(card.id > 0)
   const href = own ? pendingHref(card) : cardHref(card)
   const viewer = card.viewer
   const resumeAt = viewer && !own && card.id > 0 && (card.kind === 'movie' || card.kind === 'episode') ? Math.floor(viewer.positionMs / 1000) : 0
-  const onClick =
+  const resume =
     resumeAt > 0 && viewer && href
-      ? (e: MouseEvent<HTMLAnchorElement>) => {
-          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-          e.preventDefault()
+      ? () => {
           if (jumping.current) return
           jumping.current = true
           adoptProgress(card.id, viewer.userId)
@@ -148,7 +151,14 @@ export function useCardLink(card: CardData): { href: string | null; onClick?: (e
             })
         }
       : undefined
-  return { href, onClick }
+  const onClick = resume
+    ? (e: MouseEvent<HTMLAnchorElement>) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        resume()
+      }
+    : undefined
+  return { href, onClick, resume }
 }
 
 // memo: a grid that gets its next page (or a pending title) keeps the objects

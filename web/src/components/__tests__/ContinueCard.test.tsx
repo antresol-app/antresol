@@ -3,15 +3,20 @@
 // way), no words under the card, and the «•••» with the card's actions.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { Card as CardData } from '../../api/types'
 import { ContinueCard, continueMeta, continueTitle } from '../ContinueCard'
 import { card } from './fixtures'
 
 const setWatched = vi.fn((_id: number, _w: boolean) => Promise.resolve())
+const adoptProgress = vi.fn((_item: number, _user: number) => Promise.resolve())
 vi.mock('../../api/client', async (original) => {
   const mod = await original<typeof import('../../api/client')>()
-  return { ...mod, setWatched: (id: number, w: boolean) => setWatched(id, w) }
+  return {
+    ...mod,
+    setWatched: (id: number, w: boolean) => setWatched(id, w),
+    adoptProgress: (item: number, user: number) => adoptProgress(item, user),
+  }
 })
 
 const episode = (over: Partial<CardData> = {}): CardData =>
@@ -91,6 +96,25 @@ describe('the card', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Отметить как просмотренное' }))
     await waitFor(() => expect(onChanged).toHaveBeenCalled())
     expect(setWatched).toHaveBeenCalledWith(7, true)
+  })
+
+  it('«Продолжить» of a member’s card plays from the member’s place, as its click does', async () => {
+    function Where() {
+      const loc = useLocation()
+      return <p>at {loc.pathname + loc.search}</p>
+    }
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<ContinueCard card={episode({ viewer: { userId: 2, name: 'Вася', avatar: '', positionMs: 600_000 } })} onChanged={() => {}} />} />
+          <Route path="/watch/:id" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: /^Действия/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Продолжить' }))
+    expect(await screen.findByText('at /watch/7?t=600')).toBeInTheDocument()
+    expect(adoptProgress).toHaveBeenCalledWith(7, 2)
   })
 
   it('a film has «Подробнее» and no show; a title off the library has no mark', () => {

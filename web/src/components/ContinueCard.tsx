@@ -56,7 +56,7 @@ export interface ContinueCardProps {
 export const ContinueCard = memo(function ContinueCard({ card, priority = false, onChanged }: ContinueCardProps) {
   const t = useT()
   const navigate = useNavigate()
-  const { href, onClick } = useCardLink(card)
+  const { href, onClick, resume } = useCardLink(card)
   // the show's or the film's own picture (the TV app's key art), as the web's wide cards always had
   const art = card.backdrop || card.thumb || card.poster
   const src = imageUrl(art, 480)
@@ -141,7 +141,9 @@ export const ContinueCard = memo(function ContinueCard({ card, priority = false,
                   icon={<Icon name="play" size={16} />}
                   onSelect={() => {
                     close()
-                    navigate(`/watch/${card.id}`)
+                    // a member's card plays from the member's place, as its click does
+                    if (resume) resume()
+                    else navigate(`/watch/${card.id}`)
                   }}
                 />
               )}

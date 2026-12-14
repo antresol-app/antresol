@@ -29,6 +29,7 @@ type LiveWork struct {
 	copies    map[string]asker    // by device copy id
 	transfers map[int64]*Transfer
 	seq       int64
+	pruned    time.Time // the last sweep of the stale entries (pruneLocked)
 }
 
 // playKey is a profile's play of one file (directPlay) or one item (playPos).
@@ -67,6 +68,9 @@ const (
 	// transferShowAfter: a download is listed once it has run this long (a
 	// player's short range reads are not downloads).
 	transferShowAfter = 2 * time.Second
+	// pruneEvery: how often a write sweeps the stale entries, so that the
+	// maps stay small on a server whose «Задачи» nobody opens.
+	pruneEvery = time.Minute
 )
 
 func (l *LiveWork) now() time.Time {
@@ -85,6 +89,7 @@ func (l *LiveWork) DirectPlay(uid, fileID, itemID int64, device string) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.pruneLocked(now, false)
 	if l.plays == nil {
 		l.plays = map[playKey]*directPlay{}
 	}
@@ -125,6 +130,7 @@ func (l *LiveWork) Progress(uid, itemID, posMs, durMs int64) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.pruneLocked(now, false)
 	if l.pos == nil {
 		l.pos = map[playKey]playPos{}
 	}
@@ -169,9 +175,7 @@ func (l *LiveWork) Directs() []DirectInfo {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	maps.DeleteFunc(l.plays, func(_ playKey, p *directPlay) bool { return now.Sub(p.seen) > playSeenFor })
-	maps.DeleteFunc(l.pos, func(_ playKey, p playPos) bool { return now.Sub(p.at) > posFreshFor })
-	maps.DeleteFunc(l.copies, func(_ string, a asker) bool { return now.Sub(a.at) > askerKeep })
+	l.pruneLocked(now, true)
 	out := make([]DirectInfo, 0, len(l.plays))
 	for k, p := range l.plays {
 		out = append(out, DirectInfo{UserID: k.uid, FileID: k.id, ItemID: p.item, Device: p.device, StartedAt: p.started})
@@ -188,6 +192,19 @@ func (l *LiveWork) Directs() []DirectInfo {
 	return out
 }
 
+// pruneLocked forgets the direct plays nobody read or reported within
+// playSeenFor, the stale positions and askers: on every read (always), and
+// on a write at most once in pruneEvery. l.mu is held.
+func (l *LiveWork) pruneLocked(now time.Time, always bool) {
+	if !always && now.Sub(l.pruned) < pruneEvery {
+		return
+	}
+	l.pruned = now
+	maps.DeleteFunc(l.plays, func(_ playKey, p *directPlay) bool { return now.Sub(p.seen) > playSeenFor })
+	maps.DeleteFunc(l.pos, func(_ playKey, p playPos) bool { return now.Sub(p.at) > posFreshFor })
+	maps.DeleteFunc(l.copies, func(_ string, a asker) bool { return now.Sub(a.at) > askerKeep })
+}
+
 // CopyAsked records who asked for device copy id.
 func (l *LiveWork) CopyAsked(id string, uid int64, device string) {
 	if l == nil {
@@ -196,6 +213,7 @@ func (l *LiveWork) CopyAsked(id string, uid int64, device string) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.pruneLocked(now, false)
 	if l.copies == nil {
 		l.copies = map[string]asker{}
 	}

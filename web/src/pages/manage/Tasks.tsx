@@ -145,7 +145,7 @@ export function runningLine(j: RunningJob, t: T): string {
   const rest = left(j, t)
   if (rest) parts.push(rest)
   // an episode's own name, a track's album: last, the first to be cut on a phone
-  if (j.subtitle && j.kind !== 'addon') parts.push(`«${j.subtitle}»`)
+  if (j.subtitle && j.kind !== 'addon') parts.push(t('tasks.now.quoted', { text: j.subtitle }))
   const line = parts.filter(Boolean).join(' · ')
   return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
 }

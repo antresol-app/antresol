@@ -113,6 +113,7 @@ export default {
   'tasks.now.position': '{at} of {total}',
   'tasks.now.eta': '≈{time} left',
   'tasks.now.since': 'started {ago}',
+  'tasks.now.quoted': '“{text}”',
   'tasks.now.state.queued': 'waiting in line',
   'tasks.now.state.paused': 'buffer ready, waiting for the viewer',
   'tasks.now.state.waiting': 'waiting for disk space',
