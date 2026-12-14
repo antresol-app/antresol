@@ -104,3 +104,11 @@ can carry, with sizes to show before the download:
 `copy: false` means it is re-encoded to AAC; `preferred` is the track a copy
 without `audio` carries; `original` is the title's original language. The
 sizes are estimates.
+
+`GET /api/files/{id}/segments` gives a film's or an episode's recap, intro
+and credits without starting a play, in the same shape as the `segments` of
+`POST /api/play`: `{"fileId": 7, "segments": [{"kind": "intro", "startSec":
+62.5, "endSec": 151}]}` (an empty list while none are known; they can appear
+later, after the server has looked at the file). The apps keep them with an
+offline copy for the skip buttons. A file the profile may not see is 404; a
+profile out of screen time gets the same 403 as a play.

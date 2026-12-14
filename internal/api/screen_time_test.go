@@ -65,6 +65,7 @@ func TestScreenTimePlayAndStreamRefused(t *testing.T) {
 	refusedScreen(t, e.do("POST", "/api/play/"+itoa(f), stPlayBody, kc), "limit")
 	refusedScreen(t, e.do("GET", "/api/stream/"+itoa(f), "", kc), "limit")
 	refusedScreen(t, e.do("GET", "/api/download/"+itoa(f), "", kc), "limit")
+	refusedScreen(t, e.do("GET", "/api/files/"+itoa(f)+"/segments", "", kc), "limit")
 	w := e.do("POST", "/api/play/"+itoa(f), stPlayBody, kc, "Accept-Language", "en")
 	if !strings.Contains(w.Body.String(), "That’s all for today") {
 		t.Fatalf("%s", w.Body)

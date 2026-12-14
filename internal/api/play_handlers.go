@@ -53,6 +53,7 @@ const externalSubBase = 1000
 
 func mountPlay(r chi.Router, h *lib) {
 	r.Post("/api/play/{fileId}", h.play)
+	r.Get("/api/files/{fileId}/segments", h.fileSegments)
 	r.Get("/api/stream/{fileId}", h.stream(false))
 	r.Get("/api/download/{fileId}", h.stream(true))
 	r.Get("/api/hls/{session}/{name}", h.hlsFile)
@@ -200,6 +201,22 @@ func (h *lib) segmentsOf(ctx context.Context, f library.File, it library.Item, d
 		return []segments.Play{}
 	}
 	return h.Segments.ForPlay(ctx, f.ID, durationMs, it.Kind == library.KindMovie)
+}
+
+// fileSegments is GET /api/files/{fileId}/segments: the recap, intro and
+// credits POST /api/play would give, without opening a play (an app's
+// offline copy keeps them for its skip buttons). The same rules as a
+// play: the item visible to the profile, its screen time allowing it.
+// The length is the stored one (no ffprobe here; unknown: not clipped).
+func (h *lib) fileSegments(w http.ResponseWriter, r *http.Request) {
+	f, it, ok := h.file(w, r)
+	if !ok || !h.screenAllowed(w, r, it.Kind) {
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"fileId":   f.ID,
+		"segments": h.segmentsOf(r.Context(), f, it, f.Length()),
+	})
 }
 
 // playRequest is the body of POST /api/play and of an addon input's play.
