@@ -96,7 +96,15 @@ export const ContinueCard = memo(function ContinueCard({ card, priority = false,
       <span className={styles.scrim} aria-hidden />
       <span className={styles.words}>
         {logo ? (
-          <img className={styles.logo} src={logo} alt={title} draggable={false} onError={() => setLogoFailed(true)} />
+          <img
+            className={styles.logo}
+            src={logo}
+            alt={title}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            draggable={false}
+            onError={() => setLogoFailed(true)}
+          />
         ) : (
           <span className={styles.title}>{title}</span>
         )}
