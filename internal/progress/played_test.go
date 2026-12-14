@@ -307,3 +307,23 @@ func TestPlayedMeasuredMerge(t *testing.T) {
 	p.measured(600, 600, p.span("s1", 0, 600, 600))
 	p.want(600)
 }
+
+// Watched offline for an hour, marked «просмотрено» before the queue was
+// sent: the app sends its played time with a position older than the mark.
+// The hour counts; the mark stays (and «не просмотрено» stays too).
+func TestPlayedMeasuredAfterWatchedMark(t *testing.T) {
+	p := newPlayEnv(t)
+	p.must(p.s.MarkWatchedAt(ctx, p.u, p.item, true, p.t0.Add(2*time.Hour)))
+	p.measured(3600-86400, 3600, p.span("s1", 0, 3600, 3600))
+	p.want(3600)
+	if g, _ := p.s.Get(ctx, p.u, p.item); !g.Finished {
+		t.Fatalf("the mark was undone: %+v", g)
+	}
+	p2 := newPlayEnv(t)
+	p2.must(p2.s.MarkWatchedAt(ctx, p2.u, p2.item, false, p2.t0.Add(2*time.Hour)))
+	p2.measured(3600-86400, 3600, p2.span("s1", 0, 3600, 3600))
+	p2.want(3600)
+	if _, err := p2.s.Get(ctx, p2.u, p2.item); err != ErrNotFound {
+		t.Fatalf("a position came back after «не просмотрено»: %v", err)
+	}
+}
