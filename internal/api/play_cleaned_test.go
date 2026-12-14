@@ -324,6 +324,12 @@ func TestDeviceCopyCleanedTrack(t *testing.T) {
 	if json.Unmarshal(w.Body.Bytes(), &st2) != nil || st2.ID != st.ID {
 		t.Fatalf("%d %s (want %s)", w.Code, w.Body, st.ID)
 	}
+	// a list of tracks none of which is left: the same own choice
+	w = c.do("POST", "/api/device-copies", `{"fileId":`+itoa(f)+`,"quality":"original","audio":[{"index":9}]}`, c.admin)
+	var st3 media.CopyStatus
+	if json.Unmarshal(w.Body.Bytes(), &st3) != nil || st3.ID != st.ID {
+		t.Fatalf("gone list: %d %s (want %s)", w.Code, w.Body, st.ID)
+	}
 }
 
 // Auto-skip is the profile's, kept beside «Выбирать очищенную озвучку»;

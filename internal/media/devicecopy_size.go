@@ -29,6 +29,27 @@ func DeviceCopyAudioBytes(a AudioStream, copy bool, durationMs, fileBytes int64)
 	return usualAudioBitRate(a) * durationMs / 8000
 }
 
+// streamBitRate is a's probed bit rate, else its Matroska statistics' (0: unknown).
+func streamBitRate(a AudioStream) int64 {
+	if a.BitRate > 0 {
+		return a.BitRate
+	}
+	return a.StatBitRate
+}
+
+// moreAudioBitRate is the bit rate further track t takes in a copy: AAC
+// re-encoded, else its own, else its codec's usual 5.1 rate (an upper
+// bound: the disk check must not run short).
+func moreAudioBitRate(t DeviceCopyAudio) int64 {
+	switch {
+	case !t.Copy:
+		return DeviceCopyAACBitRate
+	case t.BitRate > 0:
+		return t.BitRate
+	}
+	return usualAudioBitRate(AudioStream{Codec: t.Codec, Channels: 6})
+}
+
 // usualAudioBitRate is a common bit rate of a's codec and channels, for a
 // stream whose own is unknown.
 func usualAudioBitRate(a AudioStream) int64 {

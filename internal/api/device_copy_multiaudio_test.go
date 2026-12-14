@@ -96,6 +96,10 @@ func TestDeviceCopyMultiAudio(t *testing.T) {
 	if code, st, body := c.postBody(`{"fileId":` + fid + `,"quality":"original","audio":[{"src":"00000000"}]}`); code != 200 || st.ID != none.ID {
 		t.Fatalf("all gone: %d %s (want %s)", code, body, none.ID)
 	}
+	// a list none of which is left: the server's choice, the old fields unread
+	if code, st, body := c.postBody(`{"fileId":` + fid + `,"quality":"original","audioIndex":2,"audio":[{"index":9}]}`); code != 200 || st.ID != none.ID {
+		t.Fatalf("all gone with audioIndex: %d %s (want %s)", code, body, none.ID)
+	}
 	// a list wins over the old fields
 	if code, st, body := c.postBody(`{"fileId":` + fid + `,"quality":"original","audioIndex":1,"audio":[{"index":2}]}`); code != 200 || st.ID != old.ID {
 		t.Fatalf("list and audioIndex: %d %s", code, body)

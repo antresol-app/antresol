@@ -163,12 +163,14 @@ func PlanDeviceCopyExternalAudio(p ProbeResult, ext []ExternalSub, maxHeight int
 // audio file Input (its first audio stream, shifted by OffsetMs and played
 // at Tempo, as DeviceCopyPlan's AudioInput*). Copy: AVPlayer plays its
 // codec as it is (else AAC stereo). Lang (ISO 639-1 or 639-2) and Title
-// tag the copy's track.
+// tag the copy's track. BitRate: its probed rate (0: unknown), what a
+// copied track takes in the disk check.
 type DeviceCopyAudio struct {
 	Index           int
 	Input           string
 	Copy            bool
 	Codec           string
+	BitRate         int64
 	Lang, Title     string
 	OffsetMs, Tempo float64
 }
@@ -178,7 +180,8 @@ type DeviceCopyAudio struct {
 func DeviceCopyFileAudio(p ProbeResult, index int) (DeviceCopyAudio, bool) {
 	for _, a := range p.Audio {
 		if a.Index == index {
-			return DeviceCopyAudio{Index: a.Index, Copy: deviceAudioCopy[normCodec(a.Codec)], Codec: a.Codec, Lang: a.Lang, Title: a.Title}, true
+			return DeviceCopyAudio{Index: a.Index, Copy: deviceAudioCopy[normCodec(a.Codec)], Codec: a.Codec, BitRate: streamBitRate(a),
+				Lang: a.Lang, Title: a.Title}, true
 		}
 	}
 	return DeviceCopyAudio{}, false
@@ -188,7 +191,7 @@ func DeviceCopyFileAudio(p ProbeResult, index int) (DeviceCopyAudio, bool) {
 // copy, titled in lang as PlanDeviceCopyExternalAudio titles it.
 func DeviceCopyExternalAudio(e ExternalAudio, lang string) DeviceCopyAudio {
 	t := DeviceCopyAudio{Input: e.Path, Copy: deviceAudioCopy[normCodec(e.Stream.Codec)], Codec: e.Stream.Codec,
-		Lang: e.Stream.Lang, Title: e.Title(lang), OffsetMs: e.OffsetMs}
+		BitRate: streamBitRate(e.Stream), Lang: e.Stream.Lang, Title: e.Title(lang), OffsetMs: e.OffsetMs}
 	if tempoOn(e.Tempo) {
 		t.Tempo, t.Copy = e.Tempo, false
 	}

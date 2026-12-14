@@ -85,10 +85,17 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 		offered = h.externalAudio(r.Context(), f, p.DurationMs, p.StartMs)
 	}
 	tracks := resolveCopyAudio(p, offered, in.Audio)
-	var pick audioPick
-	if len(tracks) > 0 {
+	pick := audioPick{pos: -1, own: -1}
+	switch {
+	case len(tracks) > 0:
 		pick = audioPick{pos: tracks[0].pos, own: tracks[0].own, named: true}
-	} else {
+	case len(in.Audio) > 0:
+		// none of the list is left: the server's own choice (the old fields
+		// unread), which may be a cleaned track the list did not need listed
+		if offered == nil {
+			offered = h.externalAudio(r.Context(), f, p.DurationMs, p.StartMs)
+		}
+	default:
 		pick = askedAudio(offered, in.AudioIndex, in.AudioSrc)
 	}
 	if !pick.named {

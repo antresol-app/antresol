@@ -178,6 +178,24 @@ func TestDeviceCopySizes(t *testing.T) {
 	if got := estimate(DeviceCopyKey{Size: 1}, pl); got != (4_000_000+3*DeviceCopyAACBitRate)*ms/8000 {
 		t.Errorf("estimate %d", got)
 	}
+	// a copied further track counts at its own rate (else its codec's usual
+	// 5.1 rate), not at the AAC one: the disk check must not run short
+	pl.MoreAudio = []DeviceCopyAudio{{Copy: true, Codec: "eac3", BitRate: 768_000}, {Copy: true, Codec: "ac3"}}
+	if got := estimate(DeviceCopyKey{Size: 1}, pl); got != (4_000_000+DeviceCopyAACBitRate+768_000+448_000)*ms/8000 {
+		t.Errorf("estimate of copied tracks %d", got)
+	}
+	// a copied video: the file holds its own tracks, an external one is added
+	pl.VideoCopy, pl.MoreAudio = true, []DeviceCopyAudio{{Index: 2, Copy: true, Codec: "eac3"}, {Input: "/m/a.ac3", Copy: true, Codec: "ac3", BitRate: 640_000}}
+	if got := estimate(DeviceCopyKey{Size: 1}, pl); got != 1+640_000*ms/8000 {
+		t.Errorf("estimate of a copied video %d", got)
+	}
+	p.Audio[0].BitRate, p.Audio[0].StatBitRate = 0, 448_000
+	if a, _ := DeviceCopyFileAudio(p, 1); a.BitRate != 448_000 {
+		t.Errorf("file track bit rate %d", a.BitRate)
+	}
+	if a := DeviceCopyExternalAudio(ExternalAudio{Path: "/m/a.ac3", Stream: AudioStream{Codec: "ac3", BitRate: 384_000}}, "en"); a.BitRate != 384_000 {
+		t.Errorf("external track bit rate %d", a.BitRate)
+	}
 }
 
 // The command of a copy of several tracks makes an MP4 whose audio tracks
