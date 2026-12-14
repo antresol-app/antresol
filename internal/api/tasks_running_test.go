@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -192,6 +195,60 @@ func TestTrackTransferCounts(t *testing.T) {
 			t.Error("a HEAD is tracked")
 		}
 	}).ServeHTTP(httptest.NewRecorder(), head)
+}
+
+// readerFromRecorder is a ResponseWriter with net/http's ReadFrom (its
+// sendfile path): it records the readers it is handed.
+type readerFromRecorder struct {
+	*httptest.ResponseRecorder
+	calls []io.Reader
+}
+
+func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
+	r.calls = append(r.calls, src)
+	return io.Copy(r.ResponseRecorder, src)
+}
+
+// a tracked download still reaches the connection's ReadFrom (sendfile)
+// with the file itself under one LimitedReader, a chunk at a time, and
+// every byte is counted
+func TestTrackTransferKeepsSendfile(t *testing.T) {
+	size := 2*transferChunk + 100
+	p := filepath.Join(t.TempDir(), "f.bin")
+	if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	live := &LiveWork{Now: func() time.Time { return runAt }}
+	rec := &readerFromRecorder{ResponseRecorder: httptest.NewRecorder()}
+	var sent int64
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fh, err := os.Open(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer fh.Close()
+		w2, end := live.trackTransfer(w, r, 3, "", int64(size))
+		defer func() { sent = w2.(countingWriter).t.Sent(); end() }()
+		http.ServeContent(w2, r, "f.bin", runAt, fh)
+	})
+	req := httptest.NewRequest("GET", "/x", nil)
+	req.Header.Set("Range", "bytes=50-")
+	h.ServeHTTP(rec, req.WithContext(auth.WithUser(req.Context(), auth.User{ID: 4})))
+	if want := int64(size - 50); sent != want || int64(rec.Body.Len()) != want {
+		t.Fatalf("sent %d, body %d, want %d", sent, rec.Body.Len(), want)
+	}
+	if len(rec.calls) != 3 {
+		t.Fatalf("ReadFrom calls = %d, want 3 chunks", len(rec.calls))
+	}
+	for _, c := range rec.calls {
+		lr, ok := c.(*io.LimitedReader)
+		if !ok {
+			t.Fatalf("chunk reader %T, want *io.LimitedReader", c)
+		}
+		if _, ok := lr.R.(*os.File); !ok {
+			t.Fatalf("chunk over %T, want *os.File (sendfile)", lr.R)
+		}
+	}
 }
 
 // a native app is named by its device, a browser by its name and system
