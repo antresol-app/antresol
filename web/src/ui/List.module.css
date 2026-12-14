@@ -8,13 +8,13 @@
 .section:first-child {
   margin-top: 0;
 }
-/* iOS Settings' section name: 13 pt in capitals, the secondary label, at the
-   rows' text inset, 7 pt over its group and well apart from the one above */
+/* iOS 26 Settings' section name: as written (no capitals), semibold, the
+   secondary label, at the rows' text inset, over its group and well apart
+   from the one above */
 .title {
   margin: 0 0 var(--list-head-gap);
   padding: 0 var(--list-pad-x);
   font: var(--t-list-head);
-  text-transform: uppercase;
   color: var(--label-2);
 }
 /* a name with an action on the whole group at its trailing end: the two

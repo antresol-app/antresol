@@ -294,10 +294,10 @@
   /* a section's name over its group (System Settings) */
   --t-group: 600 15px / 1.3 var(--font-text);
   --t-footnote: 400 13px / 1.38 var(--font-text);
-  /* a settings list's section name (ui/List) and a row's label: iOS Settings' 13 pt
-     header (in capitals, the secondary label) and its 17 pt row on a phone
-     (--t-list-row narrows to the callout on a wide window, below) */
-  --t-list-head: 400 13px / 18px var(--font-text);
+  /* a settings list's section name (ui/List) and a row's label: iOS 26
+     Settings' header (as written, semibold, the secondary label; a point under
+     the row) and its 17 pt row on a phone (both narrow on a wide window) */
+  --t-list-head: 600 15px / 20px var(--font-text);
   --t-list-row: 400 16px / 22px var(--font-text);
   /* a row's status line («Загружается»): footnote, semibold */
   --t-footnote-em: 600 13px / 1.38 var(--font-text);
@@ -682,6 +682,7 @@
     --list-row-h: 52px;
     --r-list: 26px;
     --t-list-row: 400 17px / 22px var(--font-text);
+    --t-list-head: 600 17px / 22px var(--font-text);
   }
 }
 /* 320 pt: the tab bar's sides and gap tighten (and its labels, TabBar),

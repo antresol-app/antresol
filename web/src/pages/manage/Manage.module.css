@@ -412,11 +412,10 @@
   .navProfile + .navGroup {
     margin-top: var(--list-section-gap);
   }
-  /* ui/List's section name: 13 pt capitals at the rows' text inset */
+  /* ui/List's section name: as written, semibold, at the rows' text inset */
   .navGroupTitle {
     padding: 0 var(--list-pad-x) var(--list-head-gap);
     font: var(--t-list-head);
-    text-transform: uppercase;
     color: var(--label-2);
   }
   .title {
