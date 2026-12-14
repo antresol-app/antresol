@@ -35,7 +35,8 @@ const (
 // sittings (stopped at 0:10 last week, sought to 2:50 today): the jump
 // between them counts one report interval at most, like a first report.
 // That includes an offline queue's replay (one position per item, so one
-// long delta), which reports cannot tell apart from a new sitting. What
+// long delta), which reports cannot tell apart from a new sitting: a
+// player that measures its played time sends Spans instead (see Span). What
 // position-only reports cannot tell apart either: a pause followed by a
 // seek forward no longer than the pause counts as played.
 const (
@@ -45,6 +46,33 @@ const (
 	creditSlackMs = 5_000 // a late tick, rounding, clocks of two devices
 	sessionGapMs  = 3 * reportEveryMs
 )
+
+// Measured played time. A player that measures what it played itself (the
+// iOS app: player time advancing while playing, seeks and pauses left out)
+// sends it with its report as Spans: what one sitting has played so far,
+// from its start to the report, under a key of the client's. A report that
+// carries them (even none) is not inferred from at all: an hour watched
+// offline and replayed later counts the hour, on the days it was watched.
+// The server keeps how much of each key it credited (played_spans), so a
+// report sent twice, or the sitting's later report with more in it, credits
+// only what is new; the new part is spread over the UTC days of the time it
+// covers. A span counts at most rate × its own length (plus slack), at most
+// spanMaxPlays × the item's duration, and only within spanMaxAge.
+const (
+	spanMaxPlays = 2
+	spanMaxAge   = 31 * 24 * time.Hour // the app's queue keeps a write 30 days
+	spanKeyMax   = 64
+	// SpansMax is the most spans one report may carry.
+	SpansMax = 200
+)
+
+// Span is time a player measured as played in one sitting: Ms of play
+// between From and To (server time), named by the client's Key.
+type Span struct {
+	Key      string
+	From, To time.Time
+	Ms       int64
+}
 
 // report is a stored or incoming position with its time.
 type report struct {
@@ -174,22 +202,37 @@ func (s *Store) Save(ctx context.Context, userID, itemID, posMs, durMs int64) er
 // later writes. It adds nothing to the played time (imports, sharing):
 // a player's report goes through PlayedAt.
 func (s *Store) SaveAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time) error {
-	return s.saveVideo(ctx, userID, itemID, posMs, durMs, at, 0)
+	return s.saveVideo(ctx, userID, itemID, posMs, durMs, at, 0, nil)
 }
 
 // PlayedAt is SaveAt for a position a player reported: it also adds the
 // time played since the previous report to watch_time (see playedMs).
 func (s *Store) PlayedAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time) error {
-	return s.saveVideo(ctx, userID, itemID, posMs, durMs, at, videoMaxRate)
+	return s.saveVideo(ctx, userID, itemID, posMs, durMs, at, videoMaxRate, nil)
 }
 
-func (s *Store) saveVideo(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, rate float64) error {
+// PlayedSpansAt is PlayedAt for a player that measured its played time:
+// spans (non-nil, empty too) are credited instead of the time inferred from
+// the positions, a stale report's too (see Span).
+func (s *Store) PlayedSpansAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, spans []Span) error {
+	return s.saveVideo(ctx, userID, itemID, posMs, durMs, at, videoMaxRate, measured(spans))
+}
+
+// measured makes a nil list of spans an empty one: measured, nothing played.
+func measured(spans []Span) *[]Span {
+	if spans == nil {
+		spans = []Span{}
+	}
+	return &spans
+}
+
+func (s *Store) saveVideo(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, rate float64, spans *[]Span) error {
 	posMs, durMs = max(posMs, 0), max(durMs, 0)
 	fin := 0
 	if Watched(posMs, durMs) {
 		fin = 1
 	}
-	return s.upsert(ctx, userID, itemID, posMs, durMs, fin, "", at, rate)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true)
 }
 
 // Watched is the video rule of Save: a position counts as watched from
@@ -202,23 +245,28 @@ func Watched(posMs, durMs int64) bool { return durMs > 0 && posMs*100 >= durMs*f
 // Like SaveAt it adds no played time: a player's report goes through
 // ListenedAt.
 func (s *Store) SaveListenAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time) error {
-	return s.saveListen(ctx, userID, itemID, posMs, durMs, at, 0)
+	return s.saveListen(ctx, userID, itemID, posMs, durMs, at, 0, nil)
 }
 
 // ListenedAt is SaveListenAt for a position a player reported, adding the
 // time played to watch_time (book time: an hour of the book heard at 2×
 // counts an hour, as the position always did).
 func (s *Store) ListenedAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time) error {
-	return s.saveListen(ctx, userID, itemID, posMs, durMs, at, listenMaxRate)
+	return s.saveListen(ctx, userID, itemID, posMs, durMs, at, listenMaxRate, nil)
 }
 
-func (s *Store) saveListen(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, rate float64) error {
+// ListenedSpansAt is ListenedAt with measured played time, as PlayedSpansAt.
+func (s *Store) ListenedSpansAt(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, spans []Span) error {
+	return s.saveListen(ctx, userID, itemID, posMs, durMs, at, listenMaxRate, measured(spans))
+}
+
+func (s *Store) saveListen(ctx context.Context, userID, itemID, posMs, durMs int64, at time.Time, rate float64, spans *[]Span) error {
 	posMs, durMs = max(posMs, 0), max(durMs, 0)
 	fin := 0
 	if durMs > 0 && (posMs*100 >= durMs*listenFinishedPercent || durMs-posMs <= listenFinishedTailMs) {
 		fin = 1
 	}
-	return s.upsert(ctx, userID, itemID, posMs, durMs, fin, "", at, rate)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true)
 }
 
 // SaveLocator records a reading position (locator) with its read fraction
@@ -233,7 +281,7 @@ func (s *Store) SaveLocator(ctx context.Context, userID, itemID int64, locator s
 	if fraction >= readFinished {
 		fin = 1
 	}
-	return s.upsert(ctx, userID, itemID, int64(math.Round(fraction*FractionScale)), FractionScale, fin, locator, at, 0)
+	return s.write(ctx, userID, itemID, int64(math.Round(fraction*FractionScale)), FractionScale, fin, locator, at, 0, nil, true)
 }
 
 // upsertSQL is the stale-write rule: a write older than the stored row, or
@@ -247,12 +295,6 @@ const upsertSQL = `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,
   finished=excluded.finished, updated_at=excluded.updated_at, locator=excluded.locator, via_family=excluded.via_family
   WHERE progress.updated_at < excluded.updated_at`
 
-// upsert writes the row with the stale-write rule; rate > 0 also credits
-// the time played since the stored report (at most rate × real time).
-func (s *Store) upsert(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64) error {
-	return s.write(ctx, userID, itemID, posMs, durMs, fin, locator, at, rate, true)
-}
-
 // WriteAt records a video position as of at (zero: now) with the rules of
 // SaveAt, for a position handed over from another device: it is not
 // watching, so it adds no played time and calls neither OnTouched nor
@@ -263,13 +305,15 @@ func (s *Store) WriteAt(ctx context.Context, userID, itemID, posMs, durMs int64,
 	if Watched(posMs, durMs) {
 		fin = 1
 	}
-	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, 0, false)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, 0, nil, false)
 }
 
-// write is upsert; touch: call OnTouched after it. Within a Family (the
-// writer is a Family profile or a member of one) the write and what follows
-// from it (fanWrite) are one transaction.
-func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64, touch bool) (err error) {
+// write writes the row with the stale-write rule; rate > 0 also credits the
+// time played: spans when the player measured it (non-nil), else the time
+// since the stored report (at most rate × real time). touch: call OnTouched
+// after it. Within a Family (the writer is a Family profile or a member of
+// one) the write and what follows from it (fanWrite) are one transaction.
+func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64, spans *[]Span, touch bool) (err error) {
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
@@ -317,7 +361,7 @@ func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, f
 	}
 	defer tx.Rollback()
 	var prev *report
-	if rate > 0 {
+	if rate > 0 && spans == nil {
 		var prevPos int64
 		var prevTS string
 		switch err := tx.QueryRowContext(ctx, `SELECT position_ms, updated_at FROM progress WHERE user_id=? AND item_id=?`, userID, itemID).
@@ -338,8 +382,14 @@ func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, f
 	if err != nil {
 		return err
 	}
-	// a stale write: nothing played since
-	if ms := playedMs(prev, report{posMs: posMs, at: at}, rate); n > 0 && rate > 0 && ms > 0 {
+	if rate > 0 && spans != nil {
+		// measured on the device: counts even when the position is stale
+		// (watched offline while another device moved on)
+		if err := creditSpans(ctx, tx, userID, itemID, durMs, rate, now, *spans); err != nil {
+			return err
+		}
+	} else if ms := playedMs(prev, report{posMs: posMs, at: at}, rate); n > 0 && rate > 0 && ms > 0 {
+		// a stale write: nothing played since
 		if _, err := tx.ExecContext(ctx, `INSERT INTO watch_time(user_id,item_id,day,ms) VALUES(?,?,?,?)
 		  ON CONFLICT(user_id,item_id,day) DO UPDATE SET ms=watch_time.ms+excluded.ms`,
 			userID, itemID, at.UTC().Format(time.DateOnly), ms); err != nil {
@@ -982,4 +1032,95 @@ func (s *Store) Adopt(ctx context.Context, from, to, itemID int64) (bool, error)
 		return false, err
 	}
 	return true, tx.Commit()
+}
+
+// creditSpans adds to watch_time what of spans was not credited before
+// (played_spans), spread over the UTC days of the time it covers.
+func creditSpans(ctx context.Context, tx *sql.Tx, userID, itemID, durMs int64, rate float64, now time.Time, spans []Span) error {
+	for _, sp := range spans {
+		if sp.Key == "" || len(sp.Key) > spanKeyMax || sp.Ms <= 0 || sp.To.Before(sp.From) {
+			continue
+		}
+		from, to := sp.From, sp.To
+		if ahead := to.Sub(now); ahead > 0 { // a clock ahead: the span ends now
+			from, to = from.Add(-ahead), now
+		}
+		if now.Sub(from) > spanMaxAge {
+			continue
+		}
+		ms := min(sp.Ms, int64(float64(to.Sub(from).Milliseconds())*rate)+creditSlackMs)
+		if durMs > 0 {
+			ms = min(ms, durMs*spanMaxPlays)
+		}
+		var seenItem, seenMs int64
+		var seenTo string
+		start := from
+		switch err := tx.QueryRowContext(ctx, `SELECT item_id, ms, to_at FROM played_spans WHERE user_id=? AND key=?`, userID, sp.Key).
+			Scan(&seenItem, &seenMs, &seenTo); {
+		case errors.Is(err, sql.ErrNoRows):
+			if _, err := tx.ExecContext(ctx, `DELETE FROM played_spans WHERE user_id=? AND to_at<?`,
+				userID, now.Add(-spanMaxAge).UTC().Format(tsLayout)); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			if seenItem != itemID {
+				continue // a key of another item: not this sitting
+			}
+			prevTo, err := parseTS(seenTo)
+			if err != nil {
+				return err
+			}
+			start = later(start, prevTo)
+		}
+		delta := ms - seenMs
+		if delta <= 0 {
+			continue
+		}
+		for day, part := range splitDays(start, to, delta) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO watch_time(user_id,item_id,day,ms) VALUES(?,?,?,?)
+			  ON CONFLICT(user_id,item_id,day) DO UPDATE SET ms=watch_time.ms+excluded.ms`, userID, itemID, day, part); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO played_spans(user_id,key,item_id,ms,to_at) VALUES(?,?,?,?,?)
+		  ON CONFLICT(user_id,key) DO UPDATE SET ms=excluded.ms, to_at=MAX(played_spans.to_at, excluded.to_at)`,
+			userID, sp.Key, itemID, ms, later(to, start).UTC().Format(tsLayout)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// splitDays spreads ms over the UTC days of [from, to) by their share of
+// it (all on to's day when the span is empty).
+func splitDays(from, to time.Time, ms int64) map[string]int64 {
+	from, to = from.UTC(), to.UTC()
+	out := map[string]int64{}
+	total := to.Sub(from)
+	if total <= 0 {
+		out[to.Format(time.DateOnly)] = ms
+		return out
+	}
+	left := ms
+	for cur := from; cur.Before(to); {
+		next := time.Date(cur.Year(), cur.Month(), cur.Day()+1, 0, 0, 0, 0, time.UTC)
+		if !next.Before(to) {
+			out[cur.Format(time.DateOnly)] += left // the rest: no rounding lost
+			break
+		}
+		part := int64(float64(ms) * float64(next.Sub(cur)) / float64(total))
+		out[cur.Format(time.DateOnly)] += part
+		left -= part
+		cur = next
+	}
+	return out
 }

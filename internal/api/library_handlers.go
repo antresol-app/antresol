@@ -868,6 +868,9 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 		Locator    *string  `json:"locator"`
 		Fraction   *float64 `json:"fraction"`
 		UpdatedAt  string   `json:"updatedAt"` // RFC3339, when the client recorded it
+		// Played: the time the player measured as played (see
+		// progress.Span); absent: inferred from the positions.
+		Played *[]playedSpanIn `json:"played"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -876,17 +879,26 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	spans := parsePlayed(in.Played)
 	ctx, uid := r.Context(), auth.HistoryID(r.Context())
 	var err error
 	switch it.Kind {
 	case library.KindMovie, library.KindEpisode:
-		err = h.Progress.PlayedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
+		if spans != nil {
+			err = h.Progress.PlayedSpansAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at, spans)
+		} else {
+			err = h.Progress.PlayedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
+		}
 		if err == nil && (at.IsZero() || time.Since(at) < time.Minute) {
 			h.subsPlaying(it.ID, in.PositionMs) // a report just made: the viewer is there now
 			h.Live.Progress(userOf(r).ID, it.ID, in.PositionMs, in.DurationMs)
 		}
 	case library.KindAudiobook:
-		err = h.Progress.ListenedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
+		if spans != nil {
+			err = h.Progress.ListenedSpansAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at, spans)
+		} else {
+			err = h.Progress.ListenedAt(ctx, uid, it.ID, in.PositionMs, in.DurationMs, at)
+		}
 	case library.KindBook, library.KindComicVolume:
 		if in.Locator == nil || strings.TrimSpace(*in.Locator) == "" {
 			writeErr(w, r, http.StatusBadRequest, "Не передана позиция")
@@ -914,6 +926,38 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 	// server's own clock)
 	h.screenSignal(r, it, true)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// playedSpanIn is one entry of a progress report's "played": ms played in
+// one sitting (id, the client's key) between from and to (RFC3339, server
+// time).
+type playedSpanIn struct {
+	ID   string `json:"id"`
+	From string `json:"from"`
+	To   string `json:"to"`
+	Ms   int64  `json:"ms"`
+}
+
+// parsePlayed reads a report's "played" (nil when absent: the time played
+// is inferred). An entry that cannot be read, and those past
+// progress.SpansMax, are left out, not refused: a queue on a device would
+// send the report again and again.
+func parsePlayed(in *[]playedSpanIn) []progress.Span {
+	if in == nil {
+		return nil
+	}
+	out := make([]progress.Span, 0, min(len(*in), progress.SpansMax))
+	for _, p := range *in {
+		from, err1 := time.Parse(time.RFC3339, p.From)
+		to, err2 := time.Parse(time.RFC3339, p.To)
+		if err1 != nil || err2 != nil || p.ID == "" || p.Ms <= 0 || to.Before(from) {
+			continue
+		}
+		if out = append(out, progress.Span{Key: p.ID, From: from, To: to, Ms: p.Ms}); len(out) == progress.SpansMax {
+			break
+		}
+	}
+	return out
 }
 
 // playable lists what "watched" marks under it: itself for a movie,

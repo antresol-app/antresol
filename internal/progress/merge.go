@@ -81,10 +81,12 @@ func mergeInto(ctx context.Context, tx *sql.Tx, from, to int64) error {
 		  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_cleared.cleared_at < excluded.cleared_at`, []any{to, from}},
 		{`INSERT INTO watch_time(user_id,item_id,day,ms) SELECT ?, item_id, day, ms FROM watch_time WHERE user_id=? AND true
 		  ON CONFLICT(user_id,item_id,day) DO UPDATE SET ms=watch_time.ms+excluded.ms`, []any{to, from}},
+		{`INSERT OR IGNORE INTO played_spans(user_id,key,item_id,ms,to_at) SELECT ?, key, item_id, ms, to_at FROM played_spans WHERE user_id=?`, []any{to, from}},
 		{`UPDATE plays SET user_id=? WHERE user_id=?`, []any{to, from}},
 		{`DELETE FROM progress WHERE user_id=?`, []any{from}},
 		{`DELETE FROM progress_cleared WHERE user_id=?`, []any{from}},
 		{`DELETE FROM watch_time WHERE user_id=?`, []any{from}},
+		{`DELETE FROM played_spans WHERE user_id=?`, []any{from}},
 	}
 	for _, st := range steps {
 		if _, err := tx.ExecContext(ctx, st.q, st.args...); err != nil {

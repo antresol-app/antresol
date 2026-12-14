@@ -106,3 +106,48 @@ func TestOfflineViewingReplayedLater(t *testing.T) {
 		}
 	}
 }
+
+// A film watched offline for 90 minutes two days ago, sent now with the time
+// the app measured ("played"): 90 minutes of watch time on the days it was
+// watched; the same report again adds nothing. A report without "played"
+// (web, TV apps, older apps) is still inferred from the positions.
+func TestOfflineWatchTimeReplayed(t *testing.T) {
+	e := newLibEnv(t)
+	film, _ := e.movie("Брат", "16+", "0123456789")
+	other, _ := e.movie("Сёстры", "16+", "9876543210")
+	day := time.Now().UTC().Add(-48 * time.Hour).Truncate(24 * time.Hour)
+	from, to := day.Add(23*time.Hour+15*time.Minute), day.Add(24*time.Hour+45*time.Minute)
+	w := func(t time.Time) string { return t.Format(time.RFC3339) }
+	body := `{"positionMs":5400000,"durationMs":6000000,"updatedAt":"` + w(to) + `",
+	  "played":[{"id":"sitting-1","from":"` + w(from) + `","to":"` + w(to) + `","ms":5400000}]}`
+	sum := func(item int64, day string) int64 {
+		t.Helper()
+		var ms int64
+		q := `SELECT COALESCE(SUM(ms),0) FROM watch_time WHERE item_id=? AND (?='' OR day=?)`
+		if err := e.db.QueryRow(q, item, day, day).Scan(&ms); err != nil {
+			t.Fatal(err)
+		}
+		return ms
+	}
+	e.put("/api/progress/"+itoa(film), body, e.admin)
+	if got := sum(film, ""); got != 5_400_000 {
+		t.Fatalf("watch time %d ms, want 90 min", got)
+	}
+	if a, b := sum(film, day.Format(time.DateOnly)), sum(film, to.Format(time.DateOnly)); a != 2_700_000 || b != 2_700_000 {
+		t.Fatalf("per day %d + %d, want 45 min each", a, b)
+	}
+	e.put("/api/progress/"+itoa(film), body, e.admin) // retried: no answer the first time
+	if got := sum(film, ""); got != 5_400_000 {
+		t.Fatalf("retried: %d ms", got)
+	}
+	// a malformed entry is left out, not refused (the queue would resend it forever)
+	e.put("/api/progress/"+itoa(film), `{"positionMs":5400000,"durationMs":6000000,"played":[{"id":"","from":"x","ms":1}]}`, e.admin)
+	if got := sum(film, ""); got != 5_400_000 {
+		t.Fatalf("malformed: %d ms", got)
+	}
+	// without "played": as before, one report interval for a first report
+	e.put("/api/progress/"+itoa(other), `{"positionMs":3600000,"durationMs":6000000,"updatedAt":"`+w(to)+`"}`, e.admin)
+	if got := sum(other, ""); got != 25_000 {
+		t.Fatalf("inferred: %d ms", got)
+	}
+}

@@ -112,3 +112,31 @@ and credits without starting a play, in the same shape as the `segments` of
 later, after the server has looked at the file). The apps keep them with an
 offline copy for the skip buttons. A file the profile may not see is 404; a
 profile out of screen time gets the same 403 as a play.
+
+### Watch time played offline
+
+A player saves its place with `PUT /api/progress/{itemId}`
+(`{"positionMs", "durationMs", "updatedAt"}`, `updatedAt` being when it was
+recorded: a report sent later from an offline queue is placed at that time).
+The statistics' watch time is then inferred from the positions. A player
+that measures the time it played itself (player time advancing while
+playing, seeks and pauses left out) also sends it in `played`, per sitting:
+
+```json
+{"positionMs": 5400000, "durationMs": 6000000, "updatedAt": "2026-03-02T00:45:00Z",
+ "played": [{"id": "3f2c…", "from": "2026-03-01T23:15:00Z",
+             "to": "2026-03-02T00:45:00Z", "ms": 5400000}]}
+```
+
+`id` is the client's name for a sitting (up to 64 characters), `from` and
+`to` its start and the moment of the report in server time, `ms` what it has
+played so far. A sitting only grows: send the same `id` with its new `ms` in
+later reports. The server counts each `id` once, only what is new in it (a
+report sent again adds nothing) and spreads it over the UTC days between
+`from` and `to`, so 90 minutes watched offline across midnight count on both
+days. A report with `played`, an empty list too, is not inferred from; the
+time counts even when its position is older than another device's. A sitting
+counts at most its length at the fastest speed (2× for video, 3× for
+audiobooks, in book time) and twice the item's duration, and only within 31
+days. Entries that cannot
+be read are left out; at most 200 per report.

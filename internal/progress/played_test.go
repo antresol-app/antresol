@@ -174,3 +174,136 @@ func TestPlayedPerDay(t *testing.T) {
 		t.Fatalf("day %s", day)
 	}
 }
+
+// measured reports pos (seconds) at sec seconds after t0 with the played
+// spans the player measured (offsets in seconds from t0).
+func (p *playEnv) measured(sec, pos int, spans ...Span) {
+	p.t.Helper()
+	p.must(p.s.PlayedSpansAt(ctx, p.u, p.item, int64(pos)*1000, filmMs, p.t0.Add(time.Duration(sec)*time.Second), spans))
+}
+
+// span is ms of play from..to seconds after t0 under key.
+func (p *playEnv) span(key string, from, to int, playedSec int) Span {
+	return Span{Key: key, From: p.t0.Add(time.Duration(from) * time.Second), To: p.t0.Add(time.Duration(to) * time.Second),
+		Ms: int64(playedSec) * 1000}
+}
+
+func (p *playEnv) day(day string) float64 {
+	p.t.Helper()
+	var ms int64
+	if err := p.s.db.QueryRow(`SELECT COALESCE(SUM(ms),0) FROM watch_time WHERE user_id=? AND item_id=? AND day=?`, p.u, p.item, day).Scan(&ms); err != nil {
+		p.t.Fatal(err)
+	}
+	return float64(ms) / 1000
+}
+
+// A 90-minute film watched offline, the queue replayed a month later with
+// the time the player measured: 90 minutes, on the day it was watched.
+// Sent again (no answer the first time): nothing more.
+func TestPlayedMeasuredOfflineReplay(t *testing.T) {
+	p := newPlayEnv(t)
+	p.measured(5400, 5400, p.span("s1", 0, 5400, 5400))
+	p.want(5400)
+	if got := p.day("2026-03-01"); got != 5400 {
+		t.Fatalf("on the day: %v", got)
+	}
+	p.measured(5400, 5400, p.span("s1", 0, 5400, 5400)) // retried
+	p.want(5400)
+	// an older replay of the same sitting (the queue's earlier write sent late)
+	p.measured(600, 600, p.span("s1", 0, 600, 600))
+	p.want(5400)
+}
+
+// A sitting from 23:15 to 0:45 counts 45 minutes on each day.
+func TestPlayedMeasuredAcrossMidnight(t *testing.T) {
+	p := newPlayEnv(t)
+	p.t0 = time.Date(2026, 3, 1, 23, 15, 0, 0, time.UTC)
+	p.measured(5400, 5400, p.span("s1", 0, 5400, 5400))
+	if a, b := p.day("2026-03-01"), p.day("2026-03-02"); a != 2700 || b != 2700 {
+		t.Fatalf("days %v + %v", a, b)
+	}
+}
+
+// A sitting reported as it grows (online every 10 s, or a queue flushed
+// part-way): each report credits what is new, on the days it is new.
+func TestPlayedMeasuredGrowingSitting(t *testing.T) {
+	p := newPlayEnv(t)
+	for s := 10; s <= 600; s += 10 {
+		p.measured(s, s, p.span("s1", 0, s, s))
+	}
+	p.want(600)
+	// paused, then a second sitting; the queue sends both, the first unchanged
+	p.measured(4200, 1200, p.span("s1", 0, 600, 600), p.span("s2", 3600, 4200, 600))
+	p.want(1200)
+	// played across midnight (t0 is 20:00): the new part lands after it
+	p.measured(4*3600+600, 1200+3600+600, p.span("s1", 0, 600, 600), p.span("s2", 3600, 4*3600+600, 600+3*3600))
+	if a, b := p.day("2026-03-01"), p.day("2026-03-02"); a != 600+600+10200 || b != 600 { // 21:10-0:10, 170 of 180 min before midnight
+		t.Fatalf("days %v + %v", a, b)
+	}
+}
+
+// Measured time counts even when the position is stale: another device
+// moved on while this one watched offline.
+func TestPlayedMeasuredStalePosition(t *testing.T) {
+	p := newPlayEnv(t)
+	p.play(7200, 100) // the other device, later
+	p.want(25)
+	p.measured(3600, 3600, p.span("s1", 0, 3600, 3600))
+	p.want(25 + 3600)
+	if g, _ := p.s.Get(ctx, p.u, p.item); g.PositionMs != 100_000 {
+		t.Fatalf("position %d", g.PositionMs)
+	}
+}
+
+// A report with spans is not inferred from the positions: an empty list (a
+// pause right after a beat) counts nothing, the jump of a seek neither.
+func TestPlayedMeasuredReplacesInferred(t *testing.T) {
+	p := newPlayEnv(t)
+	p.measured(10, 10, p.span("s1", 0, 10, 10))
+	p.measured(20, 7200) // sought, nothing measured since
+	p.want(10)
+}
+
+func TestPlayedMeasuredCaps(t *testing.T) {
+	p := newPlayEnv(t)
+	// more than the span's length at the fastest speed
+	p.measured(60, 60, p.span("a", 0, 60, 1000))
+	p.want(2*60 + 5)
+	// more than twice the item
+	p2 := newPlayEnv(t)
+	p2.measured(30*3600, 100, p2.span("b", 0, 30*3600, 20*3600))
+	p2.want(2 * filmMs / 1000)
+	// a key of another item counts nothing here
+	p3 := newPlayEnv(t)
+	p3.measured(60, 60, p3.span("c", 0, 60, 60))
+	other := p3.movie("Other")
+	p3.must(p3.s.PlayedSpansAt(ctx, p3.u, other, 120_000, filmMs, p3.t0.Add(2*time.Minute), []Span{p3.span("c", 0, 120, 120)}))
+	var ms int64
+	if err := p3.s.db.QueryRow(`SELECT COALESCE(SUM(ms),0) FROM watch_time WHERE item_id=?`, other).Scan(&ms); err != nil || ms != 0 {
+		t.Fatalf("other item %d %v", ms, err)
+	}
+	// older than the queue keeps anything: nothing
+	p4 := newPlayEnv(t)
+	p4.s.Now = func() time.Time { return p4.t0.Add(40 * 24 * time.Hour) }
+	p4.measured(60, 60, p4.span("d", 0, 60, 60))
+	p4.want(0)
+}
+
+func TestPlayedMeasuredAudiobook(t *testing.T) {
+	p := newPlayEnv(t)
+	p.must(p.s.ListenedSpansAt(ctx, p.u, p.item, 300_000, filmMs, p.t0.Add(100*time.Second), []Span{p.span("a", 0, 100, 300)}))
+	p.want(300) // 3×: book time
+}
+
+// A merged profile brings its sittings along: a replay into the person
+// counts nothing twice.
+func TestPlayedMeasuredMerge(t *testing.T) {
+	p := newPlayEnv(t)
+	p.measured(600, 600, p.span("s1", 0, 600, 600))
+	to := p.user("b")
+	p.must(p.s.MergeInto(ctx, p.u, to))
+	p.u = to
+	p.want(600)
+	p.measured(600, 600, p.span("s1", 0, 600, 600))
+	p.want(600)
+}
