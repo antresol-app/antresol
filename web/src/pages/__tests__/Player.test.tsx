@@ -183,8 +183,8 @@ describe('the player offers the member’s own mark', () => {
       52: { ...progress8, positionMs: 0, fraction: 0, own: null },
       50: { ...progress8, positionMs: 0, fraction: 0, own },
     })
-    expect(await screen.findByRole('button', { name: 'Смотреть С1 Э2 · Семья' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Моя отметка · С1 Э1 0:20' }))
+    expect(await screen.findByRole('button', { name: 'Смотреть С1, Э2 · Семья' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Моя отметка · С1, Э1 0:20' }))
     await waitFor(() => expect(starts).toEqual([20]))
     expect(posts).toEqual(['/api/progress/50/own'])
     expect(seen.at(-1)).toEqual({ id: 50, title: 'Шоу', kind: 'series' })

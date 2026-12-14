@@ -27,8 +27,8 @@ describe('Главная: «Вышло новое»', () => {
                 id: 'tracked-new',
                 title: 'Вышло новое',
                 cards: [
-                  card({ id: 5, title: 'Тихая гавань', subtitle: 'С2 Э3', onServer: true }),
-                  card({ title: 'Дальний берег', subtitle: 'С1 Э1', tmdbKind: 'series', tmdbId: 77, season: 1, episode: 1 }),
+                  card({ id: 5, title: 'Тихая гавань', subtitle: 'С2, Э3', onServer: true }),
+                  card({ title: 'Дальний берег', subtitle: 'С1, Э1', tmdbKind: 'series', tmdbId: 77, season: 1, episode: 1 }),
                 ],
               },
             ],
@@ -89,7 +89,7 @@ describe('Главная: «Вышло новое»', () => {
       // one card per title: its soonest episode
       const link = screen.getByRole('link', { name: /Тихая гавань/ })
       expect(link).toHaveAttribute('href', '/item/5')
-      expect(link.textContent).toContain('С2 Э3 · Сегодня')
+      expect(link.textContent).toContain('С2, Э3 · Сегодня')
       expect(link.querySelector('img')).toBeTruthy()
       expect(screen.getByRole('link', { name: /Дальний берег/ })).toHaveAttribute('href', '/title/series/8?season=1&episode=1')
     } finally {

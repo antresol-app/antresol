@@ -501,7 +501,7 @@ func (h *lib) familyShelf(ctx context.Context, r *http.Request, u auth.User, ski
 		code := ""
 		if e.SeriesID != 0 {
 			if ep, err := h.itemByID(ctx, e.ItemID); err == nil {
-				code = i18n.T(ctx, "С%d Э%d", ep.SeasonNo, ep.EpisodeNo)
+				code = i18n.T(ctx, "С%d, Э%d", ep.SeasonNo, ep.EpisodeNo)
 			}
 		}
 		t := &title{card: c, at: e.UpdatedAt, names: []string{name}}

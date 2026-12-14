@@ -368,7 +368,7 @@ func TestHomeFamilyShelf(t *testing.T) {
 	for _, c := range s.Cards {
 		ids = append(ids, c.ID)
 	}
-	if len(ids) != 3 || ids[0] != series || !strings.HasPrefix(s.Cards[0].Subtitle, "Мама, Вася · С1 Э") {
+	if len(ids) != 3 || ids[0] != series || !strings.HasPrefix(s.Cards[0].Subtitle, "Мама, Вася · С1, Э") {
 		t.Fatalf("cards %+v", s.Cards)
 	}
 	for _, c := range s.Cards {
@@ -570,7 +570,7 @@ func TestFamilyShelfSkipsFannedRows(t *testing.T) {
 	if c := by[film]; c.Subtitle != "Family" {
 		t.Fatalf("the film's card: %+v", c)
 	}
-	if c := by[series]; c.Subtitle != "Family · С1 Э2" {
+	if c := by[series]; c.Subtitle != "Family · С1, Э2" {
 		t.Fatalf("the series' card: %+v", c)
 	}
 	// the title pages: one place, the Family's

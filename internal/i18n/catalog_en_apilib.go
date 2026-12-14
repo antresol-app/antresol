@@ -14,7 +14,7 @@ func init() {
 		"shelf" + ctxSep + "Продолжить": "Continue Watching",
 		"Слушали недавно":               "Recently Played",
 		"Семья смотрит":                 "Family Is Watching",
-		"С%d Э%d":                       "S%d E%d",
+		"С%d, Э%d":                      "S%d, E%d",
 		"Читаю сейчас":                  "Currently Reading",
 		"Недавно добавленные фильмы":    "Recently Added Movies",
 		"Новые серии":                   "New Episodes",

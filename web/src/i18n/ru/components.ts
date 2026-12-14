@@ -146,7 +146,7 @@ export default {
   'comp.disk.freeOf': 'Свободно {free} из {total}',
   'comp.disk.usedOf': 'Занято {used} из {total}',
   'comp.disk.free': 'Свободно',
-  'comp.episode.code': 'С{season} Э{episode}',
+  'comp.episode.code': 'С{season}, Э{episode}',
   'comp.episode.special': 'Спецвыпуск {n}',
   'comp.episode.specials': 'Спецвыпуски',
   'comp.episode.season': 'Сезон {n}',

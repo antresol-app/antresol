@@ -115,7 +115,7 @@ describe('VideoPlayer: skip segments', () => {
 
   it('«Следующая серия» fills over 10 s at the credits, then plays the next episode', async () => {
     const play = vi.fn()
-    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1 Э2', title: 'Вторая', play } })
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
     await p.to(1251)
     expect(screen.getByRole('button', { name: 'Следующая серия' })).toBeInTheDocument()
     // the old card of the last 30 s is not shown with the credits known
@@ -128,7 +128,7 @@ describe('VideoPlayer: skip segments', () => {
 
   it('«Смотреть титры» dismisses it', async () => {
     const play = vi.fn()
-    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1 Э2', title: 'Вторая', play } })
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
     await p.to(1251)
     fireEvent.click(screen.getByRole('button', { name: 'Смотреть титры' }))
     await p.to(1270)
@@ -138,7 +138,7 @@ describe('VideoPlayer: skip segments', () => {
 
   it('a scene after the credits: the button only, no autoplay', async () => {
     const play = vi.fn()
-    const p = await player([{ kind: 'credits', startSec: 1200, endSec: 1250 }], { next: { code: 'С1 Э2', title: 'Вторая', play } })
+    const p = await player([{ kind: 'credits', startSec: 1200, endSec: 1250 }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
     await p.to(1201)
     await p.to(1230)
     expect(play).not.toHaveBeenCalled()
@@ -155,7 +155,7 @@ describe('VideoPlayer: skip segments', () => {
   })
 
   it('after «Смотреть титры» the card of the last 30 s comes back (the end still plays the next one)', async () => {
-    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1 Э2', title: 'Вторая', play: () => {} } })
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play: () => {} } })
     await p.to(1251)
     expect(screen.queryByRole('complementary', { name: 'Следующая серия' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Смотреть титры' }))
@@ -164,7 +164,7 @@ describe('VideoPlayer: skip segments', () => {
   })
 
   it('a scene after the credits shows the card of the last 30 s', async () => {
-    const p = await player([{ kind: 'credits', startSec: 1200, endSec: 1240 }], { next: { code: 'С1 Э2', title: 'Вторая', play: () => {} } })
+    const p = await player([{ kind: 'credits', startSec: 1200, endSec: 1240 }], { next: { code: 'С1, Э2', title: 'Вторая', play: () => {} } })
     await p.to(1285)
     expect(screen.getByRole('complementary', { name: 'Следующая серия' })).toBeInTheDocument()
   })
@@ -172,7 +172,7 @@ describe('VideoPlayer: skip segments', () => {
   it('«Пропускать сам · Титры» goes on to the next episode as the credits start', async () => {
     profileSkips({ credits: true })
     const play = vi.fn()
-    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1 Э2', title: 'Вторая', play } })
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
     await p.to(1251)
     await waitFor(() => expect(play).toHaveBeenCalledTimes(1))
   })
@@ -194,7 +194,7 @@ describe('VideoPlayer: skip segments', () => {
   })
 
   it('without credits the card of the last 30 s stays', async () => {
-    const p = await player([], { next: { code: 'С1 Э2', title: 'Вторая', play: () => {} } })
+    const p = await player([], { next: { code: 'С1, Э2', title: 'Вторая', play: () => {} } })
     await p.to(DUR - 20)
     expect(screen.getByRole('complementary', { name: 'Следующая серия' })).toBeInTheDocument()
   })

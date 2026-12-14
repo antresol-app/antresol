@@ -41,19 +41,19 @@ describe('FamilyProgress', () => {
     render(<FamilyProgress members={members} kind="series" onOpen={() => {}} />)
     const fold = screen.getByRole('button', { name: /Семья/ })
     expect(fold).toHaveAttribute('aria-expanded', 'false')
-    expect(fold).toHaveTextContent('Мама · С1 Э2 · 17 мин')
+    expect(fold).toHaveTextContent('Мама · С1, Э2 · 17 мин')
     expect(fold).toHaveTextContent('ещё 2')
     expect(screen.queryByText('Петя')).toBeNull()
 
     await userEvent.click(fold)
     expect(fold).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('Далее: С1 Э2')).toBeInTheDocument()
+    expect(screen.getByText('Далее: С1, Э2')).toBeInTheDocument()
     expect(screen.getByText('Всё просмотрено')).toBeInTheDocument()
     expect(screen.getAllByText(/2 ч назад/, { selector: 'span' })).toHaveLength(3)
     // a wide window's fold is a menu: the jump buttons are its items
     expect(screen.getByRole('menu', { name: 'Семья' })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /С1 Э2 с 17:00 — с места профиля «Мама»/ })).toBeInTheDocument()
-    expect(screen.getByRole('menuitem', { name: /Смотреть С1 Э2 — с места профиля «Петя»/ })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /С1, Э2 с 17:00 — с места профиля «Мама»/ })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /Смотреть С1, Э2 — с места профиля «Петя»/ })).toBeInTheDocument()
     // finished: nothing to continue
     expect(screen.queryByRole('menuitem', { name: /Бабушка/ })).toBeNull()
     // Escape folds it and the focus is back on the fold
@@ -103,7 +103,7 @@ describe('FamilyProgress', () => {
     const m = member({ itemId: 12, season: 1, episode: 3, next: true })
     render(<FamilyProgress members={[m]} kind="series" onOpen={onOpen} />)
     await userEvent.click(screen.getByRole('button', { name: /Семья/ }))
-    await userEvent.click(screen.getByRole('menuitem', { name: /Смотреть С1 Э3/ }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Смотреть С1, Э3/ }))
     await waitFor(() => expect(onOpen).toHaveBeenCalled())
     expect(fetch).not.toHaveBeenCalled()
   })

@@ -86,7 +86,7 @@ describe('Календарь: неделя', () => {
     expect(screen.getByRole('heading', { name: 'Суббота, 14 ноября' })).toBeTruthy()
     const lib = screen.getByRole('link', { name: /Тихая гавань/ })
     expect(lib.getAttribute('href')).toBe('/item/7')
-    expect(within(lib).getByText('С2 Э3')).toBeTruthy()
+    expect(within(lib).getByText('С2, Э3')).toBeTruthy()
     // the cover is drawn
     expect(lib.querySelector('img')?.getAttribute('src')).toContain('/t/12.jpg')
     expect(screen.getAllByText('доступно')).toHaveLength(1)
@@ -140,7 +140,7 @@ describe('Календарь: месяц', () => {
       name: /12 ноября: Тихая гавань/,
     })
     expect(twelfth.querySelector('img')?.getAttribute('src')).toContain('/t/12.jpg')
-    expect(within(twelfth).getByText('С2 Э3')).toBeTruthy()
+    expect(within(twelfth).getByText('С2, Э3')).toBeTruthy()
     // the 14th: the episode's still, not the series' poster
     const fourteenth = screen.getByRole('button', { name: /14 ноября: Дальний берег/ })
     expect(fourteenth.querySelector('img')?.getAttribute('src')).toContain('still-1x1.jpg')
@@ -163,7 +163,7 @@ describe('dayCards', () => {
     kinds: [],
   })
   it('one card per title a day: a season span, or the first and how many more', () => {
-    expect(dayCards(t, [ep(1, 1), ep(1, 2), ep(1, 3, 'x')]).map((c) => [c.subtitle, c.badges])).toEqual([['С1 Э1–3', ['доступно']]])
-    expect(dayCards(t, [ep(1, 8), ep(2, 1)]).map((c) => c.subtitle)).toEqual(['С1 Э8 +1'])
+    expect(dayCards(t, [ep(1, 1), ep(1, 2), ep(1, 3, 'x')]).map((c) => [c.subtitle, c.badges])).toEqual([['С1, Э1–3', ['доступно']]])
+    expect(dayCards(t, [ep(1, 8), ep(2, 1)]).map((c) => c.subtitle)).toEqual(['С1, Э8 +1'])
   })
 })

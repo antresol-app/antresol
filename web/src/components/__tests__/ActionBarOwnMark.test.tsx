@@ -1,5 +1,5 @@
 // A member of a «Семья» who watched with it: «Продолжить с 1:05 · Семья» is the
-// Family's place, «Вернуться к своей отметке С1 Э2 0:43» takes the member back
+// Family's place, «Вернуться к своей отметке С1, Э2 0:43» takes the member back
 // to its own (POST /api/progress/{id}/own) and the main button follows.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
@@ -58,7 +58,7 @@ describe('ActionBar: back to the member’s own mark', () => {
 
     const main = await screen.findByRole('button', { name: 'Продолжить с 1:05 · Семья' })
     expect(main).toBeInTheDocument()
-    const back = await screen.findByRole('button', { name: 'Вернуться к своей отметке С1 Э2 0:43' })
+    const back = await screen.findByRole('button', { name: 'Вернуться к своей отметке С1, Э2 0:43' })
 
     await userEvent.click(back)
     expect(posts).toEqual(['/api/progress/21/own'])
@@ -84,7 +84,7 @@ describe('ActionBar: back to the member’s own mark', () => {
     expect(screen.queryByText(/Семья/)).toBeNull()
   })
 
-  it('a series names the Family on «Продолжить С1 Э2» and offers the mark of its episode; a finished mark says so', async () => {
+  it('a series names the Family on «Продолжить С1, Э2» and offers the mark of its episode; a finished mark says so', async () => {
     const ep = (n: number): Episode => ({
       id: 20 + n, kind: 'episode', title: `E${n}`, subtitle: '', poster: '', backdrop: '', logo: '', progress: n === 2 ? 0.3 : 1, onServer: true,
       seasonNo: 1, episodeNo: n, durationMs: 600_000, watched: n !== 2,
@@ -95,8 +95,8 @@ describe('ActionBar: back to the member’s own mark', () => {
     })
     server(fam({ positionMs: 0, fraction: 0, own: { itemId: 21, season: 1, episode: 1, positionMs: 590_000, played: true } }))
     render(<ActionBar item={show} onPlay={() => {}} />)
-    expect(await screen.findByRole('button', { name: 'Продолжить С1 Э2 · Семья' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: 'Вернуться к своей отметке С1 Э1 просмотрено' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Продолжить С1, Э2 · Семья' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Вернуться к своей отметке С1, Э1 просмотрено' })).toBeInTheDocument()
   })
 
   it('a failed return says so and keeps the buttons', async () => {
@@ -107,9 +107,9 @@ describe('ActionBar: back to the member’s own mark', () => {
       ),
     )
     render(<ActionBar item={episode()} onPlay={() => {}} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Вернуться к своей отметке С1 Э2 0:43' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Вернуться к своей отметке С1, Э2 0:43' }))
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Продолжить с 1:05 · Семья' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Вернуться к своей отметке С1 Э2 0:43' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Вернуться к своей отметке С1, Э2 0:43' })).toBeEnabled()
   })
 })

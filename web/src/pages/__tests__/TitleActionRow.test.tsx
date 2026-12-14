@@ -304,7 +304,7 @@ describe('TitleActionRow: the guide’s next episode', () => {
     registerAddon('fake', { episodeActions: [{ kinds: ['alpha'], use: () => mine }] })
     await signIn(adult)
     page([ep(2, { sources: [onlineSource('p', 'Voice')] })])
-    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1 Э2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1, Э2' }))
     await waitFor(() => expect(online.play).toHaveBeenCalledTimes(1))
     expect(online.play.mock.calls[0]![1]).toMatchObject({ kind: 'online' })
     expect(mine.play).not.toHaveBeenCalled()
@@ -313,7 +313,7 @@ describe('TitleActionRow: the guide’s next episode', () => {
   it('a source of kind online has no player when no addon declares it', async () => {
     await signIn(adult)
     page([ep(2, { sources: [onlineSource('p', 'Voice')] })])
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Смотреть С1 Э2' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Смотреть С1, Э2' })).toBeNull())
   })
 
   it('a source of an addon’s kind plays through its episodeActions entry', async () => {
@@ -321,7 +321,7 @@ describe('TitleActionRow: the guide’s next episode', () => {
     registerAddon('fake', { episodeActions: [{ kinds: ['alpha'], use: () => mine }] })
     await signIn(adult)
     page([ep(2, { sources: [alpha()] })])
-    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1 Э2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1, Э2' }))
     await waitFor(() => expect(mine.play).toHaveBeenCalledTimes(1))
     expect(mine.play.mock.calls[0]![1]).toMatchObject({ kind: 'alpha' })
   })
@@ -332,13 +332,13 @@ describe('TitleActionRow: the guide’s next episode', () => {
     const gone = (): EpisodeSource => ({ ...alpha(), kind: 'pinned' as SourceKind, ref: 'p:2' })
     await signIn(adult)
     const first = page([ep(2, { sources: [gone(), onlineSource('p', 'Voice')] })])
-    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1 Э2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1, Э2' }))
     await waitFor(() => expect(online.play).toHaveBeenCalledTimes(1))
     expect(online.play.mock.calls[0]![1]).toMatchObject({ kind: 'online' })
     first.unmount()
     // only the dead kind: the next-episode button is not offered
     page([ep(2, { sources: [gone()] })])
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Смотреть С1 Э2' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Смотреть С1, Э2' })).toBeNull())
     expect(online.play).toHaveBeenCalledTimes(1)
   })
 
@@ -383,7 +383,7 @@ describe('TitleActionRow: the guide’s next episode', () => {
     })
     await signIn(adult)
     page([ep(2, { sources: [onlineSource('p', 'Voice')] })])
-    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1 Э2' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Смотреть С1, Э2' }))
     await waitFor(() => expect(online.play).toHaveBeenCalledTimes(1))
   })
 
@@ -393,7 +393,7 @@ describe('TitleActionRow: the guide’s next episode', () => {
     await signIn(kid)
     page([ep(2, { sources: [alpha()] })], { kid: true })
     expect(await screen.findByRole('button', { name: /Попросить/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Смотреть С1 Э2' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Смотреть С1, Э2' })).toBeNull()
     expect(use).not.toHaveBeenCalled()
   })
 })

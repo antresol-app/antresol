@@ -1,5 +1,5 @@
 // «Продолжить» as the TV apps draw it (owner round 12.12): the words over the
-// art («▶ С1 Э2 · 48 мин», a film's «2 ч 11 мин», what is left of one under
+// art («▶ С1, Э2 · 48 мин», a film's «2 ч 11 мин», what is left of one under
 // way), no words under the card, and the «•••» with the card's actions.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -27,10 +27,10 @@ const episode = (over: Partial<CardData> = {}): CardData =>
   })
 
 describe('the words', () => {
-  it('an episode: the show, «С1 Э2 · 48 мин»; under way, the time left', () => {
+  it('an episode: the show, «С1, Э2 · 48 мин»; under way, the time left', () => {
     expect(continueTitle(episode())).toBe('Мастер и Маргарита')
-    expect(continueMeta(episode())).toBe('С1 Э2 · 48 мин')
-    expect(continueMeta(episode({ progress: 0.25 }))).toBe('С1 Э2 · 36 мин')
+    expect(continueMeta(episode())).toBe('С1, Э2 · 48 мин')
+    expect(continueMeta(episode({ progress: 0.25 }))).toBe('С1, Э2 · 36 мин')
   })
 
   it('a film: its length only; an older server without numbers keeps the subtitle’s words', () => {
@@ -55,7 +55,7 @@ describe('the words', () => {
           viewer: { userId: 2, name: 'Вася', avatar: '', positionMs: 0 },
         }),
       ),
-    ).toBe('Вася · С1 Э2 · 48 мин')
+    ).toBe('Вася · С1, Э2 · 48 мин')
   })
 })
 
@@ -70,7 +70,7 @@ describe('the card', () => {
   it('links to its page with its words, the bar while under way, nothing under the art', () => {
     show(episode({ progress: 0.4 }))
     const link = screen.getByRole('link', {
-      name: 'Мастер и Маргарита · С1 Э2 · 29 мин',
+      name: 'Мастер и Маргарита · С1, Э2 · 29 мин',
     })
     expect(link).toHaveAttribute('href', '/item/7')
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')

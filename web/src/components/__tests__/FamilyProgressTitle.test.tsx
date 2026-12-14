@@ -62,7 +62,7 @@ describe('TitleFamily', () => {
   it('names the episode of a series and opens it', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
     render(<Page kind="series" members={[member({ name: 'Boris', userId: 3, season: 1, episode: 2, positionMs: 3_723_000 })]} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Boris: С1 Э2 · 1:02:03 — продолжить отсюда' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Boris: С1, Э2 · 1:02:03 — продолжить отсюда' }))
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/addons/seed/play/series/7?s=1&e=2&t=3723'))
   })
 
