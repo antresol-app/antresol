@@ -71,3 +71,36 @@ A request with a key and no cookie is accepted from any origin, a browser
 extension's background requests (which carry their own `Origin`) included;
 the body of a request that changes something must still be JSON. The
 server answers no CORS, so another site's page cannot send such a request.
+
+### Offline copies with several audio tracks
+
+The apps download a video for offline play as an MP4 copy the server makes:
+`POST /api/device-copies` with `{"fileId", "quality"}` (`auto`, `original`,
+`1080`, `720`, `480`). To carry several voice-overs, send them in order in
+`audio`: the file's own track as `{"index": 2}`, a track from an audio file
+beside the video as `{"src": "…"}` (the `src` the player's track list gives).
+The first one plays by default; the others can be switched to offline. Each
+track keeps its codec when Apple's player plays it, otherwise it becomes AAC
+stereo, and each is tagged with its language and its voice-over's name.
+Without `audio`, the older `audioIndex`/`audioSrc` (one track) or nothing
+(the server's own choice) work as before.
+
+`GET /api/device-copies/options?fileId=…&quality=…` lists what such a copy
+can carry, with sizes to show before the download:
+
+```json
+{"fileId": 7, "durationMs": 7200000,
+ "quality": {"selected": "auto", "applied": "1080", "remote": true},
+ "video": {"copy": false, "height": 1080, "bytes": 7200000000},
+ "audio": [
+  {"index": 1, "codec": "ac3", "channels": 6, "lang": "eng", "title": "Original",
+   "copy": true, "bytes": 576000000, "preferred": false, "original": true},
+  {"index": 2000, "src": "a6ebe379", "external": true, "codec": "ac3", "channels": 6,
+   "lang": "rus", "title": "Студия", "copy": true, "bytes": 403200000,
+   "preferred": true, "original": false}]}
+```
+
+`lang` (ISO 639-2) and `title` are what the copy's track is tagged with;
+`copy: false` means it is re-encoded to AAC; `preferred` is the track a copy
+without `audio` carries; `original` is the title's original language. The
+sizes are estimates.

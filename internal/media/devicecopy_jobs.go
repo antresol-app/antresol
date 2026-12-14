@@ -333,13 +333,20 @@ func (c *DeviceCopies) lowDisk(need int64) bool {
 }
 
 // estimate is the expected size of a copy: the source's for a stream copy
-// or an uncapped transcode, else the bitrate cap (plus the AAC audio) over
-// the duration.
+// or an uncapped transcode (plus an AAC track's worth for each further
+// external audio file), else the bitrate cap plus the AAC audio of each
+// track over the duration.
 func estimate(k DeviceCopyKey, pl DeviceCopyPlan) int64 {
 	if pl.VideoCopy || pl.MaxBitrate <= 0 {
-		return k.Size
+		var ext int64
+		for _, t := range pl.MoreAudio {
+			if t.Input != "" {
+				ext++
+			}
+		}
+		return k.Size + ext*DeviceCopyAACBitRate*pl.DurationMs/8000
 	}
-	return (pl.MaxBitrate + 192_000) * pl.DurationMs / 8000
+	return (pl.MaxBitrate + DeviceCopyAACBitRate*int64(1+len(pl.MoreAudio))) * pl.DurationMs / 8000
 }
 
 // keyQuality is the quality a key stands for (the API reports the

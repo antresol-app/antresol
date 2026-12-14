@@ -22,6 +22,7 @@ import (
 // home is the original, outside it is «Качество вне дома».
 func mountDeviceCopies(r chi.Router, h *lib) {
 	r.Post("/api/device-copies", h.deviceCopyRequest)
+	r.Get("/api/device-copies/options", h.deviceCopyOptions)
 	r.Get("/api/device-copies/{id}", h.deviceCopyStatus)
 	r.Get("/api/device-copies/{id}/file", h.deviceCopyFile)
 }
@@ -32,6 +33,13 @@ type deviceCopyRequest struct {
 	AudioIndex *int   `json:"audioIndex"`
 	// AudioSrc: the id of the external audio track AudioIndex (2000+) names.
 	AudioSrc string `json:"audioSrc"`
+	// Audio are the tracks the copy carries, in order (the first plays by
+	// default, offline playback may switch to the others): each the file's
+	// stream {index}, or an external track {src} (with its index 2000+ when
+	// known, as AudioIndex and AudioSrc). Given and not empty, AudioIndex
+	// and AudioSrc are not read; tracks that are gone are left out, and with
+	// none left the copy carries the server's own choice.
+	Audio []copyAudioRef `json:"audio"`
 	// Caps is what the app plays (as /api/play's); only its video codecs
 	// count: with "hevc" a re-encoded copy may be HEVC. None: H.264.
 	Caps *media.ClientCaps `json:"caps"`
@@ -73,10 +81,16 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 	caps, q := h.playbackCaps(r, media.ClientCaps{}, in.Quality)
 	// the files beside the video are listed only when a track of them may play
 	var offered []extAudio
-	if in.AudioIndex == nil || *in.AudioIndex >= externalAudioBase {
+	if in.wantsExternal() {
 		offered = h.externalAudio(r.Context(), f, p.DurationMs, p.StartMs)
 	}
-	pick := askedAudio(offered, in.AudioIndex, in.AudioSrc)
+	tracks := resolveCopyAudio(p, offered, in.Audio)
+	var pick audioPick
+	if len(tracks) > 0 {
+		pick = audioPick{pos: tracks[0].pos, own: tracks[0].own, named: true}
+	} else {
+		pick = askedAudio(offered, in.AudioIndex, in.AudioSrc)
+	}
 	if !pick.named {
 		// the copy's own choice: the cleaned version of the default track
 		// for a profile that prefers it
@@ -85,6 +99,10 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 	audio, extA := pick.own, (*extAudio)(nil)
 	if pick.pos >= 0 {
 		audio, extA = externalAudioBase+pick.pos, &offered[pick.pos]
+	}
+	var more []copyTrack
+	if len(tracks) > 1 {
+		more = tracks[1:]
 	}
 	var paths []string
 	var subs []extSub
@@ -103,6 +121,13 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 	if extA != nil {
 		key.ExtAudioHash = extA.copyHash()
 	}
+	for _, t := range more {
+		if t.pos >= 0 {
+			key.MoreAudio = append(key.MoreAudio, media.DeviceCopyExternalAudioKey(offered[t.pos].copyHash()))
+		} else {
+			key.MoreAudio = append(key.MoreAudio, media.DeviceCopyFileAudioKey(t.own))
+		}
+	}
 	ext, err := h.copySubs(key.ID(), subs)
 	if err != nil {
 		internalErr(w, r, "device copy subtitles", err)
@@ -113,6 +138,13 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 		pl = media.PlanDeviceCopyExternalAudio(p, ext, caps.MaxHeight, caps.MaxBitrate, extA.media(), i18n.FromContext(r.Context()))
 	}
 	pl.HEVC = key.HEVC
+	for _, t := range more {
+		if t.pos >= 0 {
+			pl.MoreAudio = append(pl.MoreAudio, media.DeviceCopyExternalAudio(offered[t.pos].media(), i18n.FromContext(r.Context())))
+		} else if a, ok := media.DeviceCopyFileAudio(p, t.own); ok {
+			pl.MoreAudio = append(pl.MoreAudio, a)
+		}
+	}
 	cs, err := h.DeviceCopies.Request(r.Context(), userOf(r).ID, key, f.Path, pl)
 	if err != nil || cs.State == media.CopyReady {
 		// no job reads the decoded subtitles (a running one wrote the same files)
@@ -142,6 +174,63 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusOK
 	}
 	writeJSON(w, code, localizedCopy(r, cs))
+}
+
+// copyAudioRef is a track of a device copy request's Audio: the file's
+// stream Index, or the external track Src (Index its 2000+ position
+// then, a hint; without Src an Index of 2000+ is the position alone).
+type copyAudioRef struct {
+	Index *int   `json:"index"`
+	Src   string `json:"src"`
+}
+
+// external: r names an external track.
+func (r copyAudioRef) external() bool {
+	return r.Src != "" || r.Index != nil && *r.Index >= externalAudioBase
+}
+
+// wantsExternal: the request may name an external track (or names none:
+// the server's own choice may be one).
+func (in deviceCopyRequest) wantsExternal() bool {
+	if len(in.Audio) > 0 {
+		return slices.ContainsFunc(in.Audio, copyAudioRef.external)
+	}
+	return in.AudioIndex == nil || *in.AudioIndex >= externalAudioBase
+}
+
+// copyTrack is a track a device copy carries: the external track
+// offered[pos] (pos >= 0), else the file's stream own.
+type copyTrack struct{ pos, own int }
+
+// resolveCopyAudio are the tracks refs name, in their order, each once:
+// a file's stream p has, an external track among offered (by src first,
+// as askedAudio finds it); the others are left out.
+func resolveCopyAudio(p media.ProbeResult, offered []extAudio, refs []copyAudioRef) []copyTrack {
+	var out []copyTrack
+	for _, ref := range refs {
+		t := copyTrack{pos: -1, own: -1}
+		switch {
+		case ref.external():
+			i := -1
+			if ref.Index != nil && *ref.Index >= externalAudioBase {
+				i = *ref.Index - externalAudioBase
+			}
+			if t.pos = extAudioAt(offered, i, ref.Src); t.pos < 0 {
+				continue
+			}
+		case ref.Index != nil:
+			if !slices.ContainsFunc(p.Audio, func(a media.AudioStream) bool { return a.Index == *ref.Index }) {
+				continue
+			}
+			t.own = *ref.Index
+		default:
+			continue
+		}
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // copySubs turns the external subtitles into copy inputs. A UTF-16 file

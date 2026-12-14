@@ -46,17 +46,24 @@ type DeviceCopyPlan struct {
 	AudioCopy    bool
 	// AudioInput is an external audio file (extaudio) taken instead of the
 	// file's tracks: the copy's second input, AudioIndex 0 of it ("" =
-	// the file's own). AudioLang (ISO 639-1) and AudioTitle tag its track.
+	// the file's own). AudioLang (ISO 639-1 or 639-2) and AudioTitle tag
+	// its track; for the file's own track they are its probed tags, written
+	// only when the copy carries more tracks (MoreAudio).
 	AudioInput, AudioLang, AudioTitle string
 	// AudioInputOffsetMs: Decision.AudioInputOffsetMs.
 	AudioInputOffsetMs float64
 	// AudioInputTempo: Decision.AudioInputTempo.
 	AudioInputTempo float64
-	SubIndexes      []int    // embedded text subtitles (ffprobe stream indexes)
-	SubLangs        []string // their probed language tags, parallel to SubIndexes
-	ExternalSubs    []ExternalSub
-	DurationMs      int64
-	Reason          string
+	// MoreAudio are the copy's further audio tracks, after the one above
+	// (the first, the default and enabled one; these are in the same
+	// alternate group, disabled): the voice-overs offline playback may
+	// switch to. None: the copy is what a single-track copy always was.
+	MoreAudio    []DeviceCopyAudio
+	SubIndexes   []int    // embedded text subtitles (ffprobe stream indexes)
+	SubLangs     []string // their probed language tags, parallel to SubIndexes
+	ExternalSubs []ExternalSub
+	DurationMs   int64
+	Reason       string
 	// HDRTransfer: Decision.HDRTransfer; Tonemap: Decision.Tonemap (set
 	// when the copy runs, by the hardware settings); HDRNoMastering:
 	// Decision.HDRNoMastering.
@@ -107,6 +114,7 @@ func PlanDeviceCopy(p ProbeResult, ext []ExternalSub, maxHeight int, maxBitrate 
 	}
 	if sel, _ := pickAudio(p.Audio, audioIndex); sel != nil {
 		pl.AudioIndex = sel.Index
+		pl.AudioLang, pl.AudioTitle = sel.Lang, sel.Title
 		pl.AudioCopy = deviceAudioCopy[normCodec(sel.Codec)]
 		if !pl.AudioCopy {
 			reasons = append(reasons, "audio codec "+sel.Codec)
@@ -150,6 +158,80 @@ func PlanDeviceCopyExternalAudio(p ProbeResult, ext []ExternalSub, maxHeight int
 	return pl
 }
 
+// DeviceCopyAudio is a further audio track of a device copy
+// (DeviceCopyPlan.MoreAudio): the file's stream Index, or the external
+// audio file Input (its first audio stream, shifted by OffsetMs and played
+// at Tempo, as DeviceCopyPlan's AudioInput*). Copy: AVPlayer plays its
+// codec as it is (else AAC stereo). Lang (ISO 639-1 or 639-2) and Title
+// tag the copy's track.
+type DeviceCopyAudio struct {
+	Index           int
+	Input           string
+	Copy            bool
+	Codec           string
+	Lang, Title     string
+	OffsetMs, Tempo float64
+}
+
+// DeviceCopyFileAudio is the file's audio stream index of p as a further
+// track of a copy; false when p has no such stream.
+func DeviceCopyFileAudio(p ProbeResult, index int) (DeviceCopyAudio, bool) {
+	for _, a := range p.Audio {
+		if a.Index == index {
+			return DeviceCopyAudio{Index: a.Index, Copy: deviceAudioCopy[normCodec(a.Codec)], Codec: a.Codec, Lang: a.Lang, Title: a.Title}, true
+		}
+	}
+	return DeviceCopyAudio{}, false
+}
+
+// DeviceCopyExternalAudio is the external track e as a further track of a
+// copy, titled in lang as PlanDeviceCopyExternalAudio titles it.
+func DeviceCopyExternalAudio(e ExternalAudio, lang string) DeviceCopyAudio {
+	t := DeviceCopyAudio{Input: e.Path, Copy: deviceAudioCopy[normCodec(e.Stream.Codec)], Codec: e.Stream.Codec,
+		Lang: e.Stream.Lang, Title: e.Title(lang), OffsetMs: e.OffsetMs}
+	if tempoOn(e.Tempo) {
+		t.Tempo, t.Copy = e.Tempo, false
+	}
+	return t
+}
+
+// audioTracks are the copy's audio tracks in order: the first (AudioIndex,
+// AudioInput) and MoreAudio; none without audio.
+func (pl DeviceCopyPlan) audioTracks() []DeviceCopyAudio {
+	if pl.AudioIndex < 0 {
+		return nil
+	}
+	first := DeviceCopyAudio{Index: pl.AudioIndex, Input: pl.AudioInput, Copy: pl.AudioCopy, Lang: pl.AudioLang, Title: pl.AudioTitle,
+		OffsetMs: pl.AudioInputOffsetMs, Tempo: pl.AudioInputTempo}
+	return append([]DeviceCopyAudio{first}, pl.MoreAudio...)
+}
+
+// lang639_2 are the ISO 639-2 (bibliographic, as an MP4 track carries
+// it) codes of ISO 639-1 codes and of the terminological 639-2 ones.
+var lang639_2 = map[string]string{
+	"ru": "rus", "en": "eng", "uk": "ukr", "be": "bel", "kk": "kaz", "de": "ger", "deu": "ger", "fr": "fre", "fra": "fre",
+	"es": "spa", "it": "ita", "pt": "por", "pl": "pol", "cs": "cze", "ces": "cze", "nl": "dut", "nld": "dut", "sv": "swe",
+	"no": "nor", "nb": "nob", "da": "dan", "fi": "fin", "et": "est", "lv": "lav", "lt": "lit", "hu": "hun", "ro": "rum",
+	"ron": "rum", "bg": "bul", "sr": "srp", "hr": "hrv", "sk": "slo", "slk": "slo", "sl": "slv", "el": "gre", "ell": "gre",
+	"tr": "tur", "he": "heb", "ar": "ara", "fa": "per", "fas": "per", "hi": "hin", "th": "tha", "vi": "vie", "id": "ind",
+	"ja": "jpn", "zh": "chi", "zho": "chi", "ko": "kor", "ka": "geo", "kat": "geo", "hy": "arm", "hye": "arm", "az": "aze",
+	"uz": "uzb", "ky": "kir", "tg": "tgk", "tt": "tat", "mn": "mon",
+}
+
+// Lang639_2 is the ISO 639-2 code an MP4 audio track is tagged with for
+// a probed or named language tag: a two-letter code is looked up, a
+// three-letter one kept (its bibliographic form); anything else is "und".
+func Lang639_2(lang string) string {
+	l := strings.ToLower(strings.TrimSpace(lang))
+	if c := lang639_2[l]; c != "" {
+		return c
+	}
+	if len(l) == 3 && strings.Trim(l, "abcdefghijklmnopqrstuvwxyz") == "" {
+		return l
+	}
+	return "und"
+}
+
 // subLang639_2 maps an external subtitle's two-letter code to the ISO
 // 639-2 code an MP4 track carries.
 func subLang639_2(lang string) string {
@@ -185,12 +267,19 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 	}
 	a = append(a, opts...)
 	a = append(a, "-i", operand)
+	tracks := pl.audioTracks()
+	multi := len(tracks) > 1
 	subInput := 1 // the first external subtitle's input
-	if pl.AudioInput != "" {
+	inputOf := make([]int, len(tracks))
+	for k, t := range tracks {
+		if t.Input == "" {
+			continue
+		}
 		// the external audio comes from the same source as the video: file protocol only
-		a = append(a, inputOffsetArgs(pl.AudioInputOffsetMs)...)
-		a = append(a, audioInputArgsOrNull(pl.AudioInput)...)
-		subInput = 2
+		a = append(a, inputOffsetArgs(t.OffsetMs)...)
+		a = append(a, audioInputArgsOrNull(t.Input)...)
+		inputOf[k] = subInput
+		subInput++
 	}
 	for _, e := range pl.ExternalSubs {
 		if e.CP1251 {
@@ -204,10 +293,12 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 	}
 
 	a = append(a, "-map", "0:v:0")
-	if pl.AudioInput != "" && pl.AudioIndex >= 0 {
-		a = append(a, "-map", "1:a:0")
-	} else if pl.AudioIndex >= 0 {
-		a = append(a, "-map", "0:"+strconv.Itoa(pl.AudioIndex))
+	for k, t := range tracks {
+		if t.Input != "" {
+			a = append(a, "-map", strconv.Itoa(inputOf[k])+":a:0")
+		} else {
+			a = append(a, "-map", "0:"+strconv.Itoa(t.Index))
+		}
 	}
 	for _, i := range pl.SubIndexes {
 		a = append(a, "-map", "0:"+strconv.Itoa(i))
@@ -226,7 +317,9 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 		a = append(a, encodeArgs(hw, encOpts{codec: pl.VideoCodec, pixFmt: pl.SourcePixFmt, h: pl.TargetHeight, sourceH: pl.SourceHeight,
 			maxBitrate: pl.MaxBitrate, tonemap: pl.Tonemap, transfer: pl.HDRTransfer, hevc: pl.OutHEVC})...)
 	}
-	if pl.AudioIndex >= 0 {
+	if multi {
+		a = append(a, multiAudioArgs(tracks)...)
+	} else if pl.AudioIndex >= 0 {
 		if pl.AudioCopy {
 			a = append(a, "-c:a", "copy")
 		} else {
@@ -262,6 +355,36 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 	return append(a, "-movflags", "+faststart", "-progress", "pipe:1", "-nostats", "-f", "mp4", out)
 }
 
+// multiAudioArgs encode and tag the audio tracks of a copy that carries
+// several: each copied when AVPlayer plays it, else AAC stereo; each with
+// its ISO 639-2 language and title (the player's track menu shows them);
+// the first is the default (the MP4 muxer enables it, the others are
+// disabled and all are in one alternate group).
+func multiAudioArgs(tracks []DeviceCopyAudio) []string {
+	var a []string
+	for k, t := range tracks {
+		s := strconv.Itoa(k)
+		if t.Copy {
+			a = append(a, "-c:a:"+s, "copy")
+		} else {
+			if tempoOn(t.Tempo) && t.Input != "" {
+				a = append(a, "-filter:a:"+s, "atempo="+strconv.FormatFloat(t.Tempo, 'f', -1, 64))
+			}
+			a = append(a, "-c:a:"+s, "aac", "-b:a:"+s, "192k", "-ac:a:"+s, "2")
+		}
+		a = append(a, "-metadata:s:a:"+s, "language="+Lang639_2(t.Lang))
+		if t.Title != "" {
+			a = append(a, "-metadata:s:a:"+s, "title="+t.Title)
+		}
+		disp := "0"
+		if k == 0 {
+			disp = "default"
+		}
+		a = append(a, "-disposition:a:"+s, disp)
+	}
+	return a
+}
+
 // DeviceCopyKey names a device copy: the same file (size and mtime), the
 // same quality and audio track and the same external subtitles give the
 // same copy.
@@ -278,7 +401,20 @@ type DeviceCopyKey struct {
 	// HEVC: a re-encode may be HEVC (DeviceCopyPlan.HEVC): not the same
 	// copy as the H.264 one a client without HEVC gets.
 	HEVC bool
+	// MoreAudio names the further audio tracks (DeviceCopyPlan.MoreAudio)
+	// in order: DeviceCopyFileAudioKey or DeviceCopyExternalAudioKey of
+	// each. None: the id is the one a single-track copy always had.
+	MoreAudio []string
 }
+
+// DeviceCopyFileAudioKey is DeviceCopyKey.MoreAudio's entry of the file's
+// stream index.
+func DeviceCopyFileAudioKey(index int) string { return "i" + strconv.Itoa(index) }
+
+// DeviceCopyExternalAudioKey is DeviceCopyKey.MoreAudio's entry of an
+// external track: hash is ExternalAudioHash of its file (with whatever
+// else makes it another track).
+func DeviceCopyExternalAudioKey(hash string) string { return "x" + hash }
 
 // ID is the copy's id: the first 16 hex characters of the key's sha256.
 func (k DeviceCopyKey) ID() string {
@@ -288,6 +424,9 @@ func (k DeviceCopyKey) ID() string {
 	}
 	if k.HEVC {
 		s += "|hevc"
+	}
+	if len(k.MoreAudio) > 0 {
+		s += "|m" + strings.Join(k.MoreAudio, ",")
 	}
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])[:16]
