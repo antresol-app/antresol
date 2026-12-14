@@ -86,6 +86,11 @@ describe('the card', () => {
     expect(screen.getByRole('img', { name: 'Мастер и Маргарита' })).toHaveAttribute('src', '/api/images/local/4/logo')
   })
 
+  it('the logo of a card past the first few waits until it is near the screen, as its art', () => {
+    show(episode({ logo: '/api/images/local/4/logo' }))
+    expect(screen.getByRole('img', { name: 'Мастер и Маргарита' })).toHaveAttribute('loading', 'lazy')
+  })
+
   it('«•••»: resume, the episode, the show, the mark (which asks Home again)', async () => {
     const onChanged = vi.fn()
     show(episode(), onChanged)

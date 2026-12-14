@@ -1,6 +1,7 @@
 package api
 
 import (
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -345,6 +346,51 @@ func (c countingWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the connection.
 func (c countingWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+// transferChunk is how much of a download goes to the connection between
+// two counts: small enough for «Сейчас» to see the bytes move, large enough
+// to cost nothing.
+const transferChunk = 4 << 20
+
+// onlyWriter hides a writer's ReadFrom (io.Copy would call it back).
+type onlyWriter struct{ io.Writer }
+
+// ReadFrom keeps net/http's sendfile for the file a download sends (a
+// writer without it makes io.Copy read and write the whole file through a
+// 32 KB buffer): the body goes to the connection's own ReadFrom a chunk at
+// a time, each counted once it is out. src is what http.ServeContent
+// copies: the file, under the range's io.LimitedReader.
+func (c countingWriter) ReadFrom(src io.Reader) (int64, error) {
+	rf, ok := c.ResponseWriter.(io.ReaderFrom)
+	if !ok {
+		return io.Copy(onlyWriter{c}, src)
+	}
+	r, lr, left := src, (*io.LimitedReader)(nil), int64(-1)
+	if l, ok := src.(*io.LimitedReader); ok {
+		// one LimitedReader over the file, as sendfile takes it, not two
+		r, lr, left = l.R, l, l.N
+	}
+	var total int64
+	for left != 0 {
+		n := int64(transferChunk)
+		if left > 0 {
+			n = min(n, left)
+		}
+		k, err := rf.ReadFrom(&io.LimitedReader{R: r, N: n})
+		total += k
+		c.t.Add(int(k))
+		if lr != nil {
+			lr.N -= k
+		}
+		if left > 0 {
+			left -= k
+		}
+		if err != nil || k < n {
+			return total, err // an error, or the end of the file
+		}
+	}
+	return total, nil
+}
 
 // rangeStart is where a "bytes=N-…" Range header starts (0: none, or
 // another form).
