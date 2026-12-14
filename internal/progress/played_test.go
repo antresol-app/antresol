@@ -1,6 +1,7 @@
 package progress
 
 import (
+	"fmt"
 	"testing"
 	"time"
 )
@@ -326,4 +327,27 @@ func TestPlayedMeasuredAfterWatchedMark(t *testing.T) {
 	if _, err := p2.s.Get(ctx, p2.u, p2.item); err != ErrNotFound {
 		t.Fatalf("a position came back after «не просмотрено»: %v", err)
 	}
+}
+
+// One hour sent under many keys in one report (or the same key twice)
+// counts one hour at most: the cap is on the time the report covers, not
+// per entry.
+func TestPlayedMeasuredOverlapsCountOnce(t *testing.T) {
+	p := newPlayEnv(t)
+	var spans []Span
+	for i := range SpansMax {
+		spans = append(spans, p.span(fmt.Sprintf("k%d", i), 0, 3600, 3600))
+	}
+	p.measured(3600, 3600, spans...)
+	p.want(2*3600 + 5) // at most the fastest speed over the hour, once
+	p.measured(3600, 3600, spans...)
+	p.want(2*3600 + 5) // retried: nothing more
+
+	p2 := newPlayEnv(t)
+	p2.measured(3600, 3600, p2.span("s1", 0, 3600, 3600), p2.span("s1", 0, 3600, 3600))
+	p2.want(3600)
+	// two sittings that do not overlap both count
+	p3 := newPlayEnv(t)
+	p3.measured(7200, 3600, p3.span("a", 0, 3600, 3600), p3.span("b", 3600, 7200, 3600))
+	p3.want(7200)
 }

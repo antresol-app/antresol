@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS played_spans (
   to_at   TEXT NOT NULL,
   PRIMARY KEY (user_id, key)
 );
+-- an item's removal cascades here
+CREATE INDEX played_spans_item ON played_spans(item_id);
 
 CREATE TRIGGER played_spans_service_silent BEFORE INSERT ON played_spans
   WHEN (SELECT service FROM users WHERE id = NEW.user_id) = 1

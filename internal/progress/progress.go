@@ -1035,8 +1035,18 @@ func (s *Store) Adopt(ctx context.Context, from, to, itemID int64) (bool, error)
 }
 
 // creditSpans adds to watch_time what of spans was not credited before
-// (played_spans), spread over the UTC days of the time it covers.
+// (played_spans), spread over the UTC days of the time it covers. All the
+// new parts of one report together count at most rate × the time they
+// cover (overlaps once): the same hour under many keys is an hour.
 func creditSpans(ctx context.Context, tx *sql.Tx, userID, itemID, durMs int64, rate float64, now time.Time, spans []Span) error {
+	type credit struct {
+		key       string
+		start, to time.Time
+		seen, ms  int64
+	}
+	byKey := map[string]int{}
+	var todo []credit
+	anyNew := false
 	for _, sp := range spans {
 		if sp.Key == "" || len(sp.Key) > spanKeyMax || sp.Ms <= 0 || sp.To.Before(sp.From) {
 			continue
@@ -1052,16 +1062,19 @@ func creditSpans(ctx context.Context, tx *sql.Tx, userID, itemID, durMs int64, r
 		if durMs > 0 {
 			ms = min(ms, durMs*spanMaxPlays)
 		}
-		var seenItem, seenMs int64
-		var seenTo string
-		start := from
-		switch err := tx.QueryRowContext(ctx, `SELECT item_id, ms, to_at FROM played_spans WHERE user_id=? AND key=?`, userID, sp.Key).
-			Scan(&seenItem, &seenMs, &seenTo); {
-		case errors.Is(err, sql.ErrNoRows):
-			if _, err := tx.ExecContext(ctx, `DELETE FROM played_spans WHERE user_id=? AND to_at<?`,
-				userID, now.Add(-spanMaxAge).UTC().Format(tsLayout)); err != nil {
-				return err
+		if i, ok := byKey[sp.Key]; ok { // the same sitting twice: the larger
+			if ms > todo[i].ms {
+				todo[i].ms, todo[i].to = ms, later(todo[i].to, to)
 			}
+			continue
+		}
+		c := credit{key: sp.Key, start: from, to: to, ms: ms}
+		var seenItem int64
+		var seenTo string
+		switch err := tx.QueryRowContext(ctx, `SELECT item_id, ms, to_at FROM played_spans WHERE user_id=? AND key=?`, userID, sp.Key).
+			Scan(&seenItem, &c.seen, &seenTo); {
+		case errors.Is(err, sql.ErrNoRows):
+			anyNew = true
 		case err != nil:
 			return err
 		default:
@@ -1072,13 +1085,42 @@ func creditSpans(ctx context.Context, tx *sql.Tx, userID, itemID, durMs int64, r
 			if err != nil {
 				return err
 			}
-			start = later(start, prevTo)
+			c.start = later(c.start, prevTo)
 		}
-		delta := ms - seenMs
-		if delta <= 0 {
-			continue
+		byKey[sp.Key] = len(todo)
+		todo = append(todo, c)
+	}
+	if anyNew {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM played_spans WHERE user_id=? AND to_at<?`,
+			userID, now.Add(-spanMaxAge).UTC().Format(tsLayout)); err != nil {
+			return err
 		}
-		for day, part := range splitDays(start, to, delta) {
+	}
+	todo = slices.DeleteFunc(todo, func(c credit) bool { return c.ms <= c.seen })
+	sort.SliceStable(todo, func(i, j int) bool { return todo[i].start.Before(todo[j].start) })
+	// the union of the new parts [start, to)
+	var covered time.Duration
+	var end time.Time
+	for _, c := range todo {
+		s := later(c.start, end)
+		if c.to.After(s) {
+			covered += c.to.Sub(s)
+		}
+		end = later(end, c.to)
+	}
+	var budget int64
+	if covered > 0 { // nothing new covered (a retry): nothing, not the slack
+		budget = int64(float64(covered.Milliseconds())*rate) + creditSlackMs
+	}
+	for _, c := range todo {
+		// a key left without credit is kept too (its time is covered by
+		// another): a retry must not credit it again
+		delta := max(min(c.ms-c.seen, budget), 0)
+		budget -= delta
+		for day, part := range splitDays(c.start, c.to, delta) {
+			if part == 0 {
+				continue
+			}
 			if _, err := tx.ExecContext(ctx, `INSERT INTO watch_time(user_id,item_id,day,ms) VALUES(?,?,?,?)
 			  ON CONFLICT(user_id,item_id,day) DO UPDATE SET ms=watch_time.ms+excluded.ms`, userID, itemID, day, part); err != nil {
 				return err
@@ -1086,7 +1128,7 @@ func creditSpans(ctx context.Context, tx *sql.Tx, userID, itemID, durMs int64, r
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO played_spans(user_id,key,item_id,ms,to_at) VALUES(?,?,?,?,?)
 		  ON CONFLICT(user_id,key) DO UPDATE SET ms=excluded.ms, to_at=MAX(played_spans.to_at, excluded.to_at)`,
-			userID, sp.Key, itemID, ms, later(to, start).UTC().Format(tsLayout)); err != nil {
+			userID, c.key, itemID, c.seen+delta, later(c.to, c.start).UTC().Format(tsLayout)); err != nil {
 			return err
 		}
 	}

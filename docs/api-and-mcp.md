@@ -138,5 +138,5 @@ days. A report with `played`, an empty list too, is not inferred from; the
 time counts even when its position is older than another device's. A sitting
 counts at most its length at the fastest speed (2× for video, 3× for
 audiobooks, in book time) and twice the item's duration, and only within 31
-days. Entries that cannot
-be read are left out; at most 200 per report.
+days; sittings of one report that overlap in time count that time once.
+Entries that cannot be read are left out; at most 200 per report.
