@@ -179,7 +179,7 @@ export default {
   'settings.tc.fingerprint': 'Поиск заставок',
   'settings.tc.fingerprint.ok': 'ffmpeg с chromaprint: заставки и титры серий находятся по звуку',
   'settings.tc.fingerprint.missing': 'В ffmpeg нет chromaprint — заставки и титры серий не ищутся, только по главам файлов и онлайн-базам. Нужен ffmpeg, собранный с --enable-chromaprint (в официальном образе он такой)',
-  'settings.tc.probe': 'Проверить заново',
+  'settings.tc.probe': 'Проверить',
   'settings.tc.probing': 'Проверяем…',
   'settings.tc.defaults': 'Как в настройках запуска',
   'settings.tc.defaults.hint': 'Вернуть значения VAULT_HWACCEL, с которыми запущен сервер.',

@@ -181,7 +181,7 @@ export default {
   'settings.tc.fingerprint': 'Intro detection',
   'settings.tc.fingerprint.ok': 'ffmpeg has chromaprint: the intros and credits of episodes are found by their sound',
   'settings.tc.fingerprint.missing': 'ffmpeg has no chromaprint — the intros and credits of episodes are not detected, only taken from chapters and online databases. Use an ffmpeg built with --enable-chromaprint (the official image’s is)',
-  'settings.tc.probe': 'Test Again',
+  'settings.tc.probe': 'Test',
   'settings.tc.probing': 'Testing…',
   'settings.tc.defaults': 'Use Startup Settings',
   'settings.tc.defaults.hint': 'Go back to the VAULT_HWACCEL values the server started with.',

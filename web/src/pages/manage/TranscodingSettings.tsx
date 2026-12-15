@@ -2,7 +2,7 @@
 // backend or the CPU), the render node of VA-API, HDR tone mapping and HEVC
 // output. A change is in effect at once for new playback; the line «Сейчас»
 // says what the server picked and whether its test encode passed, and
-// «Проверить заново» runs the test encodes again. Its own endpoint
+// «Проверить» runs the test encodes again. Its own endpoint
 // (/api/settings/transcoding), not the settings object: until changed here
 // the server's VAULT_HWACCEL* apply. «Поиск заставок» says whether ffmpeg
 // can analyse episodes (chromaprint): without it intros and credits come

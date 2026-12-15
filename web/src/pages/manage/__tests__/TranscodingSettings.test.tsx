@@ -1,6 +1,6 @@
 // «Настройки сервера → Перекодирование»: the mode, the device, tone mapping
 // and HEVC are saved to /api/settings/transcoding; «Сейчас» says what the
-// server picked; «Проверить заново» probes again; a changed setup can go
+// server picked; «Проверить» probes again; a changed setup can go
 // back to the server's own.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -113,10 +113,10 @@ describe('transcoding settings', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ mode: 'vaapi', device: '', tonemap: true, hevc: true }))
   })
 
-  it('«Проверить заново» probes again', async () => {
+  it('«Проверить» probes again', async () => {
     const calls = stub(view(), () => view({ status: { ...view().status, probedAt: '2026-11-14T16:00:00Z' } }))
     render(<TranscodingSection />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Проверить заново' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Проверить' }))
     await waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/api/settings/transcoding/probe' }))
   })
 })
