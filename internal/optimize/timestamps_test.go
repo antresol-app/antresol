@@ -180,7 +180,7 @@ func TestOptimizedMixedRateSourceKeepsItsTimestamps(t *testing.T) {
 		t.Fatalf("the source has %d collisions (%v)", n, err)
 	}
 	args, err := media.OptimizeVideoArgs(src, filepath.Join(dir, "out.mkv"),
-		media.OptimizeVideo{Index: 0, Bitrate: 300_000, Src: media.VideoStream{Codec: "h264", Width: 320, Height: 180, PixFmt: "yuv420p", BitDepth: 8}},
+		media.OptimizeVideo{Index: 0, Rate: media.RateControl{Mode: media.RateVBR, Bitrate: 300_000}, Src: media.VideoStream{Codec: "h264", Width: 320, Height: 180, PixFmt: "yuv420p", BitDepth: 8}},
 		media.OptimizeEncoder{})
 	if err != nil {
 		t.Fatal(err)

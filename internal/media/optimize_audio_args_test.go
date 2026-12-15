@@ -51,7 +51,7 @@ func TestOptimizeRemuxArgs(t *testing.T) {
 // encoder's options name the video by its output index, the audio by a:N.
 func TestOptimizeVideoArgsWithAudio(t *testing.T) {
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
-	v := OptimizeVideo{Index: 2, Bitrate: 7_000_000, Src: src,
+	v := OptimizeVideo{Index: 2, Rate: RateControl{Mode: RateVBR, Bitrate: 7_000_000}, Src: src,
 		Audio: []OptimizeAudio{{Index: 0, Action: AudioDrop}, {Index: 1, Action: AudioEncode, Bitrate: 640_000}}}
 	a, err := OptimizeVideoArgs("/m/in.mkv", "/m/.out.mkv", v, OptimizeEncoder{})
 	if err != nil {

@@ -20,6 +20,7 @@ type fakeHW struct {
 	works  []string // probeName()s that work: h264_qsv, h264_vaapi, h264_vaapi-lp (low power only), hevc_qsv-lp, tonemap-vaapi…
 	ran    []string // the H.264 test encodes, in order
 	all    []string
+	argv   map[string]string // the arguments of the last test encode of each name
 	gid    int               // the render node's group
 	denied bool              // the server's user may not open the render node
 	errs   map[string]string // ffmpeg's error of a failing test encode
@@ -56,6 +57,10 @@ func (f *fakeHW) opts(mode string) HWOptions {
 				f.ran = append(f.ran, strings.TrimSuffix(name, "-lp"))
 			}
 			f.all = append(f.all, name)
+			if f.argv == nil {
+				f.argv = map[string]string{}
+			}
+			f.argv[name] = strings.Join(args, " ")
 			if slices.Contains(f.works, name) {
 				return nil
 			}
@@ -68,7 +73,8 @@ func (f *fakeHW) opts(mode string) HWOptions {
 }
 
 // probeName names a test encode: its encoder (with "-lp" in low-power
-// mode for the encoders tried both ways), or tonemap-cpu / -vaapi / -qsv.
+// mode for the encoders tried both ways, and ":cqp" / ":icq" when it asks
+// for a quality rate control), or tonemap-cpu / -vaapi / -qsv.
 func probeName(args []string) string {
 	j := strings.Join(args, " ")
 	switch {
@@ -81,7 +87,13 @@ func probeName(args []string) string {
 	}
 	enc := args[slices.Index(args, "-c:v")+1]
 	if strings.Contains(j, "-low_power 1") && enc != "h264_qsv" {
-		return enc + "-lp"
+		enc += "-lp"
+	}
+	switch {
+	case strings.Contains(j, "-qp ") || strings.Contains(j, "-q:v "):
+		enc += ":cqp"
+	case strings.Contains(j, "-global_quality "):
+		enc += ":icq"
 	}
 	return enc
 }
@@ -124,6 +136,72 @@ func TestResolveHWAuto(t *testing.T) {
 	}
 	if vaapiDevice() != "/dev/dri/renderD129" {
 		t.Fatal(vaapiDevice())
+	}
+}
+
+// The HEVC encoder's quality rate control is asked for after the encoder
+// itself passed, in the low-power variant that opened it: VA-API for a
+// constant QP, QSV for a constant QP (-q:v) and else a constant quality.
+func TestResolveHWQuality(t *testing.T) {
+	defer setHWOpts("", nil)
+	intel := []string{"/dev/dri/renderD128"}
+	cases := []struct {
+		name   string
+		f      fakeHW
+		mode   string
+		want   string   // HEVCQuality
+		probes []string // the quality probes recorded, in order, with the outcome
+		args   map[string]string
+	}{
+		{"vaapi cqp", fakeHW{goos: "linux", files: intel, vendor: "0x1002", works: []string{"h264_vaapi", "hevc_vaapi", "hevc_vaapi:cqp"}},
+			HWVAAPI, "cqp", []string{"hevc-cqp ok"},
+			map[string]string{"hevc_vaapi:cqp": "-c:v hevc_vaapi -rc_mode CQP -qp 25 -frames:v 10 -f null -"}},
+		{"vaapi in low power asks in low power", fakeHW{goos: "linux", files: intel, vendor: "0x1002", works: []string{"h264_vaapi", "hevc_vaapi-lp", "hevc_vaapi-lp:cqp"}},
+			HWVAAPI, "cqp", []string{"hevc-cqp ok"},
+			map[string]string{"hevc_vaapi-lp:cqp": "-c:v hevc_vaapi -low_power 1 -rc_mode CQP -qp 25 -frames:v 10 -f null -"}},
+		{"vaapi opens in no quality mode", fakeHW{goos: "linux", files: intel, vendor: "0x1002", works: []string{"h264_vaapi", "hevc_vaapi"}},
+			HWVAAPI, "", []string{"hevc-cqp fail"}, nil},
+		{"qsv cqp", fakeHW{goos: "linux", files: intel, vendor: "0x8086", works: []string{"h264_qsv", "hevc_qsv-lp", "hevc_qsv-lp:cqp", "hevc_qsv-lp:icq"}},
+			HWQSV, "cqp", []string{"hevc-cqp ok"},
+			map[string]string{"hevc_qsv-lp:cqp": "-c:v hevc_qsv -low_power 1 -q:v 25 -frames:v 10 -f null -"}},
+		{"qsv icq only", fakeHW{goos: "linux", files: intel, vendor: "0x8086", works: []string{"h264_qsv", "hevc_qsv-lp", "hevc_qsv-lp:icq"}},
+			HWQSV, "icq", []string{"hevc-cqp fail", "hevc-icq ok"},
+			map[string]string{"hevc_qsv-lp:icq": "-c:v hevc_qsv -low_power 1 -global_quality 25 -frames:v 10 -f null -"}},
+		{"qsv without low power", fakeHW{goos: "linux", files: intel, vendor: "0x8086", works: []string{"h264_qsv", "hevc_qsv", "hevc_qsv:cqp"}},
+			HWQSV, "cqp", []string{"hevc-cqp ok"},
+			map[string]string{"hevc_qsv:cqp": "-c:v hevc_qsv -q:v 25 -frames:v 10 -f null -"}},
+		{"qsv opens in no quality mode", fakeHW{goos: "linux", files: intel, vendor: "0x8086", works: []string{"h264_qsv", "hevc_qsv-lp"}},
+			HWQSV, "", []string{"hevc-cqp fail", "hevc-icq fail"}, nil},
+		{"no hevc encoder: no quality to ask for", fakeHW{goos: "linux", files: intel, vendor: "0x8086", works: []string{"h264_qsv", "hevc_qsv-lp:cqp"}},
+			HWQSV, "", nil, nil},
+		{"nvenc is not asked", fakeHW{goos: "linux", files: []string{"/dev/nvidiactl"}, works: []string{"h264_nvenc", "hevc_nvenc"}},
+			HWNVENC, "", nil, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			st := ResolveHW(context.Background(), c.f.opts("auto"))
+			if st.Mode != c.mode || st.HEVCQuality != c.want {
+				t.Fatalf("mode=%s quality=%q, want %s %q (%+v)", st.Mode, st.HEVCQuality, c.mode, c.want, st.Probes)
+			}
+			var got []string
+			for _, p := range st.Probes {
+				if strings.HasPrefix(p.Mode, "hevc-") {
+					r := " fail"
+					if p.OK {
+						r = " ok"
+					}
+					got = append(got, p.Mode+r)
+				}
+			}
+			if !slices.Equal(got, c.probes) {
+				t.Errorf("quality probes %v, want %v", got, c.probes)
+			}
+			for name, want := range c.args {
+				if a := c.f.argv[name]; !strings.HasSuffix(a, want) {
+					t.Errorf("%s: %s, want ...%s", name, a, want)
+				}
+			}
+		})
 	}
 }
 

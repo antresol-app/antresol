@@ -91,16 +91,19 @@ type HWProbe struct {
 }
 
 // HWStatus is what ResolveHW found: Mode is what transcodes use; HEVC: its
-// HEVC encoder works; TonemapGPU: its GPU tone-maps HDR (qsv, vaapi);
+// HEVC encoder works; HEVCQuality: the quality rate control that encoder
+// opened in (RateCQP, RateICQ; absent: none, or no encoder to ask);
+// TonemapGPU: its GPU tone-maps HDR (qsv, vaapi);
 // TonemapCPU: ffmpeg tone-maps on the CPU (zscale).
 type HWStatus struct {
-	Mode       string    `json:"mode"`
-	Requested  string    `json:"requested"`
-	Device     string    `json:"device,omitempty"`
-	HEVC       bool      `json:"hevc"`
-	TonemapGPU bool      `json:"tonemapGpu"`
-	TonemapCPU bool      `json:"tonemapCpu"`
-	Probes     []HWProbe `json:"probes,omitempty"`
+	Mode        string    `json:"mode"`
+	Requested   string    `json:"requested"`
+	Device      string    `json:"device,omitempty"`
+	HEVC        bool      `json:"hevc"`
+	HEVCQuality string    `json:"hevcQuality,omitempty"`
+	TonemapGPU  bool      `json:"tonemapGpu"`
+	TonemapCPU  bool      `json:"tonemapCpu"`
+	Probes      []HWProbe `json:"probes,omitempty"`
 	// Problem: why the GPU's test encode failed (absent: it passed, or
 	// there was none to try)
 	Problem  *HWProblem `json:"problem,omitempty"`
@@ -233,6 +236,9 @@ func (o *HWOptions) resolve(ctx context.Context) HWStatus {
 	}
 	if IsHW(st.Mode) {
 		st.HEVC = o.tryEncoder(ctx, &st, st.Mode, hevcEncoder[st.Mode], dev)
+		if st.HEVC {
+			st.HEVCQuality = o.tryQuality(ctx, &st, st.Mode, dev)
+		}
 		if st.Mode == HWQSV || st.Mode == HWVAAPI {
 			err := o.probe(ctx, "tonemap-"+st.Mode, tonemapProbeArgs(st.Mode, h264Encoder[st.Mode], dev, st.lowPower[h264Encoder[st.Mode]]))
 			if err != nil && strings.Contains(err.Error(), noMastering) {
@@ -283,6 +289,43 @@ func (o *HWOptions) tryEncoder(ctx context.Context, st *HWStatus, mode, enc, dev
 	}
 	return false
 }
+
+// tryQuality asks the HEVC encoder of mode, in the low-power variant that
+// opened it, for the quality rate controls the optimizer encodes at, and
+// returns the first it opens: VA-API a constant QP ("cqp"); QSV a constant
+// QP (-q:v: "cqp"), else a constant quality (-global_quality: "icq"). ""
+// when it opens in none (a bit rate is all that steers it) and for the
+// modes the optimizer does not use.
+func (o *HWOptions) tryQuality(ctx context.Context, st *HWStatus, mode, dev string) string {
+	enc := hevcEncoder[mode]
+	lp := st.lowPower[enc]
+	var tries []qualityTry
+	switch mode {
+	case HWVAAPI:
+		tries = []qualityTry{{RateCQP, []string{"-rc_mode", "CQP", "-qp", probeQuality}}}
+	case HWQSV:
+		tries = []qualityTry{{RateCQP, []string{"-q:v", probeQuality}}, {RateICQ, []string{"-global_quality", probeQuality}}}
+	}
+	for _, t := range tries {
+		name := "hevc-" + t.mode
+		err := o.probe(ctx, name, probeArgsRate(mode, enc, dev, lp, t.rate...))
+		st.Probes = append(st.Probes, probeResult(name, err))
+		if err == nil {
+			return t.mode
+		}
+	}
+	return ""
+}
+
+// qualityTry is a quality rate control tried by tryQuality: its name and
+// the encoder options that select it.
+type qualityTry struct {
+	mode string
+	rate []string
+}
+
+// probeQuality is the quality parameter of the test encodes.
+const probeQuality = "25"
 
 func lastError(p []HWProbe) string {
 	for i := len(p) - 1; i >= 0; i-- {
@@ -347,6 +390,12 @@ const probeSource = "testsrc2=size=640x360:rate=25:duration=0.5"
 // probeArgs is a test encode of half a second of a generated picture with
 // encoder enc of mode, through the filters of a transcode in that mode.
 func probeArgs(mode, enc, dev string, lowPower bool) []string {
+	return probeArgsRate(mode, enc, dev, lowPower, "-b:v", "1000000")
+}
+
+// probeArgsRate is probeArgs with the rate control options rate (a bit rate,
+// or a quality mode).
+func probeArgsRate(mode, enc, dev string, lowPower bool, rate ...string) []string {
 	a := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	if mode == HWVAAPI {
 		a = append(a, "-init_hw_device", "vaapi=va:"+dev, "-filter_hw_device", "va")
@@ -366,7 +415,8 @@ func probeArgs(mode, enc, dev string, lowPower bool) []string {
 	default:
 		a = append(a, "-vf", "format=yuv420p", "-c:v", enc)
 	}
-	return append(a, "-b:v", "1000000", "-frames:v", "10", "-f", "null", "-")
+	a = append(a, rate...)
+	return append(a, "-frames:v", "10", "-f", "null", "-")
 }
 
 // tonemapProbeArgs tone-map a generated PQ picture the way a transcode

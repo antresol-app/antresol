@@ -801,7 +801,7 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 				movText = append(movText, s.Index)
 			}
 		}
-		ov := media.OptimizeVideo{Index: v.Index, OutHeight: outH, Bitrate: d.VideoBitrate,
+		ov := media.OptimizeVideo{Index: v.Index, OutHeight: outH, Rate: media.RateControl{Mode: media.RateVBR, Bitrate: d.VideoBitrate},
 			Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs()}
 		if d.AudioOnly {
 			// the picture is copied: the progress is the media time

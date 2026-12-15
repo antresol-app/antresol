@@ -8,10 +8,35 @@ import (
 
 // OptimizeEncoder is the encoder the media optimizer re-encodes video with:
 // Mode HWQSV or HWVAAPI for a GPU whose HEVC encoder works, "" for libx265
-// on the CPU. Device is the VA-API render node.
+// on the CPU. Device is the VA-API render node. Quality is the quality rate
+// control the encoder opened at ResolveHW (RateCQP, RateICQ; RateCRF for the
+// CPU), "" when the GPU's encoder opened in none: QualityMode says what to
+// encode it at then.
 type OptimizeEncoder struct {
-	Mode   string
-	Device string
+	Mode    string
+	Device  string
+	Quality string
+}
+
+// The rate controls of an encode (RateControl.Mode, OptimizeEncoder.Quality).
+const (
+	RateVBR = "vbr" // a target bit rate with a ceiling
+	RateCQP = "cqp" // a constant quantiser (VA-API, QSV)
+	RateICQ = "icq" // a constant quality (QSV)
+	RateCRF = "crf" // a constant rate factor (libx265)
+)
+
+// QualityMode is the rate control to encode at a quality parameter with this
+// encoder: libx265's CRF on the CPU, the mode the GPU's encoder opened in
+// else, and RateVBR when it opened in none (only a bit rate is steerable).
+func (e OptimizeEncoder) QualityMode() string {
+	if e.Mode != HWQSV && e.Mode != HWVAAPI {
+		return RateCRF
+	}
+	if e.Quality == "" {
+		return RateVBR
+	}
+	return e.Quality
 }
 
 // OptimizeEncoder is the encoder for a re-encode now: the resolved GPU when
@@ -21,24 +46,28 @@ type OptimizeEncoder struct {
 // and VAAPI on Intel GPUs, and the CPU.
 func (a *Accel) OptimizeEncoder() OptimizeEncoder {
 	_, st := a.State()
-	if !st.HEVC {
-		return OptimizeEncoder{}
+	if st.HEVC {
+		switch st.Mode {
+		case HWQSV:
+			return OptimizeEncoder{Mode: HWQSV, Quality: st.HEVCQuality}
+		case HWVAAPI:
+			return OptimizeEncoder{Mode: HWVAAPI, Device: st.Device, Quality: st.HEVCQuality}
+		}
 	}
-	switch st.Mode {
-	case HWQSV:
-		return OptimizeEncoder{Mode: HWQSV}
-	case HWVAAPI:
-		return OptimizeEncoder{Mode: HWVAAPI, Device: st.Device}
-	}
-	return OptimizeEncoder{}
+	return OptimizeEncoder{Quality: RateCRF}
 }
 
 // OptimizeVideo describes one video re-encode: Index is the ffprobe index of
 // the main video stream (a cover picture may come before it), Src what it
-// is now, OutHeight and Bitrate (bit/s) what it becomes, MovTextSubs the
-// indices of the mov_text subtitles, which Matroska cannot hold as they are.
+// is now, OutHeight and Rate what it becomes, MovTextSubs the indices of the
+// mov_text subtitles, which Matroska cannot hold as they are.
 // DataStreams are the indices of the file's data streams, which the command
 // leaves out: every stream after one has an output index lower by one.
+//
+// CropRight and CropBottom are the pixels an encoder that pads the picture to
+// its block size (VA-API on AMD: 1088 rows for 1080) adds on the right and at
+// the bottom: the encoded stream is told to crop them off again. Both 0: no
+// crop.
 //
 // Audio, when given, is every audio stream of the file in input order with
 // what becomes of it (a nil list copies them all): a stream may be copied,
@@ -46,11 +75,67 @@ func (a *Accel) OptimizeEncoder() OptimizeEncoder {
 // every stream after it.
 type OptimizeVideo struct {
 	Index, OutHeight int
-	Bitrate          int64
+	Rate             RateControl
+	CropRight        int
+	CropBottom       int
 	Src              VideoStream
 	MovTextSubs      []int
 	DataStreams      []int
 	Audio            []OptimizeAudio
+}
+
+// RateControl is how the encoder spends bits: Mode RateVBR aims at Bitrate
+// (bit/s) under a ceiling of MaxRate (0: half as much again), RateCQP,
+// RateICQ and RateCRF encode at the quality parameter Value, 1 to 51 (the
+// lower, the better and the larger). The modes an encoder takes are
+// OptimizeEncoder.Quality's. The zero Mode is RateVBR.
+type RateControl struct {
+	Mode             string
+	Value            int
+	Bitrate, MaxRate int64
+}
+
+// maxQuality is the highest quality parameter of the HEVC encoders.
+const maxQuality = 51
+
+// rateArgs are the rate options of the encoded stream, named by idx (":" and
+// its output index): the mode the encoder takes with its own spelling, and
+// nothing else (a quality mode gets no bit rate to hold it back).
+func (r RateControl) rateArgs(enc OptimizeEncoder, idx string) ([]string, error) {
+	mode := r.Mode
+	if mode == "" {
+		mode = RateVBR
+	}
+	if mode == RateVBR {
+		if r.Bitrate <= 0 {
+			return nil, fmt.Errorf("optimize: bitrate %d", r.Bitrate)
+		}
+		maxrate := r.MaxRate
+		if maxrate <= 0 {
+			maxrate = r.Bitrate * 3 / 2
+		}
+		rate := []string{"-b" + idx, strconv.FormatInt(r.Bitrate, 10), "-maxrate" + idx, strconv.FormatInt(maxrate, 10),
+			"-bufsize" + idx, strconv.FormatInt(2*maxrate, 10)}
+		if enc.Mode == HWVAAPI {
+			rate = append([]string{"-rc_mode", "VBR"}, rate...)
+		}
+		return rate, nil
+	}
+	if r.Value < 1 || r.Value > maxQuality {
+		return nil, fmt.Errorf("optimize: %s quality %d", mode, r.Value)
+	}
+	q := strconv.Itoa(r.Value)
+	switch {
+	case mode == RateCQP && enc.Mode == HWVAAPI:
+		return []string{"-rc_mode", "CQP", "-qp" + idx, q}, nil
+	case mode == RateCQP && enc.Mode == HWQSV:
+		return []string{"-q" + idx, q}, nil
+	case mode == RateICQ && enc.Mode == HWQSV:
+		return []string{"-global_quality" + idx, q}, nil
+	case mode == RateCRF && enc.Mode != HWQSV && enc.Mode != HWVAAPI:
+		return []string{"-crf" + idx, q}, nil
+	}
+	return nil, fmt.Errorf("optimize: the %s encoder has no %s rate control", HWName(enc.Mode), mode)
 }
 
 // The fates of an audio stream (OptimizeAudio.Action).
@@ -185,35 +270,36 @@ func optimizeBase() []string {
 	return []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
 }
 
-// OptimizeVideoArgs assembles the ffmpeg command line (without the binary
-// name) that copies in to out, a Matroska file, with the main video stream
-// re-encoded to HEVC, and the audio streams as v.Audio says. Everything else
-// is copied as it is, in the same order, so the stream indices that other
-// tables key on stay valid (but for the audio streams v.Audio leaves out). The progress
-// goes to stdout.
-func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]string, error) {
-	opts, operand, err := InputArgs(in)
-	if err != nil {
-		return nil, err
-	}
-	if v.Bitrate <= 0 {
-		return nil, fmt.Errorf("optimize: bitrate %d", v.Bitrate)
-	}
+// videoEncode is the video part of an optimizer command, whatever else the
+// command writes: Pre the options before the input (the hardware devices and
+// the hardware decoder), Codec the encoder and its rate control, Post the
+// rest of the encoded stream's options.
+type videoEncode struct {
+	Pre, Codec, Post []string
+}
+
+// videoEncode assembles the encode of the main video stream, which is the
+// output stream outIdx: the filters, the encoder and its rate control, the
+// time base, the profile and the colour, the crop of a padded picture. The
+// full command and the probe encode of a window both take it from here, so
+// they cannot drift apart.
+func (v OptimizeVideo) videoEncode(enc OptimizeEncoder, outIdx int) (videoEncode, error) {
 	src := v.Src
 	deep := src.tenBit()
 	h := v.OutHeight &^ 1 // encoders need even dimensions; 0 keeps the size
-	maxrate := v.Bitrate * 3 / 2
 	// Every option names the encoded stream by its output index: the cover
 	// picture is a video stream too, and ffmpeg refuses a filter on a stream
 	// that is copied.
-	idx := ":" + strconv.Itoa(v.outIndex(v.Index))
-	rate := []string{"-b" + idx, strconv.FormatInt(v.Bitrate, 10), "-maxrate" + idx, strconv.FormatInt(maxrate, 10),
-		"-bufsize" + idx, strconv.FormatInt(2*maxrate, 10)}
+	n := strconv.Itoa(outIdx)
+	idx := ":" + n
+	rate, err := v.Rate.rateArgs(enc, idx)
+	if err != nil {
+		return videoEncode{}, err
+	}
 	codec := "-c" + idx
 
-	a := optimizeBase()
+	var e videoEncode
 	var vf string
-	var venc []string
 	switch enc.Mode {
 	case HWQSV:
 		// the CPU's frames are p010le, the GPU's p010: same layout
@@ -226,19 +312,21 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 			// the frames stay on the iGPU: VA-API scales them there, or
 			// with no resize to do there is no filter at all (qsvFrames)
 			if qsvResizes(h, src.Height) {
-				a = append(a, qsvVAAPIDevices()...)
+				e.Pre = append(e.Pre, qsvVAAPIDevices()...)
 			}
-			a = append(a, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
+			e.Pre = append(e.Pre, "-hwaccel", "qsv", "-hwaccel_output_format", "qsv")
 			vf = qsvFrames(h, src.Height, deep, pix)
 		}
-		venc = []string{codec, "hevc_qsv"}
+		e.Codec = []string{codec, "hevc_qsv"}
 		// Alder Lake + iHD only opens the encoder in low-power (VDEnc)
-		// mode with bitrate rate control; ICQ (-global_quality) fails.
+		// mode, and ICQ (-global_quality) fails there; which quality mode
+		// the machine's encoder opens is what ResolveHW asked it
+		// (OptimizeEncoder.Quality).
 		if encLowPower("hevc_qsv") {
-			venc = append(venc, "-low_power", "1")
+			e.Codec = append(e.Codec, "-low_power", "1")
 		}
-		venc = append(venc, "-preset", "medium")
-		venc = append(venc, rate...)
+		e.Codec = append(e.Codec, "-preset", "medium")
+		e.Codec = append(e.Codec, rate...)
 	case HWVAAPI:
 		dev := enc.Device
 		if dev == "" {
@@ -249,57 +337,109 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 			pix, swPix = "p010", "p010le"
 		}
 		if vaapiDecodable(src.Codec, src.PixFmt) {
-			a = append(a, "-hwaccel", "vaapi", "-hwaccel_device", dev, "-hwaccel_output_format", "vaapi")
+			e.Pre = append(e.Pre, "-hwaccel", "vaapi", "-hwaccel_device", dev, "-hwaccel_output_format", "vaapi")
 			vf = "scale_vaapi=format=" + pix
 			if h > 0 {
 				vf = "scale_vaapi=w=-2:h=" + strconv.Itoa(h) + ":format=" + pix
 			}
 		} else {
-			a = append(a, "-init_hw_device", "vaapi=va:"+dev, "-filter_hw_device", "va")
+			e.Pre = append(e.Pre, "-init_hw_device", "vaapi=va:"+dev, "-filter_hw_device", "va")
 			vf = scaleFilter(h, swPix) + ",hwupload"
 		}
-		venc = []string{codec, "hevc_vaapi"}
+		e.Codec = []string{codec, "hevc_vaapi"}
 		if encLowPower("hevc_vaapi") {
-			venc = append(venc, "-low_power", "1")
+			e.Codec = append(e.Codec, "-low_power", "1")
 		}
-		venc = append(venc, "-rc_mode", "VBR")
-		venc = append(venc, rate...)
+		e.Codec = append(e.Codec, rate...)
 	default:
 		pix := "yuv420p"
 		if deep {
 			pix = "yuv420p10le"
 		}
 		vf = scaleFilter(h, pix)
-		venc = append([]string{codec, "libx265", "-preset", "medium"}, rate...)
+		e.Codec = append([]string{codec, "libx265", "-preset", "medium"}, rate...)
 	}
-	maps, aopts, err := v.audioArgs()
-	if err != nil {
-		return nil, err
-	}
-	a = append(a, opts...)
-	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d")
-	a = append(a, maps...)
-	a = append(a, "-c", "copy")
-	a = append(a, venc...)
-	a = append(a, aopts...)
 	if vf != "" {
-		a = append(a, "-filter"+idx, vf)
+		e.Post = append(e.Post, "-filter"+idx, vf)
 	}
 	// Passthrough keeps every frame at its own time, and the encoder's time
 	// base must be fine enough to hold it (encTimeBase): by every encoder,
 	// the CPU's included (a 29.97 segment among 23.976 ones shares ticks of
 	// 1/frame_rate in libx265's output too).
-	a = append(a, "-fps_mode"+idx, "passthrough")
-	a = append(a, encTimeBaseArgs(strconv.Itoa(v.outIndex(v.Index)))...)
+	e.Post = append(e.Post, "-fps_mode"+idx, "passthrough")
+	e.Post = append(e.Post, encTimeBaseArgs(n)...)
 	if deep {
-		a = append(a, "-profile"+idx, "main10")
+		e.Post = append(e.Post, "-profile"+idx, "main10")
 	}
 	if src.HDR {
 		// the encoder must not guess the picture's colour: HDR is
 		// BT.2020 with the source's transfer
-		a = append(a, "-color_primaries"+idx, "bt2020", "-color_trc"+idx, src.HDRTransfer(), "-colorspace"+idx, "bt2020nc")
+		e.Post = append(e.Post, "-color_primaries"+idx, "bt2020", "-color_trc"+idx, src.HDRTransfer(), "-colorspace"+idx, "bt2020nc")
 	}
+	if v.CropRight > 0 || v.CropBottom > 0 {
+		// the encoder padded the picture: the parameter sets of the encoded
+		// stream say how much to crop (-bsf names the stream by its output
+		// index, as every option here, not by its place among the video
+		// streams)
+		e.Post = append(e.Post, "-bsf"+idx, fmt.Sprintf("hevc_metadata=crop_right=%d:crop_bottom=%d", v.CropRight, v.CropBottom))
+	}
+	return e, nil
+}
+
+// OptimizeVideoArgs assembles the ffmpeg command line (without the binary
+// name) that copies in to out, a Matroska file, with the main video stream
+// re-encoded to HEVC, and the audio streams as v.Audio says. Everything else
+// is copied as it is, in the same order, so the stream indices that other
+// tables key on stay valid (but for the audio streams v.Audio leaves out). The progress
+// goes to stdout.
+func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]string, error) {
+	opts, operand, err := InputArgs(in)
+	if err != nil {
+		return nil, err
+	}
+	ve, err := v.videoEncode(enc, v.outIndex(v.Index))
+	if err != nil {
+		return nil, err
+	}
+	maps, aopts, err := v.audioArgs()
+	if err != nil {
+		return nil, err
+	}
+	a := append(optimizeBase(), ve.Pre...)
+	a = append(a, opts...)
+	a = append(a, "-i", operand, "-map", "0", "-map", "-0:d")
+	a = append(a, maps...)
+	a = append(a, "-c", "copy")
+	a = append(a, ve.Codec...)
+	a = append(a, aopts...)
+	a = append(a, ve.Post...)
 	return append(a, v.optimizeTail(out)...), nil
+}
+
+// OptimizeWindowArgs assembles the ffmpeg command line (without the binary
+// name) of a probe encode: the window of the main video stream that starts
+// startMs into the file and lasts durMs, encoded to out, a Matroska file, as
+// OptimizeVideoArgs would encode it (the same filters, profile, colour,
+// rate control and crop), and nothing else: no audio, subtitles or data.
+func OptimizeWindowArgs(in, out string, startMs, durMs int64, v OptimizeVideo, enc OptimizeEncoder) ([]string, error) {
+	opts, operand, err := InputArgs(in)
+	if err != nil {
+		return nil, err
+	}
+	if startMs < 0 || durMs <= 0 {
+		return nil, fmt.Errorf("optimize: window %d ms for %d ms", startMs, durMs)
+	}
+	ve, err := v.videoEncode(enc, 0) // the only stream of the output
+	if err != nil {
+		return nil, err
+	}
+	a := append(optimizeBase(), ve.Pre...)
+	a = append(a, opts...)
+	a = append(a, "-ss", msSeconds(startMs), "-t", msSeconds(durMs), "-i", operand,
+		"-map", "0:"+strconv.Itoa(v.Index), "-an", "-sn", "-dn")
+	a = append(a, ve.Codec...)
+	a = append(a, ve.Post...)
+	return append(a, "-max_muxing_queue_size", "4096", "-f", "matroska", out), nil
 }
 
 // OptimizeAudioArgs assembles the ffmpeg command line (without the binary
