@@ -306,7 +306,7 @@ export function AIModelSheet({
 
         {!saved && (
           <GroupedSection footer={t(speech ? 'settings.ai.kind.speech.hint' : 'settings.ai.kind.text.hint')}>
-            <ListRow label={t('settings.ai.kind')} stack>
+            <ListRow label={t('settings.ai.kind')}>
               <SegmentedControl
                 label={t('settings.ai.kind')}
                 value={draft.kind}

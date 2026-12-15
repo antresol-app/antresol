@@ -69,7 +69,7 @@
     "web/src/pages/files/StorageBar.module.css": {"type":4},
     "web/src/pages/files/TrashView.module.css": {"space":1,"type":1},
     "web/src/pages/manage/Files.module.css": {"space":1},
-    "web/src/pages/manage/Manage.module.css": {"space":2,"type":3},
+    "web/src/pages/manage/Manage.module.css": {"space":1,"type":2},
     "web/src/pages/manage/Migrate.module.css": {"type":1,"space":2},
     "web/src/pages/manage/Stats.module.css": {"type":1},
     "web/src/pages/manage/import/DeviceSignIn.module.css": {"type":1},

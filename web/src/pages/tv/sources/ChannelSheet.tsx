@@ -134,7 +134,7 @@ export function ChannelSheet({
           <ListRow label={t('iptv.table.shown')}>
             <Toggle label={t('iptv.table.show', { name: c.name })} checked={shown} onChange={setShown} />
           </ListRow>
-          <ListRow label={t('iptv.table.category')} stack>
+          <ListRow label={t('iptv.table.category')}>
             <Select label={t('iptv.table.category')} placement="bottom-end" value={category} options={options} onChange={setCategory} />
           </ListRow>
           {category === NEW && (

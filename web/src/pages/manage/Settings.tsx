@@ -212,7 +212,7 @@ export function Settings() {
 
       {at('library') && values.metadataLanguage !== undefined && (
         <GroupedSection>
-          <ListRow stack label={t('settings.metadataLanguage')} hint={t('settings.metadataLanguage.hint')}>
+          <ListRow label={t('settings.metadataLanguage')} hint={t('settings.metadataLanguage.hint')}>
             <SegmentedControl
               label={t('settings.metadataLanguage')}
               segments={[
@@ -229,7 +229,6 @@ export function Settings() {
       {at('watching') && (
       <GroupedSection>
         <ListRow
-          stack
           label={t('settings.remoteQuality')}
           hint={t('settings.remoteQuality.hint')}
         >
@@ -282,7 +281,7 @@ export function Settings() {
 
       {at('music') && (
       <GroupedSection>
-        <ListRow stack label={t('settings.remoteMusic')} hint={t('settings.remoteMusic.hint')}>
+        <ListRow label={t('settings.remoteMusic')} hint={t('settings.remoteMusic.hint')}>
           <SegmentedControl
             label={t('settings.remoteMusic')}
             segments={[
@@ -310,7 +309,7 @@ export function Settings() {
             onChange={(on) => change({ autoSubtitles: on })}
           />
         </ListRow>
-        <ListRow stack label={t('settings.subtitleLangs')}>
+        <ListRow label={t('settings.subtitleLangs')}>
           <MultiSelect
             label={t('settings.subtitleLangs')}
             placement="bottom-end"
@@ -342,7 +341,7 @@ export function Settings() {
             <Toggle label={t('settings.trickplay')} checked={values.trickplay ?? true} onChange={(on) => change({ trickplay: on })} />
           </ListRow>
           {(values.trickplay ?? true) && (
-            <ListRow stack label={t('settings.trickplayBudget')}>
+            <ListRow label={t('settings.trickplayBudget')}>
               <SegmentedControl
                 label={t('settings.trickplayBudget')}
                 segments={TRICKPLAY_BUDGETS.map((gb) => ({ value: String(gb), label: t('settings.trickplayBudget.gb', { n: gb }) }))}

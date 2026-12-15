@@ -246,7 +246,7 @@ export function ChannelEditor({
         />
       )}
       <GroupedSection>
-        <ListRow label={t("tv.editor.content")} stack>
+        <ListRow label={t("tv.editor.content")}>
           <SegmentedControl
             label={t("tv.editor.content")}
             size="small"
@@ -317,7 +317,7 @@ export function ChannelEditor({
           </ListRow>
         )}
         {me.isAdmin && (!channel || !channel.personal || channel.canEdit) && (
-          <ListRow label={t("tv.editor.who")} stack>
+          <ListRow label={t("tv.editor.who")}>
             <SegmentedControl
               label={t("tv.editor.who")}
               size="small"
@@ -374,7 +374,6 @@ export function ChannelEditor({
                   : t("tv.picks.shuffleHint")
                 : t("tv.editor.orderHint")
             }
-            stack
           >
             <SegmentedControl
               label={t("tv.editor.order")}

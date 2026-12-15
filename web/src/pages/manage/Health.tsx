@@ -308,7 +308,7 @@ function CheckRowView({ row, onOpen }: { row: CheckRow; onOpen: () => void }) {
   const lead = <StateIcon state={row.state} />
   if (tappable(row)) return <ListLinkRow leading={lead} label={row.title} value={value} onOpen={onOpen} />
   return (
-    <ListRow shrink leading={lead} label={row.title}>
+    <ListRow leading={lead} label={row.title}>
       {value}
     </ListRow>
   )

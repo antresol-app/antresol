@@ -87,7 +87,7 @@ export function AboutSheet({ onClose }: { onClose: () => void }) {
         )}
         {(localURL || localWhy) && (
           <GroupedSection footer={localURL ? t('comp.about.localHint') : undefined}>
-            <ListRow stack label={t('comp.about.local')} hint={localWhy || undefined}>
+            <ListRow label={t('comp.about.local')} hint={localWhy || undefined}>
               {localURL && <span className={styles.address}>{localURL}</span>}
             </ListRow>
           </GroupedSection>

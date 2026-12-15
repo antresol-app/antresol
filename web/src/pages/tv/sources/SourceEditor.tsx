@@ -185,7 +185,7 @@ export function SourceEditor({
         {isNew && nameField}
 
         <GroupedSection title={t('iptv.editor.channels')}>
-          <ListRow label={t('iptv.editor.defaultShown')} hint={t('iptv.editor.defaultShownHint')} stack>
+          <ListRow label={t('iptv.editor.defaultShown')} hint={t('iptv.editor.defaultShownHint')}>
             <Select
               label={t('iptv.editor.defaultShown')}
               placement="bottom-end"
@@ -207,7 +207,7 @@ export function SourceEditor({
           <ListRow label={t('iptv.editor.presetAdult')} hint={t('iptv.editor.presetAdultHint')}>
             <Toggle label={t('iptv.editor.presetAdult')} checked={adult} onChange={setAdult} />
           </ListRow>
-          <ListRow label={t('iptv.editor.langs')} hint={t('iptv.editor.langsHint')} stack>
+          <ListRow label={t('iptv.editor.langs')} hint={t('iptv.editor.langsHint')}>
             <MultiSelect
               label={t('iptv.editor.langs')}
               placement="bottom-end"
@@ -220,7 +220,7 @@ export function SourceEditor({
           <ListRow label={t('iptv.editor.hideUrls')} hint={t('iptv.editor.hideUrlsHint')}>
             <Toggle label={t('iptv.editor.hideUrls')} checked={hideUrls} onChange={setHideUrls} />
           </ListRow>
-          <ListRow label={t('iptv.editor.profiles')} hint={t('iptv.editor.profilesHint')} stack>
+          <ListRow label={t('iptv.editor.profiles')} hint={t('iptv.editor.profilesHint')}>
             <MultiSelect label={t('iptv.editor.profiles')} placement="bottom-end" value={profiles} onChange={setProfiles} options={profileOptions} none={t('iptv.editor.profilesAll')} />
           </ListRow>
         </GroupedSection>

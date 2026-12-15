@@ -107,7 +107,7 @@ export function GoodreadsAccount() {
       ) : (
         s.syncing && !s.lastSync && <ListRow label={t('acct.goodreads.firstRead')} />
       )}
-      <ListRow stack label={t('acct.goodreads.file')} hint={t('acct.goodreads.file.hint')} status={imported || undefined}>
+      <ListRow label={t('acct.goodreads.file')} hint={t('acct.goodreads.file.hint')} status={imported || undefined}>
         {/* no accept: a spreadsheet app may have renamed the file, the server checks the content */}
         <FileInput
           ref={picker}
