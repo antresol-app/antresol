@@ -16,7 +16,10 @@ const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB,
 function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 }), card: () => OptimizeSavings = () => savings()) {
   const calls = stubFetch((c) => {
     if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(card())
-    if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) return json({ jobs: jobs(), totals })
+    if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) {
+      const state = new URL(c.path, 'http://x').searchParams.get('state')
+      return json({ jobs: jobs().filter((j) => !state || j.state === state), totals })
+    }
     if (c.method === 'POST') return onPost(c.path)
     return undefined
   })
@@ -51,6 +54,35 @@ describe('«История сжатия»', () => {
     expect(screen.getAllByRole('button', { name: 'Вернуть оригинал' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Повторить' })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: 'Отменить' })).toHaveLength(1)
+  })
+
+  it('the failed jobs stand over the history in a group of their own, «Повторить все» queues each again', async () => {
+    let retried: string[] = []
+    const calls = mount(
+      () => [
+        job(),
+        job({ id: 3, title: 'Вий', state: retried.includes('3') ? 'queued' : 'failed', reason: 'verify', sizeAfter: 0, canRevert: false, origUntil: null }),
+        job({ id: 5, title: 'Морозко', state: 'failed', reason: 'ffmpeg', sizeAfter: 0, canRevert: false, origUntil: null }),
+      ],
+      (path) => {
+        const id = path.match(/jobs\/(\d+)\/retry/)?.[1]
+        if (id === '5') return json({ error: 'not_retryable' }, 409)
+        if (id) retried = [...retried, id]
+        return new Response(null, { status: 204 })
+      },
+    )
+    const group = (await screen.findByRole('heading', { name: 'Не удалось · 2' })).closest('section')!
+    expect(within(group).getByText('Вий')).toBeInTheDocument()
+    expect(within(group).getByText('Морозко')).toBeInTheDocument()
+    // a failed job is not listed twice
+    expect(screen.getAllByText('Вий')).toHaveLength(1)
+    // the group comes before the history
+    const history = screen.getByText('Дюна').closest('section')!
+    expect(group.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.click(within(group).getByRole('button', { name: 'Повторить все' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && /\/retry$/.test(c.path)).map((c) => c.path)).toEqual(['/api/admin/optimize/jobs/3/retry', '/api/admin/optimize/jobs/5/retry']))
+    expect(await screen.findByText('Снова в очереди: 1 задача')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Не удалось · 1' })).toBeInTheDocument()
   })
 
   it('«Вернуть оригинал» posts the revert and reads the list again', async () => {

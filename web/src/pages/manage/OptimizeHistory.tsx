@@ -62,6 +62,8 @@ export function OptimizeHistory() {
   const t = useT()
   const [limit, setLimit] = useState(PAGE)
   const [data, setData] = useState<OptimizeJobs | null>(null)
+  // the failed jobs, read on their own: they stand over the history, however old
+  const [failed, setFailed] = useState<OptimizeJob[]>([])
   const [error, setError] = useState('')
   // what the last action said (a refusal stays until the next one; a poll's answer is not a reason to hide it)
   const [problem, setProblem] = useState('')
@@ -76,9 +78,10 @@ export function OptimizeHistory() {
   }, [t])
   const load = useCallback(
     (signal?: AbortSignal) =>
-      listOptimizeJobs({ limit }, signal).then(
-        (d) => {
+      Promise.all([listOptimizeJobs({ limit }, signal), listOptimizeJobs({ state: 'failed', limit: PAGE }, signal)]).then(
+        ([d, f]) => {
           setData(d)
+          setFailed(f.jobs)
           setError('')
         },
         (e: unknown) => !signal?.aborted && setError(errorText(e, t('optimize.history.loadFailed'))),
@@ -104,6 +107,27 @@ export function OptimizeHistory() {
     }
   }
 
+  // «Повторить все»: every failed job queued again, one after another; one that
+  // can no longer be (its file changed, a newer job took it) is passed over
+  const retryAll = async () => {
+    setBusy(-2)
+    setDone('')
+    setProblem('')
+    let n = 0
+    for (const j of failed) {
+      try {
+        await retryOptimizeJob(j.id)
+        n++
+      } catch {
+        // not_retryable / not_latest: the job stays as it is
+      }
+    }
+    setDone(t('optimize.history.retriedAll', { count: n }))
+    await load()
+    setBusy(0)
+    setSavingsTick((k) => k + 1)
+  }
+
   const purge = async () => {
     setBusy(-1)
     setProblem('')
@@ -120,6 +144,35 @@ export function OptimizeHistory() {
       setSavingsTick((n) => n + 1)
     }
   }
+
+  const row = (j: OptimizeJob) => (
+          <ListRow
+            key={j.id}
+            label={j.title}
+            hint={
+              <>
+                {jobLine(j, t)}
+                {j.error && <ClampedText text={j.error} title={j.title} mono />}
+              </>
+            }
+          >
+            {j.canRevert && (
+              <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
+                {t('optimize.revert')}
+              </Button>
+            )}
+            {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && (
+              <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
+                {t('optimize.history.retry')}
+              </Button>
+            )}
+            {(j.state === 'queued' || j.state === 'running') && (
+              <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, cancelOptimizeJob)}>
+                {t('optimize.history.cancel')}
+              </Button>
+            )}
+          </ListRow>
+  )
 
   const totals = data?.totals
   const pending = totals?.pendingOriginals ?? 0
@@ -156,38 +209,23 @@ export function OptimizeHistory() {
           <Spinner track className={m.spinner} /> {t('optimize.history.loading')}
         </div>
       )}
+      {failed.length > 0 && (
+        <GroupedSection
+          title={t('optimize.history.failedTitle', { count: failed.length })}
+          action={
+            <Button variant="link" disabled={busy !== 0} loading={busy === -2} onClick={() => void retryAll()}>
+              {t('optimize.history.retryAll')}
+            </Button>
+          }
+        >
+          {failed.map(row)}
+        </GroupedSection>
+      )}
       {data && data.jobs.length === 0 && <p className={m.groupFoot}>{t('optimize.history.empty')}</p>}
       {data && data.jobs.length > 0 && (
         <>
           <GroupedSection>
-            {data.jobs.map((j) => (
-              <ListRow
-                key={j.id}
-                label={j.title}
-                hint={
-                  <>
-                    {jobLine(j, t)}
-                    {j.error && <ClampedText text={j.error} title={j.title} mono />}
-                  </>
-                }
-              >
-                {j.canRevert && (
-                  <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
-                    {t('optimize.revert')}
-                  </Button>
-                )}
-                {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && (
-                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
-                    {t('optimize.history.retry')}
-                  </Button>
-                )}
-                {(j.state === 'queued' || j.state === 'running') && (
-                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, cancelOptimizeJob)}>
-                    {t('optimize.history.cancel')}
-                  </Button>
-                )}
-              </ListRow>
-            ))}
+            {data.jobs.filter((j) => j.state !== 'failed').map(row)}
           </GroupedSection>
           {data.jobs.length >= limit && (
             <div>
