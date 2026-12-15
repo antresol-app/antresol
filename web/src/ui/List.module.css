@@ -371,6 +371,27 @@
        not on top of each other */
     flex-wrap: wrap;
   }
+  /* a stack row with media before the text (a pick box): the control goes
+     under the text in the text's column, not under the media, whatever the
+     length of the label (a long one used to keep it beside, a short one put
+     it under the box) */
+  .stack:has(> .leading) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--s-2) 0;
+  }
+  .stack:has(> .leading) > .leading {
+    grid-area: 1 / 1;
+    margin-right: var(--list-icon-gap);
+  }
+  .stack:has(> .leading) > .text {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+  .stack:has(> .leading) > .control {
+    grid-area: 2 / 2;
+    margin: 0;
+  }
 }
 
 /* a row's progress bar (work under way): under the text, as wide as it */

@@ -191,6 +191,7 @@ export function OptimizeSuggestions() {
                 key={f.fileId}
                 label={fileTitle(f)}
                 hint={suggestionLine(f, t)}
+                stack
                 leading={<Checkbox aria-label={t('optimize.selected', { title: fileTitle(f) })} checked={picked.has(f.fileId)} onChange={(on) => pick(f.fileId, on)} disabled={busy} />}
               >
                 <div className={styles.nums}>

@@ -44,6 +44,14 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+/* on a phone the sizes stand under the file's name (ListRow stack): they
+   start where the text does */
+@media (max-width: 699px) {
+  .nums {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
 .after {
   font: var(--t-subhead);
   color: var(--label);

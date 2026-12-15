@@ -103,7 +103,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
             const label = f ? fileTitle(f) : j.title
             const stopping = cancelled.has(j.id)
             return (
-              <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={(stopping ? t('optimize.queue.cancelling') : jobStatus(j, t)) || undefined}>
+              <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={(stopping ? t('optimize.queue.cancelling') : jobStatus(j, t)) || undefined} stack>
                 <div className={styles.nums}>
                   <span className={styles.after}>{t('optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(j.estAfter) })}</span>
                   {j.sizeBefore > 0 && j.estAfter > 0 && (
