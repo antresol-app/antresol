@@ -10,15 +10,25 @@
 // ListLinkRow may carry a progress bar under their text (`progress`: work
 // under way, as iOS lists a download) and keep a title of any length to one
 // line and its hint to two (`clamp`).
-// A plain row keeps its text at least --row-text-min wide on a phone: a
-// control that would squeeze it goes under it. `stack` and `wide` put the
-// control under the text always; `shrink` lets a pop-up cut its choice with an
-// ellipsis (at most 40% of a wide row) before the label breaks inside a word.
+// iOS 26 Settings' rule for a row's control: it stands on the label's line, at
+// the trailing edge, and the text gives way to it — the label wraps (at its
+// longest word at the least), a choice is cut by its ellipsis, the control
+// never drops under the text. A control, whatever its height (a switch, a
+// pop-up), never makes the row taller than its text; the hint, the progress
+// bar and the live line stand under label and control, as wide as the row. A
+// segmented control, which needs the width, takes a line of its own on a phone,
+// under the label. An action is a row of its own (`ListSelectRow tone`), a way
+// to another screen a `ListLinkRow`. Two exceptions put the control under the
+// text: `wide` (a form, an ordered list: always) and `stack` (a list item's
+// figures or several controls: on a phone; a file's sizes, a device's pop-up
+// and menu), and a row with a figure and a chevron of its own (`value`,
+// `disclosure`) keeps its control under the text on a phone too.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
 import { IconButton } from './IconButton'
 import { ProgressBar, type ProgressTone } from './ProgressBar'
+import { RowLine } from './rowLine'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from './SettingsIcon'
 import styles from './List.module.css'
 
@@ -88,10 +98,10 @@ export interface ListRowProps {
   id?: string
   /** The hint's id (a control's aria-describedby). */
   hintId?: string
+  /** A list item, not a setting: its figures or several controls (a file's sizes, a device's pop-up and menu) go under the text on a phone, in its column. */
   stack?: boolean
+  /** The control is a form or an ordered list: always under the text, over the row's width. */
   wide?: boolean
-  /** The control gives way to the text (a pop-up with a long choice). */
-  shrink?: boolean
   /** A figure at the trailing edge, after the control, as a link row's value («3 %»). */
   value?: ReactNode
   /** The row also opens a screen: a chevron button after the control, where a link row has its chevron.
@@ -104,35 +114,60 @@ export interface ListRowProps {
   className?: string
 }
 
-export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, shrink, value, disclosure, progress, clamp, className }: ListRowProps) {
+export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, value, disclosure, progress, clamp, className }: ListRowProps) {
   const hasValue = value != null && value !== ''
   const trail = hasValue || disclosure !== undefined
+  const control = children != null && children !== false
+  // a plain row: the label and the control share the line, the rest stands under both
+  const lined = control && !trail && !stack && !wide
+  const under = (
+    <>
+      {hint && (
+        <p className={clampHint(clamp)} id={hintId}>
+          {hint}
+        </p>
+      )}
+      {progress && <ProgressBar className={styles.progress} value={progress.value} label={progress.label} tone={progress.tone} />}
+      {status && (
+        <p className={[styles.hint, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')} role="status">
+          {status}
+        </p>
+      )}
+    </>
+  )
+  const name = (
+    <div className={clampLabel(clamp)} id={id}>
+      {label}
+    </div>
+  )
   return (
-    <li className={[styles.row, stack ? styles.stack : '', wide ? styles.wide : '', shrink ? styles.shrink : '', trail ? styles.trailed : '', className].filter(Boolean).join(' ')}>
+    <li className={[styles.row, stack ? styles.stack : '', wide ? styles.wide : '', trail ? styles.trailed : '', className].filter(Boolean).join(' ')}>
       {leading && <div className={styles.leading}>{leading}</div>}
-      <div className={styles.text}>
-        <div className={clampLabel(clamp)} id={id}>
-          {label}
+      {lined ? (
+        <div className={styles.body}>
+          <div className={styles.line}>
+            <div className={styles.text}>{name}</div>
+            <div className={styles.control}>
+              <RowLine>{children}</RowLine>
+            </div>
+          </div>
+          {under}
         </div>
-        {hint && (
-          <p className={clampHint(clamp)} id={hintId}>
-            {hint}
-          </p>
-        )}
-        {progress && <ProgressBar className={styles.progress} value={progress.value} label={progress.label} tone={progress.tone} />}
-        {status && (
-          <p className={[styles.hint, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')} role="status">
-            {status}
-          </p>
-        )}
-      </div>
-      {children != null && children !== false && <div className={styles.control}>{children}</div>}
-      {trail && (
-        <div className={styles.trail}>
-          {hasValue && <span className={styles.value}>{value}</span>}
-          {disclosure && <IconButton className={styles.disclosure} icon="chevronRight" size="xs" variant="plain" label={disclosure.label} onClick={disclosure.onOpen} />}
-          {disclosure === null && <span className={styles.noDisclosure} aria-hidden />}
-        </div>
+      ) : (
+        <>
+          <div className={styles.text}>
+            {name}
+            {under}
+          </div>
+          {control && <div className={styles.control}>{children}</div>}
+          {trail && (
+            <div className={styles.trail}>
+              {hasValue && <span className={styles.value}>{value}</span>}
+              {disclosure && <IconButton className={styles.disclosure} icon="chevronRight" size="xs" variant="plain" label={disclosure.label} onClick={disclosure.onOpen} />}
+              {disclosure === null && <span className={styles.noDisclosure} aria-hidden />}
+            </div>
+          )}
+        </>
       )}
     </li>
   )

@@ -4,11 +4,15 @@
 // choice scrolled into view; keyboard, focus return and the phone sheet come
 // with it. Select picks one (radio items); MultiSelect several (checkbox
 // items, the menu stays open). The accessible name says the setting and the
-// choice: «Субтитры: Выключены».
+// choice: «Субтитры: Выключены». On a plain row's line (ListRow) it is the
+// choice alone, as iOS 26's Settings draws a pop-up button: the value in the
+// secondary label colour, ⌃⌄ after it, no capsule on a phone; a wide window
+// keeps the macOS capsule, 30 high.
 import type { MouseEvent, ReactNode } from 'react'
 import { useT } from '../i18n'
 import { Icon } from '../components/Icon'
 import { Menu, MenuItem, type MenuProps, type TriggerProps } from './Menu'
+import { useRowLine } from './rowLine'
 import styles from './Select.module.css'
 
 export interface SelectOption<T extends string> {
@@ -32,11 +36,12 @@ interface Common {
 }
 
 function Trigger({ label, showLabel, text, disabled, className, id, p }: { label: string; showLabel?: boolean; text: string; disabled?: boolean; className?: string; id?: string; p: TriggerProps }) {
+  const inRow = useRowLine()
   return (
     <button
       type="button"
       id={id}
-      className={[styles.trigger, className].filter(Boolean).join(' ')}
+      className={[styles.trigger, inRow ? styles.inRow : '', className].filter(Boolean).join(' ')}
       aria-label={`${label}: ${text}`}
       disabled={disabled}
       {...p}

@@ -10,7 +10,9 @@ import { Chips } from '../Chips'
 import { EmptyState } from '../EmptyState'
 import { FilterChips } from '../FilterChips'
 import { IconButton } from '../IconButton'
-import { GroupedSection, ListLinkRow, ListSelectRow } from '../List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../List'
+import { Select } from '../Select'
+import { Toggle } from '../Toggle'
 import { Sheet } from '../Sheet'
 import { Skeleton } from '../Skeleton'
 import { Slider } from '../Slider'
@@ -83,6 +85,90 @@ describe('Slider', () => {
   it('works over any range, and keeps the fraction inside 0…1', () => {
     render(<Slider label="Скорость" min={50} max={150} step={10} value={200} onChange={() => {}} />)
     expect(screen.getByRole('slider').style.getPropertyValue('--v')).toBe('1')
+  })
+})
+
+describe('ListRow, as iOS 26 Settings draws it', () => {
+  const rows = (children: React.ReactNode) => render(<GroupedSection>{children}</GroupedSection>)
+
+  it('the control stands on the label’s line; the hint, the bar and the live line stand under the two', () => {
+    rows(
+      <ListRow label="Метка" hint="Подсказка" status="Готово" progress={{ value: 0.5, label: 'Ход' }}>
+        <Toggle label="Метка" checked onChange={() => {}} />
+      </ListRow>,
+    )
+    const line = screen.getByRole('switch').parentElement!.parentElement!
+    expect(line).toHaveClass('line')
+    expect(line.contains(screen.getByText('Метка'))).toBe(true)
+    for (const under of [screen.getByText('Подсказка'), screen.getByRole('status'), screen.getByRole('progressbar')]) {
+      expect(line.contains(under)).toBe(false)
+      expect(line.parentElement!.contains(under)).toBe(true)
+      expect(line.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    // the hint keeps its id for the control that describes itself by it
+  })
+
+  it('wide, stack and a figure with a chevron keep their control under the text: the text holds its hint', () => {
+    rows(
+      <>
+        <ListRow wide label="Форма" hint="a">
+          <input aria-label="поле" />
+        </ListRow>
+        <ListRow stack label="Файл" hint="b">
+          <span>14 ГБ</span>
+        </ListRow>
+        <ListRow label="Задача" hint="c" value="35 %" disclosure={null}>
+          <button>Запустить</button>
+        </ListRow>
+      </>,
+    )
+    for (const hint of ['a', 'b', 'c']) {
+      const li = screen.getByText(hint).closest('li')!
+      expect(li.querySelector('.line')).toBeNull()
+      expect(li.querySelector('.text')!.contains(screen.getByText(hint))).toBe(true)
+    }
+  })
+
+  it('a row with no control is just its text', () => {
+    rows(<ListRow label="Готово" hint="Из 12" />)
+    expect(screen.getByText('Готово').closest('li')!.querySelector('.line')).toBeNull()
+  })
+
+  it('a control never sets the row’s height, but a segmented control, which needs the width, does; it takes a line of its own on a phone', () => {
+    const file = 'ui/List.module.css'
+    const control = rule(file, '.line > .control')
+    expect(control).toContain('height: 0')
+    expect(rule(file, ".line > .control:has(> [role='radiogroup'])")).toContain('height: auto')
+    expect(css(file)).toContain(".line:has(> .control > [role='radiogroup'])")
+    // the old rule that sent a control under a narrow text, and its token, are gone
+    expect(css(file)).not.toMatch(/row-text-min|\.shrink/)
+    expect(css('design/tokens.css')).not.toContain('--row-text-min')
+  })
+
+  it('a pop-up on the row’s line is the choice alone (a class), one in a toolbar keeps its capsule', () => {
+    rows(
+      <ListRow label="Качество">
+        <Select label="Качество" value="a" options={[{ value: 'a', label: 'Высокое' }]} onChange={() => {}} />
+      </ListRow>,
+    )
+    expect(screen.getByRole('button', { name: 'Качество: Высокое' })).toHaveClass('inRow')
+    const outside = render(<Select label="Звук" value="a" options={[{ value: 'a', label: 'Оригинал' }]} onChange={() => {}} />)
+    expect(within(outside.container).getByRole('button', { name: 'Звук: Оригинал' })).not.toHaveClass('inRow')
+  })
+
+  it('the pop-up in a row: a phone draws «Value ⌃⌄» in the secondary label colour, regular weight, no capsule; a wide window the 30 pt capsule', () => {
+    const file = 'ui/Select.module.css'
+    const phone = css(file).slice(css(file).indexOf('@media (max-width: 699px)'))
+    expect(phone).toMatch(/\.inRow \{[^}]*background: transparent[^}]*font: var\(--t-list-row\)[^}]*color: var\(--label-2\)/)
+    expect(phone).toMatch(/\.inRow \.value \{[^}]*font-weight: normal[^}]*color: var\(--label-2\)/)
+    expect(css(file)).toMatch(/@media \(min-width: 700px\) \{\s*\.inRow \{\s*height: var\(--control-h-xs\)/)
+  })
+
+  it('a switch keeps its 31 pt in the layout; the finger’s 44 is a hit area around it', () => {
+    const file = 'ui/Toggle.module.css'
+    const coarse = css(file).slice(css(file).indexOf('@media (pointer: coarse)'))
+    expect(coarse).toMatch(/\.toggle \{[^}]*min-height: var\(--track-h\)/)
+    expect(coarse).toMatch(/\.toggle::after \{[^}]*content: ''[^}]*var\(--control-h-md\)/)
   })
 })
 

@@ -55,9 +55,17 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* a finger's 44 pt target (HIG): the hit area grows, the look does not */
+/* a finger's 44 pt target (HIG): the switch keeps its 31 pt in the layout (a
+   row is 52 pt whatever trails in it, as in iOS), the finger's 44 is a hit
+   area around it */
 @media (pointer: coarse) {
   .toggle {
-    min-height: var(--control-h-md);
+    position: relative;
+    min-height: var(--track-h);
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    inset: calc((var(--track-h) - var(--control-h-md)) / 2) calc(-1 * var(--s-2));
   }
 }

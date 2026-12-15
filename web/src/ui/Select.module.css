@@ -56,3 +56,43 @@
   margin-left: var(--s-0);
   color: var(--label-2);
 }
+
+/* On a plain row's line (ui/rowLine): a phone shows the choice alone, as a
+   pop-up button in an iOS 26 list — the value in the secondary label colour,
+   regular weight, ⌃⌄ after it, no capsule; it keeps the row's 17 pt text. A
+   wide window keeps the macOS capsule at its small control height (30), which
+   a 44 pt row holds with room to spare. */
+@media (max-width: 699px) {
+  .inRow {
+    height: auto;
+    padding: 0;
+    gap: var(--s-1h);
+    border-radius: 0;
+    background: transparent;
+    font: var(--t-list-row);
+    color: var(--label-2);
+  }
+  .inRow:hover:not(:disabled),
+  .inRow[aria-expanded='true'] {
+    background: transparent;
+  }
+  .inRow .value {
+    font-weight: normal;
+    color: var(--label-2);
+  }
+  /* the glyph draws 9 of its 24 units: its own padding leaves the trailing edge, where a switch's edge stands */
+  .inRow .chevron {
+    margin-right: calc(-1 * var(--s-1));
+    color: var(--label-3);
+  }
+}
+@media (pointer: coarse) and (max-width: 699px) {
+  .inRow::after {
+    inset: calc(-1 * var(--s-3)) calc(-1 * var(--s-2));
+  }
+}
+@media (min-width: 700px) {
+  .inRow {
+    height: var(--control-h-xs);
+  }
+}

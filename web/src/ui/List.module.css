@@ -151,11 +151,56 @@
 .text:has(+ .control) .hint {
   overflow-wrap: anywhere;
 }
-/* on a wide row a long choice stops at 40%; a phone's row has no room to
-   spare for a cap, the text's longest word is the only limit there */
-@media (min-width: 700px) {
-  .shrink .control {
-    max-width: 40%;
+/* A plain row (ListRow's `lined`): the label and the control share a line,
+   the control at the trailing edge, and the hint, the bar and the live line
+   stand under the two, as wide as the row. The text gives way (to its longest
+   word); then the control does: a pop-up's choice is cut by its ellipsis, a
+   status sentence wraps. */
+.body {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+/* A control never sets the row's height: the line is as tall as its label,
+   and a switch (31) or a pop-up (30–36) overflows it evenly, centred on it,
+   into the row's padding — a row is 52 pt on a phone, 44 wide, whatever
+   trails in it, as iOS lists are. Only text (a hint, a second line) makes a
+   row taller. */
+.line > .control {
+  margin-left: 0;
+  height: 0;
+}
+.body > .line + * {
+  /* clear of a 31 pt switch that stands 4.5 pt below the label's line */
+  margin-top: var(--s-2);
+}
+.body > .hint {
+  overflow-wrap: anywhere;
+}
+/* A segmented control needs the width: on a phone it takes a line of its own
+   under the label, as wide as the row, the segments equal; on a wide window it
+   trails the label and sets the row's height itself. */
+.line > .control:has(> [role='radiogroup']) {
+  height: auto;
+}
+@media (max-width: 699px) {
+  .line:has(> .control > [role='radiogroup']) {
+    flex-wrap: wrap;
+    row-gap: var(--s-2h);
+  }
+  .line > .control:has(> [role='radiogroup']) {
+    flex: 1 0 100%;
+  }
+  .line > .control > [role='radiogroup'] {
+    display: flex;
+    width: 100%;
+  }
+  .line > .control > [role='radiogroup'] > [role='radio'] {
+    flex: 1 1 0;
   }
 }
 /* an ordered list or a form: always under the text, over the row's width */
@@ -310,45 +355,28 @@
 }
 
 @media (max-width: 699px) {
-  /* A plain row's control stays beside the text only while the text keeps a
-     column it can be read in (--row-text-min). A control that would squeeze
-     it below that (a button with a label, on a 320 pt phone) goes under the
-     text, as a stack row's does, instead of leaving the text a sliver that
-     breaks inside words. The berth between the two moves from the control to
-     the text, so a control on a line of its own is not indented by it.
-     shrink rows keep the control beside the text and cut it (above). */
-  .row:not(.shrink, .wide) {
-    flex-wrap: wrap;
-  }
-  .row:not(.shrink, .wide) > .text {
-    flex-basis: var(--row-text-min);
-  }
-  .row:not(.shrink, .wide) > .text + .control {
-    margin-left: 0;
-  }
-  .row:not(.shrink, .wide) > .text:has(+ .control) {
-    margin-right: var(--s-3);
-  }
-  /* with a figure or a chevron of its own: they stay on the first line, as a
-     link row's, and the control goes under the text, in its column */
-  .row.trailed:not(.shrink, .wide) {
+  /* a row with a figure or a chevron of its own (value, disclosure): they stay
+     on the first line, as a link row's, and its control goes under the text, in
+     its column (a task's «Запустить сейчас» beside «35 %» and ›: no room for
+     all four on a phone) */
+  .row.trailed:not(.wide) {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: var(--s-2) 0;
   }
-  .row.trailed:not(.shrink, .wide) > .leading {
+  .row.trailed:not(.wide) > .leading {
     grid-area: 1 / 1;
     margin-right: var(--list-icon-gap);
   }
-  .row.trailed:not(.shrink, .wide) > .text {
+  .row.trailed:not(.wide) > .text {
     grid-area: 1 / 2;
     margin: 0;
   }
-  .row.trailed:not(.shrink, .wide) > .trail {
+  .row.trailed:not(.wide) > .trail {
     grid-area: 1 / 3;
     margin-left: var(--s-3);
   }
-  .row.trailed:not(.shrink, .wide) > .control {
+  .row.trailed:not(.wide) > .control {
     grid-area: 2 / 2 / auto / -1;
     justify-self: start;
     margin: 0;
@@ -356,8 +384,8 @@
   .row.link {
     padding: 0;
   }
-  /* a control that needs the width (a segmented control) goes under the text on phones */
-  /* the control wraps onto its own line; leading media stays beside the text */
+  /* a list item's figures or controls wrap onto a line of their own; leading
+     media stays beside the text */
   .stack {
     flex-wrap: wrap;
     gap: var(--s-2h) var(--list-icon-gap);

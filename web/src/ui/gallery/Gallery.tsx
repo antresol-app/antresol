@@ -107,6 +107,7 @@ export function Gallery() {
   const [on, setOn] = useState(true)
   const [chip, setChip] = useState('')
   const [size, setSize] = useState('0')
+  const [longPick, setLongPick] = useState('long')
   const [langs, setLangs] = useState(['ru', 'en'])
   const [mbs, setMbs] = useState(2)
   const [gb, setGb] = useState(10)
@@ -351,7 +352,7 @@ export function Gallery() {
         </GroupedSection>
       </Section>
 
-      <Section title="GroupedSection · ListRow" note="The System Settings list. Every control sits on the trailing edge of its row; stack/wide put it under the text.">
+      <Section title="GroupedSection · ListRow" note="The System Settings list, as iOS 26 Settings draws it. A control stands on its label's line at the trailing edge; the text gives way (the label wraps, a choice is cut by its ellipsis), the control never goes under it, and a row stays 52 pt (44 wide) whatever trails in it. The hint stands under both, as wide as the row. A segmented control takes a line of its own on a phone; an action is a row of its own (ListSelectRow tone), a way to another screen a ListLinkRow. wide: a form or an ordered list under the text; stack: a list item's figures or several controls under the text on a phone.">
         <GroupedSection title="ListRow value · disclosure" footer="A row with a control of its own that also has a figure and opens a screen: both where a link row draws them; null keeps the chevron's place. On phones the control goes under the text.">
           <ListRow label="Кадры для перемотки" hint="Готово 1204 из 3400 · ждёт очереди" value="35 %" disclosure={{ label: 'Настройки: Кадры для перемотки', onOpen: () => {} }}>
             <Button size="small" variant="secondary">
@@ -365,7 +366,7 @@ export function Gallery() {
           </ListRow>
         </GroupedSection>
         <GroupedSection title="Новые фильмы и сериалы" footer="A footnote under the group.">
-          <ListRow label="Качество видео" hint="Лучшее, что Antresol будет искать." stack>
+          <ListRow label="Качество видео" hint="Лучшее, что Antresol будет искать.">
             <SegmentedControl
               label="Качество"
               value={seg}
@@ -409,11 +410,24 @@ export function Gallery() {
           <ListRow label="Кеш просмотра без загрузки">
             <NumberField label="Размер кеша" unit="ГБ" value={gb} min={1} onChange={setGb} />
           </ListRow>
-          <ListRow label="Пересканировать медиатеку" hint="A small secondary button.">
-            <Button size="small" variant="secondary" icon="restart">
-              Начать
-            </Button>
+          <ListRow label="Название строки, которое не помещается в одну строку на телефоне" hint="A long label wraps at its words; the choice beside it is cut by its ellipsis.">
+            <Select
+              label="Длинный выбор"
+              placement="bottom-end"
+              value={longPick}
+              onChange={setLongPick}
+              options={[
+                { value: 'long', label: 'Очень длинное название выбора, которое режется многоточием' },
+                { value: 'short', label: 'Короткое' },
+              ]}
+            />
           </ListRow>
+          <ListRow stack label="Фильм.2160p.mkv" hint="A list item, not a setting: its figures go under its name on a phone.">
+            <span>14,2 ГБ → 6,1 ГБ</span>
+          </ListRow>
+          <ListSelectRow tone="accent" label="Пересканировать медиатеку" hint="An action is a row of its own, in the accent." onSelect={() => {}} />
+          <ListSelectRow tone="destructive" label="Удалить все превью" onSelect={() => {}} />
+          <ListLinkRow label="История" onOpen={() => {}} />
           <ListRow
             label="A row with leading media"
             hint="Poster, avatar or icon before the text."
