@@ -130,7 +130,14 @@ describe('«Сжатие медиатеки»: settings', () => {
   })
 
   describe('«Когда сжимать»', () => {
-    const when = () => screen.getByRole('radiogroup', { name: 'Когда сжимать медиатеку' })
+    const WHEN = 'Когда сжимать медиатеку'
+    /** The choice's pop-up, which says the short word of the choice made. */
+    const when = (now: string) => screen.findByRole('button', { name: `${WHEN}: ${now}` })
+    /** Opens it (now showing `now`) and picks the option whose name starts with `option`. */
+    const pick = async (now: string, option: string) => {
+      await userEvent.click(await when(now))
+      await userEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(`^${option}`) }))
+    }
 
     it('has the two switches and the three choices, the shared window of the heavy tasks being the default', async () => {
       mount()
@@ -138,9 +145,11 @@ describe('«Сжатие медиатеки»: settings', () => {
       expect(screen.getByRole('switch', { name: 'Сразу после загрузки' })).not.toBeChecked()
       expect(screen.getByRole('switch', { name: 'Сжимать медиатеку автоматически' })).not.toBeChecked()
       expect(screen.getByText(/Раз в сутки сервер сам проверяет медиатеку и ставит в очередь то же, что предложит «Проверить медиатеку»/)).toBeInTheDocument()
-      expect(within(when()).getAllByRole('radio')).toHaveLength(3)
-      for (const name of ['Когда никто не смотрит', 'По расписанию']) expect(within(when()).getByRole('radio', { name })).not.toBeChecked()
-      expect(within(when()).getByRole('radio', { name: 'Как у тяжёлых задач' })).toBeChecked()
+      await userEvent.click(await when('Как у тяжёлых'))
+      expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
+      expect(screen.getByRole('menuitemradio', { name: /^Как у тяжёлых/ })).toHaveAttribute('aria-checked', 'true')
+      for (const name of ['Когда не смотрят', 'По расписанию']) expect(screen.getByRole('menuitemradio', { name: new RegExp(`^${name}`) })).toHaveAttribute('aria-checked', 'false')
+      await userEvent.keyboard('{Escape}')
       // no hours to set while the shared window is the one
       expect(screen.queryByText(/Время сервера/)).toBeNull()
       expect(screen.getByText(/Часы относятся к старой медиатеке/)).toBeInTheDocument()
@@ -156,7 +165,7 @@ describe('«Сжатие медиатеки»: settings', () => {
 
     it('«Когда никто не смотрит» is saved, with no hours to set', async () => {
       const calls = mount()
-      await userEvent.click(await screen.findByRole('radio', { name: 'Когда никто не смотрит' }))
+      await pick('Как у тяжёлых', 'Когда не смотрят')
       await waitFor(() => expect(puts(calls)).toHaveLength(1))
       expect(puts(calls)[0]!.when).toEqual({ mode: 'now', windows: [] })
       expect(screen.queryByText(/Время сервера/)).toBeNull()
@@ -164,7 +173,7 @@ describe('«Сжатие медиатеки»: settings', () => {
 
     it('«По расписанию» brings the hours in the server’s zone, saves them and keeps them when the choice goes back', async () => {
       const calls = mount()
-      await userEvent.click(await screen.findByRole('radio', { name: 'По расписанию' }))
+      await pick('Как у тяжёлых', 'По расписанию')
       expect(await screen.findByText('Время сервера (Europe/Moscow, UTC+3)')).toBeInTheDocument()
       const first = { days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }
       await waitFor(() => expect(puts(calls)).toHaveLength(1))
@@ -176,11 +185,11 @@ describe('«Сжатие медиатеки»: settings', () => {
       await waitFor(() => expect(puts(calls).at(-1)!.when.windows).toHaveLength(2))
       expect(puts(calls).at(-1)!.when.windows[1]).toMatchObject({ days: [6] })
       // back to the shared window: the hours stay for the way back
-      await userEvent.click(within(when()).getByRole('radio', { name: 'Как у тяжёлых задач' }))
+      await pick('По расписанию', 'Как у тяжёлых')
       await waitFor(() => expect(puts(calls).at(-1)!.when.mode).toBe('inherit'))
       expect(puts(calls).at(-1)!.when.windows).toHaveLength(2)
       expect(screen.queryByText(/Время сервера/)).toBeNull()
-      await userEvent.click(within(when()).getByRole('radio', { name: 'По расписанию' }))
+      await pick('Как у тяжёлых', 'По расписанию')
       expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(2)
     })
 
@@ -201,7 +210,7 @@ describe('«Сжатие медиатеки»: settings', () => {
       mount({ ...defaults(), autoLibrary: true, auto: true, when: { mode: 'windows', windows: [win] } })
       expect(await screen.findByRole('switch', { name: 'Сжимать медиатеку автоматически' })).toBeChecked()
       expect(screen.getByRole('switch', { name: 'Сразу после загрузки' })).toBeChecked()
-      expect(within(when()).getByRole('radio', { name: 'По расписанию' })).toBeChecked()
+      expect(await when('По расписанию')).toBeInTheDocument()
       expect(screen.getByLabelText('От')).toHaveValue('23:00')
       expect(screen.getByLabelText('До')).toHaveValue('06:00')
     })

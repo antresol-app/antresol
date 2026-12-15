@@ -101,7 +101,7 @@ describe('transcoding settings', () => {
     expect(await screen.findByText('Видеокарта Intel Quick Sync: аппаратное декодирование и кодирование работают · тонмаппинг на видеокарте')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'HEVC на выходе' })).toHaveAttribute('aria-checked', 'false')
     // changed here: back to the server's own
-    await userEvent.click(screen.getByRole('button', { name: 'Как в настройках запуска' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Как в настройках запуска/ }))
     await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'PUT', path: '/api/settings/transcoding', body: { reset: true } }))
   })
 

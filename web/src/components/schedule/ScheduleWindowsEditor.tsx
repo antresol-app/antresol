@@ -1,7 +1,8 @@
 // When a background job may run: «Когда никто не смотрит» or «Только в
 // заданные часы», and in the second case the windows — weekdays and a from/to
 // time of day — in the server's time zone (`zone`, as the API names it). Two
-// rows of a GroupedSection: the choice (named by `label`) and the windows.
+// rows of a GroupedSection: the choice (named by `label`, a pop-up: three
+// sentences do not fit a phone as segments) and the windows.
 // The value is controlled; every edit is reported whole. A window with no day
 // would never run, so its last day stays; the only window with days cannot be
 // removed (switching back is how a schedule is given up); switching to windows
@@ -18,7 +19,7 @@ import { Button } from '../../ui/Button'
 import { Chips } from '../../ui/Chips'
 import { IconButton } from '../../ui/IconButton'
 import { ListRow } from '../../ui/List'
-import { SegmentedControl } from '../../ui/SegmentedControl'
+import { Select } from '../../ui/Select'
 import { TextField } from '../../ui/TextField'
 import styles from './ScheduleWindowsEditor.module.css'
 
@@ -64,6 +65,9 @@ const NEW_WINDOW: ScheduleWindow = { ...FIRST_WINDOW, days: [] }
 /** The schedule as the server takes it: without the windows that have no day yet. */
 export const savable = <V extends { windows: ScheduleWindow[] }>(v: V): V => ({ ...v, windows: (v.windows ?? []).filter((w) => w.days.length > 0) })
 
+/** A choice as the pop-up lists it: its short name, and the full one as the menu's second line. */
+const choice = (value: string, c: ScheduleChoice) => ({ value, label: c.short ?? c.label, detail: c.short ? c.label : undefined })
+
 /** «пн», «Mon»: a weekday's short name in the interface language. */
 const dayName = (d: number) => new Intl.DateTimeFormat(locale(), { weekday: 'short' }).format(new Date(2024, 0, 7 + d))
 
@@ -93,16 +97,17 @@ export function ScheduleWindowsEditor<V extends { mode: string; windows: Schedul
 
   return (
     <>
-      <ListRow stack label={label}>
-        <SegmentedControl
+      <ListRow label={label}>
+        <Select
           label={label}
-          segments={[
-            // a phone has no room for the sentences side by side
-            { value: 'now', ...now },
-            { value: 'windows', ...onWindows },
-            ...(inherit ? [{ value: 'inherit', ...inherit }] : []),
-          ]}
+          placement="bottom-end"
           value={mode}
+          options={[
+            // the pop-up's button has room for the short word, its menu spells the choice out
+            choice('now', now),
+            choice('windows', onWindows),
+            ...(inherit ? [choice('inherit', inherit)] : []),
+          ]}
           onChange={(m) => onChange({ ...value, mode: m, windows: m === 'windows' && windows.length === 0 ? [FIRST_WINDOW] : windows })}
         />
       </ListRow>

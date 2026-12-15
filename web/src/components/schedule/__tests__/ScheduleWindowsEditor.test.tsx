@@ -1,6 +1,7 @@
 // The schedule windows editor: «Когда никто не смотрит» / «Только в заданные
-// часы», windows with the server's time zone, added and removed; the last
-// window and the last day stay.
+// часы» (a pop-up on the row's line: its button says the short word, its menu
+// the sentence under it), windows with the server's time zone, added and
+// removed; the last window and the last day stay.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,12 +9,20 @@ import { useState } from 'react'
 import { GroupedSection } from '../../../ui/List'
 import { ScheduleWindowsEditor, type InheritableSchedule, type ScheduleValue, type ServerZone } from '../ScheduleWindowsEditor'
 
+const LABEL = 'Тяжёлые задачи старой медиатеки'
+
+/** Opens the pop-up named `setting`, now showing `now`, and picks the option whose name starts with `option`. */
+async function pick(setting: string, now: string, option: string) {
+  await userEvent.click(screen.getByRole('button', { name: `${setting}: ${now}` }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(`^${option}`) }))
+}
+
 function Harness({ initial, seen, zone = { timeZone: 'Europe/Moscow', utcOffset: 'UTC+3' } }: { initial: ScheduleValue; seen: (v: ScheduleValue) => void; zone?: ServerZone }) {
   const [v, setV] = useState(initial)
   return (
     <GroupedSection>
       <ScheduleWindowsEditor
-        label="Тяжёлые задачи старой медиатеки"
+        label={LABEL}
         value={v}
         zone={zone}
         onChange={(n) => {
@@ -30,7 +39,7 @@ describe('ScheduleWindowsEditor', () => {
     const seen = vi.fn()
     render(<Harness initial={{ mode: 'now', windows: [] }} seen={seen} />)
     expect(screen.queryByText('Время сервера (Europe/Moscow, UTC+3)')).toBeNull()
-    await userEvent.click(screen.getByRole('radio', { name: 'Только в заданные часы' }))
+    await pick(LABEL, 'Когда не смотрят', 'По часам')
     // switching to windows makes the first one
     expect(await screen.findByText('Время сервера (Europe/Moscow, UTC+3)')).toBeInTheDocument()
     expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }] })
@@ -80,11 +89,14 @@ describe('ScheduleWindowsEditor', () => {
     expect(screen.getByRole('button', { name: 'Удалить окно 1' })).toBeEnabled()
   })
 
-  it('has a short word for each choice where a phone has no room for the sentence', () => {
+  it('the pop-up’s button says the short word, its menu spells each choice out under it', async () => {
     render(<Harness initial={{ mode: 'now', windows: [] }} seen={vi.fn()} />)
-    // the sentence stays the choice's name; the short word is drawn on a phone (SegmentedControl's `short`)
-    expect(screen.getByRole('radio', { name: 'Когда никто не смотрит' })).toHaveTextContent('Когда не смотрят')
-    expect(screen.getByRole('radio', { name: 'Только в заданные часы' })).toHaveTextContent('По часам')
+    await userEvent.click(screen.getByRole('button', { name: `${LABEL}: Когда не смотрят` }))
+    const now = await screen.findByRole('menuitemradio', { name: /^Когда не смотрят/ })
+    expect(now).toHaveAttribute('aria-checked', 'true')
+    expect(now).toHaveTextContent('Когда никто не смотрит')
+    expect(screen.getByRole('menuitemradio', { name: /^По часам/ })).toHaveTextContent('Только в заданные часы')
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(2)
   })
 
   it('names the offset alone when the server knows no zone name', () => {
@@ -102,7 +114,7 @@ describe('ScheduleWindowsEditor', () => {
   it('a missing list of windows (null from a fresh server) is an empty one', async () => {
     const seen = vi.fn()
     render(<Harness initial={{ mode: 'now', windows: null as unknown as ScheduleValue['windows'] }} seen={seen} />)
-    await userEvent.click(screen.getByRole('radio', { name: 'Только в заданные часы' }))
+    await pick(LABEL, 'Когда не смотрят', 'По часам')
     expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }] })
     expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(1)
   })
@@ -110,7 +122,7 @@ describe('ScheduleWindowsEditor', () => {
   it('«Когда никто не смотрит» keeps the windows for later', async () => {
     const seen = vi.fn()
     render(<Harness initial={{ mode: 'windows', windows: [{ days: [1], from: '01:00', to: '06:00' }] }} seen={seen} />)
-    await userEvent.click(await screen.findByRole('radio', { name: 'Когда никто не смотрит' }))
+    await pick(LABEL, 'По часам', 'Когда не смотрят')
     expect(seen).toHaveBeenLastCalledWith({ mode: 'now', windows: [{ days: [1], from: '01:00', to: '06:00' }] })
     expect(screen.queryByText('Время сервера (Europe/Moscow, UTC+3)')).toBeNull()
   })
@@ -138,10 +150,11 @@ describe('ScheduleWindowsEditor', () => {
 
     it('has a third choice and names the first two as the setting does', async () => {
       render(<Inheriting initial={{ mode: 'inherit', windows: [] }} seen={vi.fn()} />)
-      const group = screen.getByRole('radiogroup', { name: 'Сжатие' })
-      expect(within(group).getAllByRole('radio')).toHaveLength(3)
-      expect(within(group).getByRole('radio', { name: 'Как у тяжёлых задач' })).toBeChecked()
-      expect(within(group).getByRole('radio', { name: 'Пока никто не смотрит' })).not.toBeChecked()
+      await userEvent.click(screen.getByRole('button', { name: 'Сжатие: Как у тяжёлых' }))
+      expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
+      expect(screen.getByRole('menuitemradio', { name: /^Как у тяжёлых/ })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('menuitemradio', { name: /^Как у тяжёлых/ })).toHaveTextContent('Как у тяжёлых задач')
+      expect(screen.getByRole('menuitemradio', { name: /^Пока никто не смотрит/ })).toHaveAttribute('aria-checked', 'false')
       expect(screen.queryByText('Только в заданные часы')).toBeNull()
       expect(screen.queryByText(/Время сервера/)).toBeNull()
     })
@@ -150,10 +163,10 @@ describe('ScheduleWindowsEditor', () => {
       const seen = vi.fn()
       render(<Inheriting initial={{ mode: 'windows', windows: [night] }} seen={seen} />)
       expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(1)
-      await userEvent.click(screen.getByRole('radio', { name: 'Как у тяжёлых задач' }))
+      await pick('Сжатие', 'По расписанию', 'Как у тяжёлых')
       expect(seen).toHaveBeenLastCalledWith({ mode: 'inherit', windows: [night] })
       expect(screen.queryByText(/Время сервера/)).toBeNull()
-      await userEvent.click(screen.getByRole('radio', { name: 'По расписанию' }))
+      await pick('Сжатие', 'Как у тяжёлых', 'По расписанию')
       expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [night] })
       expect(await screen.findAllByRole('group', { name: /^Окно/ })).toHaveLength(1)
     })
@@ -161,7 +174,7 @@ describe('ScheduleWindowsEditor', () => {
     it('a switch from «inherit» to the hours makes the first window when there is none', async () => {
       const seen = vi.fn()
       render(<Inheriting initial={{ mode: 'inherit', windows: [] }} seen={seen} />)
-      await userEvent.click(screen.getByRole('radio', { name: 'По расписанию' }))
+      await pick('Сжатие', 'Как у тяжёлых', 'По расписанию')
       expect(seen).toHaveBeenLastCalledWith({ mode: 'windows', windows: [{ days: [0, 1, 2, 3, 4, 5, 6], from: '01:00', to: '07:00' }] })
     })
   })

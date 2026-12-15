@@ -37,14 +37,19 @@ function mount(initial = settings(), refuse = false) {
 }
 
 const puts = (calls: Call[]) => calls.filter((c) => c.method === 'PUT').map((c) => c.body)
-const radio = (name: string) => screen.getByRole('radio', { name })
+const LABEL = 'Тяжёлые задачи старой медиатеки'
+/** The choice's pop-up, which says the short word of the choice made. */
+const choice = (now: string) => screen.findByRole('button', { name: `${LABEL}: ${now}` })
+/** Opens the pop-up (now showing `now`) and picks the option whose name starts with `option`. */
+async function pick(now: string, option: string) {
+  await userEvent.click(await choice(now))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(`^${option}`) }))
+}
 
 describe('«Тяжёлые задачи»: the window', () => {
   it('is off at first: «Когда никто не смотрит», and what runs at any time anyway', async () => {
     mount()
-    expect(await screen.findByRole('radiogroup', { name: 'Тяжёлые задачи старой медиатеки' })).toBeInTheDocument()
-    expect(radio('Когда никто не смотрит')).toBeChecked()
-    expect(radio('Только в заданные часы')).not.toBeChecked()
+    expect(await choice('Когда не смотрят')).toBeInTheDocument()
     expect(screen.getByText('Новые файлы и ваши запросы обрабатываются в любое время, пока никто не смотрит.')).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: /^Окно/ })).toBeNull()
     expect(screen.queryByText(/Время сервера/)).toBeNull()
@@ -52,7 +57,7 @@ describe('«Тяжёлые задачи»: the window', () => {
 
   it('«Только в заданные часы» saves the night window and shows the server zone', async () => {
     const calls = mount()
-    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    await pick('Когда не смотрят', 'По часам')
     await waitFor(() => expect(puts(calls)).toEqual([{ schedule: { mode: 'windows', windows: [NIGHT] } }]))
     expect(screen.getByText('Время сервера (Europe/Dublin, UTC+0)')).toBeInTheDocument()
     const first = screen.getByRole('group', { name: 'Окно 1' })
@@ -79,14 +84,14 @@ describe('«Тяжёлые задачи»: the window', () => {
   it('names the offset alone when the server knows no zone name', async () => {
     mount(settings({ schedule: { mode: 'windows', windows: [NIGHT] }, timeZone: '', utcOffset: 'UTC+3' }))
     expect(await screen.findByText('Время сервера (UTC+3)')).toBeInTheDocument()
-    expect(radio('Только в заданные часы')).toBeChecked()
+    expect(await choice('По часам')).toBeInTheDocument()
   })
 
   it('a failed save says so and reads the setting again', async () => {
     const calls = mount(settings(), true)
-    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    await pick('Когда не смотрят', 'По часам')
     // what the server holds is what the row shows
-    await waitFor(() => expect(radio('Когда никто не смотрит')).toBeChecked())
+    expect(await choice('Когда не смотрят')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('schedule: window 1 has no days')
     expect(calls.filter((c) => c.method === 'GET')).toHaveLength(2)
   })
@@ -102,7 +107,7 @@ describe('«Тяжёлые задачи»: the window', () => {
       }),
     )
     render(<HeavyWindowSection />)
-    await userEvent.click(await screen.findByRole('radio', { name: 'Только в заданные часы' }))
+    await pick('Когда не смотрят', 'По часам')
     await waitFor(() => expect(gets).toBe(2))
     expect(await screen.findByRole('alert')).toBeInTheDocument()
   })
@@ -111,7 +116,7 @@ describe('«Тяжёлые задачи»: the window', () => {
     stubFetch(() => json({}))
     render(<HeavyWindowSection />)
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить настройку')
-    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.queryByRole('button', { name: new RegExp(`^${LABEL}`) })).toBeNull()
   })
 })
 
@@ -126,6 +131,6 @@ describe('«Тяжёлые задачи»: the screen', () => {
     stubFetch((c) => (c.path === '/api/settings' ? json(values) : c.path === '/api/settings/heavy' ? json(settings()) : undefined))
     renderSettings('heavy')
     expect(await screen.findByRole('heading', { name: 'Тяжёлые задачи', level: 2 })).toBeInTheDocument()
-    expect(await screen.findByRole('radio', { name: 'Когда никто не смотрит' })).toBeChecked()
+    expect(await choice('Когда не смотрят')).toBeInTheDocument()
   })
 })

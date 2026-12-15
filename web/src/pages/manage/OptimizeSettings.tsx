@@ -18,13 +18,11 @@ import { totalsLine } from '../../components/optimize/format'
 import { CompressSheet, HEIGHTS, MP3S, QUALITIES } from '../../components/optimize/CompressSheet'
 import { savable, ScheduleWindowsEditor } from '../../components/schedule/ScheduleWindowsEditor'
 import { useT, type Key } from '../../i18n'
-import { Button } from '../../ui/Button'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { Select } from '../../ui/Select'
 import { Spinner } from '../../ui/Spinner'
 import { Toggle } from '../../ui/Toggle'
 import m from './Manage.module.css'
-import styles from './OptimizeSettings.module.css'
 
 const KEEP_DAYS = [0, 1, 3, 7, 14, 30]
 const MIN_SAVINGS = [10, 15, 25]
@@ -119,7 +117,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         }
       >
         {error && <ListRow label={t('optimize.group')} status={<span className={m.problem}>{error}</span>} />}
-        <ListRow stack label={t('optimize.maxHeight')}>
+        <ListRow label={t('optimize.maxHeight')}>
           <Select
             label={t('optimize.maxHeight')}
             placement="bottom-end"
@@ -131,7 +129,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         <ListRow label={t('optimize.hevc')}>
           <Toggle label={t('optimize.hevc')} checked={s.video.hevc} onChange={(hevc) => change({ video: { ...s.video, hevc } })} />
         </ListRow>
-        <ListRow stack label={t('optimize.quality')}>
+        <ListRow label={t('optimize.quality')}>
           <Select
             label={t('optimize.quality')}
             placement="bottom-end"
@@ -144,7 +142,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
           <Toggle label={t('optimize.lossless')} checked={s.music.lossless} onChange={(lossless) => change({ music: { ...s.music, lossless } })} />
         </ListRow>
         {s.music.lossless && (
-          <ListRow stack label={t('optimize.mp3')}>
+          <ListRow label={t('optimize.mp3')}>
             <Select
               label={t('optimize.mp3')}
               placement="bottom-end"
@@ -154,7 +152,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
             />
           </ListRow>
         )}
-        <ListRow stack label={t('optimize.keep')}>
+        <ListRow label={t('optimize.keep')}>
           <Select
             label={t('optimize.keep')}
             placement="bottom-end"
@@ -163,7 +161,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
             onChange={(v) => change({ keepDays: Number(v) })}
           />
         </ListRow>
-        <ListRow stack label={t('optimize.minSaving')}>
+        <ListRow label={t('optimize.minSaving')}>
           <Select
             label={t('optimize.minSaving')}
             placement="bottom-end"
@@ -172,7 +170,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
             onChange={(v) => change({ minSavingPct: Number(v) })}
           />
         </ListRow>
-        <ListRow stack label={t('optimize.freeFloor')}>
+        <ListRow label={t('optimize.freeFloor')}>
           <Select
             label={t('optimize.freeFloor')}
             placement="bottom-end"
@@ -181,19 +179,10 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
             onChange={(v) => change({ freeFloorPct: Number(v) })}
           />
         </ListRow>
-        <ListRow stack label={totalsLine(view.totals, t)} status={note || undefined}>
-          <div className={styles.buttons}>
-            <Button size="small" variant="secondary" onClick={() => setChecking(true)}>
-              {t('optimize.check')}
-            </Button>
-            <Button size="small" variant="secondary" onClick={() => navigate('/manage/optimize/suggestions')}>
-              {t('optimize.suggest')}
-            </Button>
-            <Button size="small" variant="secondary" onClick={() => navigate('/manage/optimize')}>
-              {t('optimize.history')}
-            </Button>
-          </div>
-        </ListRow>
+        <ListRow label={totalsLine(view.totals, t)} status={note || undefined} />
+        <ListSelectRow tone="accent" label={t('optimize.check')} onSelect={() => setChecking(true)} />
+        <ListLinkRow label={t('optimize.suggest')} onOpen={() => navigate('/manage/optimize/suggestions')} />
+        <ListLinkRow label={t('optimize.history')} onOpen={() => navigate('/manage/optimize')} />
         {checking && <CompressSheet scope={{ library: true }} onClose={() => setChecking(false)} onQueued={(n) => setNote(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))} />}
       </GroupedSection>
       <GroupedSection title={t('optimize.audio.title')} footer={t('optimize.audio.footer')}>
@@ -201,7 +190,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
           <Toggle label={t('optimize.audio.slim')} checked={audio.slim} onChange={(slim) => change({ audio: { ...audio, slim } })} />
         </ListRow>
         {audio.slim && (
-          <ListRow stack label={t('optimize.audio.tracks')} hint={audio.tracks === 'ru_orig' ? t('optimize.audio.tracks.ru_orig.hint') : undefined}>
+          <ListRow label={t('optimize.audio.tracks')} hint={audio.tracks === 'ru_orig' ? t('optimize.audio.tracks.ru_orig.hint') : undefined}>
             <Select
               label={t('optimize.audio.tracks')}
               placement="bottom-end"

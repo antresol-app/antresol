@@ -10,8 +10,7 @@ import { errorText, getVoclean, setVocleanBackfill } from '../../api/client'
 import type { VocleanStatus } from '../../api/types'
 import { formatPercent, useT } from '../../i18n'
 import { usePolling } from '../../state/usePolling'
-import { Button } from '../../ui/Button'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../../ui/List'
 import { Toggle } from '../../ui/Toggle'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
@@ -93,18 +92,13 @@ export function VocleanSection() {
           }}
         />
       </ListRow>
-      <ListRow label={t('settings.voclean.recheck')} hint={t('settings.voclean.recheck.count', { n: st.notEligible + st.failed })}>
-        <Button
-          size="small"
-          variant="secondary"
-          icon="restart"
-          loading={busy === 'recheck'}
-          disabled={busy !== '' || st.notEligible + st.failed === 0}
-          onClick={() => void send(st.backfill, true)}
-        >
-          {t('settings.voclean.recheck.button')}
-        </Button>
-      </ListRow>
+      <ListRow label={t('settings.voclean.recheck')} hint={t('settings.voclean.recheck.count', { n: st.notEligible + st.failed })} />
+      <ListSelectRow
+        tone="accent"
+        label={t('settings.voclean.recheck.button')}
+        disabled={busy !== '' || st.notEligible + st.failed === 0}
+        onSelect={() => void send(st.backfill, true)}
+      />
     </GroupedSection>
   )
 }

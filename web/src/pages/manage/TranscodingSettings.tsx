@@ -21,8 +21,7 @@ import type {
   TranscodingView,
 } from "../../api/types";
 import { useT } from "../../i18n";
-import { Button } from "../../ui/Button";
-import { GroupedSection, ListRow } from "../../ui/List";
+import { GroupedSection, ListRow, ListSelectRow } from "../../ui/List";
 import { Select } from "../../ui/Select";
 import { Toggle } from "../../ui/Toggle";
 import { GpuHint, gpuProbeFailed } from "../../components/storage/GpuHint";
@@ -154,7 +153,6 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
     <>
     <GroupedSection title={title} footer={t("settings.tc.footer")}>
       <ListRow
-        stack
         label={t("settings.tc.mode")}
         hint={t("settings.tc.mode.hint")}
       >
@@ -169,7 +167,6 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
       </ListRow>
       {showDevice && (
         <ListRow
-          stack
           label={t("settings.tc.device")}
           hint={t("settings.tc.device.hint")}
         >
@@ -207,18 +204,13 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
         status={
           error || (busy ? t("settings.tc.probing") : statusLine(view, t))
         }
-      >
-        <Button
-          size="small"
-          variant="secondary"
-          icon="restart"
-          loading={busy}
-          disabled={busy}
-          onClick={() => void run(probeTranscoding)}
-        >
-          {t("settings.tc.probe")}
-        </Button>
-      </ListRow>
+      />
+      <ListSelectRow
+        tone="accent"
+        label={t("settings.tc.probe")}
+        disabled={busy}
+        onSelect={() => void run(probeTranscoding)}
+      />
       {view.fingerprint !== undefined && (
         <ListRow
           label={t("settings.tc.fingerprint")}
@@ -230,19 +222,13 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
         />
       )}
       {view.custom && (
-        <ListRow
+        <ListSelectRow
+          tone="accent"
           label={t("settings.tc.defaults")}
           hint={t("settings.tc.defaults.hint")}
-        >
-          <Button
-            size="small"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => void run(() => saveTranscoding({ reset: true }))}
-          >
-            {t("settings.tc.defaults")}
-          </Button>
-        </ListRow>
+          disabled={busy}
+          onSelect={() => void run(() => saveTranscoding({ reset: true }))}
+        />
       )}
     </GroupedSection>
     <GpuHint view={view} />
