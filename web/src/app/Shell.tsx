@@ -11,6 +11,7 @@ import { WritePrompt } from '../components/accounts/WritePrompt'
 import { ToastHost } from '../components/ToastHost'
 import { UpdateBanner } from '../components/UpdateBanner'
 import { useAudioSelect } from '../player/audio/useAudio'
+import { NavBackProvider, useNavBack } from '../state/navBack'
 import { useSession } from '../state/session'
 import { useLang, useT } from '../i18n'
 import { prefetchSections } from './chunks'
@@ -65,15 +66,13 @@ export function Shell() {
       </>
     )
   return (
-    <>
+    <NavBackProvider>
       <a href="#main" className="skip-link">
         {t('app.skipToContent')}
       </a>
       <TopNav user={user} />
       <UpdateBanner />
-      <main id="main" tabIndex={-1} className={styles.main} data-mini={mini ? 'on' : undefined}>
-        <Outlet key={lang} />
-      </main>
+      <Main mini={mini} lang={lang} />
       <MiniPlayer onExpand={openFull} />
       <NowPlaying open={full} onClose={closeFull} />
       <ToastHost />
@@ -81,6 +80,16 @@ export function Shell() {
       <AddonWaysOutlet />
       <WritePrompt />
       <AudioScreenStop />
-    </>
+    </NavBackProvider>
+  )
+}
+
+/** The page. `data-back`: the screen's way back is in the top bar, so a page frame starts right under it. */
+function Main({ mini, lang }: { mini: boolean; lang: string }) {
+  const back = useNavBack()
+  return (
+    <main id="main" tabIndex={-1} className={styles.main} data-mini={mini ? 'on' : undefined} data-back={back ? 'on' : undefined}>
+      <Outlet key={lang} />
+    </main>
   )
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { TopNav } from '../TopNav'
+import { NavBackProvider, useNavBackSlot } from '../../state/navBack'
 import { setViewport } from '../../test/setup'
 import { admin } from './fixtures'
 
@@ -13,7 +14,45 @@ function renderAt(path: string) {
   )
 }
 
+/** A screen that hands its way back to the bar. */
+function SettingsScreen() {
+  useNavBackSlot({ to: '/manage', label: 'Настройки' })
+  return null
+}
+
 describe('TopNav', () => {
+  it('a phone screen’s way back stands in the brand’s place, the avatar stays on the right', () => {
+    setViewport(390)
+    render(
+      <MemoryRouter initialEntries={['/manage/settings/processing']}>
+        <NavBackProvider>
+          <TopNav user={admin} />
+          <SettingsScreen />
+        </NavBackProvider>
+      </MemoryRouter>,
+    )
+    const header = document.querySelector('header[data-top-bar]') as HTMLElement
+    expect(within(header).getByRole('link', { name: 'Настройки' })).toHaveAttribute('href', '/manage')
+    expect(within(header).queryByRole('link', { name: /Antresol/ })).toBeNull()
+    expect(within(header).getByRole('button', { name: new RegExp(admin.name) })).toBeInTheDocument()
+    setViewport(1440)
+  })
+
+  it('a wide window keeps the brand: its screens have the sidebar', () => {
+    setViewport(1440)
+    render(
+      <MemoryRouter initialEntries={['/manage/settings/processing']}>
+        <NavBackProvider>
+          <TopNav user={admin} />
+          <SettingsScreen />
+        </NavBackProvider>
+      </MemoryRouter>,
+    )
+    const header = document.querySelector('header[data-top-bar]') as HTMLElement
+    expect(within(header).queryByRole('link', { name: 'Настройки' })).toBeNull()
+    expect(within(header).getByRole('link', { name: /Antresol/ })).toBeInTheDocument()
+  })
+
   it('highlights the active section', () => {
     setViewport(1440)
     renderAt('/movies')

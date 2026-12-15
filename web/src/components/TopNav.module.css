@@ -132,6 +132,25 @@
   font: var(--t-wordmark-compact);
 }
 
+/* A screen's way back in the brand's place (state/navBack), iOS 26's glass back
+   button: the chevron in the accent, the previous screen's name, 44 high. */
+.back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-0);
+  height: var(--control-h-md);
+  padding: 0 var(--s-3h) 0 var(--s-2);
+  border-radius: var(--r-pill);
+  font: var(--t-body);
+  line-height: 1;
+  color: var(--label);
+  white-space: nowrap;
+}
+.back > svg {
+  color: var(--accent);
+}
+
 @media (max-width: 1000px) {
   .wordmark {
     display: none;

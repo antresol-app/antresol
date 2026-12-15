@@ -202,23 +202,14 @@
   line-height: 1;
   color: var(--accent);
 }
-/* A phone's back button floats as iOS 26's does: a glass capsule that stays
-   under the top bar while the page scrolls (in the page's flow it slid under
-   the bar's scrim and showed half hidden there). Its glass is the floating
-   bars' (design/glass.css .glass-float), drawn here through the same tokens
-   only on a phone. */
+/* A phone's back button stands in the top bar (TopNav, state/navBack): the
+   page then starts 8 pt under the bar, the large title directly under it. */
 @media (max-width: 699px) {
-  .backFloat {
-    position: sticky;
-    top: calc(var(--nav-height-compact) + var(--s-1));
-    z-index: var(--z-sticky);
-    padding: 0 var(--s-3h) 0 var(--s-2);
-    margin-left: calc(-1 * var(--s-1));
-    border-radius: var(--r-pill);
-    color: var(--label);
+  :global(main[data-back='on']) .page {
+    padding-top: calc(var(--nav-height-compact) + var(--s-2));
   }
-  .backFloat > svg {
-    color: var(--accent);
+  :global(main[data-back='on']) .header {
+    margin-bottom: var(--s-3);
   }
 }
 
@@ -420,6 +411,7 @@
   }
   .title {
     font: var(--t-large-title);
+    letter-spacing: var(--track-tight);
   }
 }
 /* A narrow phone (an iPhone SE, 320 pt): a row's value does not fight its label

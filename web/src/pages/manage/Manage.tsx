@@ -26,6 +26,7 @@ import { SettingsIcon, settingsGlyph, settingsTint, type SettingsGlyph, type Set
 import { getSettings } from '../../api/client'
 import type { Settings as ServerSettings } from '../../api/types'
 import { settingsSummary } from './settingsSummary'
+import { useNavBackSlot } from '../../state/navBack'
 import { SettingsSearch } from './SettingsSearch'
 import styles from './Manage.module.css'
 
@@ -336,17 +337,21 @@ export function ManageFrame({ nested, children }: { nested: boolean; children: R
 }
 
 /**
- * «‹ Настройки»: the way back to a list of settings. On a phone it floats as
- * iOS 26's back button, a glass capsule kept under the top bar while the page
- * scrolls; on a wide window it is a plain link at the top of the page.
+ * «‹ Настройки»: the way back to a list of settings. On a phone it stands in
+ * the top bar, where the brand is, as iOS 26's back button does (the page's
+ * title starts right under the bar); on a wide window, or where nothing takes
+ * it, it is a plain link at the top of the page.
  */
 export function SettingsBackLink({ to }: { to: string }) {
   const t = useT()
   const compact = useIsCompact()
+  const label = t('common.settings')
+  const inBar = useNavBackSlot(compact ? { to, label } : null)
+  if (inBar) return null
   return (
-    <NavLink to={to} className={[styles.back, compact ? `${styles.backFloat} glass-float` : ''].filter(Boolean).join(' ')}>
+    <NavLink to={to} className={styles.back}>
       <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
-      {t('common.settings')}
+      {label}
     </NavLink>
   )
 }

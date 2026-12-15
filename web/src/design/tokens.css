@@ -460,15 +460,14 @@
   --scrim-bottom: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6));
   /* under the top bar: the pill and the avatar stay legible over bright artwork */
   --scrim-top: linear-gradient(rgba(0, 0, 0, 0.68), rgba(0, 0, 0, 0.32) 55%, rgba(0, 0, 0, 0));
-  /* the scroll edge effect's dim (design/glass.css .scroll-edge), dense
-     enough that big titles scrolling underneath do not show through. It is
-     dense down to the bar's own bottom edge and fades out only in the
-     --scroll-edge-fade the bar's ::after reaches below it: what scrolls
-     under the bar's buttons is never readable, even where the engine draws
-     no blur (iOS Safari over a fixed bar), and no card edge peeks between
-     the brand and the avatar */
+  /* the scroll edge effect's fill (design/glass.css .scroll-edge): the page's
+     own black, opaque down to the bar's bottom edge and fading out only in the
+     --scroll-edge-fade the bar's ::after reaches below it. What scrolls under
+     the bar's buttons is never readable: WebKit draws no blur on a fixed bar,
+     and a 0.9 dim let a group's rows and its hairlines show through; opaque
+     hides them in every engine, the blur is a bonus where it works. */
   --scroll-edge-fade: 28px;
-  --scroll-edge-fill: linear-gradient(rgba(0, 0, 0, 0.9) calc(100% - var(--scroll-edge-fade)), rgba(0, 0, 0, 0));
+  --scroll-edge-fill: linear-gradient(var(--bg) calc(100% - var(--scroll-edge-fade)), transparent);
 
   /* ---------- Shape ---------- */
   --r-xs: 4px; /* progress bars, tiny marks */
