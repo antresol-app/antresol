@@ -1,6 +1,8 @@
 package media
 
 import (
+	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -166,24 +168,22 @@ func TestMeasureArgsLiftAndVMAF(t *testing.T) {
 	m.Lift, m.VMAF = true, true
 	m.RefStream, m.DistStream = 2, 1
 	runs := MeasureArgs(m)
-	if len(runs) != 2 {
-		t.Fatalf("got %d runs, want 2", len(runs))
+	if len(runs) != 3 {
+		t.Fatalf("got %d runs, want 3: ssim+xpsnr, lift, vmaf", len(runs))
 	}
 
-	// Run 1: ssim, xpsnr and libvmaf, three labeled outputs; no lift in it
-	// (ffmpeg 7.1 refused one graph with both).
+	// Run 1: ssim and xpsnr only, a two-way split; neither the lift nor
+	// libvmaf is in it (ffmpeg 7.1 refused a three-way graph, and a libvmaf
+	// failure must not lose the ssim and xpsnr logs).
 	graph, parts := graphOf(t, runs[0])
-	if strings.Contains(graph, "lutyuv") {
-		t.Errorf("lift in the first run: %s", graph)
-	}
-	if want := "[d2][r2]libvmaf=log_path=/w/stats/vmaf.json:log_fmt=json[o2]"; !slices.Contains(parts, want) {
-		t.Errorf("no %s in %v", want, parts)
+	if strings.Contains(graph, "lutyuv") || strings.Contains(graph, "libvmaf") {
+		t.Errorf("lift or vmaf in the first run: %s", graph)
 	}
 	if !strings.HasPrefix(parts[0], "[0:2]") || !strings.HasPrefix(parts[1], "[1:1]") ||
-		!strings.Contains(parts[0], "split=3[r0][r1][r2]") {
+		!strings.Contains(parts[0], "split=2[r0][r1]") || !strings.Contains(parts[1], "split=2[d0][d1]") {
 		t.Errorf("streams or split: %v", parts[:2])
 	}
-	if got := outputsOf(t, runs[0]); !slices.Equal(got, []string{"[o0]", "[o1]", "[o2]"}) {
+	if got := outputsOf(t, runs[0]); !slices.Equal(got, []string{"[o0]", "[o1]"}) {
 		t.Errorf("mapped outputs %v", got)
 	}
 
@@ -203,9 +203,46 @@ func TestMeasureArgsLiftAndVMAF(t *testing.T) {
 	if got := outputsOf(t, runs[1]); !slices.Equal(got, []string{"[o0]"}) {
 		t.Errorf("mapped outputs %v", got)
 	}
-	// The same inputs and windows as the first run.
-	if a, b := strings.Join(runs[0][:slices.Index(runs[0], "-filter_complex")], " "), strings.Join(runs[1][:slices.Index(runs[1], "-filter_complex")], " "); a != b {
-		t.Errorf("inputs differ:\n%s\n%s", a, b)
+
+	// Run 3: libvmaf alone, on the plain pictures (no lift), encode first.
+	graph, parts = graphOf(t, runs[2])
+	if strings.Contains(graph, "lutyuv") || strings.Contains(graph, "split") || strings.Contains(graph, "ssim") || strings.Contains(graph, "xpsnr") {
+		t.Errorf("vmaf graph: %s", graph)
+	}
+	if want := "[d0][r0]libvmaf=log_path=/w/stats/vmaf.json:log_fmt=json[o0]"; !slices.Contains(parts, want) {
+		t.Errorf("no %s in %v", want, parts)
+	}
+	if !strings.HasPrefix(parts[0], "[0:2]settb=1/1000,setpts=N*42,format=yuv420p[r0]") ||
+		!strings.HasPrefix(parts[1], "[1:1]crop=1280:720:0:0,settb=1/1000,setpts=N*42,format=yuv420p[d0]") {
+		t.Errorf("vmaf chains: %v", parts[:2])
+	}
+	if got := outputsOf(t, runs[2]); !slices.Equal(got, []string{"[o0]"}) {
+		t.Errorf("mapped outputs %v", got)
+	}
+
+	// Every run has the same inputs and windows.
+	head := func(run []string) string { return strings.Join(run[:slices.Index(run, "-filter_complex")], " ") }
+	for i := 1; i < len(runs); i++ {
+		if head(runs[0]) != head(runs[i]) {
+			t.Errorf("inputs of run %d differ:\n%s\n%s", i, head(runs[0]), head(runs[i]))
+		}
+	}
+}
+
+func TestMeasureArgsVMAFWithoutLift(t *testing.T) {
+	// The VMAF run is the last run whether or not the lift is there; the
+	// first run never carries libvmaf.
+	m := measureSpec()
+	m.VMAF = true
+	runs := MeasureArgs(m)
+	if len(runs) != 2 {
+		t.Fatalf("got %d runs, want 2", len(runs))
+	}
+	if g, _ := graphOf(t, runs[0]); strings.Contains(g, "libvmaf") || strings.Contains(g, "lutyuv") {
+		t.Errorf("first run: %s", g)
+	}
+	if g, _ := graphOf(t, runs[1]); !strings.Contains(g, "libvmaf=log_path=/w/stats/vmaf.json") || strings.Contains(g, "lutyuv") {
+		t.Errorf("last run: %s", g)
 	}
 }
 
@@ -213,15 +250,78 @@ func TestMeasureArgsEscapesPaths(t *testing.T) {
 	m := measureSpec()
 	m.VMAF = true
 	m.StatsDir = `/w/a:b c,d'e[f];g\h`
-	_, parts := graphOf(t, MeasureArgs(m)[0])
+	runs := MeasureArgs(m)
+	_, parts := graphOf(t, runs[0])
 	// Option level: \ ' : escaped; graph level: \ ' [ ] , ; escaped on top.
 	esc := `/w/a\\:b c\,d\\\'e\[f\]\;g\\\\h`
 	want := "[d0][r0]ssim=stats_file=" + esc + "/ssim.log[o0]"
 	if !slices.Contains(parts, want) {
 		t.Errorf("no %s in %v", want, parts)
 	}
-	if len(parts) != 5 {
+	if len(parts) != 4 {
 		t.Errorf("an unescaped separator split the graph into %d parts: %v", len(parts), parts)
+	}
+	// The libvmaf run's path is escaped the same way, its own option after it.
+	_, parts = graphOf(t, runs[1])
+	if want := "[d0][r0]libvmaf=log_path=" + esc + "/vmaf.json:log_fmt=json[o0]"; !slices.Contains(parts, want) || len(parts) != 3 {
+		t.Errorf("vmaf run: %v", parts)
+	}
+}
+
+// shellQuote is s as one word of a POSIX shell: as it is when it has nothing
+// special, in single quotes otherwise.
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-") == "" {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// fixedSpec is the measurement the printed command lines are for.
+func fixedSpec() MeasureSpec {
+	return MeasureSpec{
+		Ref: "/tmp/ref.mkv", DurMs: 10_000, Dist: "/tmp/dist.mkv",
+		OutW: 1920, OutH: 1080, Lift: true, StatsDir: "/tmp/qm",
+	}
+}
+
+// printMeasureCmds writes the runs of MeasureArgs(m) as shell command lines,
+// one per run, to w.
+func printMeasureCmds(w io.Writer, m MeasureSpec) {
+	for _, run := range MeasureArgs(m) {
+		line := []string{"ffmpeg"}
+		for _, a := range run {
+			line = append(line, shellQuote(a))
+		}
+		fmt.Fprintln(w, strings.Join(line, " "))
+	}
+}
+
+// ExampleMeasureArgs shows the command lines for a 10 s window of a 1080p
+// pair with the lift: a run for ssim and xpsnr, a run for the lift. They are
+// the lines to try by hand on another ffmpeg (the directory in StatsDir must
+// exist).
+func ExampleMeasureArgs() {
+	printMeasureCmds(os.Stdout, fixedSpec())
+	// Output:
+	// ffmpeg -hide_banner -nostdin -an -sn -dn -ss 0.000 -t 10.000 -protocol_whitelist file -i file:/tmp/ref.mkv -an -sn -dn -ss 0.000 -t 10.000 -protocol_whitelist file -i file:/tmp/dist.mkv -filter_complex '[0:0]settb=1/1000,setpts=N*42,format=yuv420p,split=2[r0][r1];[1:0]crop=1920:1080:0:0,settb=1/1000,setpts=N*42,format=yuv420p,split=2[d0][d1];[d0][r0]ssim=stats_file=/tmp/qm/ssim.log[o0];[r1][d1]xpsnr=stats_file=/tmp/qm/xpsnr.log[o1]' -map '[o0]' -f null - -map '[o1]' -f null -
+	// ffmpeg -hide_banner -nostdin -an -sn -dn -ss 0.000 -t 10.000 -protocol_whitelist file -i file:/tmp/ref.mkv -an -sn -dn -ss 0.000 -t 10.000 -protocol_whitelist file -i file:/tmp/dist.mkv -filter_complex '[0:0]settb=1/1000,setpts=N*42,format=yuv420p,lutyuv=y=gammaval(0.5)[r0];[1:0]crop=1920:1080:0:0,settb=1/1000,setpts=N*42,format=yuv420p,lutyuv=y=gammaval(0.5)[d0];[d0][r0]ssim=stats_file=/tmp/qm/lift.log[o0]' -map '[o0]' -f null -
+}
+
+// TestWriteMeasureCmds writes the lines of ExampleMeasureArgs, with a
+// header, to the file named by QM_CMDS_OUT (skipped without it); that is how
+// the file for trying them on another machine is made.
+func TestWriteMeasureCmds(t *testing.T) {
+	out := os.Getenv("QM_CMDS_OUT")
+	if out == "" {
+		t.Skip("QM_CMDS_OUT not set")
+	}
+	var b strings.Builder
+	b.WriteString("# MeasureArgs for Ref /tmp/ref.mkv 0:0, Dist /tmp/dist.mkv 0:0, 1920x1080, 10 s from 0, Lift, no VMAF.\n" +
+		"# Run 1 writes ssim.log and xpsnr.log, run 2 lift.log, in /tmp/qm. Needs: mkdir -p /tmp/qm\n")
+	printMeasureCmds(&b, fixedSpec())
+	if err := os.WriteFile(out, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -243,7 +343,9 @@ const (
 		"n:4 Y:0.961234 U:0.965000 V:0.966000 All:0.962345 (14.24)\n"
 	xpsnrFixture = "n:    1  XPSNR y: 40.0000  XPSNR u: 44.0000  XPSNR v: 45.0000\n" +
 		"n:    2  XPSNR y: 38.0000  XPSNR u: 42.0000  XPSNR v: 43.0000\n" +
-		"n:    3  XPSNR y:  inf  XPSNR u:  inf  XPSNR v:  inf\n"
+		"n:    3  XPSNR y:  inf  XPSNR u:  inf  XPSNR v:  inf\n" +
+		// ffmpeg 8 and later end the file with its own pooled figures, not a frame.
+		"\nXPSNR average, 3 frames  y: 1.0000  u: 2.0000  v: 3.0000  (minimum: 1.0000)\n"
 	vmafFixture = `{"version": "3.0.0", "frames": [], "pooled_metrics": {"vmaf": {"min": 80.1, "max": 99.5, "mean": 93.25, "harmonic_mean": 92.9}}}`
 )
 

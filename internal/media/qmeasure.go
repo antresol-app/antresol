@@ -68,16 +68,29 @@ type MeasureSpec struct {
 // MeasureArgs returns the ffmpeg arguments (without the binary name) of the
 // runs that measure m, one list per run, to be run one after another; the
 // stats files they write are what ParseScores reads. The first run writes
-// the SSIM, XPSNR (and VMAF) logs, the second the lift log and is there only
-// when m.Lift is set: ffmpeg 7.1 refuses one graph that carries both ("Error
-// linking filters"). Every graph output has its own label and is mapped to
-// "-f null -", a graph with unlabeled outputs failed on 7.1 too.
+// the SSIM and XPSNR logs. The lift log has a run of its own, there only
+// when m.Lift is set, and the VMAF log a run of its own after it, there only
+// when m.VMAF is set (so the VMAF run is the last one when it is there).
+// No run has more than two comparing filters: ffmpeg 7.1 refused a graph
+// with three ("Error linking filters"), and a run that fails (libvmaf
+// without its model) must not take the logs of the others with it; the
+// caller treats a failed lift or VMAF run as that figure not measured, the
+// SSIM run as a failed measurement. Every graph output has its own label and
+// is mapped to "-f null -", a graph with unlabeled outputs failed on 7.1 too.
 func MeasureArgs(m MeasureSpec) [][]string {
-	runs := [][]string{measureRun(m, m.refChain(), m.distChain(), measureCheck(m))}
+	runs := [][]string{measureRun(m, m.refChain(), m.distChain(), []qCheck{
+		{filter: "ssim", file: MeasureSSIMLog, opt: "stats_file"},
+		{filter: "xpsnr", ref: true, file: MeasureXPSNRLog, opt: "stats_file"},
+	})}
 	if m.Lift {
 		lift := "," + qLiftFilter
 		runs = append(runs, measureRun(m, m.refChain()+lift, m.distChain()+lift, []qCheck{
 			{filter: "ssim", file: MeasureLiftLog, opt: "stats_file"},
+		}))
+	}
+	if m.VMAF {
+		runs = append(runs, measureRun(m, m.refChain(), m.distChain(), []qCheck{
+			{filter: "libvmaf", file: MeasureVMAFLog, opt: "log_path", more: ":log_fmt=json"},
 		}))
 	}
 	return runs
@@ -89,18 +102,6 @@ func MeasureArgs(m MeasureSpec) [][]string {
 type qCheck struct {
 	filter, file, opt, more string
 	ref                     bool
-}
-
-// measureCheck lists the filters of the first run.
-func measureCheck(m MeasureSpec) []qCheck {
-	c := []qCheck{
-		{filter: "ssim", file: MeasureSSIMLog, opt: "stats_file"},
-		{filter: "xpsnr", ref: true, file: MeasureXPSNRLog, opt: "stats_file"},
-	}
-	if m.VMAF {
-		c = append(c, qCheck{filter: "libvmaf", file: MeasureVMAFLog, opt: "log_path", more: ":log_fmt=json"})
-	}
-	return c
 }
 
 // measureRun is one ffmpeg run: the two inputs, a graph that gives each
