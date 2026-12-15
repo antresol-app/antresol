@@ -181,7 +181,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
             onChange={(v) => change({ freeFloorPct: Number(v) })}
           />
         </ListRow>
-        <ListRow label={totalsLine(view.totals, t)} status={note || undefined}>
+        <ListRow stack label={totalsLine(view.totals, t)} status={note || undefined}>
           <div className={styles.buttons}>
             <Button size="small" variant="secondary" onClick={() => setChecking(true)}>
               {t('optimize.check')}
