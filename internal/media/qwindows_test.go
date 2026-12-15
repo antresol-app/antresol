@@ -7,20 +7,24 @@ import (
 )
 
 func TestParseVideoPackets(t *testing.T) {
-	csv := "0.000000,100\n" +
-		"9.900000,200\n" +
-		"10.000000,400\n" +
-		"N/A,999\n" + // no time: skipped
+	// The lines are the shape ffprobe prints: pts_time,dts_time,size, with its
+	// trailing comma. A parser that wants exactly two fields would pass the
+	// old fixtures and fail on real output.
+	csv := "0.000000,0.000000,100,\n" +
+		"9.900000,9.860000,200,\n" +
+		"10.000000,9.960000,400,\n" +
+		"N/A,N/A,999,\n" + // no time at all: skipped
+		"N/A,10.500000,50,\n" + // no pts: the dts stands in, window 1
 		"\n" +
 		"junk\n" +
-		"12.5,notanumber\n" +
-		"-0.040000,5\n" + // a reordered frame before the start: first window
-		"21.000000,777\n" // in the trailing partial window of a 20.5 s file: dropped
+		"12.5,12.4,notanumber,\n" +
+		"-0.040000,-0.080000,5,\n" + // a reordered frame before the start: first window
+		"21.000000,20.960000,777,\n" // in the trailing partial window of a 20.5 s file: dropped
 	w := ParseVideoPackets([]byte(csv), 20_500)
 	if len(w) != 2 {
 		t.Fatalf("got %d windows, want 2: %+v", len(w), w)
 	}
-	want := []QWindow{{StartMs: 0, DurMs: 10_000, Bytes: 305}, {StartMs: 10_000, DurMs: 10_000, Bytes: 400}}
+	want := []QWindow{{StartMs: 0, DurMs: 10_000, Bytes: 305}, {StartMs: 10_000, DurMs: 10_000, Bytes: 450}}
 	for i := range want {
 		if w[i] != want[i] {
 			t.Errorf("window %d = %+v, want %+v", i, w[i], want[i])
@@ -28,16 +32,52 @@ func TestParseVideoPackets(t *testing.T) {
 	}
 }
 
+func TestParseVideoPacketsStartTime(t *testing.T) {
+	// A 40 s broadcast capture whose clock starts at 601.4 s: ffprobe prints
+	// the packet times on that clock and, last, the start time of the file on
+	// a line of its own. ffmpeg's -ss counts from that start.
+	csv := "601.400000,601.320000,4508,\n" +
+		"611.300000,611.260000,100,\n" + // 9.92 s in: window 0
+		"611.400000,611.360000,200,\n" + // 10.02 s in: window 1
+		"631.000000,630.960000,300,\n" + // 29.62 s: window 2
+		"641.300000,641.260000,50,\n" + // 39.92 s: window 3
+		"601.376778\n"
+	w := ParseVideoPackets([]byte(csv), 40_000)
+	if len(w) != 4 {
+		t.Fatalf("got %d windows, want 4: %+v", len(w), w)
+	}
+	for i, want := range []int64{4608, 200, 300, 50} {
+		if w[i].Bytes != want || w[i].StartMs != int64(i)*10_000 {
+			t.Errorf("window %d = %+v, want %d bytes", i, w[i], want)
+		}
+	}
+
+	// The same file with a start time ffprobe could not give ("N/A", a raw
+	// stream) is read from 0: the packets fall past the end and are dropped.
+	w = ParseVideoPackets([]byte(strings.Replace(csv, "601.376778", "N/A", 1)), 40_000)
+	for _, x := range w {
+		if x.Bytes != 0 {
+			t.Errorf("no start time: %+v", x)
+		}
+	}
+
+	// A short capture: one window, its packets counted.
+	short := "601.400000,601.320000,10,\n604.000000,603.960000,20,\n601.376778\n"
+	if w = ParseVideoPackets([]byte(short), 5_000); len(w) != 1 || w[0].Bytes != 30 {
+		t.Errorf("short capture: %+v", w)
+	}
+}
+
 func TestParseVideoPacketsEmptyWindowsAndShortFile(t *testing.T) {
-	w := ParseVideoPackets([]byte("0.0,10\n25.0,30\n"), 30_000)
+	w := ParseVideoPackets([]byte("0.0,0.0,10,\n25.0,24.9,30,\n"), 30_000)
 	if len(w) != 3 || w[0].Bytes != 10 || w[1].Bytes != 0 || w[2].Bytes != 30 {
 		t.Fatalf("a window without packets stays in the list: %+v", w)
 	}
-	short := ParseVideoPackets([]byte("0.0,10\n4.0,20\n"), 5_000)
+	short := ParseVideoPackets([]byte("0.0,0.0,10,\n4.0,3.9,20,\n"), 5_000)
 	if len(short) != 1 || short[0].DurMs != 5_000 || short[0].Bytes != 30 {
 		t.Fatalf("a file under 10 s is one window of its length: %+v", short)
 	}
-	if ParseVideoPackets([]byte("0.0,10\n"), 0) != nil {
+	if ParseVideoPackets([]byte("0.0,0.0,10,\n"), 0) != nil {
 		t.Fatal("no duration, no windows")
 	}
 }
@@ -205,6 +245,25 @@ func TestPickWindowsMedian(t *testing.T) {
 	}
 }
 
+func TestPickWindowsEdgeBoundaries(t *testing.T) {
+	// 1000 s: the edge is 30 s. Window 3 starts exactly at it and window 96
+	// ends exactly 30 s before the end: both are inside. Windows 2 and 97
+	// are the heaviest but reach into the edges.
+	all := qTestWindows(100, map[int]int64{2: 99_999, 97: 99_999, 3: 9000, 96: 8000})
+	var heavy []int64
+	for _, w := range PickWindows(all, nil, 1_000_000) {
+		if w.StartMs == 20_000 || w.StartMs == 970_000 {
+			t.Errorf("window in an edge picked: %+v", w)
+		}
+		if w.Kind == QKindHeavy {
+			heavy = append(heavy, w.StartMs)
+		}
+	}
+	if !slices.Contains(heavy, 30_000) || !slices.Contains(heavy, 960_000) {
+		t.Fatalf("heavy windows %v, want 30000 and 960000 among them", heavy)
+	}
+}
+
 func TestPickWindowsShortAndBlack(t *testing.T) {
 	// 25 s: two whole windows, the first one in the edge (3 % is 0.75 s).
 	got := PickWindows(qTestWindows(2, nil), nil, 25_000)
@@ -216,7 +275,7 @@ func TestPickWindowsShortAndBlack(t *testing.T) {
 	}
 
 	// Under one window: the edges leave nothing, the whole file is the window.
-	got = PickWindows(ParseVideoPackets([]byte("0.0,10\n4.0,20\n"), 5_000), nil, 5_000)
+	got = PickWindows(ParseVideoPackets([]byte("0.0,0.0,10,\n4.0,3.9,20,\n"), 5_000), nil, 5_000)
 	if len(got) != 1 || got[0].DurMs != 5_000 || got[0].Bytes != 30 {
 		t.Errorf("5 s file: %+v", got)
 	}
@@ -249,7 +308,7 @@ func TestPickWindowsShortAndBlack(t *testing.T) {
 func TestVideoPacketsArgs(t *testing.T) {
 	got := PacketArgs("/m/film.mkv", 2)
 	want := []string{"-v", "error", "-protocol_whitelist", "file", "-select_streams", "2",
-		"-show_entries", "packet=pts_time,size", "-of", "csv=p=0", "file:/m/film.mkv"}
+		"-show_entries", "packet=pts_time,dts_time,size:format=start_time", "-of", "csv=p=0", "file:/m/film.mkv"}
 	if !slices.Equal(got, want) {
 		t.Errorf("PacketArgs = %q", got)
 	}

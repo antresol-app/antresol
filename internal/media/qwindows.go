@@ -64,15 +64,15 @@ func qInput(in string) (opts []string, operand string) {
 }
 
 // PacketArgs are the ffprobe arguments (without the binary name) that list
-// the pts_time and size of every packet of the stream with the ffprobe index
-// stream, as the CSV ParseVideoPackets reads. The index is absolute: the main
-// video stream need not be the first video stream (a cover picture may
-// precede it).
+// the pts_time, dts_time and size of every packet of the stream with the
+// ffprobe index stream, and the start time of the file, as the CSV
+// ParseVideoPackets reads. The index is absolute: the main video stream need
+// not be the first video stream (a cover picture may precede it).
 func PacketArgs(in string, stream int) []string {
 	opts, operand := qInput(in)
 	a := append([]string{"-v", "error"}, opts...)
 	return append(a, "-select_streams", strconv.Itoa(stream),
-		"-show_entries", "packet=pts_time,size", "-of", "csv=p=0", operand)
+		"-show_entries", "packet=pts_time,dts_time,size:format=start_time", "-of", "csv=p=0", operand)
 }
 
 // LumaArgs are the ffmpeg arguments (without the binary name) that decode
@@ -98,12 +98,26 @@ func ptsWindow(sec float64) (idx int64, ok bool) {
 	return max(int64(sec*1000), 0) / qWindowMs, true
 }
 
-// ParseVideoPackets adds up the sizes of the "pts_time,size" lines ffprobe
-// printed (see PacketArgs) per window of the file of duration durMs. It
-// returns every whole window in order, one of no packets too, so the index
-// in the list is StartMs/10 s. A packet without a time ("N/A") or a line that
-// is not a packet is skipped, and so are the packets in the partial window at
-// the end. A file shorter than a window is one window of its whole length.
+// finiteFloat parses a number that is not NaN or infinite; false for "N/A"
+// and the like.
+func finiteFloat(s string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+	return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+// ParseVideoPackets adds up the sizes of the packets ffprobe printed (see
+// PacketArgs) per window of the file of duration durMs. A packet line is
+// "pts_time,dts_time,size," (the comma at the end is ffprobe's own); a packet
+// without a pts takes its dts, and one with neither is skipped. The one line
+// of a single number is the start time of the file: ffmpeg's -ss and the
+// luma times count from it, ffprobe's packet times do not, so it is taken off
+// every packet time (a file that starts at 600 s is not 600 s late). With
+// no such line the start is 0.
+//
+// It returns every whole window in order, one of no packets too, so the
+// index in the list is StartMs/10 s. The packets in the partial window at the
+// end are dropped, a line that is not a packet is skipped. A file shorter
+// than a window is one window of its whole length.
 func ParseVideoPackets(csv []byte, durMs int64) []QWindow {
 	if durMs <= 0 {
 		return nil
@@ -116,21 +130,35 @@ func ParseVideoPackets(csv []byte, durMs int64) []QWindow {
 	if durMs < qWindowMs {
 		out[0].DurMs = durMs
 	}
-	for _, line := range bytes.Split(csv, []byte("\n")) {
-		f := strings.Split(string(line), ",")
-		if len(f) < 2 {
+	type packet struct {
+		sec  float64
+		size int64
+	}
+	var packets []packet
+	start := 0.0
+	for _, line := range strings.Split(string(csv), "\n") {
+		f := strings.Split(strings.TrimRight(strings.TrimSpace(line), ","), ",")
+		if len(f) == 1 {
+			if v, ok := finiteFloat(f[0]); ok {
+				start = v
+			}
 			continue
 		}
-		sec, err := strconv.ParseFloat(strings.TrimSpace(f[0]), 64)
-		if err != nil {
+		if len(f) < 3 {
 			continue
 		}
-		size, err := strconv.ParseInt(strings.TrimSpace(f[1]), 10, 64)
-		if err != nil || size < 0 {
-			continue
+		sec, ok := finiteFloat(f[0])
+		if !ok {
+			sec, ok = finiteFloat(f[1])
 		}
-		if i, ok := ptsWindow(sec); ok && i < n {
-			out[i].Bytes += size
+		size, err := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
+		if ok && err == nil && size >= 0 {
+			packets = append(packets, packet{sec, size})
+		}
+	}
+	for _, p := range packets {
+		if i, ok := ptsWindow(p.sec - start); ok && i < n {
+			out[i].Bytes += p.size
 		}
 	}
 	return out
@@ -290,12 +318,12 @@ func PickWindows(all []QWindow, luma map[int64]LumaStat, durMs int64) []QWindow 
 // when a short file leaves none, all that have packets.
 func qCandidates(all []QWindow, durMs int64) []QWindow {
 	edge := durMs * qEdgePercent / 100
-	var inner, any []QWindow
+	var inner, withBytes []QWindow
 	for _, w := range all {
 		if w.Bytes <= 0 {
 			continue
 		}
-		any = append(any, w)
+		withBytes = append(withBytes, w)
 		if w.StartMs >= edge && w.StartMs+w.DurMs <= durMs-edge {
 			inner = append(inner, w)
 		}
@@ -303,5 +331,5 @@ func qCandidates(all []QWindow, durMs int64) []QWindow {
 	if len(inner) > 0 {
 		return inner
 	}
-	return any
+	return withBytes
 }
