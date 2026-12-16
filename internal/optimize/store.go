@@ -51,6 +51,9 @@ type Job struct {
 	// Kills counts those kills.
 	EncodeMs int64
 	Kills    int
+	// Quality is what the probes measured the picture at, the quality
+	// parameter they chose (nil: not measured).
+	Quality *QualityReport
 }
 
 // Totals sum up the store for the settings page.
@@ -86,7 +89,7 @@ func (s Store) now() time.Time {
 }
 
 const jobColumns = `id, file_id, source, params_json, now, priority, state, reason, title, src_path, tmp_path,
-	out_path, orig_path, stamp, size_before, size_after, est_after, created_at, started_at, finished_at, orig_until, error, encode_ms, kills`
+	out_path, orig_path, stamp, size_before, size_after, est_after, created_at, started_at, finished_at, orig_until, error, encode_ms, kills, quality_json`
 
 const timeLayout = time.RFC3339
 
@@ -142,17 +145,23 @@ type scanner interface{ Scan(dest ...any) error }
 // scanJob reads a row of jobColumns, and into extra the columns after them.
 func scanJob(r scanner, extra ...any) (Job, error) {
 	var j Job
-	var params, created string
+	var params, created, quality string
 	var started, finished sql.NullString
 	var until sql.NullInt64
 	dest := []any{&j.ID, &j.FileID, &j.Source, &params, &j.Now, &j.Priority, &j.State, &j.Reason, &j.Title, &j.SrcPath,
 		&j.TmpPath, &j.OutPath, &j.OrigPath, &j.Stamp, &j.SizeBefore, &j.SizeAfter, &j.EstAfter, &created, &started, &finished,
-		&until, &j.Error, &j.EncodeMs, &j.Kills}
+		&until, &j.Error, &j.EncodeMs, &j.Kills, &quality}
 	if err := r.Scan(append(dest, extra...)...); err != nil {
 		return Job{}, err
 	}
 	if err := json.Unmarshal([]byte(params), &j.Params); err != nil {
 		return Job{}, fmt.Errorf("optimize job %d: params: %w", j.ID, err)
+	}
+	if quality != "" {
+		j.Quality = new(QualityReport)
+		if err := json.Unmarshal([]byte(quality), j.Quality); err != nil {
+			return Job{}, fmt.Errorf("optimize job %d: quality: %w", j.ID, err)
+		}
 	}
 	var err error
 	if j.CreatedAt, err = time.Parse(timeLayout, created); err != nil {
@@ -244,15 +253,20 @@ func (s Store) Set(ctx context.Context, j Job) error {
 	if err != nil {
 		return err
 	}
+	quality, err := qualityJSON(j.Quality)
+	if err != nil {
+		return err
+	}
 	var until any
 	if j.OrigUntil != nil {
 		until = j.OrigUntil.Unix()
 	}
 	res, err := s.DB.ExecContext(ctx, `UPDATE optimize_jobs SET file_id=?, source=?, params_json=?, now=?, priority=?, state=?,
 		reason=?, title=?, src_path=?, tmp_path=?, out_path=?, orig_path=?, stamp=?, size_before=?, size_after=?, est_after=?,
-		started_at=?, finished_at=?, orig_until=?, error=?, encode_ms=?, kills=? WHERE id=?`,
+		started_at=?, finished_at=?, orig_until=?, error=?, encode_ms=?, kills=?, quality_json=? WHERE id=?`,
 		j.FileID, j.Source, string(params), j.Now, j.Priority, j.State, j.Reason, j.Title, j.SrcPath, j.TmpPath, j.OutPath,
-		j.OrigPath, j.Stamp, j.SizeBefore, j.SizeAfter, j.EstAfter, fmtTimePtr(j.StartedAt), fmtTimePtr(j.FinishedAt), until, j.Error, j.EncodeMs, j.Kills, j.ID)
+		j.OrigPath, j.Stamp, j.SizeBefore, j.SizeAfter, j.EstAfter, fmtTimePtr(j.StartedAt), fmtTimePtr(j.FinishedAt), until, j.Error, j.EncodeMs, j.Kills,
+		quality, j.ID)
 	if err != nil {
 		return err
 	}
@@ -260,6 +274,15 @@ func (s Store) Set(ctx context.Context, j Job) error {
 		return fmt.Errorf("optimize job %d: %w", j.ID, sql.ErrNoRows)
 	}
 	return err
+}
+
+// qualityJSON is the quality_json column of a report, empty for none.
+func qualityJSON(q *QualityReport) (string, error) {
+	if q == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(q)
+	return string(b), err
 }
 
 func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
