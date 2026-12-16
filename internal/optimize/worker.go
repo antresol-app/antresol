@@ -483,7 +483,7 @@ func (w *Worker) estimate(ctx context.Context, j Job) time.Duration {
 	if json.Unmarshal([]byte(raw), &pr) != nil {
 		return 0
 	}
-	return Decide(Input{Probe: pr, Path: j.SrcPath, Size: j.SizeBefore}, j.Params, 0, true).EncodeTime
+	return Decide(Input{Probe: pr, Path: j.SrcPath, Size: j.SizeBefore, RateMode: w.optimizeEncoder().QualityMode()}, j.Params, 0, true).EncodeTime
 }
 
 // finish ends the job in state for reason; a skip row (skip) makes the
@@ -636,7 +636,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	manual := j.Source == "manual"
 	in := cand.input(nil)
-	in.Probe, in.Shares = pr, w.Svc.priorShares(jobCtx)
+	in.Probe, in.Shares, in.RateMode = pr, w.Svc.priorShares(jobCtx), w.optimizeEncoder().QualityMode()
 	if j.Params.SlimAudio && j.Params.AudioTracks != "" {
 		in.Studios = w.Svc.studios(jobCtx)
 	}
@@ -1631,9 +1631,14 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	stream := encodedIndex(pr, d)
 	all, windows := pc.all, pc.windows
 	if len(windows) == 0 {
-		// a choice made by a run before: its windows are found again
+		// a choice made by a run before: the windows its probes measured
+		// (their lift refs are by them), the source's packets counted again
+		windows = pc.report.ProbeWindows
+		if len(windows) == 0 {
+			return failed("the choice of the probes before keeps no windows")
+		}
 		var err error
-		if all, windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur); err != nil {
+		if all, err = w.packetWindows(ctx, hold, src, v.Index, dur); err != nil {
 			return failed("the source's windows: %v", err)
 		}
 	}
@@ -1676,7 +1681,7 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	}
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate
-	r.SrcVideoBytes, r.RestAfter, r.LiftRefs = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs
+	r.SrcVideoBytes, r.RestAfter, r.LiftRefs, r.ProbeWindows = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs, pc.report.ProbeWindows
 	pc.result = &r
 	w.Log.Info("optimize: the result measured", "job", pc.jobID, "windows", len(probes), "ssim", r.SSIM, "worst", r.WorstSSIM,
 		"p5", r.WorstP5, "lift", r.WorstLift)

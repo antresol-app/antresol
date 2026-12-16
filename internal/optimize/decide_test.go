@@ -80,9 +80,21 @@ func TestProbeTime(t *testing.T) {
 		{"8 s 1080p", 8000, p1080, 1000*time.Millisecond + 48*time.Second + 9600*time.Millisecond},
 		{"nothing", 0, p1080, 0},
 	} {
-		if got := probeTime(c.durMs, c.pixels); (got - c.want).Abs() > time.Millisecond {
-			t.Errorf("%s: probeTime %v, want %v", c.name, got, c.want)
+		for _, mode := range []string{"", media.RateCQP, media.RateICQ, media.RateCRF} {
+			if got := probeTime(c.durMs, c.pixels, mode); (got - c.want).Abs() > time.Millisecond {
+				t.Errorf("%s %q: probeTime %v, want %v", c.name, mode, got, c.want)
+			}
 		}
+	}
+	// vbr searches six rounds: 24 min 1080p, 6 x 60 s x 1.2
+	if got, want := probeTime(24*60_000, p1080, media.RateVBR), 180*time.Second+432*time.Second+24*time.Second; (got - want).Abs() > time.Millisecond {
+		t.Errorf("vbr: probeTime %v, want %v", got, want)
+	}
+	// and Decide counts them when it is told the mode
+	in := vid("h264", 1080, 8, 3600)
+	in.RateMode = media.RateVBR
+	if d := Decide(in, hevcRule(0, "balanced"), 15, false); d.EncodeTime != 450*time.Second+450*time.Second+432*time.Second+24*time.Second {
+		t.Errorf("vbr EncodeTime %v", d.EncodeTime)
 	}
 }
 

@@ -951,12 +951,14 @@ func TestOptimizeJobsCarryTheirQuality(t *testing.T) {
 	m.State, m.SizeAfter = optimize.StateDone, optGiB/2
 	m.Quality = &optimize.QualityReport{Tier: "balanced", Mode: "icq", Value: 24, SSIM: .991, WorstSSIM: .986, WorstP5: .97,
 		WorstLift: .96, XPSNR: 41.5, VMAF: 95.2, WorstAtMs: 1_750_000, Windows: 5,
-		Encoder: "vaapi:/dev/dri/renderD128", CropRight: 2, MaxRate: 9_000_000, SrcVideoBytes: 800 << 20, RestAfter: 1 << 20}
+		Encoder: "vaapi:/dev/dri/renderD128", CropRight: 2, MaxRate: 9_000_000, SrcVideoBytes: 800 << 20, RestAfter: 1 << 20,
+		LiftRefs: optimize.LiftRefs{1_750_000: .97}, ProbeWindows: []media.QWindow{{StartMs: 1_750_000, DurMs: 10_000, Bytes: 9, Kind: media.QKindDark}}}
 	if err := x.svc.Store.Set(ctx, m); err != nil {
 		t.Fatal(err)
 	}
 	// what the worker keeps for its own reuse is still stored, whole
-	if got, err := x.svc.Store.Get(ctx, m.ID); err != nil || got.Quality == nil || got.Quality.Encoder == "" || got.Quality.MaxRate == 0 {
+	if got, err := x.svc.Store.Get(ctx, m.ID); err != nil || got.Quality == nil || got.Quality.Encoder == "" || got.Quality.MaxRate == 0 ||
+		len(got.Quality.ProbeWindows) != 1 || len(got.Quality.LiftRefs) != 1 {
 		t.Fatalf("stored report %+v %v", got.Quality, err)
 	}
 
@@ -967,6 +969,9 @@ func TestOptimizeJobsCarryTheirQuality(t *testing.T) {
 		}
 		if body := w.Body.String(); strings.Contains(strings.ToLower(body), "encoder") || strings.Contains(body, "/dev/") {
 			t.Errorf("%s leaks the encoder: %s", path, body)
+		}
+		if body := w.Body.String(); strings.Contains(body, "probeWindows") || strings.Contains(body, "liftRefs") {
+			t.Errorf("%s leaks the probes' bookkeeping: %s", path, body)
 		}
 	}
 

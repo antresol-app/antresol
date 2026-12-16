@@ -43,12 +43,14 @@ const (
 // QWindow is one stretch of a video: StartMs and DurMs place it, Bytes is
 // the sum of the sizes of the video packets in it. Kind says why PickWindows
 // chose it (empty before) and Luma is the mean luma of its keyframes on the
-// 8-bit scale, 0 when none was measured.
+// 8-bit scale, 0 when none was measured. The optimizer keeps the windows
+// its probes measured in a job's quality report, hence the JSON names.
 type QWindow struct {
-	StartMs, DurMs int64
-	Bytes          int64
-	Kind           string
-	Luma           float64
+	StartMs int64   `json:"startMs"`
+	DurMs   int64   `json:"durMs"`
+	Bytes   int64   `json:"bytes"`
+	Kind    string  `json:"kind,omitempty"`
+	Luma    float64 `json:"luma,omitempty"`
 }
 
 // LumaStat is the luma (YAVG, 8-bit scale) of the keyframes of one window:

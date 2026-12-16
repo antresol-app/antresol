@@ -425,6 +425,10 @@ func fitShares(xs, ys []float64) (a, b float64, ok bool) {
 // LiftRefs are the lift refs of the dark windows the probes measured
 // (Choice.LiftRefs, by StartMs): verify holds the result's dark windows to
 // them, so a choice encoded at again needs no encode at the best end.
+// ProbeWindows are the windows the probes measured: verify of a choice
+// encoded at again measures those, not the ones a later build or ffmpeg
+// would pick, so every dark window it holds to a lift ref has one. A report
+// without them is not encoded at again (reusedChoice).
 type QualityReport struct {
 	Tier      string  `json:"tier"`
 	Mode      string  `json:"mode"`
@@ -445,7 +449,8 @@ type QualityReport struct {
 	SrcVideoBytes int64  `json:"srcVideoBytes,omitempty"`
 	RestAfter     int64  `json:"restAfter,omitempty"`
 
-	LiftRefs LiftRefs `json:"liftRefs,omitempty"`
+	LiftRefs     LiftRefs        `json:"liftRefs,omitempty"`
+	ProbeWindows []media.QWindow `json:"probeWindows,omitempty"`
 }
 
 // Report sums up the probes of the value an encode was made at.

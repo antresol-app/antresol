@@ -23,6 +23,10 @@ type Input struct {
 	// Shares are the learned prior shares by tier (Store.PriorShares); a
 	// tier not in it, or nil, takes the default.
 	Shares map[string]float64
+	// RateMode is the rate mode the encoder's probes search in
+	// (OptimizeEncoder.QualityMode), when the caller knows it: vbr spends
+	// one round more (probeTime). Empty is taken as a quality parameter.
+	RateMode string
 }
 
 // Decision says whether and how a file is re-encoded. Skip is the reason it
@@ -93,7 +97,8 @@ func priorShare(tier string, learned map[string]float64) float64 {
 // with the picture). The old model (every file 5 rounds of 60 s at 0.9)
 // overshot a 24-minute 1080p episode by 38-61 % (5:24 and 4:38 against
 // 7:28) and a 3-minute clip by about 3 times (1:27-2:58 against 4:53).
-// The lift refs' round encodes the dark windows alone, at most two.
+// The lift refs' round encodes the dark windows alone, at most two. A vbr
+// search spends searchRoundsVBR rounds, the quality parameters probeRounds.
 const (
 	scanShare     = 0.125
 	probePace     = 1.2
@@ -106,16 +111,21 @@ const (
 )
 
 // probeTime is how long the probes of a picture of durMs encoded at pixels
-// (its width times height) take: the scans, the lift refs' round and the
-// search's rounds, scaled by the encode's speed against the 8 they were
-// measured at. A search that ends early (nothing can pass) takes less.
-func probeTime(durMs int64, pixels float64) time.Duration {
+// (its width times height) in rate mode mode take: the scans, the lift
+// refs' round and the search's rounds, scaled by the encode's speed against
+// the 8 they were measured at. A search that ends early (nothing can pass)
+// takes less.
+func probeTime(durMs int64, pixels float64, mode string) time.Duration {
+	rounds := probeRounds
+	if mode == media.RateVBR {
+		rounds = searchRoundsVBR
+	}
 	dur := time.Duration(max(durMs, 0)) * time.Millisecond
 	n := time.Duration(min(max(int64(dur/time.Minute), 1), probeWindows))
 	round := min(probeRoundMax, probeWindow*n, dur)
 	ref := min(probeWindow*min(n, probeDarks), dur)
 	pace := probePace * math.Max(minPixelShare, pixels/(1920*1080))
-	t := float64(dur)*scanShare + (float64(probeRounds)*float64(round)+float64(liftRefRounds)*float64(ref))*pace
+	t := float64(dur)*scanShare + (float64(rounds)*float64(round)+float64(liftRefRounds)*float64(ref))*pace
 	return time.Duration(t * 8 / encodeSpeed)
 }
 
@@ -312,7 +322,7 @@ func decidePicture(in Input, p Params) Decision {
 	floor := floorBitrate1080 * math.Pow(outPixels/(1920*1080), .75) * float64(dur) / 8000
 	video := math.Min(math.Max(float64(srcVideoBytes)*priorShare(p.Quality, in.Shares), floor), float64(srcVideoBytes))
 	d.EstBytes = rest + int64(math.Round(video))
-	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur, outPixels)
+	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur, outPixels, in.RateMode)
 	return d
 }
 

@@ -269,20 +269,23 @@ func TestVerifyQualityFloor(t *testing.T) {
 }
 
 // A job encoded at the choice of its probes before (queued again after them)
-// has no windows in memory: verify finds them again from the source and
-// measures the encode on them.
-func TestVerifyReusedChoiceFindsWindows(t *testing.T) {
+// has no windows in memory: verify measures the encode on the windows the
+// probes measured, kept in the report, and counts the source's packets
+// again; no keyframe luma scan.
+func TestVerifyReusedChoiceUsesStoredWindows(t *testing.T) {
 	x := newProbeFx(t)
 	_, _, j := x.film("pass")
 	enc := x.w.optimizeEncoder()
-	j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 24, Windows: 1, SSIM: .5, Encoder: encoderKey(enc)}
+	j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 24, Windows: 1, SSIM: .5, Encoder: encoderKey(enc),
+		ProbeWindows: []media.QWindow{{StartMs: 1_230_000, DurMs: 10_000, Bytes: 1000, Kind: media.QKindNormal}}}
 	j.EstAfter = gib
 	if err := x.svc.Store.Set(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
 	x.cycle()
 	got := x.job(j.ID)
-	if got.State != StateDone || got.Quality == nil || got.Quality.Value != 24 || got.Quality.SSIM < .989 || got.Quality.Encoder != encoderKey(enc) {
+	if got.State != StateDone || got.Quality == nil || got.Quality.Value != 24 || got.Quality.SSIM < .989 || got.Quality.Encoder != encoderKey(enc) ||
+		got.Quality.Windows != 1 || !reflect.DeepEqual(got.Quality.ProbeWindows, j.Quality.ProbeWindows) {
 		t.Fatalf("job %+v quality %+v; log %s", got, got.Quality, x.log)
 	}
 	if probes, _ := x.probeRuns(); len(probes) != 0 {
@@ -294,16 +297,42 @@ func TestVerifyReusedChoiceFindsWindows(t *testing.T) {
 			luma++
 		}
 	}
-	if luma != 1 || len(x.resultMeasures()) == 0 {
-		t.Errorf("%d luma runs, %d measurements of the encode", luma, len(x.resultMeasures()))
+	ms := x.resultMeasures()
+	if luma != 0 || len(ms) != 1 || !strings.Contains(ms[0], "-ss 1230.") {
+		t.Errorf("%d luma runs, measurements of the encode %q", luma, ms)
 	}
 	x.noProbeFiles()
 }
 
+// A choice kept without the windows its probes measured (an earlier build's
+// report) is not encoded at: the job probes again.
+func TestReusedChoiceWithoutWindowsProbesAgain(t *testing.T) {
+	x := newProbeFx(t)
+	x.vaapi()
+	x.scores(26, valueRange(14, 36)...)
+	_, _, j := x.film("pass")
+	enc := x.w.optimizeEncoder()
+	j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 20, Windows: 1, SSIM: .99, Encoder: encoderKey(enc),
+		LiftRefs: LiftRefs{3_000_000: .99}}
+	j.EstAfter = gib
+	if err := x.svc.Store.Set(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	x.cycle()
+	got := x.job(j.ID)
+	if got.State != StateDone || got.Quality == nil || got.Quality.Value != 26 || len(got.Quality.ProbeWindows) == 0 {
+		t.Fatalf("job %+v quality %+v; log %s", got, got.Quality, x.log)
+	}
+	if probes, _ := x.probeRuns(); len(probes) == 0 {
+		t.Error("not probed again")
+	}
+}
+
 // A choice encoded at again holds the result's dark windows to the lift refs
-// its probes kept: no encode at the best end, and a lift under the absolute
-// floor passes when it is within the tier's delta of the ref. A dark window
-// with no ref kept fails.
+// its probes kept, on the windows its probes measured: no encode at the best
+// end, and a lift under the absolute floor passes when it is within the
+// tier's delta of the ref. The luma of this build would pick another dark
+// window (at 5000 s); the stored one at 3000 s is measured all the same.
 func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -320,12 +349,16 @@ func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 			x.fakeFile("scores.json", `{"result":{"SSIM":0.99,"Lift":0.935}}`)
 			x.fakeFile("packets-q.txt", everyWindow(1_000_000, nil))
 			x.fakeFile("packets-q-part.txt", everyWindow(250_000, nil))
-			// the window at 3000 s is dark
-			x.fakeFile("luma.txt", "[Parsed_metadata_3 @ 0x1] frame:0 pts:0 pts_time:3001\n[Parsed_metadata_3 @ 0x1] lavfi.signalstats.YAVG=30\n")
+			// what this build's luma would call dark: 5000 s
+			x.fakeFile("luma.txt", "[Parsed_metadata_3 @ 0x1] frame:0 pts:0 pts_time:5001\n[Parsed_metadata_3 @ 0x1] lavfi.signalstats.YAVG=30\n")
 			fileID, src, j := x.film("pass")
 			enc := x.w.optimizeEncoder()
-			j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 24, Windows: 1, SSIM: .99,
-				Encoder: encoderKey(enc), LiftRefs: c.refs}
+			wins := []media.QWindow{
+				{StartMs: 1_000_000, DurMs: 10_000, Bytes: 1_000_000, Kind: media.QKindHeavy},
+				{StartMs: 3_000_000, DurMs: 10_000, Bytes: 1_000_000, Kind: media.QKindDark, Luma: 30},
+			}
+			j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 24, Windows: 2, SSIM: .99,
+				Encoder: encoderKey(enc), LiftRefs: c.refs, ProbeWindows: wins}
 			j.EstAfter = gib
 			if err := x.svc.Store.Set(context.Background(), j); err != nil {
 				t.Fatal(err)
@@ -337,15 +370,18 @@ func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 			}
 			lift := false
 			for _, m := range x.resultMeasures() {
+				if strings.Contains(m, "-ss 5000.") {
+					t.Errorf("this build's dark window measured: %q", m)
+				}
 				if strings.Contains(m, "-ss 3000.") && strings.Contains(m, "lift.log") {
 					lift = true
 				}
 			}
 			if !lift {
-				t.Errorf("the dark window's lift not measured on the encode: %q", x.resultMeasures())
+				t.Errorf("the stored dark window's lift not measured on the encode: %q", x.resultMeasures())
 			}
 			q := got.Quality
-			if q == nil || math.Abs(q.WorstLift-.935) > 1e-9 || !reflect.DeepEqual(q.LiftRefs, c.refs) {
+			if q == nil || math.Abs(q.WorstLift-.935) > 1e-9 || !reflect.DeepEqual(q.LiftRefs, c.refs) || q.Windows != 2 {
 				t.Fatalf("quality %+v", q)
 			}
 			if c.ok {

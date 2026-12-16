@@ -120,7 +120,9 @@ type qualityProbe struct {
 // closed, the server stopped), its file and parameters did not change (the
 // stamp, which run checks first), and the encoder is the one the probes ran
 // on (encoderKey: the same QP looks different on another GPU, and the crop is
-// that encoder's padding) in the same rate mode.
+// that encoder's padding) in the same rate mode, and the report keeps the
+// windows the probes measured (verify measures those again; a report from
+// before they were kept is probed again).
 // ok is false when the probes must run.
 // encoderKey names an encoder as the probes' choice holds for it: its mode,
 // render node and rate mode ("cpu" for libx265).
@@ -134,7 +136,7 @@ func encoderKey(enc media.OptimizeEncoder) string {
 
 func reusedChoice(j Job, enc media.OptimizeEncoder) (qualityProbe, bool) {
 	r := j.Quality
-	if r == nil || r.Value <= 0 || r.Encoder != encoderKey(enc) || r.Mode != enc.QualityMode() || r.Tier != tierName(j.Params.Quality) {
+	if r == nil || r.Value <= 0 || len(r.ProbeWindows) == 0 || r.Encoder != encoderKey(enc) || r.Mode != enc.QualityMode() || r.Tier != tierName(j.Params.Quality) {
 		return qualityProbe{}, false
 	}
 	rate := media.RateControl{Mode: r.Mode, Value: r.Value}
@@ -326,7 +328,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
 	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
 	q.Report.Encoder = encoderKey(enc)
-	q.Report.LiftRefs = q.Choice.LiftRefs
+	q.Report.LiftRefs, q.Report.ProbeWindows = q.Choice.LiftRefs, q.Windows
 	if q.Mode == media.RateVBR {
 		q.Report.MaxRate = q.Rate.MaxRate
 	}

@@ -533,11 +533,19 @@ func TestProbesLeaveTooLittleOfTheWindow(t *testing.T) {
 // A choice is reused only for the encoder's own rate mode and the job's tier.
 func TestReusedChoice(t *testing.T) {
 	cqp := media.OptimizeEncoder{Mode: media.HWVAAPI, Device: "/dev/dri/renderD128", Quality: media.RateCQP}
+	wins := []media.QWindow{{StartMs: 300_000, DurMs: 10_000, Bytes: 9, Kind: media.QKindHeavy}}
 	j := Job{Params: Params{Kind: "video", Quality: "compact"}, EstAfter: 123,
-		Quality: &QualityReport{Tier: "compact", Mode: media.RateCQP, Value: 27, CropBottom: 8, Encoder: encoderKey(cqp)}}
+		Quality: &QualityReport{Tier: "compact", Mode: media.RateCQP, Value: 27, CropBottom: 8, Encoder: encoderKey(cqp), ProbeWindows: wins}}
 	q, ok := reusedChoice(j, cqp)
-	if !ok || q.Rate != (media.RateControl{Mode: media.RateCQP, Value: 27}) || q.CropBottom != 8 || q.Est != 123 || !q.Choice.OK {
+	if !ok || q.Rate != (media.RateControl{Mode: media.RateCQP, Value: 27}) || q.CropBottom != 8 || q.Est != 123 || !q.Choice.OK ||
+		!reflect.DeepEqual(q.Report.ProbeWindows, wins) {
 		t.Fatalf("%+v %v", q, ok)
+	}
+	// a report without the windows its probes measured (an earlier build's)
+	nowin := *j.Quality
+	nowin.ProbeWindows = nil
+	if _, ok := reusedChoice(Job{Params: j.Params, Quality: &nowin}, cqp); ok {
+		t.Errorf("a report without its probe windows reused")
 	}
 	if _, ok := reusedChoice(j, media.OptimizeEncoder{}); ok {
 		t.Errorf("a CQP choice reused on the CPU")
@@ -561,7 +569,7 @@ func TestReusedChoice(t *testing.T) {
 	}
 	vbr := media.OptimizeEncoder{Mode: media.HWVAAPI}
 	j = Job{Params: Params{Kind: "video", Quality: "balanced"},
-		Quality: &QualityReport{Tier: "balanced", Mode: media.RateVBR, Value: 4000, MaxRate: 9_000_000, Encoder: encoderKey(vbr)}}
+		Quality: &QualityReport{Tier: "balanced", Mode: media.RateVBR, Value: 4000, MaxRate: 9_000_000, Encoder: encoderKey(vbr), ProbeWindows: wins}}
 	if q, ok := reusedChoice(j, vbr); !ok || q.Rate != (media.RateControl{Mode: media.RateVBR, Bitrate: 4_000_000, MaxRate: 9_000_000}) {
 		t.Errorf("vbr %+v %v", q.Rate, ok)
 	}
