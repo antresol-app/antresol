@@ -145,6 +145,7 @@ export default {
   'comp.disk.runningOut': 'Место заканчивается · ',
   'comp.disk.freeOf': 'Свободно {free} из {total}',
   'comp.disk.usedOf': 'Занято {used} из {total}',
+  'comp.disk.counting': 'Считаем…',
   'comp.disk.free': 'Свободно',
   'comp.episode.code': 'С{season}, Э{episode}',
   'comp.episode.special': 'Спецвыпуск {n}',

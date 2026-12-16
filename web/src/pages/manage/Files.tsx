@@ -20,7 +20,7 @@ import { Checkbox } from '../../ui/Checkbox'
 import { CompressSheet, type OptimizeKind } from '../../components/optimize/CompressSheet'
 import { mediaKindIcon, mediaSegmentIcon, useMediaSegments, useUrlView, ViewMenu, ViewToolbar, type ViewSpec } from '../../components/ViewMenu'
 import { itemHref } from '../../components/Card'
-import { resetUsageCache } from '../files/StorageBar'
+import { resetUsageCache, USAGE_POLL_MS } from '../files/StorageBar'
 import { ago, formatSize } from '../../state/format'
 import { locale, useT, type Key } from '../../i18n'
 import { FILE_SEGMENTS, FILE_SORTS, FILE_WATCHES, filterStorage, sortStorage, type FileSegment, type FileSort, type FileView, type FileWatch } from './filesView'
@@ -172,6 +172,12 @@ export function Files() {
     document.title = `${t('common.files')} — ${APP_NAME}`
     load()
   }, [load, t])
+  // the disk's categories are still being counted: ask again until they are
+  useEffect(() => {
+    if (!usage?.pending) return
+    const id = window.setTimeout(() => getUsage().then(setUsage, () => (setUsage(null), setUsageFailed(true))), USAGE_POLL_MS)
+    return () => window.clearTimeout(id)
+  }, [usage])
 
   const remove = async (item: StorageItem, force: boolean) => {
     setBusy(true)
@@ -224,23 +230,25 @@ export function Files() {
         </div>
       </header>
 
-      <div className={styles.meter}>
-        {usage ? (
-          // no disk figures (a library-only server): no meter
-          usage.total > 0 && <DiskMeter title={t('mfiles.mediaDisk')} total={usage.total} free={usage.free} segments={segmentsOf(usage.categories)} />
-        ) : usageFailed ? (
-          <div className={styles.usageError} role="alert">
-            <Icon name="warning" size={18} /> {t('mfiles.usageFailed')}
-            <Button size="small" variant="secondary" onClick={load}>
-              {t('common.retry')}
-            </Button>
-          </div>
-        ) : (
-          <div className={m.spinnerRow} role="status">
-            <Spinner track className={m.spinner} /> {t('mfiles.counting')}
-          </div>
-        )}
-      </div>
+      {/* a report without disk figures: no card, never an empty one */}
+      {!(usage && usage.total <= 0) && (
+        <div className={styles.meter} data-testid="disk-card">
+          {usage ? (
+            <DiskMeter title={t('mfiles.mediaDisk')} total={usage.total} free={usage.free} segments={segmentsOf(usage.categories)} pending={usage.pending} />
+          ) : usageFailed ? (
+            <div className={styles.usageError} role="alert">
+              <Icon name="warning" size={18} /> {t('mfiles.usageFailed')}
+              <Button size="small" variant="secondary" onClick={load}>
+                {t('common.retry')}
+              </Button>
+            </div>
+          ) : (
+            <div className={m.spinnerRow} role="status">
+              <Spinner track className={m.spinner} /> {t('mfiles.counting')}
+            </div>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className={m.problem} role="alert">

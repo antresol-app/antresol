@@ -4,6 +4,7 @@
 // of (the legend items are the buttons; the segments follow the pointer).
 import { formatSize } from './ActionBar'
 import { t as tr, useT, type Key } from '../i18n'
+import { Spinner } from '../ui/Spinner'
 import styles from './DiskMeter.module.css'
 
 export interface DiskSegment {
@@ -23,6 +24,9 @@ export interface DiskMeterProps {
   onPick?: (s: DiskSegment) => void
   /** The tooltip of a pickable category. */
   pickHint?: string
+  /** The categories are still being counted (a pending report): the used
+   * space they do not cover yet is one grey part, «Считаем…». */
+  pending?: boolean
 }
 
 /** Names (catalog keys) and colours (palette tokens) of /api/files/usage categories for the meter. */
@@ -54,6 +58,21 @@ export function segmentsOf(categories: { id: string; bytes: number; label?: stri
     })
 }
 
+/** The id of the grey «Считаем…» part (withCounting). */
+export const COUNTING_ID = 'counting'
+
+/**
+ * `segments` and, while the report is pending, the used space they do not
+ * cover yet as one grey part: the bar shows what is used at once, like
+ * macOS's storage bar does while it calculates.
+ */
+export function withCounting(segments: DiskSegment[], used: number, pending: boolean | undefined): DiskSegment[] {
+  if (!pending) return segments
+  const rest = used - segments.reduce((n, s) => n + s.bytes, 0)
+  if (rest <= 0) return segments
+  return [...segments, { id: COUNTING_ID, label: tr('comp.disk.counting'), bytes: rest, color: 'var(--gray-3)' }]
+}
+
 export interface UsageBarProps {
   segments: DiskSegment[]
   total: number
@@ -83,10 +102,13 @@ export function UsageBar({ segments, total, label, className, onPick }: UsageBar
   )
 }
 
-export function DiskMeter({ total, free, segments, title, onPick, pickHint }: DiskMeterProps) {
+export function DiskMeter({ total, free, segments: known, title, onPick, pickHint, pending }: DiskMeterProps) {
   const t = useT()
   title ??= t('comp.disk.title')
   const used = Math.max(0, total - free)
+  const segments = withCounting(known, used, pending)
+  // the grey «Считаем…» part opens nothing
+  const pick = onPick && ((s: DiskSegment) => s.id !== COUNTING_ID && onPick(s))
   const level = total > 0 ? used / total : 0
   return (
     <section className={styles.meter} aria-label={title}>
@@ -97,19 +119,19 @@ export function DiskMeter({ total, free, segments, title, onPick, pickHint }: Di
           {t('comp.disk.freeOf', { free: formatSize(free), total: formatSize(total) })}
         </span>
       </div>
-      <UsageBar segments={segments} total={total} label={t('comp.disk.usedOf', { used: formatSize(used), total: formatSize(total) })} onPick={onPick} />
+      <UsageBar segments={segments} total={total} label={t('comp.disk.usedOf', { used: formatSize(used), total: formatSize(total) })} onPick={pick} />
       <ul className={styles.legend}>
         {segments.map((s) => {
           const inner = (
             <>
-              <span className={styles.dot} style={{ background: s.color }} />
+              {s.id === COUNTING_ID ? <Spinner className={styles.counting} /> : <span className={styles.dot} style={{ background: s.color }} />}
               <span className={styles.name}>{s.label}</span>
               <span className={styles.size}>{formatSize(s.bytes)}</span>
             </>
           )
           return (
             <li key={s.id}>
-              {onPick ? (
+              {onPick && s.id !== COUNTING_ID ? (
                 <button type="button" className={styles.item} title={pickHint} onClick={() => onPick(s)}>
                   {inner}
                 </button>

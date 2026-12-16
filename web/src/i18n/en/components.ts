@@ -147,6 +147,7 @@ export default {
   'comp.disk.runningOut': 'Running out of space · ',
   'comp.disk.freeOf': '{free} free of {total}',
   'comp.disk.usedOf': '{used} used of {total}',
+  'comp.disk.counting': 'Calculating…',
   'comp.disk.free': 'Free',
   'comp.episode.code': 'S{season}, E{episode}',
   'comp.episode.special': 'Special {n}',

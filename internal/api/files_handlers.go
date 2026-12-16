@@ -391,7 +391,8 @@ func (h *filesAPI) content(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *filesAPI) usage(w http.ResponseWriter, r *http.Request) {
-	rep, err := h.svc.Usage.Report(r.Context())
+	// at once, without waiting minutes for the walk: Pending says to ask again
+	rep, err := h.svc.Usage.ReportSoon(r.Context())
 	if err != nil {
 		filesErr(w, r, "usage", err)
 		return

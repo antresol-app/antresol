@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	usageTTL   = 10 * time.Minute
-	dirSizeTTL = 10 * time.Minute
+	usageTTL = 10 * time.Minute
+	// usageSoonWait: how long ReportSoon waits for a walk before it
+	// answers what it knows; usageWalkTimeout bounds that walk.
+	usageSoonWait    = 1500 * time.Millisecond
+	usageWalkTimeout = 30 * time.Minute
+	dirSizeTTL       = 10 * time.Minute
 	// dirSizeConcurrency bounds background folder-size walks: they compete
 	// with playback, the scanner and downloads for the media disk.
 	dirSizeConcurrency = 2
@@ -74,16 +78,20 @@ type UsageReport struct {
 	Used       int64      `json:"used"`
 	Free       int64      `json:"free"`
 	Categories []Category `json:"categories"`
+	// Pending (ReportSoon): the categories are still being counted; they
+	// are the last count's, or none before the first. Ask again.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Usage reports disk usage (cached 10 min) and folder sizes (computed in
 // the background, cached 10 min).
 type Usage struct {
 	Sandbox *Sandbox
-	// NoDisk (a library-only server): the report says nothing about the
-	// disk (total, used and free are 0, so no meter is drawn) and lists
-	// only the categories whose roots exist, without «other».
-	NoDisk bool
+	// LibraryOnly (a library-only server): the report lists only the
+	// categories whose roots exist, and no category opens into what it is
+	// made of (Breakdown). The disk figures and «other» (the rest of the
+	// used space, by arithmetic: no walk) are reported as on any server.
+	LibraryOnly bool
 
 	mu      sync.Mutex // guards snap and the «other» fields
 	snap    *usageSnap
@@ -108,6 +116,13 @@ type Usage struct {
 	// extraTimeout overrides extraDeadline; statfs, the disk figures (tests).
 	extraTimeout time.Duration
 	statfs       func(path string) (total, used, free int64, err error)
+
+	// walking is closed when the background walk of ReportSoon ends (nil:
+	// none runs); walkErr is that walk's error.
+	walking chan struct{}
+	walkErr error
+	// soonWait overrides usageSoonWait (tests).
+	soonWait time.Duration
 }
 
 type dirSize struct {
@@ -185,6 +200,65 @@ func (u *Usage) Report(ctx context.Context) (UsageReport, error) {
 	return s.report, nil
 }
 
+// ReportSoon is Report that does not keep the caller waiting for the walk
+// (minutes on a busy disk array): when the cached report is stale it walks
+// in the background, waits for it up to usageSoonWait and otherwise answers
+// Pending with the disk figures of now and the last count's categories
+// (none before the first).
+func (u *Usage) ReportSoon(ctx context.Context) (UsageReport, error) {
+	u.mu.Lock()
+	s := u.snap
+	if s != nil && time.Since(s.at) < usageTTL {
+		u.mu.Unlock()
+		return s.report, nil
+	}
+	done := u.walking
+	if done == nil {
+		done = make(chan struct{})
+		u.walking = done
+		go u.walkInBackground(done)
+	}
+	u.mu.Unlock()
+
+	wait := cmp.Or(u.soonWait, usageSoonWait)
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-done:
+		u.mu.Lock()
+		s, err := u.snap, u.walkErr
+		u.mu.Unlock()
+		if err != nil {
+			return UsageReport{}, err
+		}
+		return s.report, nil
+	case <-ctx.Done():
+		return UsageReport{}, ctx.Err()
+	case <-t.C:
+	}
+	r := UsageReport{Categories: []Category{}, Pending: true}
+	if s != nil {
+		r.Categories = slices.Clone(s.report.Categories)
+	}
+	var err error
+	if r.Total, r.Used, r.Free, err = u.disk(); err != nil {
+		return UsageReport{}, err
+	}
+	return r, nil
+}
+
+// walkInBackground recomputes the report for ReportSoon, not bound to any
+// request, and closes done.
+func (u *Usage) walkInBackground(done chan struct{}) {
+	ctx, cancel := context.WithTimeout(context.Background(), usageWalkTimeout)
+	defer cancel()
+	_, err := u.snapshot(ctx)
+	u.mu.Lock()
+	u.walking, u.walkErr = nil, err
+	u.mu.Unlock()
+	close(done)
+}
+
 // snapshot is the cached usage walk, recomputed when stale.
 func (u *Usage) snapshot(ctx context.Context) (*usageSnap, error) {
 	u.mu.Lock()
@@ -204,11 +278,9 @@ func (u *Usage) snapshot(ctx context.Context) (*usageSnap, error) {
 	u.mu.Unlock()
 
 	r := UsageReport{Categories: []Category{}}
-	if !u.NoDisk {
-		var err error
-		if r.Total, r.Used, r.Free, err = u.disk(); err != nil {
-			return nil, err
-		}
+	var err error
+	if r.Total, r.Used, r.Free, err = u.disk(); err != nil {
+		return nil, err
 	}
 	s := &usageSnap{entries: map[string][]UsageEntry{}, seen: map[inode]bool{}, extra: map[string]bool{}}
 	var sum int64
@@ -221,7 +293,7 @@ func (u *Usage) snapshot(ctx context.Context) (*usageSnap, error) {
 			acc := entrySums{}
 			n = walkFiles(ctx, root.Dir, s.seen, nil, acc.under(root.Dir, nil))
 			s.entries[id] = acc.sorted()
-		} else if u.NoDisk {
+		} else if u.LibraryOnly {
 			continue
 		}
 		if ctx.Err() != nil {
@@ -247,9 +319,7 @@ func (u *Usage) snapshot(ctx context.Context) (*usageSnap, error) {
 		s.extra[x.ID] = true
 		r.Categories = append(r.Categories, Category{ID: x.ID, Bytes: n, labels: x.Label})
 	}
-	if !u.NoDisk {
-		r.Categories = append(r.Categories, Category{ID: "other", Bytes: max(r.Used-sum, 0)})
-	}
+	r.Categories = append(r.Categories, Category{ID: "other", Bytes: max(r.Used-sum, 0)})
 
 	s.report, s.at = r, time.Now()
 	u.mu.Lock()

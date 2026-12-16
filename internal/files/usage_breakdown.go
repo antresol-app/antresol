@@ -111,9 +111,9 @@ func (e entrySums) sorted() []UsageEntry {
 // or a segment the report does not have, is ErrUnknownRoot). A category's
 // entries come with the cached report; «other» needs a walk of the rest of
 // the disk, which runs in the background: Pending says to ask again. A
-// report without the disk (NoDisk) has no breakdown.
+// library-only server's report (LibraryOnly) has no breakdown.
 func (u *Usage) Breakdown(ctx context.Context, id string) (UsageBreakdown, error) {
-	if u.NoDisk {
+	if u.LibraryOnly {
 		return UsageBreakdown{}, ErrUnknownRoot
 	}
 	addon := strings.HasPrefix(id, "addon:")

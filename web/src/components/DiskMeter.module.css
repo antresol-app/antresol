@@ -82,6 +82,12 @@ button.item:hover .name {
 .free {
   background: var(--fill-1);
 }
+/* «Считаем…»: a small ring in place of the dot, the colour of its grey part */
+.counting {
+  --spinner-size: 10px;
+  --spinner-width: 2px;
+  color: var(--gray-3);
+}
 .size {
   color: var(--label-3);
   font-variant-numeric: tabular-nums;

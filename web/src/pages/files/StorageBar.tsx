@@ -3,13 +3,15 @@
 import { useEffect, useState } from 'react'
 import { getUsage } from '../../api/files'
 import type { FileUsage } from '../../api/types'
-import { segmentsOf, UsageBar } from '../../components/DiskMeter'
+import { segmentsOf, UsageBar, withCounting } from '../../components/DiskMeter'
 import { Menu } from '../../ui/Menu'
 import { formatSize } from './model'
 import styles from './StorageBar.module.css'
 import { useT } from '../../i18n'
 
 let cached: { at: number; usage: FileUsage } | null = null
+/** How often a pending usage report (its categories still being counted) is asked again. */
+export const USAGE_POLL_MS = 3000
 /** For tests. */
 export const resetUsageCache = () => {
   cached = null
@@ -18,21 +20,28 @@ export const resetUsageCache = () => {
 function useUsage(refresh: number) {
   const [usage, setUsage] = useState<FileUsage | null>(cached?.usage ?? null)
   const [failed, setFailed] = useState(false)
+  // a pending report is asked again (and never cached)
+  const [again, setAgain] = useState(0)
   useEffect(() => {
-    if (cached && Date.now() - cached.at < 60_000 && refresh === 0) return
+    if (cached && Date.now() - cached.at < 60_000 && refresh === 0 && again === 0) return
     const ac = new AbortController()
+    let timer = 0
     getUsage(ac.signal).then(
       (u) => {
-        cached = { at: Date.now(), usage: u }
+        cached = u.pending ? null : { at: Date.now(), usage: u }
         setUsage(u)
         setFailed(false)
+        if (u.pending) timer = window.setTimeout(() => setAgain((n) => n + 1), USAGE_POLL_MS)
       },
       () => {
         if (!ac.signal.aborted) setFailed(true)
       },
     )
-    return () => ac.abort()
-  }, [refresh])
+    return () => {
+      ac.abort()
+      window.clearTimeout(timer)
+    }
+  }, [refresh, again])
   return { usage, failed }
 }
 
@@ -48,7 +57,7 @@ export function StorageBar({ refresh = 0, large }: { refresh?: number; large?: b
       </div>
     )
   }
-  const parts = segmentsOf(u.categories)
+  const parts = withCounting(segmentsOf(u.categories), u.used, u.pending)
   const full = u.used / u.total
   const bar = <UsageBar className={styles.bar} segments={parts} total={u.total} label={t('files.storage.usedOf', { used: formatSize(u.used), total: formatSize(u.total) })} />
   const free = (

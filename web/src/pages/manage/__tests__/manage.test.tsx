@@ -38,7 +38,7 @@ describe('Files storage panel', () => {
     expect(await screen.findByText(/Свободно 600 Б из/)).toBeInTheDocument()
   })
 
-  it('no disk figures (a library-only server): no meter and no endless «Считаем место…»', async () => {
+  it('no disk figures: no meter card at all (never an empty one) and no endless «Считаем место…»', async () => {
     const usage = vi.fn(() => json({ total: 0, used: 0, free: 0, categories: [{ id: 'movies', bytes: 400 }] }))
     stubFetch((u) => {
       if (u.endsWith('/api/files/usage')) return usage()
@@ -53,6 +53,37 @@ describe('Files storage panel', () => {
     await waitFor(() => expect(usage).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByText('Считаем место…')).not.toBeInTheDocument())
     expect(screen.queryByText('Медиадиск')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('disk-card')).not.toBeInTheDocument()
+  })
+
+  it('a pending report shows the disk at once and asks again until the categories are counted', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let pending = true
+      const usage = vi.fn(() =>
+        pending ? json({ total: 1000, used: 400, free: 600, categories: [], pending: true }) : json({ total: 1000, used: 400, free: 600, categories: [{ id: 'movies', bytes: 300 }, { id: 'other', bytes: 100 }] }),
+      )
+      stubFetch((u) => {
+        if (u.endsWith('/api/files/usage')) return usage()
+        if (u.endsWith('/api/stats/storage')) return json({ items: [] })
+        return undefined
+      })
+      render(
+        <MemoryRouter>
+          <Files />
+        </MemoryRouter>,
+      )
+      expect(await screen.findByText(/Свободно 600 Б из/)).toBeInTheDocument()
+      expect(screen.getByText('Считаем…')).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: /Занято 400 Б/ }).children).toHaveLength(1) // the used space, grey
+      pending = false
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(await screen.findByText('Фильмы')).toBeInTheDocument()
+      expect(screen.queryByText('Считаем…')).not.toBeInTheDocument()
+      expect(usage).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

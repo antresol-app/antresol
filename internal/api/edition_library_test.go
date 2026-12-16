@@ -130,7 +130,7 @@ func TestLibraryEditionNoDiskBreakdown(t *testing.T) {
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB = db
 		sb := files.NewSandbox(mr, []files.Root{{ID: "movies", Title: "Фильмы", Dir: filepath.Join(mr, "movies")}})
-		d.Files = files.NewService(files.ServiceConfig{Sandbox: sb, DB: db, Library: d.Library, DataDir: t.TempDir(), NoDiskUsage: true})
+		d.Files = files.NewService(files.ServiceConfig{Sandbox: sb, DB: db, Library: d.Library, DataDir: t.TempDir(), LibraryOnly: true})
 	})
 	for _, c := range []string{"movies", "other"} {
 		if w := e.do("GET", "/api/stats/disk/"+c, "", e.admin); w.Code != 404 {

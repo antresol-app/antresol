@@ -339,7 +339,7 @@ func run() error {
 		holds = newAddonHolds(database, fileRoots)
 	}
 	fileCfg := files.ServiceConfig{
-		NoDiskUsage: cfg.LibraryOnly,
+		LibraryOnly: cfg.LibraryOnly,
 		Sandbox:     files.NewSandbox(cfg.MediaRoot, fileRoots),
 		DB:          database, Library: repo, DataDir: cfg.DataDir, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe,
 		Changed: func(...string) { jobs.Trigger() }, // the scanner covers all video roots

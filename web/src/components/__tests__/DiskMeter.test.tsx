@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ADDON_COLORS, segmentsOf } from '../DiskMeter'
+import { ADDON_COLORS, COUNTING_ID, segmentsOf, withCounting } from '../DiskMeter'
 
 describe('segmentsOf', () => {
   it('addon categories use their labels and the rotation', () => {
@@ -28,5 +28,20 @@ describe('segmentsOf', () => {
 
   it('the core categories keep their own names and colours', () => {
     expect(segmentsOf([{ id: 'books', bytes: 1 }])).toEqual([{ id: 'books', bytes: 1, label: 'Книги', color: 'var(--orange)' }])
+  })
+})
+
+describe('withCounting', () => {
+  const movies = segmentsOf([{ id: 'movies', bytes: 300 }])
+  it('a pending report: the used space the categories do not cover is one grey part', () => {
+    expect(withCounting(movies, 1000, true).map((s) => [s.id, s.bytes, s.label])).toEqual([
+      ['movies', 300, 'Фильмы'],
+      [COUNTING_ID, 700, 'Считаем…'],
+    ])
+    expect(withCounting([], 1000, true)).toHaveLength(1)
+  })
+  it('a counted report, or nothing left to count: the segments as they are', () => {
+    expect(withCounting(movies, 1000, false)).toBe(movies)
+    expect(withCounting(movies, 300, true)).toBe(movies)
   })
 })

@@ -23,8 +23,8 @@ type ServiceConfig struct {
 	FFprobe string
 	Changed func(roots ...string)
 	Probe   func(ctx context.Context, path string) (media.ProbeResult, error)
-	// NoDiskUsage: the usage report leaves out the disk (see Usage.NoDisk).
-	NoDiskUsage bool
+	// LibraryOnly: a library-only server's usage report (see Usage.LibraryOnly).
+	LibraryOnly bool
 	// LibraryRoots, Offline and Linked set up deleting library items
 	// (Service.Items, see ItemDelete); without Library there is none.
 	LibraryRoots []string
@@ -70,7 +70,7 @@ func NewService(c ServiceConfig) *Service {
 		Ops:     ops,
 		Items:   items,
 		Thumbs:  &Thumbnailer{FFmpeg: c.FFmpeg, FFprobe: c.FFprobe, Dir: filepath.Join(c.DataDir, "thumbs"), Probe: c.Probe},
-		Usage:   &Usage{Sandbox: c.Sandbox, NoDisk: c.NoDiskUsage},
+		Usage:   &Usage{Sandbox: c.Sandbox, LibraryOnly: c.LibraryOnly},
 		Library: c.Library,
 		FFprobe: c.FFprobe,
 		Probe:   c.Probe,

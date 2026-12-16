@@ -1354,6 +1354,9 @@ export interface FileUsage {
   used: number
   free: number
   categories: { id: string; bytes: number; label?: string }[]
+  /** The categories are still being counted (the disk walk takes minutes on
+   * a busy array): they are the last count's, or none; ask again. */
+  pending?: boolean
 }
 
 export interface TrashItem {

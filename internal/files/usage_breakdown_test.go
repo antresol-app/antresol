@@ -72,7 +72,7 @@ func TestUsageBreakdownEntries(t *testing.T) {
 			t.Errorf("%q: %v", id, err)
 		}
 	}
-	if _, err := (&Usage{Sandbox: s, NoDisk: true}).Breakdown(ctx, "other"); !errors.Is(err, ErrUnknownRoot) {
+	if _, err := (&Usage{Sandbox: s, LibraryOnly: true}).Breakdown(ctx, "other"); !errors.Is(err, ErrUnknownRoot) {
 		t.Errorf("other without the disk: %v", err)
 	}
 }

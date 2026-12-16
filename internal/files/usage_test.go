@@ -52,9 +52,10 @@ func TestUsageCountsHardlinksOnce(t *testing.T) {
 	}
 }
 
-// A library-only server: no disk figures, no downloads or stream cache
-// roots, only the library categories (no «other»).
-func TestUsageNoDisk(t *testing.T) {
+// A library-only server: no downloads or stream cache roots, only the
+// library categories whose roots exist and «other»; the disk figures are
+// reported as on any server (without them «Файлы» drew an empty card).
+func TestUsageLibraryOnly(t *testing.T) {
 	full, mr := testSandbox(t)
 	write(t, filepath.Join(mr, "media/movies/x.mkv"), 4096)
 	write(t, filepath.Join(mr, "downloads/t.mkv"), 1000)
@@ -67,19 +68,93 @@ func TestUsageNoDisk(t *testing.T) {
 	if _, err := s.Root("movies"); err != nil {
 		t.Fatal("library roots must stay")
 	}
-	r, err := (&Usage{Sandbox: s, NoDisk: true}).Report(context.Background())
+	u := &Usage{Sandbox: s, LibraryOnly: true}
+	u.statfs = func(string) (int64, int64, int64, error) { return 1 << 30, 1 << 20, 1<<30 - 1<<20, nil }
+	r, err := u.Report(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Total != 0 || r.Used != 0 || r.Free != 0 {
+	if r.Total != 1<<30 || r.Used != 1<<20 || r.Free != 1<<30-1<<20 {
 		t.Fatalf("disk figures: %+v", r)
 	}
 	got := map[string]int64{}
 	for _, c := range r.Categories {
 		got[c.ID] = c.Bytes
 	}
-	if len(got) != 2 || got["movies"] != 4096 {
-		t.Fatalf("categories %+v, want movies and series only", r.Categories)
+	if len(got) != 3 || got["movies"] != 4096 || got["other"] != 1<<20-4096 {
+		t.Fatalf("categories %+v, want movies, series and other", r.Categories)
+	}
+}
+
+// ReportSoon answers at once while a long walk runs: the disk figures of
+// now and pending, then the walk's report; a stale report's next walk
+// answers the last count's categories meanwhile.
+func TestUsageReportSoon(t *testing.T) {
+	s, mr := testSandbox(t)
+	write(t, filepath.Join(mr, "media/movies/x.mkv"), 4096)
+	release := make(chan struct{})
+	walks := 0
+	u := &Usage{Sandbox: s, soonWait: 50 * time.Millisecond, extraTimeout: time.Minute}
+	u.statfs = func(string) (int64, int64, int64, error) { return 1 << 30, 1 << 20, 1<<30 - 1<<20, nil }
+	u.Extra = func(context.Context) []ExtraSegment { // the slow part of the walk
+		walks++
+		<-release
+		return nil
+	}
+	ctx := context.Background()
+	start := time.Now()
+	r, err := u.ReportSoon(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Pending || r.Total != 1<<30 || r.Free != 1<<30-1<<20 || len(r.Categories) != 0 {
+		t.Fatalf("first answer %+v", r)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("waited %v for the walk", d)
+	}
+	if r, _ := u.ReportSoon(ctx); !r.Pending { // the same walk, not a second
+		t.Fatalf("second answer %+v", r)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r, err = u.ReportSoon(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !r.Pending {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("never counted")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if walks != 1 || r.Categories[0].ID != "movies" || r.Categories[0].Bytes != 4096 {
+		t.Fatalf("walks %d, report %+v", walks, r)
+	}
+
+	// stale: the next walk blocks, the last count's categories are answered
+	u.mu.Lock()
+	u.snap.at = time.Now().Add(-2 * usageTTL)
+	u.mu.Unlock()
+	release = make(chan struct{})
+	defer close(release)
+	r, err = u.ReportSoon(ctx)
+	if err != nil || !r.Pending || len(r.Categories) == 0 || r.Categories[0].Bytes != 4096 {
+		t.Fatalf("stale answer %+v %v", r, err)
+	}
+}
+
+// A quick walk is answered whole, not pending.
+func TestUsageReportSoonQuickWalk(t *testing.T) {
+	s, mr := testSandbox(t)
+	write(t, filepath.Join(mr, "media/movies/x.mkv"), 4096)
+	u := &Usage{Sandbox: s, soonWait: 5 * time.Second}
+	r, err := u.ReportSoon(context.Background())
+	if err != nil || r.Pending || r.Total <= 0 || len(r.Categories) == 0 {
+		t.Fatalf("%+v %v", r, err)
 	}
 }
 
