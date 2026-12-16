@@ -105,7 +105,7 @@ describe('«Папки на сервере» in the server settings', () => {
   it('is on the library screen of the server settings, with the folders and the write test', async () => {
     serve(view())
     renderSettings('library')
-    expect(await screen.findByRole('button', { name: 'Проверить' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Проверить/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Папки на сервере' })).toBeInTheDocument()
     // the pop-ups say what is under /media; the wizard lists it
     expect(screen.queryByRole('heading', { name: 'Что лежит в /media' })).toBeNull()
@@ -115,7 +115,7 @@ describe('«Папки на сервере» in the server settings', () => {
   it('«Проверить» runs the checks again', async () => {
     const calls = serve(view())
     render(<StorageSection />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Проверить' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Проверить/ }))
     await waitFor(() => expect(calls.some((c) => c.path === '/api/settings/storage/check')).toBe(true))
     expect(calls.find((c) => c.path === '/api/settings/storage/check')?.body).toEqual({ folders: picks() })
   })

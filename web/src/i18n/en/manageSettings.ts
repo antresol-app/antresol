@@ -84,8 +84,6 @@ export default {
   'settings.rescan.movies': { one: '{count} movie', other: '{count} movies' },
   'settings.rescan.episodes': { one: '{count} episode', other: '{count} episodes' },
   'settings.rescan.startFailed': 'Couldn’t start',
-  'settings.rescan.inProgress': 'Scanning',
-  'settings.rescan.start': 'Start',
   // Статистика (Stats.tsx)
   'stats.minutes': '{n} min',
   'stats.hours': '{n} hr',

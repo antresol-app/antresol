@@ -42,6 +42,7 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
   )
   const more = t('storage.folderMenu', { path: row.path })
   return (
+    // the actions stand beside the path while they fit, under it (in their own width) when they do not
     <ListRow label={label} status={<span className={tone}>{folderStatus(row, t)}</span>}>
       <div className={styles.rowActions}>
         {row.suggest && (

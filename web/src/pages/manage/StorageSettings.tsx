@@ -13,8 +13,7 @@
 // folders are picked here the server's VAULT_*_DIR apply.
 import { useState } from 'react'
 import { useT } from '../../i18n'
-import { Button } from '../../ui/Button'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { RemoveConfirm, StorageFolders } from '../../components/storage/StorageFolders'
 import { StoragePerms } from '../../components/storage/StoragePerms'
@@ -74,28 +73,18 @@ export function StorageSection() {
         </div>
       )}
       <GroupedSection title={t('storage.title')} footer={t('storage.settings.footer')}>
-        {storage.dirty && (
-          // the button says it: the row's name is for the screen reader only
-          <ListRow label={<span className="visually-hidden">{view.restarts && storage.moves ? t('storage.apply') : t('storage.applyManual')}</span>}>
-            <Button size="small" loading={storage.busy} disabled={disabled} onClick={() => void apply(false)}>
-              {view.restarts && storage.moves ? t('storage.apply') : t('storage.applyManual')}
-            </Button>
-          </ListRow>
-        )}
-        {view.custom && !storage.dirty && (
-          <ListRow label={<span className="visually-hidden">{t('storage.reset')}</span>}>
-            <Button size="small" variant="secondary" disabled={disabled} onClick={() => void apply(true)}>
-              {t('storage.reset')}
-            </Button>
-          </ListRow>
-        )}
+        {/* the actions are rows of their own, as in iOS Settings (accent words) */}
+        {storage.dirty && <ListSelectRow tone="accent" label={view.restarts && storage.moves ? t('storage.apply') : t('storage.applyManual')} disabled={disabled} onSelect={() => void apply(false)} />}
+        {view.custom && !storage.dirty && <ListSelectRow tone="accent" label={t('storage.reset')} disabled={disabled} onSelect={() => void apply(true)} />}
         {saved && !storage.dirty && !manual && <ListRow label={t('storage.saved')} />}
         {manual && <ListRow label={t('storage.restartManual')} />}
-        <ListRow label={t('storage.perms')}>
-          <Button size="small" variant="secondary" icon="restart" loading={storage.busy && !storage.restarting} disabled={disabled} onClick={() => void storage.recheck()}>
-            {storage.busy && !storage.restarting ? t('storage.checking') : t('storage.check')}
-          </Button>
-        </ListRow>
+        <ListSelectRow
+          tone="accent"
+          label={storage.busy && !storage.restarting ? t('storage.checking') : t('storage.check')}
+          hint={t('storage.perms')}
+          disabled={disabled}
+          onSelect={() => void storage.recheck()}
+        />
       </GroupedSection>
       <StorageFolders storage={storage} entries={false} />
       {(asking || storage.confirmNeeded) && (

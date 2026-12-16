@@ -20,7 +20,7 @@ import { useStorage } from '../components/storage/useStorage'
 import { LogoMark } from '../components/Logo'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
-import { GroupedSection, ListRow } from '../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../ui/List'
 import { Notice } from '../ui/Notice'
 import { Spinner } from '../ui/Spinner'
 import { statusLine } from './manage/TranscodingSettings'
@@ -56,11 +56,8 @@ function HardwareStep() {
   return (
     <>
       <GroupedSection>
-        <ListRow label={t('settings.tc.status')} status={error || (busy ? t('settings.tc.probing') : view ? statusLine(view, t) : t('common.loading'))}>
-          <Button size="small" variant="secondary" icon="restart" loading={busy} disabled={busy || !view} onClick={() => void probe()}>
-            {t('settings.tc.probe')}
-          </Button>
-        </ListRow>
+        <ListRow label={t('settings.tc.status')} status={error || (busy ? t('settings.tc.probing') : view ? statusLine(view, t) : t('common.loading'))} />
+        <ListSelectRow tone="accent" label={t('settings.tc.probe')} disabled={busy || !view} onSelect={() => void probe()} />
       </GroupedSection>
       {view && <GpuHint view={view} />}
     </>

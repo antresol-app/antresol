@@ -12,14 +12,13 @@ import type { AISettings as AI, LangCode, LibraryStatus, MailSettings, Settings 
 import { Button } from '../../ui/Button'
 import { Sheet } from '../../ui/Sheet'
 import { langChoices, langLabel } from '../../components/langs'
-import { Icon } from '../../components/Icon'
 import { RankedList } from '../../components/RankedList'
 import { SegmentedControl } from '../../ui/SegmentedControl'
 import { MultiSelect } from '../../ui/Select'
 import { StudioList } from '../../components/StudioList'
 import { TextField } from '../../ui/TextField'
 import { Toggle } from '../../ui/Toggle'
-import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { Navigate, useNavigate, useParams } from 'react-router'
 import { useIsCompact } from '../../state/useMediaQuery'
 import { useT } from '../../i18n'
@@ -576,11 +575,7 @@ function Rescan() {
   }
   if (error) hint = error
   return (
-    <ListRow id="rescan" label={t('settings.rescan')} hint={hint}>
-      <Button size="small" variant="secondary" icon="restart" loading={running} disabled={running} onClick={() => void run()}>
-        {running ? t('settings.rescan.inProgress') : t('settings.rescan.start')}
-      </Button>
-      {started && !running && !error && <Icon name="checkCircle" size={20} className={m.ok} />}
-    </ListRow>
+    // an action row, as «Проверить» is elsewhere: its status is the line under it
+    <ListSelectRow id="rescan" tone="accent" label={t('settings.rescan')} hint={hint} disabled={running} onSelect={() => void run()} />
   )
 }
