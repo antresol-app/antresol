@@ -85,9 +85,10 @@ func (t *watchedTurn) Release() {
 }
 
 // at is a time of day on Monday 30 November 2026, in the server's zone.
-// filmNeed is what a two-hour film needs of a window: its encode at 8x and
-// its probes.
-const filmNeed = 15*time.Minute + 15*time.Minute + 270*time.Second
+// filmNeed is what a two-hour 1080p film needs of a window: its encode at 8x
+// and its probes (the scans, five rounds of 60 s and the lift refs' 20 s,
+// at 1.2).
+const filmNeed = 15*time.Minute + 15*time.Minute + 384*time.Second
 
 func at(hour, min int) time.Time { return time.Date(2026, 11, 30, hour, min, 0, 0, time.Local) }
 

@@ -72,28 +72,50 @@ func priorShare(tier string, learned map[string]float64) float64 {
 	return priorShares[t]
 }
 
-// How long the probes before an encode take, at encodeSpeed 8. Measured on
-// the AMD box (Mesa VA-API, ffmpeg 7.1, 2026-12-16), a 24-minute 1080p
-// episode: 7.3 and 7.6 min of probes (6 windows; 3 and 5 rounds), about 0.3
-// of its duration. About 3 min of it were the two scans of the whole file
-// (packet sizes, keyframe luma), which grow with the file: scanShare of its
-// duration. The rest, about 4.5 min, were the rounds: each encodes and
-// measures (SSIM, XPSNR, lift on the CPU) at most 60 s of windows, at about
-// probePace of their duration. The two together make 0.3 of a 24-minute file
-// and keep a long film's estimate from growing with the rounds as if they did.
+// How long the probes before an encode take, at encodeSpeed 8: the scans of
+// the whole file (packet sizes, keyframe luma), the lift refs' round and the
+// search's rounds.
+//
+// The scans grow with the file: scanShare of its duration. On the AMD box
+// (Mesa VA-API, ffmpeg 7.1) a 24-minute episode read from a cold ZFS took
+// about 3 min of them (0.125); read from the page cache only 0.01-0.02, so
+// the cold figure is the one kept.
+//
+// A round encodes and measures (SSIM, XPSNR, lift on the CPU) every probe
+// window: 10 s each, up to probeWindows of them (3 heavy, 2 dark, 1 normal),
+// about one a minute of a short file, so at most 60 s of picture. Measured
+// per window and round in the calibration (2026-12-16): 12 s at 1080p on
+// the AMD box, 9.5 s on a heavier 1080p, 6.2 s at 720p, 3.7 s at 576p, about
+// 6 s on Intel Alder Lake (QSV and VA-API) at 1080p, 15 s on the Mac's CPU
+// (libx265) at 1080p. So a round runs at probePace of its picture's duration
+// at 1080p, scaled by the pixels against 1080p's but by no less than
+// minPixelShare (decoding, the filters and the process starts do not shrink
+// with the picture). The old model (every file 5 rounds of 60 s at 0.9)
+// overshot a 24-minute 1080p episode by 38-61 % (5:24 and 4:38 against
+// 7:28) and a 3-minute clip by about 3 times (1:27-2:58 against 4:53).
+// The lift refs' round encodes the dark windows alone, at most two.
 const (
-	scanShare       = 0.125
-	probePace       = 0.9
-	probeRounds     = searchRounds
-	probeWindowsDur = 60 * time.Second
+	scanShare     = 0.125
+	probePace     = 1.2
+	minPixelShare = 0.35
+	probeRounds   = searchRounds
+	probeWindows  = 6
+	probeDarks    = 2
+	probeWindow   = 10 * time.Second
+	probeRoundMax = 60 * time.Second
 )
 
-// probeTime is how long the probes of a picture of durMs take: the scans
-// and the rounds, scaled by the encode's speed against the 8 they were
-// measured at.
-func probeTime(durMs int64) time.Duration {
+// probeTime is how long the probes of a picture of durMs encoded at pixels
+// (its width times height) take: the scans, the lift refs' round and the
+// search's rounds, scaled by the encode's speed against the 8 they were
+// measured at. A search that ends early (nothing can pass) takes less.
+func probeTime(durMs int64, pixels float64) time.Duration {
 	dur := time.Duration(max(durMs, 0)) * time.Millisecond
-	t := float64(dur)*scanShare + float64(probeRounds)*float64(min(probeWindowsDur, dur))*probePace
+	n := time.Duration(min(max(int64(dur/time.Minute), 1), probeWindows))
+	round := min(probeRoundMax, probeWindow*n, dur)
+	ref := min(probeWindow*min(n, probeDarks), dur)
+	pace := probePace * math.Max(minPixelShare, pixels/(1920*1080))
+	t := float64(dur)*scanShare + (float64(probeRounds)*float64(round)+float64(liftRefRounds)*float64(ref))*pace
 	return time.Duration(t * 8 / encodeSpeed)
 }
 
@@ -290,7 +312,7 @@ func decidePicture(in Input, p Params) Decision {
 	floor := floorBitrate1080 * math.Pow(outPixels/(1920*1080), .75) * float64(dur) / 8000
 	video := math.Min(math.Max(float64(srcVideoBytes)*priorShare(p.Quality, in.Shares), floor), float64(srcVideoBytes))
 	d.EstBytes = rest + int64(math.Round(video))
-	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur)
+	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur, outPixels)
 	return d
 }
 

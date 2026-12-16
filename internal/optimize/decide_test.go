@@ -47,11 +47,42 @@ func TestDecideH264ToHEVCBalanced(t *testing.T) {
 	if want := est(8, 3600, .45); d.EstBytes != want {
 		t.Fatalf("EstBytes %d, want %d", d.EstBytes, want)
 	}
-	// the encode at 8x, and the probes: the scans (1/8 of the duration) and
-	// five rounds of at most 60 s of windows at 0.9
-	if d.EncodeTime != 450*time.Second+450*time.Second+270*time.Second || probeTime(8000) != 37*time.Second ||
-		probeTime(24*60_000).Round(time.Second) != 450*time.Second {
+	// the encode at 8x, and the probes: the scans (1/8 of the duration),
+	// five rounds of 60 s of windows and the lift refs' round of 20 s, at
+	// 1.2 at 1080p
+	if d.EncodeTime != 450*time.Second+450*time.Second+360*time.Second+24*time.Second {
 		t.Fatalf("EncodeTime %v", d.EncodeTime)
+	}
+}
+
+func TestProbeTime(t *testing.T) {
+	const p1080, p720, p576, p2160 = 1920 * 1080, 1280 * 720, 1024 * 576, 3840 * 2160
+	secs := func(f float64) time.Duration { return time.Duration(f * float64(time.Second)) }
+	for _, c := range []struct {
+		name   string
+		durMs  int64
+		pixels float64
+		want   time.Duration
+	}{
+		// 24 min 1080p: 180 s of scans, 5 x 60 s x 1.2, 20 s x 1.2
+		{"24 min 1080p", 24 * 60_000, p1080, 180*time.Second + 360*time.Second + 24*time.Second},
+		// 720p: the rounds at 1.2 x 0.444
+		{"37 min 720p", 37 * 60_000, p720, 277500*time.Millisecond + secs(384.0*p720/p1080)},
+		// 576p is under the floor of 0.35 of 1080p's pixels
+		{"47 min 576p", 47 * 60_000, p576, 352500*time.Millisecond + secs(384*0.35)},
+		// 4K: four times 1080p's
+		{"2 h 2160p", 120 * 60_000, p2160, 900*time.Second + 4*384*time.Second},
+		// 3 min: three windows, 30 s a round, 20 s of lift refs
+		{"3 min 1080p", 3 * 60_000, p1080, 22500*time.Millisecond + 180*time.Second + 24*time.Second},
+		// 90 s: one window
+		{"90 s 1080p", 90_000, p1080, 11250*time.Millisecond + 60*time.Second + 12*time.Second},
+		// 8 s: the file is shorter than a window
+		{"8 s 1080p", 8000, p1080, 1000*time.Millisecond + 48*time.Second + 9600*time.Millisecond},
+		{"nothing", 0, p1080, 0},
+	} {
+		if got := probeTime(c.durMs, c.pixels); (got - c.want).Abs() > time.Millisecond {
+			t.Errorf("%s: probeTime %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
