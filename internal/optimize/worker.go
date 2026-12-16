@@ -589,8 +589,16 @@ func (w *Worker) skip(ctx context.Context, j Job, reason string, remember bool) 
 // fail ends the job as failed; its skip row keeps the reason (verify,
 // ffmpeg, probe, …), so the list of left-out files says what went wrong.
 // Rows written before that say only "failed" and still keep the file out.
+// A broken measurement (reasonMeasure) is a fault of the probes, not a
+// judgement of the file: it leaves no skip row, so «Повторить все» or the
+// next queueing after a fix takes the file again (a failed job keeps the
+// automatic queueing off it all the same, UndoneFiles).
 func (w *Worker) fail(ctx context.Context, j Job, reason, detail string) {
-	w.finish(ctx, j, StateFailed, reason, detail, reason)
+	skip := reason
+	if reason == reasonMeasure {
+		skip = ""
+	}
+	w.finish(ctx, j, StateFailed, reason, detail, skip)
 }
 
 // requeue puts the job back in the queue as it was before it ran, but for
@@ -729,6 +737,10 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	// a job queued again after its probes encodes at the choice they made
 	reuse, reused := reusedChoice(j, enc)
 	reused = reused && picture
+	if !picture || reused {
+		// no scan or probe to run: an audio-only decision, or a kept choice
+		w.setPhase(PhaseEncode)
+	}
 	// the encode alone, without the probes
 	encEst := encodeEstimate(pr)
 	// old work: the window's end stops its encode

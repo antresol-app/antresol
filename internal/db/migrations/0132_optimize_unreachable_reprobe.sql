@@ -3,6 +3,9 @@
 -- could be judged quality_unreachable at QP16 on SSIM .72 (2026-12-16). The
 -- probes now decode their windows on the CPU and refuse a misaligned
 -- measurement. The skip rows carry no time to tell the suspect verdicts
--- (v0.8.61 on) from older ones, so every quality_unreachable skip goes and
--- those files are probed again.
-DELETE FROM optimize_skip WHERE reason = 'quality_unreachable';
+-- (v0.8.61 on) from older ones, so every skip the probes decided goes,
+-- quality_unreachable and not_worth_probed (the size they estimated came from
+-- the same probes), and those files are probed again. Queued jobs that keep
+-- a choice of the old QSV probes do not reuse it: the encoder key of QSV
+-- changed (optimize.encoderKey).
+DELETE FROM optimize_skip WHERE reason IN ('quality_unreachable', 'not_worth_probed');

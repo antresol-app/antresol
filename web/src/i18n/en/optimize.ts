@@ -172,7 +172,7 @@ export default {
   'optimize.skip.reverted': 'Original restored',
   'optimize.skip.ffmpeg': 'The encoder failed',
   'optimize.skip.probe': 'The file could not be analysed',
-  'optimize.skip.measure': 'The probes' measurement was broken',
+  'optimize.skip.measure': 'The probes’ measurement was broken',
   'optimize.skip.exists': 'The name for the result is taken',
 
   'optimize.error.original_gone': 'The original is already deleted',

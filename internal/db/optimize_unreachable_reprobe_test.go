@@ -7,9 +7,10 @@ import (
 	"testing"
 )
 
-// TestMigration0132_UnreachableReprobe: every quality_unreachable skip goes
-// (the QSV probes that judged them measured misaligned frames, and a skip row
-// has no time to pick the suspect ones by), every other skip stays.
+// TestMigration0132_UnreachableReprobe: every skip the probes decided goes,
+// quality_unreachable and not_worth_probed (the QSV probes that judged them
+// measured misaligned frames, and a skip row has no time to pick the suspect
+// ones by); every other skip stays.
 func TestMigration0132_UnreachableReprobe(t *testing.T) {
 	raw, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "old.db"))
 	if err != nil {
@@ -41,7 +42,7 @@ func TestMigration0132_UnreachableReprobe(t *testing.T) {
 		}
 		got = append(got, stamp+":"+reason)
 	}
-	if want := []string{"s2:not_worth", "s3:quality", "s5:not_worth_probed", "s6:verify"}; !slices.Equal(got, want) {
+	if want := []string{"s2:not_worth", "s3:quality", "s6:verify"}; !slices.Equal(got, want) {
 		t.Fatalf("left %v, want %v", got, want)
 	}
 }

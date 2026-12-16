@@ -326,8 +326,13 @@ func TestSearchEveryThreshold(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s q<=%d s>=%d: %v", tc.mode, qMax, sMin, err)
 				}
-				if len(p.calls) > 5 {
+				// an unreachable verdict may take one round more, at the
+				// best end, if no round reached it
+				if rounds := len(p.calls); rounds > 5 && (got.OK || rounds > 6 || p.calls[5] != tc.lo) {
 					t.Errorf("%s q<=%d s>=%d: %d rounds %v", tc.mode, qMax, sMin, len(p.calls), p.calls)
+				}
+				if !got.OK && !slices.Contains(p.calls, tc.lo) {
+					t.Errorf("%s q<=%d s>=%d: unreachable without the best end %v", tc.mode, qMax, sMin, p.calls)
 				}
 				want := bruteLargest(tc.lo, tc.hi, passes)
 				if want < 0 {
@@ -413,9 +418,10 @@ func TestSearchQualityAndSizeDisagree(t *testing.T) {
 	if got.OK || got.Why != "quality_unreachable" {
 		t.Fatalf("got %+v, want unreachable", got)
 	}
-	// 25 fails the quality (> 20) and the size (< 28): that is all it takes.
-	if !slices.Equal(p.calls, []int{25}) {
-		t.Errorf("calls %v, want just [25]", p.calls)
+	// 25 fails the quality (> 20) and the size (< 28): that is all it
+	// takes, but for the best end probed for a sane measurement.
+	if !slices.Equal(p.calls, []int{25, qpLow}) {
+		t.Errorf("calls %v, want [25 %d]", p.calls, qpLow)
 	}
 	if got.Value != 25 {
 		t.Errorf("ended at %d, want 25", got.Value)
@@ -427,7 +433,7 @@ func TestSearchQualityAndSizeDisagree(t *testing.T) {
 	if err != nil || got.OK {
 		t.Fatalf("got %+v, %v, want unreachable", got, err)
 	}
-	if len(p.calls) > 5 {
+	if len(p.calls) > 6 || !slices.Contains(p.calls, qpLow) {
 		t.Errorf("calls %v", p.calls)
 	}
 }
@@ -1122,4 +1128,45 @@ func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
 			t.Errorf("got %+v, %v", c, err)
 		}
 	})
+}
+
+// A search that ends unreachable early (a value fails on quality and size at
+// once) without reaching the best quality end probes it before giving the
+// verdict: a misaligned measurement there fails the search (reasonMeasure),
+// a sane one leaves the verdict as it was.
+func TestSearchUnreachableProbesTheBestEnd(t *testing.T) {
+	ws := []media.QWindow{qwin(100_000, 9_000_000, media.QKindHeavy), qwin(700_000, 4_000_000, media.QKindNormal)}
+	f := floors["balanced"]
+	for _, c := range []struct {
+		name   string
+		atBest float64
+		broken bool
+	}{{"misaligned", .725, true}, {"sane", .95, false}} {
+		t.Run(c.name, func(t *testing.T) {
+			var calls []int
+			ch, err := Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+				if dark {
+					return nil, nil // no dark window
+				}
+				calls = append(calls, v)
+				out := goodProbes(ws, f)
+				for i := range out {
+					// under the floor and over the source's size: unreachable at once
+					out[i].Score.SSIM = c.atBest
+					out[i].Bytes = out[i].W.Bytes + sizeSlack + 1
+				}
+				return out, nil
+			})
+			if len(calls) != 2 || calls[1] != qpLow {
+				t.Errorf("probed %v, want the middle and then the best end %d", calls, qpLow)
+			}
+			var jf *jobFailure
+			if got := errors.As(err, &jf) && jf.reason == reasonMeasure; got != c.broken {
+				t.Fatalf("got %+v, %v; broken=%v", ch, err, c.broken)
+			}
+			if !c.broken && (ch.OK || ch.Why != WhyUnreachable || ch.Value != calls[0] || ch.Rounds != 2) {
+				t.Errorf("got %+v", ch)
+			}
+		})
+	}
 }

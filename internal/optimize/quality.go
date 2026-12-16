@@ -197,6 +197,11 @@ func spaceFor(mode string) (searchSpace, error) {
 // floors are likeliest to pass; failing on quality there means nothing left
 // can pass. With nothing passing at the end the result is not OK.
 //
+// A result that is not OK has always measured the best quality end of the
+// range: when no round reached it, one more round does (past the 5 or 6),
+// and a window there under minSaneSSIM, here or in the lift refs' round,
+// ends the search with a broken measurement (reasonMeasure) instead.
+//
 // Before all that, when there is a dark window, one more round encodes the
 // dark windows alone at the best quality end of the range: the lift each
 // reaches there is its lift ref (liftFloor), kept in the Choice. Its encodes
@@ -281,6 +286,21 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 	}
 
 	var best, last Choice
+	// unreachable ends the search with nothing to take. A file is
+	// remembered as quality_unreachable on it, so the measurement must be
+	// sane first: the best quality end is probed when no round reached it
+	// (one round more) and saneAtBest checks it; a misaligned measurement
+	// fails the search there instead of becoming a remembered skip.
+	unreachable := func() (Choice, error) {
+		if _, ok := cache[sp.best()]; !ok {
+			if _, err := run(sp.best()); err != nil {
+				return Choice{}, err
+			}
+		}
+		last.Why = WhyUnreachable
+		last.Rounds = rounds
+		return done(last), nil
+	}
 	// sizeNarrowed: a value failed on size alone, so the least lossy values
 	// left are the ones likeliest to be too big, not the ones to bet on.
 	sizeNarrowed := false
@@ -309,8 +329,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 			best = Choice{Value: v, Probes: probes, OK: true}
 			lossier(v)
 		case !qualityOK && !sizeOK:
-			last.Why = WhyUnreachable
-			return done(last), nil
+			return unreachable()
 		case !qualityOK:
 			lessLossy(v)
 		default:
@@ -322,9 +341,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		best.Rounds = rounds
 		return done(best), nil
 	}
-	last.Why = WhyUnreachable
-	last.Rounds = rounds
-	return done(last), nil
+	return unreachable()
 }
 
 // EstimateBytes is the size the whole video would have when it is encoded as
@@ -515,10 +532,14 @@ func Report(tier, mode string, value int, probes []ProbeResult) QualityReport {
 
 // minSaneSSIM is the least mean SSIM a window may measure at the best
 // quality end of the range (QP or CRF 14, 20 Mbit/s) for the measurement to
-// be believed: an encode there is all but the source (.98-.99 on a grainy
-// BDRip), and a window under it was paired with the wrong frames of the
-// source (2026-12-16: QSV probes five frames late measured .72 at QP16).
-const minSaneSSIM = 0.90
+// be believed. The evidence (2026-12-16, Alder Lake, BBC Africa E01, an
+// H.264 1080p BDRip): aligned, a window measured .981 at QP16 and .968 at
+// QP22 on QSV, .989 at QP16 on VA-API, .979 at CRF 18 on libx265; the same
+// windows five frames out of step (the QSV decoder after a seek) measured
+// .786 on one window and .725 as the mean of job 82's six. .85 sits between
+// the two with room for a grainy 4K source scaled to 1080p, whose aligned
+// SSIM is lower than a same-size encode's.
+const minSaneSSIM = 0.85
 
 // saneAtBest checks the probes at value, the best quality end of mode's
 // range: a window under minSaneSSIM makes the whole search a broken

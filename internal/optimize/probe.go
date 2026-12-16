@@ -125,10 +125,18 @@ type qualityProbe struct {
 // before they were kept is probed again).
 // ok is false when the probes must run.
 // encoderKey names an encoder as the probes' choice holds for it: its mode,
-// render node and rate mode ("cpu" for libx265).
+// render node and rate mode ("cpu" for libx265). QSV is "qsv2": its probes
+// up to v0.8.62 decoded the windows with the QSV decoder, which misplaces
+// the frames after a seek (media.OptimizeWindowArgs), and the choices they
+// stored ("qsv|...") were made on misaligned measurements; they no longer
+// match, so those jobs are probed again.
 func encoderKey(enc media.OptimizeEncoder) string {
 	mode := enc.Mode
-	if mode != media.HWQSV && mode != media.HWVAAPI {
+	switch mode {
+	case media.HWQSV:
+		mode = "qsv2"
+	case media.HWVAAPI:
+	default:
 		mode = "cpu"
 	}
 	return mode + "|" + enc.Device + "|" + enc.QualityMode()
@@ -257,7 +265,11 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	defer os.RemoveAll(stats)
 
 	w.setPhase(PhaseScan)
-	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur, func(pct int) { w.setPhasePct(PhaseScan, pct) })
+	var startSec float64 // ffprobe's packet times count from 0, not from the file's start
+	if pr.StartMs != nil {
+		startSec = *pr.StartMs / 1000
+	}
+	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur, startSec, func(pct int) { w.setPhasePct(PhaseScan, pct) })
 	if err != nil {
 		return q, err
 	}
@@ -374,23 +386,18 @@ func plannedProbes(mode string, windows []media.QWindow) int {
 // from ffmpeg's stderr. A failure is a *jobFailure, reasonProbe. scan (nil:
 // none) is told how far the two reads of the file are, in percent: the
 // packets the first half, the keyframes the second, each by the media time
-// it has reached.
-func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64, scan func(pct int)) (all, windows []media.QWindow, err error) {
-	half := func(base int) func(sec float64) {
-		if scan == nil || dur <= 0 {
-			return nil
-		}
-		return func(sec float64) {
-			scan(base + int(min(max(sec*1000/float64(dur), 0), 1)*50))
-		}
-	}
-	all, err = w.packetWindows(ctx, hold, src, stream, dur, half(0))
+// it has reached. The packet times are ffprobe's, which do not count from
+// the file's start time startSec (s; a transport stream that starts at
+// 600 s), so it is taken off them; the keyframe times are ffmpeg's, which
+// already count from it.
+func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64, startSec float64, scan func(pct int)) (all, windows []media.QWindow, err error) {
+	all, err = w.packetWindows(ctx, hold, src, stream, dur, scanHalf(scan, dur, 0, startSec))
 	if err != nil {
 		return nil, nil, &jobFailure{reasonProbe, err.Error()}
 	}
 	var luma bytes.Buffer
 	var lumaOut io.Writer = &luma
-	if at := half(50); at != nil {
+	if at := scanHalf(scan, dur, 50, 0); at != nil {
 		lumaOut = &timeWriter{out: &luma, at: at, parse: lumaTime}
 	}
 	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, lumaOut, scanStalls*w.stall); err != nil {
@@ -402,6 +409,18 @@ func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src strin
 		return nil, nil, &jobFailure{reasonProbe, "no window of the picture to probe"}
 	}
 	return all, windows, nil
+}
+
+// scanHalf tells scan (nil: none, nil back) how far one half of the scan of
+// a file of durMs is, from the media time sec its lines reached: base (0 or
+// 50) plus up to 50 by (sec - offsetSec) of the duration.
+func scanHalf(scan func(pct int), durMs int64, base int, offsetSec float64) func(sec float64) {
+	if scan == nil || durMs <= 0 {
+		return nil
+	}
+	return func(sec float64) {
+		scan(base + int(min(max((sec-offsetSec)*1000/float64(durMs), 0), 1)*50))
+	}
 }
 
 // packetWindows is every 10 s window of the video stream (an ffprobe index)

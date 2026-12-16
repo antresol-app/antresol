@@ -755,3 +755,72 @@ func TestCheckFrames(t *testing.T) {
 		}
 	}
 }
+
+// Probes that measure misaligned frames (SSIM .72 even at the best quality
+// end, job 82) fail the job as a broken measurement: no encode, no skip row,
+// so the file is taken again once the probes are fixed («Повторить все»).
+func TestBrokenMeasurementFailsWithoutSkip(t *testing.T) {
+	x := newProbeFx(t)
+	m := map[string]map[string]float64{}
+	for _, v := range valueRange(14, 36) {
+		m[itoa(v)] = map[string]float64{"ssim": .725, "lift": .725}
+	}
+	b, _ := json.Marshal(m)
+	x.fakeFile("scores.json", string(b))
+	fileID, src, j := x.film("pass")
+	x.cycle()
+	got := x.job(j.ID)
+	if got.State != StateFailed || got.Reason != reasonMeasure || !strings.Contains(got.Error, "broken measurement") {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	if r := x.skipReason(fileID); r != "" {
+		t.Errorf("skip row %q: a broken measurement must not keep the file out", r)
+	}
+	if x.encodes() != 0 {
+		t.Errorf("%d encodes", x.encodes())
+	}
+	x.untouched(fileID, src, j.ID)
+	x.noProbeFiles()
+}
+
+// A stored choice of the QSV probes before their fix ("qsv|..." in the
+// report) is not reused: those probes measured misaligned frames.
+func TestOldQSVChoiceNotReused(t *testing.T) {
+	enc := media.OptimizeEncoder{Mode: media.HWQSV, Quality: media.RateCQP}
+	wins := []media.QWindow{{StartMs: 100_000, DurMs: 10_000, Bytes: 1}}
+	j := Job{Params: Params{Kind: "video", Quality: "balanced"},
+		Quality: &QualityReport{Tier: "balanced", Mode: media.RateCQP, Value: 16, Encoder: "qsv||cqp", ProbeWindows: wins}}
+	if _, ok := reusedChoice(j, enc); ok {
+		t.Error("an old QSV choice was reused")
+	}
+	j.Quality.Encoder = encoderKey(enc)
+	if _, ok := reusedChoice(j, enc); !ok {
+		t.Error("a choice of the fixed QSV probes was not reused")
+	}
+	if k := encoderKey(enc); k == "qsv||cqp" || !strings.HasPrefix(k, "qsv2|") {
+		t.Errorf("encoderKey(qsv) = %q", k)
+	}
+}
+
+// The packet scan's times are ffprobe's, which do not count from the file's
+// start time: a transport stream that starts at 600 s is at 0 % there, not
+// at a third of an 1800 s file.
+func TestScanHalfStartTime(t *testing.T) {
+	var got []int
+	at := scanHalf(func(pct int) { got = append(got, pct) }, 1_800_000, 0, 600)
+	for _, sec := range []float64{600, 1500, 2400, 3000} {
+		at(sec)
+	}
+	if want := []int{0, 25, 50, 50}; !slices.Equal(got, want) {
+		t.Errorf("packets %v, want %v", got, want)
+	}
+	got = nil
+	at = scanHalf(func(pct int) { got = append(got, pct) }, 1_800_000, 50, 0)
+	at(900)
+	if want := []int{75}; !slices.Equal(got, want) {
+		t.Errorf("keyframes %v, want %v", got, want)
+	}
+	if scanHalf(nil, 1_800_000, 0, 0) != nil || scanHalf(func(int) {}, 0, 0, 0) != nil {
+		t.Error("a scan with nobody told or no duration")
+	}
+}
