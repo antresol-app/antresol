@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"testing"
@@ -41,16 +42,30 @@ func goodProbes(ws []media.QWindow, f Floor) []ProbeResult {
 
 // fakeProber is a prober for a source whose results meet the floors or not
 // as passes says of each value (quality, size). It records the values it was
-// asked for and fails the test on a repeat.
+// asked for and fails the test on a repeat. Its dark windows reach a lift of
+// 1 at the best end (refCalls records that round), so the tier's own Lift is
+// their floor.
 type fakeProber struct {
-	t      *testing.T
-	ws     []media.QWindow
-	floor  Floor
-	passes func(v int) (quality, size bool)
-	calls  []int
+	t        *testing.T
+	ws       []media.QWindow
+	floor    Floor
+	passes   func(v int) (quality, size bool)
+	calls    []int
+	refCalls []int
 }
 
-func (p *fakeProber) probe(ctx context.Context, v int) ([]ProbeResult, error) {
+func (p *fakeProber) probe(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+	if dark {
+		p.refCalls = append(p.refCalls, v)
+		var out []ProbeResult
+		for _, r := range goodProbes(p.ws, p.floor) {
+			if r.W.Kind == media.QKindDark {
+				r.Score.Lift = 1
+				out = append(out, r)
+			}
+		}
+		return out, nil
+	}
 	if slices.Contains(p.calls, v) {
 		p.t.Errorf("value %d probed twice (calls %v)", v, p.calls)
 	}
@@ -85,9 +100,9 @@ func qpPasses(qMax, sMin int) func(int) (bool, bool) {
 
 func TestFloorTable(t *testing.T) {
 	want := map[string]Floor{
-		"high":     {.985, .975, .975},
-		"balanced": {.980, .968, .965},
-		"compact":  {.970, .955, .950},
+		"high":     {.985, .975, .975, .010},
+		"balanced": {.980, .968, .965, .020},
+		"compact":  {.970, .955, .950, .035},
 	}
 	for tier, f := range want {
 		if floors[tier] != f {
@@ -130,21 +145,87 @@ func TestFloorMeets(t *testing.T) {
 		{"one byte over the slack", at("normal", func(p *ProbeResult) { p.Bytes = src + 4097 }), true, false},
 		{"both", at("dark", func(p *ProbeResult) { p.Score.SSIM = 0.5; p.Bytes = 2 * src }), false, false},
 	}
+	// a lift ref of 1: the tier's own Lift is the floor
+	refs := LiftRefs{0: 1}
 	for _, c := range cases {
-		q, s := f.meets(c.p)
+		q, s := f.meets(c.p, refs)
 		if q != c.wantQ || s != c.wantS {
 			t.Errorf("%s: meets = %v, %v; want %v, %v", c.name, q, s, c.wantQ, c.wantS)
 		}
 	}
 	// One window failing fails the value.
-	ok := goodProbes(qwindows(), f)
+	ws := qwindows()
+	wsRefs := LiftRefs{ws[2].StartMs: 1}
+	ok := goodProbes(ws, f)
 	bad := slices.Clone(ok)
 	bad[3].Score.SSIMP5 = 0.5
-	if q, s := f.judge(ok); !q || !s {
+	if q, s := f.judge(ok, wsRefs); !q || !s {
 		t.Errorf("judge(good) = %v, %v", q, s)
 	}
-	if q, s := f.judge(bad); q || !s {
+	if q, s := f.judge(bad, wsRefs); q || !s {
 		t.Errorf("judge(one window bad) = %v, %v", q, s)
+	}
+	// A dark window without a lift ref (its lift run failed) fails.
+	if q, _ := f.judge(ok, nil); q {
+		t.Error("a dark window without a lift ref passed")
+	}
+	if q, _ := f.judge(ok, LiftRefs{ws[2].StartMs: 0}); q {
+		t.Error("a dark window with an unmeasured lift ref passed")
+	}
+}
+
+// A dark window's lift passes at the tier's Lift or at its lift ref less
+// the tier's LiftDelta, whichever is lower.
+func TestFloorRelativeLift(t *testing.T) {
+	dark := func(lift float64) ProbeResult {
+		return ProbeResult{W: qwin(980_000, 1_000_000, media.QKindDark), Bytes: 400_000,
+			Score: media.QScore{SSIM: .99, SSIMP5: .985, Lift: lift, Frames: 240}}
+	}
+	// Boba 980 s on the AMD box: .949 at QP 14; .937 at QP 16, .933 at 19,
+	// .926 at 22, .918 at 25.
+	refs := LiftRefs{980_000: .949}
+	for _, c := range []struct {
+		tier string
+		lift float64
+		want bool
+	}{
+		// high: .949 - .010 = .939; balanced .929; compact .914
+		{"high", .937, false},
+		{"high", .939, true},
+		{"balanced", .933, true}, // passes relative, fails the absolute .965
+		{"balanced", .926, false},
+		{"compact", .918, true},
+		{"compact", .913, false},
+	} {
+		f := floors[c.tier]
+		if c.want && dark(c.lift).Score.Lift >= f.Lift {
+			t.Fatalf("test data: %v passes the absolute %v", c.lift, f.Lift)
+		}
+		if q, _ := f.meets(dark(c.lift), refs); q != c.want {
+			lf, _ := f.liftFloor(refs[980_000])
+			t.Errorf("%s lift %.3f (floor %.4f): %v, want %v", c.tier, c.lift, lf, q, c.want)
+		}
+	}
+	// Failing both: under the absolute floor and under the ref less delta.
+	f := floors["balanced"]
+	if q, _ := f.meets(dark(.90), refs); q {
+		t.Error("a lift under both floors passed")
+	}
+	// A ref above the floor plus delta: the absolute floor is the lower
+	// one and holds (anime with flat shadows, ref .985).
+	anime := LiftRefs{980_000: .995}
+	if lf, ok := f.liftFloor(.995); !ok || lf != f.Lift {
+		t.Errorf("liftFloor(.995) = %v, %v; want the absolute %v", lf, ok, f.Lift)
+	}
+	if q, _ := f.meets(dark(f.Lift), anime); !q {
+		t.Error("the absolute floor failed with a high ref")
+	}
+	if q, _ := f.meets(dark(f.Lift-1e-6), anime); q {
+		t.Error("under the absolute floor passed with a high ref")
+	}
+	// An unmeasured lift fails whatever the ref.
+	if q, _ := f.meets(dark(0), LiftRefs{980_000: .02}); q {
+		t.Error("an unmeasured lift passed")
 	}
 }
 
@@ -200,7 +281,7 @@ func TestSearchChoiceCarriesItsOwnProbes(t *testing.T) {
 	ws := qwindows()
 	f := floors["balanced"]
 	passes := qpPasses(20, 14)
-	prober := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	prober := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		out := goodProbes(ws, f)
 		q, _ := passes(v)
 		for i := range out {
@@ -290,7 +371,7 @@ func TestSearchSizeCap(t *testing.T) {
 
 	// Quality passes everywhere but one window is always bigger than its
 	// source: unreachable.
-	always := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	always := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		out := goodProbes(ws, f)
 		out[1].Bytes = out[1].W.Bytes + sizeSlack + 1
 		return out, nil
@@ -474,18 +555,18 @@ func TestSearchErrors(t *testing.T) {
 
 	p := &fakeProber{t: t, ws: ws, floor: floors["balanced"], passes: qpPasses(27, 14)}
 	n := 0
-	failing := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	failing := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		n++
-		if n == 2 {
+		if n == 3 { // the lift refs' round, a round of the search, then this
 			return nil, boom
 		}
-		return p.probe(ctx, v)
+		return p.probe(ctx, v, dark)
 	}
 	got, err := Search(context.Background(), media.RateCQP, "balanced", failing)
 	if !errors.Is(err, boom) || got.OK {
 		t.Errorf("prober error: got %+v, %v", got, err)
 	}
-	if n != 2 {
+	if n != 3 {
 		t.Errorf("search went on after the error: %d calls", n)
 	}
 
@@ -501,7 +582,7 @@ func TestSearchErrors(t *testing.T) {
 	// Cancelled in the middle, as the real prober does it.
 	ctx, cancel = context.WithCancel(context.Background())
 	calls := 0
-	cancelling := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	cancelling := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		calls++
 		cancel()
 		return nil, ctx.Err()
@@ -513,7 +594,7 @@ func TestSearchErrors(t *testing.T) {
 
 	// A prober that measured nothing is an error, not a pass.
 	_, err = Search(context.Background(), media.RateCQP, "balanced",
-		func(ctx context.Context, v int) ([]ProbeResult, error) { return nil, nil })
+		func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) { return nil, nil })
 	if err == nil {
 		t.Error("an empty probe set passed")
 	}
@@ -528,7 +609,7 @@ func TestSearchErrors(t *testing.T) {
 func TestSearchUnknownTierIsBalanced(t *testing.T) {
 	ws := qwindows()
 	// Between the balanced floors and the high ones.
-	between := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	between := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		out := goodProbes(ws, floors["balanced"])
 		return out, nil
 	}
@@ -543,7 +624,7 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 		t.Errorf("tier high: got %+v, %v, want unreachable", got, err)
 	}
 	// Compact is the loosest.
-	loose := func(ctx context.Context, v int) ([]ProbeResult, error) {
+	loose := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		return goodProbes(ws, floors["compact"]), nil
 	}
 	if got, err := Search(context.Background(), media.RateCQP, "compact", loose); err != nil || !got.OK {
@@ -558,9 +639,12 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 func TestSearchLiftOnDarkOnly(t *testing.T) {
 	f := floors["balanced"]
 	probe := func(kind string) Prober {
-		return func(ctx context.Context, v int) ([]ProbeResult, error) {
+		return func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 			out := goodProbes([]media.QWindow{qwin(0, 1_000_000, kind)}, f)
 			out[0].Score.Lift = 0.5
+			if dark { // the best end keeps the shadows
+				out[0].Score.Lift = 1
+			}
 			return out, nil
 		}
 	}
@@ -571,6 +655,108 @@ func TestSearchLiftOnDarkOnly(t *testing.T) {
 		if got, err := Search(context.Background(), media.RateCQP, "balanced", probe(kind)); err != nil || !got.OK || got.Value != 36 {
 			t.Errorf("%s with a poor lift: got %+v, %v, want 36", kind, got, err)
 		}
+	}
+}
+
+// The lift refs: one round before the search encodes the dark windows alone
+// at the best quality end; their lifts there hold the dark windows of every
+// value after it, and the choice keeps them. It is spent on top of the
+// search's own rounds, and not at all with no dark window.
+func TestSearchLiftRefRound(t *testing.T) {
+	ws := qwindows() // the dark window is at 500 s
+	f := floors["balanced"]
+	for _, tc := range []struct {
+		mode   string
+		best   int
+		rounds int
+	}{
+		{media.RateCQP, 14, 5},
+		{media.RateICQ, 14, 5},
+		{media.RateCRF, 14, 5},
+		{media.RateVBR, 20000, 6},
+	} {
+		var order []string
+		// the dark window's lift falls by .004 per QP step from .949 at 14
+		// (by bit rate for vbr: the same at 20000, worse below); live video:
+		// never at the absolute .965
+		lift := func(v int) float64 {
+			if tc.mode == media.RateVBR {
+				return .949 - .02*math.Log2(20000/float64(v))
+			}
+			return .949 - .004*float64(v-14)
+		}
+		prober := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			order = append(order, fmt.Sprintf("%d/%v", v, dark))
+			var out []ProbeResult
+			for _, r := range goodProbes(ws, f) {
+				if dark && r.W.Kind != media.QKindDark {
+					continue
+				}
+				if r.W.Kind == media.QKindDark {
+					r.Score.Lift = lift(v)
+				}
+				out = append(out, r)
+			}
+			return out, nil
+		}
+		got, err := Search(context.Background(), tc.mode, "balanced", prober)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(order) == 0 || order[0] != fmt.Sprintf("%d/true", tc.best) {
+			t.Fatalf("%s: rounds %v, want the dark windows at %d first", tc.mode, order, tc.best)
+		}
+		if math.Abs(got.LiftRefs[500_000]-.949) > 1e-9 || len(got.LiftRefs) != 1 {
+			t.Errorf("%s: lift refs %v", tc.mode, got.LiftRefs)
+		}
+		if got.Rounds != len(order) || got.Rounds > tc.rounds+1 {
+			t.Errorf("%s: %d rounds counted, %d run %v, at most %d", tc.mode, got.Rounds, len(order), order, tc.rounds+1)
+		}
+		// passing the relative floor (.929): QP 19 at most (.929), vbr by
+		// its rate
+		if !got.OK || lift(got.Value) < .949-f.LiftDelta-1e-9 {
+			t.Errorf("%s: got %+v", tc.mode, got)
+		}
+		if tc.mode == media.RateCQP && got.Value != 19 {
+			t.Errorf("cqp: chose %d, want 19 (rounds %v)", got.Value, order)
+		}
+	}
+
+	// No dark window: the round asks, gets nothing, and is not counted.
+	plain := ws[:2]
+	p := &fakeProber{t: t, ws: plain, floor: f, passes: qpPasses(27, 14)}
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	if err != nil || !got.OK || got.LiftRefs != nil || got.Rounds != len(p.calls) {
+		t.Errorf("no dark window: %+v, %v, calls %v", got, err, p.calls)
+	}
+
+	// A dark window whose lift at the best end was not measured: it has no
+	// ref and fails everywhere.
+	p = &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(36, 14)}
+	unmeasured := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+		out, err := p.probe(ctx, v, dark)
+		if dark {
+			for i := range out {
+				out[i].Score.Lift = 0
+			}
+		}
+		return out, err
+	}
+	got, err = Search(context.Background(), media.RateCQP, "balanced", unmeasured)
+	if err != nil || got.OK || got.Why != WhyUnreachable {
+		t.Errorf("no lift ref: %+v, %v", got, err)
+	}
+	if len(got.LiftRefs) != 0 {
+		t.Errorf("an unmeasured lift kept as a ref: %v", got.LiftRefs)
+	}
+
+	// An error in the round ends the search.
+	boom := errors.New("boom")
+	_, err = Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+		return nil, boom
+	})
+	if !errors.Is(err, boom) {
+		t.Errorf("round error: %v", err)
 	}
 }
 

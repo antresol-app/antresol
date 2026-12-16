@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -332,8 +333,21 @@ func TestDarkWindowLiftUnmeasuredFails(t *testing.T) {
 	if lifts == 0 {
 		t.Errorf("no lift run")
 	}
-	if got.Quality == nil || got.Quality.WorstLift != 0 || got.Quality.Windows < 2 {
+	if got.Quality == nil || got.Quality.WorstLift != 0 || got.Quality.Windows < 2 || len(got.Quality.LiftRefs) != 0 {
 		t.Errorf("quality %+v", got.Quality)
+	}
+	// the lift refs' round came first: the dark window alone at the best
+	// end; the search's own round there (its last, nothing passing) did
+	// not encode it again
+	probes, _ := x.probeRuns()
+	darkAtBest := 0
+	for _, r := range probes {
+		if strings.Contains(r, "-ss 3000.") && probeValue(strings.Fields(r)) == "14" {
+			darkAtBest++
+		}
+	}
+	if len(probes) == 0 || !strings.Contains(probes[0], "-ss 3000.") || probeValue(strings.Fields(probes[0])) != "14" || darkAtBest != 1 {
+		t.Errorf("%d encodes of the dark window at 14; probes %q", darkAtBest, probes)
 	}
 	x.noProbeFiles()
 }
@@ -389,7 +403,7 @@ func TestStoreKeepsQuality(t *testing.T) {
 	if err := x.svc.Store.Set(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if got := x.job(j.ID); got.Quality == nil || *got.Quality != *j.Quality {
+	if got := x.job(j.ID); got.Quality == nil || !reflect.DeepEqual(*got.Quality, *j.Quality) {
 		t.Fatalf("%+v", got.Quality)
 	}
 	j.Quality = nil

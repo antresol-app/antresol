@@ -13,14 +13,24 @@ import (
 // 5th-percentile frame (the bad stretch a mean hides) and Lift the SSIM of
 // the shadows raised on both sides. Lift is held against dark windows only,
 // the others have no shadows worth weighing.
-type Floor struct{ SSIM, SSIMP5, Lift float64 }
+//
+// Lift is not held as it stands: a dark window passes when its lift reaches
+// Lift or its own best less LiftDelta, whichever is lower (liftFloor). Its
+// best (the lift ref) is the lift of the same window encoded at the best
+// quality end of the encoder's range. The calibration on the AMD box
+// (2026-12-16) found live video's shadows never reach an absolute floor:
+// grain in a dark scene gave .82 even at QP 10 and a clean WEB-DL's .95 at
+// QP 14, while anime with flat shadows passes .975. Lift falls with the QP
+// on every file, but from where it starts depends on the file, so the drop
+// is what is weighed.
+type Floor struct{ SSIM, SSIMP5, Lift, LiftDelta float64 }
 
 // floors are the tiers of Params.Quality. A tier that is not here is judged
 // as balanced (floorFor).
 var floors = map[string]Floor{
-	"high":     {.985, .975, .975},
-	"balanced": {.980, .968, .965},
-	"compact":  {.970, .955, .950},
+	"high":     {.985, .975, .975, .010},
+	"balanced": {.980, .968, .965, .020},
+	"compact":  {.970, .955, .950, .035},
 }
 
 // tierName is the tier a search judges tier as: itself, or balanced when it
@@ -47,22 +57,39 @@ type ProbeResult struct {
 	Score media.QScore
 }
 
+// LiftRefs are the lift refs of the dark windows, by the window's StartMs:
+// the lift each reached at the best quality end of the range. A dark window
+// without one (its lift run failed) fails its lift.
+type LiftRefs map[int64]float64
+
+// liftFloor is the lift a dark window with the lift ref ref has to reach:
+// the tier's Lift, or ref less LiftDelta when that is lower. ok is false
+// with no usable ref: the window then fails.
+func (f Floor) liftFloor(ref float64) (floor float64, ok bool) {
+	if !(ref > 0) || math.IsInf(ref, 0) {
+		return 0, false
+	}
+	return math.Min(f.Lift, ref-f.LiftDelta), true
+}
+
 // meets reports whether the probe reaches the floors of f and stays within
-// its source window's size. A score that is not a number fails, never passes.
-func (f Floor) meets(p ProbeResult) (quality, size bool) {
+// its source window's size; a dark window's lift is held to liftFloor of its
+// ref in refs. A score that is not a number fails, never passes.
+func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
 	quality = p.Score.SSIM >= f.SSIM && p.Score.SSIMP5 >= f.SSIMP5
 	if p.W.Kind == media.QKindDark {
-		quality = quality && p.Score.Lift >= f.Lift
+		lf, ok := f.liftFloor(refs[p.W.StartMs])
+		quality = quality && ok && p.Score.Lift > 0 && p.Score.Lift >= lf
 	}
 	return quality, p.Bytes <= p.W.Bytes+sizeSlack
 }
 
 // judge reports whether every probe passes on quality and whether every
 // probe passes on size.
-func (f Floor) judge(probes []ProbeResult) (quality, size bool) {
+func (f Floor) judge(probes []ProbeResult, refs LiftRefs) (quality, size bool) {
 	quality, size = true, true
 	for _, p := range probes {
-		q, s := f.meets(p)
+		q, s := f.meets(p, refs)
 		quality = quality && q
 		size = size && s
 	}
@@ -70,29 +97,38 @@ func (f Floor) judge(probes []ProbeResult) (quality, size bool) {
 }
 
 // Prober encodes every probe window at value (a quality parameter, or kbit/s
-// for RateVBR) and measures it.
-type Prober func(ctx context.Context, value int) ([]ProbeResult, error)
+// for RateVBR) and measures it; with darkOnly only the dark windows (none
+// when there is no dark window). A window measured before at the same value
+// may be given again without encoding it again.
+type Prober func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, error)
 
 // Choice is what Search settled on. When OK, Value is the chosen quality
 // parameter and Probes are the measurements at it. Otherwise Why says why
 // ("quality_unreachable": no value of the range gives the floors within the
 // source's size) and Value and Probes are those of the last value probed,
-// the one that ended the search.
+// the one that ended the search. LiftRefs are the lift refs of the dark
+// windows (nil with none) and Rounds the probe rounds spent, the lift ref's
+// included.
 type Choice struct {
-	Value  int
-	Probes []ProbeResult
-	OK     bool
-	Why    string // "", "quality_unreachable"
+	Value    int
+	Probes   []ProbeResult
+	OK       bool
+	Why      string // "", "quality_unreachable"
+	LiftRefs LiftRefs
+	Rounds   int
 }
 
 // WhyUnreachable is Choice.Why of a search that found no value to take.
 const WhyUnreachable = "quality_unreachable"
 
 // The probe rounds Search spends (each is a full encode and measure of every
-// probe window) and the ranges it searches.
+// probe window) and the ranges it searches. liftRefRounds is the round
+// before them that encodes the dark windows alone at the best quality end
+// (their lift refs), spent only when there is a dark window.
 const (
 	searchRounds    = 5
 	searchRoundsVBR = 6
+	liftRefRounds   = 1
 
 	// cqp and icq 14-36, crf 14-34: the quality parameters from visually
 	// lossless to well past what any floor lets through.
@@ -110,6 +146,15 @@ type searchSpace struct {
 	lo, hi, rounds int
 	lossierUp      bool
 	mid            func(lo, hi int) int
+}
+
+// best is the best quality end of the range: cqp, icq and crf 14, vbr 20000
+// kbit/s.
+func (sp searchSpace) best() int {
+	if sp.lossierUp {
+		return sp.lo
+	}
+	return sp.hi
 }
 
 func spaceFor(mode string) (searchSpace, error) {
@@ -150,6 +195,11 @@ func spaceFor(mode string) (searchSpace, error) {
 // floors are likeliest to pass; failing on quality there means nothing left
 // can pass. With nothing passing at the end the result is not OK.
 //
+// Before all that, when there is a dark window, one more round encodes the
+// dark windows alone at the best quality end of the range: the lift each
+// reaches there is its lift ref (liftFloor), kept in the Choice. Its encodes
+// are the prober's to give again when the search reaches that value.
+//
 // An error from probe, a cancelled ctx included, ends the search with it.
 func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error) {
 	sp, err := spaceFor(mode)
@@ -157,6 +207,31 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		return Choice{}, err
 	}
 	f := floorFor(tier)
+
+	if err := ctx.Err(); err != nil {
+		return Choice{}, err
+	}
+	dark, err := probe(ctx, sp.best(), true)
+	if err != nil {
+		return Choice{}, err
+	}
+	var refs LiftRefs
+	refRounds := 0
+	for _, p := range dark {
+		if p.W.Kind != media.QKindDark {
+			continue
+		}
+		if refs == nil {
+			refs, refRounds = LiftRefs{}, liftRefRounds
+		}
+		if l := p.Score.Lift; l > 0 && !math.IsInf(l, 0) {
+			refs[p.W.StartMs] = l
+		}
+	}
+	done := func(c Choice) Choice {
+		c.LiftRefs, c.Rounds = refs, c.Rounds+refRounds
+		return c
+	}
 
 	cache := map[int][]ProbeResult{}
 	rounds := 0
@@ -167,7 +242,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		r, err := probe(ctx, v)
+		r, err := probe(ctx, v, false)
 		if err != nil {
 			return nil, err
 		}
@@ -216,8 +291,8 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		if err != nil {
 			return Choice{}, err
 		}
-		last = Choice{Value: v, Probes: probes}
-		qualityOK, sizeOK := f.judge(probes)
+		last = Choice{Value: v, Probes: probes, Rounds: rounds}
+		qualityOK, sizeOK := f.judge(probes, refs)
 		switch {
 		case qualityOK && sizeOK:
 			// Every value probed from here on is lossier than v.
@@ -225,7 +300,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 			lossier(v)
 		case !qualityOK && !sizeOK:
 			last.Why = WhyUnreachable
-			return last, nil
+			return done(last), nil
 		case !qualityOK:
 			lessLossy(v)
 		default:
@@ -234,10 +309,12 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		}
 	}
 	if best.OK {
-		return best, nil
+		best.Rounds = rounds
+		return done(best), nil
 	}
 	last.Why = WhyUnreachable
-	return last, nil
+	last.Rounds = rounds
+	return done(last), nil
 }
 
 // EstimateBytes is the size the whole video would have when it is encoded as
@@ -316,6 +393,9 @@ func fitShares(xs, ys []float64) (a, b float64, ok bool) {
 // the ceiling of a vbr choice (bit/s), SrcVideoBytes the source's video
 // bytes in its whole windows and RestAfter what the result holds besides its
 // video (the audio as the plan leaves it, subtitles, the container).
+// LiftRefs are the lift refs of the dark windows the probes measured
+// (Choice.LiftRefs, by StartMs): verify holds the result's dark windows to
+// them, so a choice encoded at again needs no encode at the best end.
 type QualityReport struct {
 	Tier      string  `json:"tier"`
 	Mode      string  `json:"mode"`
@@ -335,6 +415,8 @@ type QualityReport struct {
 	MaxRate       int64  `json:"maxRate,omitempty"`
 	SrcVideoBytes int64  `json:"srcVideoBytes,omitempty"`
 	RestAfter     int64  `json:"restAfter,omitempty"`
+
+	LiftRefs LiftRefs `json:"liftRefs,omitempty"`
 }
 
 // Report sums up the probes of the value an encode was made at.

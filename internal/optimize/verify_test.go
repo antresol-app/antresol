@@ -8,6 +8,7 @@ import (
 	"math"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -297,6 +298,68 @@ func TestVerifyReusedChoiceFindsWindows(t *testing.T) {
 		t.Errorf("%d luma runs, %d measurements of the encode", luma, len(x.resultMeasures()))
 	}
 	x.noProbeFiles()
+}
+
+// A choice encoded at again holds the result's dark windows to the lift refs
+// its probes kept: no encode at the best end, and a lift under the absolute
+// floor passes when it is within the tier's delta of the ref. A dark window
+// with no ref kept fails.
+func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		refs LiftRefs
+		ok   bool
+	}{
+		// balanced: .95 - .020 = .93 <= the result's .935, under .965
+		{"within the ref", LiftRefs{3_000_000: .95}, true},
+		{"too far under the ref", LiftRefs{3_000_000: .96}, false},
+		{"no ref kept", nil, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			x := newProbeFx(t)
+			x.fakeFile("scores.json", `{"result":{"SSIM":0.99,"Lift":0.935}}`)
+			x.fakeFile("packets-q.txt", everyWindow(1_000_000, nil))
+			x.fakeFile("packets-q-part.txt", everyWindow(250_000, nil))
+			// the window at 3000 s is dark
+			x.fakeFile("luma.txt", "[Parsed_metadata_3 @ 0x1] frame:0 pts:0 pts_time:3001\n[Parsed_metadata_3 @ 0x1] lavfi.signalstats.YAVG=30\n")
+			fileID, src, j := x.film("pass")
+			enc := x.w.optimizeEncoder()
+			j.Quality = &QualityReport{Tier: "balanced", Mode: enc.QualityMode(), Value: 24, Windows: 1, SSIM: .99,
+				Encoder: encoderKey(enc), LiftRefs: c.refs}
+			j.EstAfter = gib
+			if err := x.svc.Store.Set(context.Background(), j); err != nil {
+				t.Fatal(err)
+			}
+			x.cycle()
+			got := x.job(j.ID)
+			if probes, _ := x.probeRuns(); len(probes) != 0 {
+				t.Errorf("probed again: %d", len(probes))
+			}
+			lift := false
+			for _, m := range x.resultMeasures() {
+				if strings.Contains(m, "-ss 3000.") && strings.Contains(m, "lift.log") {
+					lift = true
+				}
+			}
+			if !lift {
+				t.Errorf("the dark window's lift not measured on the encode: %q", x.resultMeasures())
+			}
+			q := got.Quality
+			if q == nil || math.Abs(q.WorstLift-.935) > 1e-9 || !reflect.DeepEqual(q.LiftRefs, c.refs) {
+				t.Fatalf("quality %+v", q)
+			}
+			if c.ok {
+				if got.State != StateDone {
+					t.Fatalf("job %+v; log %s", got, x.log)
+				}
+				return
+			}
+			if got.State != StateFailed || got.Reason != reasonQuality {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			x.untouched(fileID, src, j.ID)
+		})
+	}
 }
 
 // The seek point of every 10 s start of a three-hour film at the NTSC

@@ -1676,14 +1676,15 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	}
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate
-	r.SrcVideoBytes, r.RestAfter = pc.report.SrcVideoBytes, pc.report.RestAfter
+	r.SrcVideoBytes, r.RestAfter, r.LiftRefs = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs
 	pc.result = &r
 	w.Log.Info("optimize: the result measured", "job", pc.jobID, "windows", len(probes), "ssim", r.SSIM, "worst", r.WorstSSIM,
 		"p5", r.WorstP5, "lift", r.WorstLift)
-	if quality, _ := floorFor(pc.tier).judge(probes); !quality {
+	// the dark windows are held to the lift refs the probes measured
+	if quality, _ := floorFor(pc.tier).judge(probes, pc.report.LiftRefs); !quality {
 		f := floorFor(pc.tier)
-		return StateFailed, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
-			r.Tier, f.SSIM, f.SSIMP5, f.Lift, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
+		return StateFailed, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f or the window's best less %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
+			r.Tier, f.SSIM, f.SSIMP5, f.Lift, f.LiftDelta, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
 	}
 	return "", "", ""
 }

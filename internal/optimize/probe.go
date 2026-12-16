@@ -266,13 +266,25 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	outW, outH := intendedSize(pr, d)
 	cropKnown := false
 	n := 0
-	rounds := 0
 	started := time.Now()
-	probe := func(ctx context.Context, value int) ([]ProbeResult, error) {
-		rounds++
+	// what each value measured of each window (by StartMs): the dark
+	// windows of the lift refs' round are not encoded again when the
+	// search comes to the best end
+	measured := map[int]map[int64]ProbeResult{}
+	probe := func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, error) {
 		ov.Rate = probeRate(q.Mode, value, heaviest)
+		if measured[value] == nil {
+			measured[value] = map[int64]ProbeResult{}
+		}
 		var out []ProbeResult
 		for _, win := range q.Windows {
+			if darkOnly && win.Kind != media.QKindDark {
+				continue
+			}
+			if r, ok := measured[value][win.StartMs]; ok {
+				out = append(out, r)
+				continue
+			}
 			name := probeName(src, j.ID, n)
 			n++
 			r, err := w.probeWindow(ctx, hold, src, name, win, seekMs(v, win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
@@ -294,6 +306,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 			if err != nil {
 				return nil, err
 			}
+			measured[value][win.StartMs] = r
 			out = append(out, r)
 		}
 		return out, nil
@@ -313,11 +326,12 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
 	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
 	q.Report.Encoder = encoderKey(enc)
+	q.Report.LiftRefs = q.Choice.LiftRefs
 	if q.Mode == media.RateVBR {
 		q.Report.MaxRate = q.Rate.MaxRate
 	}
 	w.Log.Info("optimize: probed", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value, "ok", q.Choice.OK,
-		"windows", len(q.Windows), "rounds", rounds, "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
+		"windows", len(q.Windows), "rounds", q.Choice.Rounds, "liftRefs", len(q.Choice.LiftRefs), "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
 		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))
 	return q, nil
 }
