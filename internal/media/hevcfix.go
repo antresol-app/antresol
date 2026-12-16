@@ -164,11 +164,76 @@ func ParseHEVCTrace(out []byte) HEVCHeaders {
 // how many streams the file has, AUD whether the stream has access unit
 // delimiters of its own (HEVCHeaders.AUD: the MPEG-TS adds them, and they
 // are taken out again only when the stream had none).
+//
+// The colour and the sample aspect ratio the file declares (ffprobe's
+// color_primaries, color_transfer, color_space, color_range and
+// sample_aspect_ratio; "" or "unknown": not declared) are written into the
+// in-band SPS as well: the stored sets are made from it, and an encoder's
+// own SPS may lack them (VUI). FieldOrder is the stream's field order
+// (ffprobe's; "" or "unknown": progressive), which the MPEG-TS loses.
 type HEVCRepair struct {
 	Index, Width, Height int
 	Disposition          string
 	Streams              int
 	AUD                  bool
+
+	Primaries, Transfer, Space, Range, SAR string
+	FieldOrder                             string
+}
+
+// H.273's codes of ffmpeg's colour names (libavutil/pixfmt.h).
+var (
+	h273Primaries = map[string]int{"bt709": 1, "bt470m": 4, "bt470bg": 5, "smpte170m": 6, "smpte240m": 7, "film": 8,
+		"bt2020": 9, "smpte428": 10, "smpte431": 11, "smpte432": 12, "jedec-p22": 22, "ebu3213": 22}
+	h273Transfer = map[string]int{"bt709": 1, "bt470m": 4, "gamma22": 4, "bt470bg": 5, "gamma28": 5, "smpte170m": 6,
+		"smpte240m": 7, "linear": 8, "log100": 9, "log": 9, "log316": 10, "log_sqrt": 10, "iec61966-2-4": 11, "bt1361e": 12,
+		"bt1361": 12, "iec61966-2-1": 13, "bt2020-10": 14, "bt2020-12": 15, "smpte2084": 16, "smpte428": 17, "arib-std-b67": 18}
+	h273Matrix = map[string]int{"gbr": 0, "bt709": 1, "fcc": 4, "bt470bg": 5, "smpte170m": 6, "smpte240m": 7,
+		"ycgco": 8, "bt2020nc": 9, "bt2020c": 10, "smpte2085": 11, "chroma-derived-nc": 12, "chroma-derived-c": 13, "ictcp": 14}
+	fieldOrders = []string{"progressive", "tt", "bb", "tb", "bt"}
+)
+
+// declared: ffprobe says something of the field.
+func declared(v string) bool { return v != "" && v != "unknown" && v != "unspecified" }
+
+// metadataBSF is the hevc_metadata filter of the repair: the size, and the
+// colour and sample aspect ratio the file declares. A name with no code
+// is an error: the field would silently change.
+func (r HEVCRepair) metadataBSF() (string, error) {
+	f := fmt.Sprintf("hevc_metadata=width=%d:height=%d", r.Width, r.Height)
+	for _, c := range []struct {
+		opt, name string
+		codes     map[string]int
+	}{{"colour_primaries", r.Primaries, h273Primaries}, {"transfer_characteristics", r.Transfer, h273Transfer},
+		{"matrix_coefficients", r.Space, h273Matrix}} {
+		if !declared(c.name) {
+			continue
+		}
+		code, ok := c.codes[c.name]
+		if !ok {
+			return "", fmt.Errorf("hevc repair: %s %q has no code", c.opt, c.name)
+		}
+		f += fmt.Sprintf(":%s=%d", c.opt, code)
+	}
+	switch r.Range {
+	case "tv":
+		f += ":video_full_range_flag=0"
+	case "pc":
+		f += ":video_full_range_flag=1"
+	case "", "unknown", "unspecified":
+	default:
+		return "", fmt.Errorf("hevc repair: colour range %q", r.Range)
+	}
+	if declared(r.SAR) && r.SAR != "0:1" {
+		num, den, ok := strings.Cut(r.SAR, ":")
+		n, err1 := strconv.Atoi(num)
+		d, err2 := strconv.Atoi(den)
+		if !ok || err1 != nil || err2 != nil || n <= 0 || d <= 0 {
+			return "", fmt.Errorf("hevc repair: sample aspect ratio %q", r.SAR)
+		}
+		f += fmt.Sprintf(":sample_aspect_ratio=%d/%d", n, d)
+	}
+	return f, nil
 }
 
 // HEVCRepairArgs are the two ffmpeg command lines (without the binary name)
@@ -198,6 +263,13 @@ func HEVCRepairArgs(in, out string, r HEVCRepair) (enc, mux []string, err error)
 	if r.Disposition == "" {
 		r.Disposition = "0"
 	}
+	if !slices.Contains(fieldOrders, r.FieldOrder) {
+		r.FieldOrder = "progressive"
+	}
+	bsf, err := r.metadataBSF()
+	if err != nil {
+		return nil, nil, err
+	}
 	opts, operand, err := InputArgs(in)
 	if err != nil {
 		return nil, nil, err
@@ -205,7 +277,7 @@ func HEVCRepairArgs(in, out string, r HEVCRepair) (enc, mux []string, err error)
 	base := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	enc = append(append(slices.Clone(base), "-copyts"), opts...)
 	enc = append(enc, "-i", operand, "-map", "0:"+strconv.Itoa(r.Index), "-c", "copy",
-		"-bsf:v", fmt.Sprintf("hevc_metadata=width=%d:height=%d", r.Width, r.Height),
+		"-bsf:v", bsf,
 		"-output_ts_offset", "10", "-f", "mpegts", "-mpegts_copyts", "1", "pipe:1")
 
 	mux = append(slices.Clone(base), "-y", "-copyts", "-itsoffset", "-10", "-f", "mpegts", "-i", "pipe:0")
@@ -228,7 +300,7 @@ func HEVCRepairArgs(in, out string, r HEVCRepair) (enc, mux []string, err error)
 	if !r.AUD {
 		mux = append(mux, "-bsf"+v, "filter_units=remove_types=35")
 	}
-	mux = append(mux, "-disposition"+v, r.Disposition, "-field_order"+v, "progressive",
+	mux = append(mux, "-disposition"+v, r.Disposition, "-field_order"+v, r.FieldOrder,
 		"-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "4096", "-f", "matroska", out)
 	return enc, mux, nil
 }

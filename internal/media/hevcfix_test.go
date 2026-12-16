@@ -59,7 +59,28 @@ func TestHEVCRepairArgsGolden(t *testing.T) {
 		t.Errorf("mux %s", s)
 	}
 
-	for _, r := range []HEVCRepair{{Index: 0, Width: 0, Height: 720, Streams: 1}, {Index: 2, Width: 1, Height: 1, Streams: 2}, {Index: -1, Width: 1, Height: 1, Streams: 1}} {
+	// the declared colour, sample aspect ratio and field order are carried
+	enc, mux, err = HEVCRepairArgs("/m/a.part", "/m/b.part", HEVCRepair{Index: 0, Width: 3840, Height: 2160, Streams: 1,
+		Primaries: "bt2020", Transfer: "smpte2084", Space: "bt2020nc", Range: "tv", SAR: "1:1", FieldOrder: "tt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := argValue(enc, "-bsf:v"), "hevc_metadata=width=3840:height=2160:colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9:video_full_range_flag=0:sample_aspect_ratio=1/1"; got != want {
+		t.Errorf("bsf %s, want %s", got, want)
+	}
+	if argValue(mux, "-field_order:0") != "tt" {
+		t.Errorf("mux %v", mux)
+	}
+	// undeclared fields are left to the stream; full range, anamorphic
+	enc, _, _ = HEVCRepairArgs("/m/a.part", "/m/b.part", HEVCRepair{Index: 0, Width: 720, Height: 576, Streams: 1,
+		Primaries: "unknown", Range: "pc", SAR: "64:45"})
+	if got, want := argValue(enc, "-bsf:v"), "hevc_metadata=width=720:height=576:video_full_range_flag=1:sample_aspect_ratio=64/45"; got != want {
+		t.Errorf("bsf %s, want %s", got, want)
+	}
+
+	for _, r := range []HEVCRepair{{Index: 0, Width: 1, Height: 1, Streams: 1, Primaries: "nonsense"},
+		{Index: 0, Width: 1, Height: 1, Streams: 1, Range: "full"}, {Index: 0, Width: 1, Height: 1, Streams: 1, SAR: "1/x"},
+		{Index: 0, Width: 0, Height: 720, Streams: 1}, {Index: 2, Width: 1, Height: 1, Streams: 2}, {Index: -1, Width: 1, Height: 1, Streams: 1}} {
 		if _, _, err := HEVCRepairArgs("/a", "/b", r); err == nil {
 			t.Errorf("%+v: no error", r)
 		}
@@ -266,7 +287,7 @@ func repairFile(t *testing.T, ff, in, out string, r HEVCRepair) {
 // file order.
 func packetsMD5(t *testing.T, fp, path string) string {
 	t.Helper()
-	b, err := exec.Command(fp, "-v", "error", "-show_entries", "packet=stream_index,pts,dts,flags", "-of", "csv", path).Output()
+	b, err := exec.Command(fp, "-v", "error", "-show_entries", "packet=stream_index,pts,dts,duration,flags", "-of", "csv", path).Output()
 	if err != nil || len(b) == 0 {
 		t.Fatalf("packets of %s: %v", path, err)
 	}
@@ -294,8 +315,79 @@ type probedStream struct {
 	Codec       string         `json:"codec_name"`
 	Width       int            `json:"width"`
 	Height      int            `json:"height"`
+	Primaries   string         `json:"color_primaries"`
+	Transfer    string         `json:"color_transfer"`
+	Space       string         `json:"color_space"`
+	Range       string         `json:"color_range"`
+	SAR         string         `json:"sample_aspect_ratio"`
+	FieldOrder  string         `json:"field_order"`
+	RFrameRate  string         `json:"r_frame_rate"`
+	AvgRate     string         `json:"avg_frame_rate"`
 	Disposition map[string]int `json:"disposition"`
 	Tags        map[string]string
+	SideData    []struct {
+		Type string `json:"side_data_type"`
+	} `json:"side_data_list"`
+}
+
+// fields are what a repair must keep of a video stream, by name.
+func (s probedStream) fields() map[string]string {
+	return map[string]string{"width": strconv.Itoa(s.Width), "height": strconv.Itoa(s.Height),
+		"color_primaries": s.Primaries, "color_transfer": s.Transfer, "color_space": s.Space, "color_range": s.Range,
+		"sample_aspect_ratio": s.SAR, "field_order": s.FieldOrder, "r_frame_rate": s.RFrameRate,
+		"disposition": DispositionArg(s.Disposition)}
+}
+
+// hdrSideData lists the mastering and light level side data of path's
+// stream idx: in the container and in the first frame.
+func hdrSideData(t *testing.T, fp, path string, idx int, st probedStream) string {
+	t.Helper()
+	var l []string
+	for _, d := range st.SideData {
+		if strings.Contains(d.Type, "Mastering") || strings.Contains(d.Type, "light level") {
+			l = append(l, "stream:"+d.Type)
+		}
+	}
+	b, err := exec.Command(fp, "-v", "error", "-select_streams", strconv.Itoa(idx), "-read_intervals", "%+#1",
+		"-print_format", "json", "-show_frames", path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var o struct {
+		Frames []struct {
+			SideData []struct {
+				Type string `json:"side_data_type"`
+			} `json:"side_data_list"`
+		}
+	}
+	json.Unmarshal(b, &o)
+	if len(o.Frames) > 0 {
+		for _, d := range o.Frames[0].SideData {
+			if strings.Contains(d.Type, "Mastering") || strings.Contains(d.Type, "light level") {
+				l = append(l, "frame:"+d.Type)
+			}
+		}
+	}
+	return strings.Join(l, ", ")
+}
+
+// repairOf is the HEVCRepair of path's stream idx at its declared size,
+// as the worker makes it.
+func repairOf(st []probedStream, idx int, h HEVCHeaders) HEVCRepair {
+	v := st[idx]
+	return HEVCRepair{Index: idx, Width: v.Width, Height: v.Height, Disposition: DispositionArg(v.Disposition),
+		Streams: len(st), AUD: h.AUD, Primaries: v.Primaries, Transfer: v.Transfer, Space: v.Space, Range: v.Range,
+		SAR: v.SAR, FieldOrder: v.FieldOrder}
+}
+
+// showOf is ffprobe's json of path's format tags and chapters.
+func showOf(t *testing.T, fp, path string) string {
+	t.Helper()
+	b, err := exec.Command(fp, "-v", "error", "-print_format", "json", "-show_entries", "format_tags", "-show_chapters", path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 func probeStreams(t *testing.T, fp, path string) []probedStream {
@@ -342,7 +434,14 @@ func TestHEVCRepairIntegration(t *testing.T) {
 	run("-f", "lavfi", "-i", "testsrc2=s=320x240:r=24:d=2", "-f", "lavfi", "-i", "sine=d=2",
 		"-c:v", "libx265", "-x265-params", "log-level=error:bframes=3:repeat-headers=1", "-c:a", "aac", "-shortest",
 		"-attach", p("f.ttf"), "-metadata:s:2", "mimetype=application/x-truetype-font", "-metadata:s:2", "filename=f.ttf",
-		"-metadata:s:a:0", "language=rus", p("base.mkv"))
+		"-metadata:s:a:0", "language=rus", "-metadata", "title=A film",
+		"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-aspect", "16:9",
+		p("base0.mkv"))
+	// a chapter
+	if err := os.WriteFile(p("ch.txt"), []byte(";FFMETADATA1\ntitle=A film\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=One\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("-i", p("base0.mkv"), "-i", p("ch.txt"), "-map", "0", "-map_chapters", "1", "-c", "copy", p("base.mkv"))
 	run("-i", p("base.mkv"), "-map", "0", "-c", "copy", "-bsf:v", "hevc_metadata=crop_bottom=8", p("p8.mkv"))
 	run("-i", p("base.mkv"), "-map", "0", "-c", "copy", "-bsf:v", "hevc_metadata=crop_bottom=6", p("p6.mkv"))
 	a, _ := os.ReadFile(p("p8.mkv"))
@@ -366,8 +465,9 @@ func TestHEVCRepairIntegration(t *testing.T) {
 		t.Fatalf("crafted mismatch: %+v %v", h, err)
 	}
 	before := probeStreams(t, fp, p("mis.mkv"))
-	repairFile(t, ff, p("mis.mkv"), p("fixed.mkv"), HEVCRepair{Index: 0, Width: 320, Height: 232,
-		Disposition: DispositionArg(before[0].Disposition), Streams: len(before), AUD: h.AUD})
+	r := repairOf(before, 0, h)
+	r.Width, r.Height = 320, 232
+	repairFile(t, ff, p("mis.mkv"), p("fixed.mkv"), r)
 	if h, err := HEVCParamSetsMatch(ctx, runFF, p("fixed.mkv"), 0); err != nil || h != (HEVCHeaders{InBand: true, Match: true}) {
 		t.Fatalf("repaired: %+v %v", h, err)
 	}
@@ -383,17 +483,40 @@ func TestHEVCRepairIntegration(t *testing.T) {
 	}
 	for i := range before {
 		b, a := before[i], after[i]
-		if a.Type != b.Type || a.Codec != b.Codec || !maps(a.Disposition, b.Disposition) ||
-			a.Tags["language"] != b.Tags["language"] || a.Tags["filename"] != b.Tags["filename"] {
+		if a.Type != b.Type || a.Codec != b.Codec || !maps(a.Disposition, b.Disposition) || !tagsKept(b.Tags, a.Tags) {
 			t.Errorf("stream %d: %+v, was %+v", i, a, b)
 		}
 	}
-	if after[0].Width != 320 || after[0].Height != 232 {
-		t.Errorf("size %dx%d", after[0].Width, after[0].Height)
+	// the crafted stored size (234) was wrong; the rest of the picture's
+	// fields are kept, the declared colour and aspect among them
+	wantF := before[0].fields()
+	wantF["height"] = "232"
+	if got := after[0].fields(); !maps(got, wantF) {
+		t.Errorf("video fields %v, want %v", got, wantF)
+	}
+	if before[0].Space != "bt709" || before[0].Range != "tv" || before[0].SAR != "4:3" {
+		t.Errorf("the clip's colour is not declared: %+v", before[0])
+	}
+	if a, b := showOf(t, fp, p("mis.mkv")), showOf(t, fp, p("fixed.mkv")); a != b || !strings.Contains(a, "One") {
+		t.Errorf("tags or chapters differ:\n%s\n%s", a, b)
 	}
 }
 
-func maps(a, b map[string]int) bool {
+// tagsKept: every tag but the muxer's own DURATION and ENCODER is kept.
+func tagsKept(was, now map[string]string) bool {
+	clean := func(m map[string]string) map[string]string {
+		c := map[string]string{}
+		for k, v := range m {
+			if k != "DURATION" && k != "ENCODER" {
+				c[k] = v
+			}
+		}
+		return c
+	}
+	return maps(clean(was), clean(now))
+}
+
+func maps[V comparable](a, b map[string]V) bool {
 	for k, v := range a {
 		if b[k] != v {
 			return false
@@ -403,8 +526,11 @@ func maps(a, b map[string]int) bool {
 }
 
 // HEVCFIX_SAMPLE names a real file whose stored sets differ (an AMD VAAPI
-// encode): the repair at its declared size must make them match and keep
-// every packet's timestamps and flags.
+// encode): the repair at its declared size, carrying the fields it
+// declares, must make them match, keep every packet's timestamps and flags
+// and every field of the picture, and keep its HDR metadata in the
+// container or the first frame's SEI. The fields are logged before and
+// after.
 func TestHEVCRepairRealSample(t *testing.T) {
 	in := os.Getenv("HEVCFIX_SAMPLE")
 	if in == "" {
@@ -425,13 +551,19 @@ func TestHEVCRepairRealSample(t *testing.T) {
 		t.Fatal("no hevc stream")
 	}
 	h, err := HEVCParamSetsMatch(ctx, ffmpegRun(ff), in, idx)
-	t.Logf("before: %+v %v; declared %dx%d", h, err, st[idx].Width, st[idx].Height)
+	hdrBefore := hdrSideData(t, fp, in, idx, st[idx])
+	t.Logf("before: %+v %v\n  fields %v\n  hdr [%s]", h, err, st[idx].fields(), hdrBefore)
 	if err != nil || !h.InBand || h.Match {
 		t.Fatal("not a mismatched sample")
 	}
 	out := filepath.Join(t.TempDir(), "fixed.mkv")
-	repairFile(t, ff, in, out, HEVCRepair{Index: idx, Width: st[idx].Width, Height: st[idx].Height,
-		Disposition: DispositionArg(st[idx].Disposition), Streams: len(st), AUD: h.AUD})
+	if keep := os.Getenv("HEVCFIX_KEEP"); keep != "" {
+		out = keep
+	}
+	r := repairOf(st, idx, h)
+	enc, _, _ := HEVCRepairArgs(in, out, r)
+	t.Logf("writer bsf: %s", argValue(enc, "-bsf:v"))
+	repairFile(t, ff, in, out, r)
 	if h, err := HEVCParamSetsMatch(ctx, ffmpegRun(ff), out, idx); err != nil || !h.Match {
 		t.Fatalf("repaired: %+v %v", h, err)
 	}
@@ -439,6 +571,14 @@ func TestHEVCRepairRealSample(t *testing.T) {
 		t.Errorf("packets differ")
 	}
 	after := probeStreams(t, fp, out)
-	t.Logf("after: %dx%d, %d streams (was %d), disposition %s", after[idx].Width, after[idx].Height, len(after), len(st),
-		DispositionArg(after[idx].Disposition)+" was "+DispositionArg(st[idx].Disposition)+" "+strconv.Itoa(idx))
+	hdrAfter := hdrSideData(t, fp, out, idx, after[idx])
+	t.Logf("after:\n  fields %v\n  hdr [%s]", after[idx].fields(), hdrAfter)
+	if !maps(st[idx].fields(), after[idx].fields()) || len(after) != len(st) {
+		t.Errorf("fields changed")
+	}
+	for _, kind := range []string{"Mastering", "light level"} {
+		if strings.Contains(hdrBefore, kind) && !strings.Contains(hdrAfter, kind) {
+			t.Errorf("%s lost", kind)
+		}
+	}
 }

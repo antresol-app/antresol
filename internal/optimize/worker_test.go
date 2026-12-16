@@ -39,6 +39,9 @@ import (
 //	trace-part.txt, trace-repaired.txt the trace_headers output of the encode before / after
 //	                                   a repair of its HEVC headers (default: none in-band)
 //	repair-fail                        the repair's writer fails
+//	repair-sleep                       how long the repair's reader takes, ms
+//	probe-repaired.json, frames-repaired.json  the ffprobes of the encode once repaired
+//	                                   (default: the -part ones)
 //	repaired                           the repair ran (written by the fake)
 //	step                               how far the encode is (written by the fake)
 //	runs                               every command line, one per line (written by the fake)
@@ -74,6 +77,14 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		file := "probe-" + which + ".json"
 		if strings.Contains(strings.Join(rest, " "), "-show_frames") {
 			file = "frames-" + which + ".json"
+		}
+		if which == "part" {
+			// the repaired encode may answer otherwise
+			if _, err := os.Stat(filepath.Join(dir, "repaired")); err == nil {
+				if r := strings.Replace(file, "-part", "-repaired", 1); exists(filepath.Join(dir, r)) {
+					file = r
+				}
+			}
 		}
 		ms, _ := os.ReadFile(filepath.Join(dir, file+".sleep"))
 		if n, _ := strconv.Atoi(string(ms)); n > 0 {
@@ -113,6 +124,10 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		if strings.Contains(joined, "-i pipe:0") {
 			// the repair's reader: the encode (its second input) copied
 			io.ReadAll(os.Stdin)
+			if ms, err := os.ReadFile(filepath.Join(dir, "repair-sleep")); err == nil {
+				n, _ := strconv.Atoi(string(ms))
+				time.Sleep(time.Duration(n) * time.Millisecond)
+			}
 			var from string
 			for i := len(rest) - 2; i >= 0; i-- {
 				if rest[i] == "-i" {

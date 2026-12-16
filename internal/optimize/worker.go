@@ -697,12 +697,18 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		return jobEnded
 	}
 	if j.Params.Kind != "audio" && !d.AudioOnly {
-		if err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d)); err != nil {
+		wantW, wantH := intendedSize(pr, d)
+		if err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d), wantW, wantH); err != nil {
 			w.removeTemp(tmp)
 			if out, ok := stopped(""); ok {
 				return out
 			}
-			w.fail(ctx, j, reasonFFmpeg, err.Error())
+			reason := reasonFFmpeg
+			var jf *jobFailure
+			if errors.As(err, &jf) {
+				reason = jf.reason
+			}
+			w.fail(ctx, j, reason, err.Error())
 			return jobEnded
 		}
 	}
@@ -934,15 +940,156 @@ func (w *Worker) hevcHeaders(ctx context.Context, path string, stream int) (medi
 	return media.HEVCParamSetsMatch(ctx, run, path, stream)
 }
 
+// jobFailure is an error that fails the job for reason (not reasonFFmpeg).
+type jobFailure struct{ reason, detail string }
+
+func (e *jobFailure) Error() string { return e.detail }
+
+// intendedSize is the size the encode was asked for: the source's, or the
+// height asked for (even) and the width ffmpeg's scale=-2 gives it.
+func intendedSize(pr media.ProbeResult, d Decision) (w, h int) {
+	v := pr.Video
+	if d.OutHeight >= v.Height || v.Height <= 0 {
+		return v.Width, v.Height
+	}
+	h = d.OutHeight &^ 1
+	// av_rescale rounds to the nearest; then to a multiple of 2
+	w = int((int64(h)*int64(v.Width)+int64(v.Height))/(2*int64(v.Height))) * 2
+	return w, h
+}
+
+// videoHeader is what a repair of the stored HEVC headers must keep of the
+// main video stream: what the file declares (ffprobe's stream fields) and
+// whether the mastering display and content light level metadata are
+// there, in the container or in the first frame (an SEI).
+type videoHeader struct {
+	Width, Height                          int
+	Primaries, Transfer, Space, Range, SAR string
+	FieldOrder, Disposition                string
+	Mastering, LightLevel                  bool
+	streams                                int // in the file
+}
+
+const (
+	sideMastering  = "Mastering display metadata"
+	sideLightLevel = "Content light level metadata"
+)
+
+// probeVideoHeader probes path's stream idx for videoHeader: two ffprobes,
+// the streams and the stream's first frame.
+func (w *Worker) probeVideoHeader(ctx context.Context, path string, idx int) (videoHeader, error) {
+	opts, in, err := media.InputArgs(path)
+	if err != nil {
+		return videoHeader{}, err
+	}
+	type sideData []struct {
+		Type string `json:"side_data_type"`
+	}
+	has := func(l sideData, t string) bool {
+		for _, d := range l {
+			if d.Type == t {
+				return true
+			}
+		}
+		return false
+	}
+	b, err := w.probeOutput(ctx, append(append([]string{"-v", "error"}, opts...), "-print_format", "json", "-show_streams", in))
+	if err != nil {
+		return videoHeader{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
+	}
+	var o struct {
+		Streams []struct {
+			Index       int            `json:"index"`
+			Width       int            `json:"width"`
+			Height      int            `json:"height"`
+			Primaries   string         `json:"color_primaries"`
+			Transfer    string         `json:"color_transfer"`
+			Space       string         `json:"color_space"`
+			Range       string         `json:"color_range"`
+			SAR         string         `json:"sample_aspect_ratio"`
+			FieldOrder  string         `json:"field_order"`
+			Disposition map[string]int `json:"disposition"`
+			SideData    sideData       `json:"side_data_list"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return videoHeader{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
+	}
+	if idx < 0 || idx >= len(o.Streams) || o.Streams[idx].Index != idx {
+		return videoHeader{}, fmt.Errorf("ffprobe %s: no stream %d", filepath.Base(path), idx)
+	}
+	s := o.Streams[idx]
+	vh := videoHeader{Width: s.Width, Height: s.Height, Primaries: s.Primaries, Transfer: s.Transfer, Space: s.Space,
+		Range: s.Range, SAR: s.SAR, FieldOrder: s.FieldOrder, Disposition: media.DispositionArg(s.Disposition),
+		Mastering: has(s.SideData, sideMastering), LightLevel: has(s.SideData, sideLightLevel), streams: len(o.Streams)}
+	b, err = w.probeOutput(ctx, append(append([]string{"-v", "error"}, opts...), "-select_streams", strconv.Itoa(idx),
+		"-read_intervals", "%+#1", "-print_format", "json", "-show_frames", in))
+	if err != nil {
+		return videoHeader{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
+	}
+	var f struct {
+		Frames []struct {
+			SideData sideData `json:"side_data_list"`
+		} `json:"frames"`
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return videoHeader{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
+	}
+	if len(f.Frames) > 0 {
+		vh.Mastering = vh.Mastering || has(f.Frames[0].SideData, sideMastering)
+		vh.LightLevel = vh.LightLevel || has(f.Frames[0].SideData, sideLightLevel)
+	}
+	return vh, nil
+}
+
+// changed names the first field of a that b does not keep, "" none. The
+// mastering and light level metadata are compared apart (hdrLost).
+func (a videoHeader) changed(b videoHeader) string {
+	for _, f := range []struct {
+		name string
+		a, b string
+	}{
+		{"width", strconv.Itoa(a.Width), strconv.Itoa(b.Width)}, {"height", strconv.Itoa(a.Height), strconv.Itoa(b.Height)},
+		{"color_primaries", a.Primaries, b.Primaries}, {"color_transfer", a.Transfer, b.Transfer},
+		{"color_space", a.Space, b.Space}, {"color_range", a.Range, b.Range},
+		{"sample_aspect_ratio", a.SAR, b.SAR}, {"disposition", a.Disposition, b.Disposition},
+		{"streams", strconv.Itoa(a.streams), strconv.Itoa(b.streams)},
+	} {
+		if f.a != f.b {
+			return f.name
+		}
+	}
+	return ""
+}
+
+// hdrLost names the HDR metadata a has and b lost, "" none.
+func (a videoHeader) hdrLost(b videoHeader) string {
+	switch {
+	case a.Mastering && !b.Mastering:
+		return "mastering display metadata"
+	case a.LightLevel && !b.LightLevel:
+		return "content light level metadata"
+	}
+	return ""
+}
+
 // fixHeaders makes the HEVC parameter sets the encode tmp stores the ones
 // its stream (index idx) carries in-band, when they differ: an AMD VAAPI
 // encoder writes its own (media.HEVCRepairArgs), which Apple's players
 // refuse. The stream is copied into a sibling temp file with the stored
 // sets rebuilt, and that takes tmp's place; nothing is re-encoded. An
 // encode with no in-band sets (libx265) or matching ones is left as it is.
-// The copy runs at the lowest priority and stands still while hold says
-// so; the temp file goes on every path but success.
-func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp string, idx int) error {
+//
+// The encode must be the size it was asked for (wantW×wantH), which the
+// rebuilt sets declare. The colour, the sample aspect ratio and the field
+// order it declares are carried into the in-band SPS; afterwards they, the
+// size, the disposition and the streams must be what they were (a
+// *jobFailure, reasonVerify, otherwise), and HDR mastering and light level
+// metadata that was there must still be, in the container or in the
+// first frame's SEI (reasonHDRLost otherwise). The copy runs at the lowest
+// priority and stands still while hold says so; the temp file goes on
+// every path but success.
+func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp string, idx, wantW, wantH int) error {
 	h, err := w.hevcHeaders(ctx, tmp, idx)
 	if err != nil {
 		return fmt.Errorf("stored HEVC headers: %w", err)
@@ -950,37 +1097,22 @@ func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp st
 	if !h.InBand || h.Match {
 		return nil
 	}
-	opts, in, err := media.InputArgs(tmp)
+	before, err := w.probeVideoHeader(ctx, tmp, idx)
 	if err != nil {
 		return err
 	}
-	b, err := w.probeOutput(ctx, append(append([]string{"-v", "error"}, opts...),
-		"-print_format", "json", "-show_entries", "stream=index,width,height:stream_disposition", in))
-	if err != nil {
-		return fmt.Errorf("ffprobe %s: %w", filepath.Base(tmp), err)
+	if before.Width != wantW || before.Height != wantH {
+		return &jobFailure{reasonVerify, fmt.Sprintf("the encode is %dx%d, want %dx%d", before.Width, before.Height, wantW, wantH)}
 	}
-	var o struct {
-		Streams []struct {
-			Index       int            `json:"index"`
-			Width       int            `json:"width"`
-			Height      int            `json:"height"`
-			Disposition map[string]int `json:"disposition"`
-		} `json:"streams"`
-	}
-	if err := json.Unmarshal(b, &o); err != nil {
-		return fmt.Errorf("ffprobe %s: %w", filepath.Base(tmp), err)
-	}
-	if idx < 0 || idx >= len(o.Streams) || o.Streams[idx].Index != idx {
-		return fmt.Errorf("ffprobe %s: no stream %d", filepath.Base(tmp), idx)
-	}
-	v := o.Streams[idx]
 	fixed := headerFixName(tmp)
-	enc, mux, err := media.HEVCRepairArgs(tmp, fixed, media.HEVCRepair{Index: idx, Width: v.Width, Height: v.Height,
-		Disposition: media.DispositionArg(v.Disposition), Streams: len(o.Streams), AUD: h.AUD})
+	enc, mux, err := media.HEVCRepairArgs(tmp, fixed, media.HEVCRepair{Index: idx, Width: wantW, Height: wantH,
+		Disposition: before.Disposition, Streams: before.streams, AUD: h.AUD,
+		Primaries: before.Primaries, Transfer: before.Transfer, Space: before.Space, Range: before.Range, SAR: before.SAR,
+		FieldOrder: before.FieldOrder})
 	if err != nil {
 		return err
 	}
-	w.Log.Info("optimize: the stored HEVC headers differ from the stream's, rebuilt", "job", j.ID, "size", fmt.Sprintf("%dx%d", v.Width, v.Height))
+	w.Log.Info("optimize: the stored HEVC headers differ from the stream's, rebuilt", "job", j.ID, "size", fmt.Sprintf("%dx%d", wantW, wantH))
 	w.removeTemp(fixed)
 	from, to := w.Command(ctx, w.FFmpeg, enc...), w.Command(ctx, w.FFmpeg, mux...)
 	media.LowPriority(from)
@@ -990,6 +1122,19 @@ func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp st
 	if err := media.RunPipeYielding(from, to, hold, w.poll, scanStalls*w.stall); err != nil {
 		w.removeTemp(fixed)
 		return fmt.Errorf("repair of the stored HEVC headers: %v: %s %s", err, e1.String(), e2.String())
+	}
+	after, err := w.probeVideoHeader(ctx, fixed, idx)
+	if err != nil {
+		w.removeTemp(fixed)
+		return err
+	}
+	if f := before.changed(after); f != "" {
+		w.removeTemp(fixed)
+		return &jobFailure{reasonVerify, "header repair changed " + f}
+	}
+	if l := before.hdrLost(after); l != "" {
+		w.removeTemp(fixed)
+		return &jobFailure{reasonHDRLost, "header repair lost the " + l}
 	}
 	if err := os.Rename(fixed, tmp); err != nil {
 		w.removeTemp(fixed)
