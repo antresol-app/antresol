@@ -282,8 +282,21 @@ type videoEncode struct {
 // output stream outIdx: the filters, the encoder and its rate control, the
 // time base, the profile and the colour, the crop of a padded picture. The
 // full command and the probe encode of a window both take it from here, so
-// they cannot drift apart.
-func (v OptimizeVideo) videoEncode(enc OptimizeEncoder, outIdx int) (videoEncode, error) {
+// they cannot drift apart, but for one thing: a window (window set, its
+// input cut with -ss) is never decoded by QSV.
+//
+// The QSV decoder (h264_qsv through -hwaccel qsv, ffmpeg 7.1, Alder Lake)
+// gives the frames after an input seek the wrong timestamps: on an H.264
+// BDRip with two B-frames of delay every frame came out five frames late
+// (the picture of 600.04 s stamped 600.24 s), so the probe encode of a
+// window held the window shifted by 200 ms and measured SSIM .72-.79 at
+// QP16 against the source's frames (2026-12-16, job 82). Decoded from the
+// file's start, as the full command does, the frames are right, and VA-API's
+// decoder is right after a seek too. So a QSV window is decoded on the CPU
+// (the same pixels: decoding is exact) and the encoder takes the frames as
+// they are, or, when the picture is resized, they go up to the GPU and
+// VA-API scales them as in the full command (qsvScale).
+func (v OptimizeVideo) videoEncode(enc OptimizeEncoder, outIdx int, window bool) (videoEncode, error) {
 	src := v.Src
 	deep := src.tenBit()
 	h := v.OutHeight &^ 1 // encoders need even dimensions; 0 keeps the size
@@ -308,7 +321,15 @@ func (v OptimizeVideo) videoEncode(enc OptimizeEncoder, outIdx int) (videoEncode
 			pix = "p010le"
 		}
 		vf = scaleFilter(h, pix)
-		if qsvDecodable(src.Codec, src.PixFmt) {
+		switch {
+		case window && qsvDecodable(src.Codec, src.PixFmt) && qsvResizes(h, src.Height):
+			// decoded on the CPU, scaled by VA-API on the iGPU
+			e.Pre = append(e.Pre, qsvVAAPIDevices()...)
+			vf = scaleFilter(0, pix) + ",hwupload=extra_hw_frames=16," + qsvScale(h, pix)
+		case window && qsvDecodable(src.Codec, src.PixFmt):
+			// decoded on the CPU, the encoder uploads the frames itself
+			vf = scaleFilter(0, pix)
+		case qsvDecodable(src.Codec, src.PixFmt):
 			// the frames stay on the iGPU: VA-API scales them there, or
 			// with no resize to do there is no filter at all (qsvFrames)
 			if qsvResizes(h, src.Height) {
@@ -397,7 +418,7 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 	if err != nil {
 		return nil, err
 	}
-	ve, err := v.videoEncode(enc, v.outIndex(v.Index))
+	ve, err := v.videoEncode(enc, v.outIndex(v.Index), false)
 	if err != nil {
 		return nil, err
 	}
@@ -421,6 +442,8 @@ func OptimizeVideoArgs(in, out string, v OptimizeVideo, enc OptimizeEncoder) ([]
 // startMs into the file and lasts durMs, encoded to out, a Matroska file, as
 // OptimizeVideoArgs would encode it (the same filters, profile, colour,
 // rate control and crop), and nothing else: no audio, subtitles or data.
+// One difference: on QSV the window is decoded on the CPU (videoEncode: the
+// QSV decoder misplaces the frames after a seek).
 func OptimizeWindowArgs(in, out string, startMs, durMs int64, v OptimizeVideo, enc OptimizeEncoder) ([]string, error) {
 	opts, operand, err := InputArgs(in)
 	if err != nil {
@@ -429,7 +452,7 @@ func OptimizeWindowArgs(in, out string, startMs, durMs int64, v OptimizeVideo, e
 	if startMs < 0 || durMs <= 0 {
 		return nil, fmt.Errorf("optimize: window %d ms for %d ms", startMs, durMs)
 	}
-	ve, err := v.videoEncode(enc, 0) // the only stream of the output
+	ve, err := v.videoEncode(enc, 0, true) // the only stream of the output
 	if err != nil {
 		return nil, err
 	}

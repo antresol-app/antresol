@@ -43,12 +43,15 @@ const (
 // QWindow is one stretch of a video: StartMs and DurMs place it, Bytes is
 // the sum of the sizes of the video packets in it. Kind says why PickWindows
 // chose it (empty before) and Luma is the mean luma of its keyframes on the
-// 8-bit scale, 0 when none was measured. The optimizer keeps the windows
-// its probes measured in a job's quality report, hence the JSON names.
+// 8-bit scale, 0 when none was measured. Frames is the number of its video
+// packets, the frames a probe encode of it must hold (0: not counted, a
+// window of a report written before). The optimizer keeps the windows its
+// probes measured in a job's quality report, hence the JSON names.
 type QWindow struct {
 	StartMs int64   `json:"startMs"`
 	DurMs   int64   `json:"durMs"`
 	Bytes   int64   `json:"bytes"`
+	Frames  int     `json:"frames,omitempty"`
 	Kind    string  `json:"kind,omitempty"`
 	Luma    float64 `json:"luma,omitempty"`
 }
@@ -112,7 +115,8 @@ func finiteFloat(s string) (float64, bool) {
 }
 
 // ParseVideoPackets adds up the sizes of the packets ffprobe printed (see
-// PacketArgs) per window of the file of duration durMs. A packet line is
+// PacketArgs) per window of the file of duration durMs, and counts them
+// (Frames). A packet line is
 // "pts_time,dts_time,size," (the comma at the end is ffprobe's own); a packet
 // without a pts takes its dts, and one with neither is skipped. The one line
 // of a single number is the start time of the file: ffmpeg's -ss and the
@@ -165,6 +169,7 @@ func ParseVideoPackets(csv []byte, durMs int64) []QWindow {
 	for _, p := range packets {
 		if i, ok := ptsWindow(p.sec - start); ok && i < n {
 			out[i].Bytes += p.size
+			out[i].Frames++
 		}
 	}
 	return out

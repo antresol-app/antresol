@@ -651,12 +651,26 @@ func TestOptimizeWindowArgs(t *testing.T) {
 				return a[i:j]
 			}
 			// the encode: the codec, the rate, the filter, the time base, the profile, the colour, the crop
-			if f, wv := cut(full, "-c:0", "-map_metadata"), cut(w, "-c:0", "-max_muxing_queue_size"); !slices.Equal(f, wv) {
+			f, wv := cut(full, "-c:0", "-map_metadata"), cut(w, "-c:0", "-max_muxing_queue_size")
+			if c.enc.Mode == HWQSV {
+				// a QSV window is decoded on the CPU: its filter takes
+				// CPU frames (TestOptimizeWindowArgsQSVDecodesOnCPU)
+				f, wv = withoutOpt(f, "-filter:0"), withoutOpt(wv, "-filter:0")
+			}
+			if !slices.Equal(f, wv) {
 				t.Errorf("the encode drifted\nfull   %v\nwindow %v", f, wv)
 			}
-			// the hardware: before the input, as in the full command
-			if f, wv := full[:slices.Index(full, "-i")], w[:slices.Index(w, "-ss")]; !slices.Equal(f, wv) {
-				t.Errorf("the hardware drifted\nfull   %v\nwindow %v", f, wv)
+			// the hardware: before the input, as in the full command, but
+			// never the QSV decoder in a window
+			fh, wh := full[:slices.Index(full, "-i")], w[:slices.Index(w, "-ss")]
+			if c.enc.Mode == HWQSV {
+				fh = withoutOpt(withoutOpt(fh, "-hwaccel"), "-hwaccel_output_format")
+				if slices.Contains(wh, "-hwaccel") {
+					t.Errorf("a QSV window decoded by QSV: %v", w)
+				}
+			}
+			if !slices.Equal(fh, wh) {
+				t.Errorf("the hardware drifted\nfull   %v\nwindow %v", fh, wh)
 			}
 			if argValue(w, "-ss") != "5.000" || argValue(w, "-t") != "10.000" || argValue(w, "-map") != "0:2" ||
 				slices.Index(w, "-ss") > slices.Index(w, "-i") || slices.Index(w, "-t") > slices.Index(w, "-i") {
@@ -694,5 +708,72 @@ func TestOptimizeWindowArgs(t *testing.T) {
 		if a, err := OptimizeWindowArgs(c.in, "/m/w.mkv", c.start, c.dur, OptimizeVideo{Rate: c.rate, Src: src}, c.enc); err == nil {
 			t.Errorf("%s: %v", c.name, a)
 		}
+	}
+}
+
+// withoutOpt is a without the option name and its value.
+func withoutOpt(a []string, name string) []string {
+	var out []string
+	for i := 0; i < len(a); i++ {
+		if a[i] == name {
+			i++
+			continue
+		}
+		out = append(out, a[i])
+	}
+	return out
+}
+
+// A QSV probe window is decoded on the CPU, never with -hwaccel qsv: after
+// an input -ss the QSV decoder stamped every frame of an H.264 BDRip five
+// frames late (job 82, 2026-12-16), and the window measured SSIM .72 at
+// QP16. The full command, which reads from the start, keeps the QSV decoder.
+func TestOptimizeWindowArgsQSVDecodesOnCPU(t *testing.T) {
+	setHWOpts("", map[string]bool{"hevc_qsv": true})
+	t.Cleanup(func() { setHWOpts("", nil) })
+	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
+	enc := OptimizeEncoder{Mode: HWQSV, Quality: RateCQP}
+
+	v := OptimizeVideo{Index: 0, Rate: RateControl{Mode: RateCQP, Value: 16}, Src: src}
+	got, err := OptimizeWindowArgs("/m/in.mkv", "/m/.w.mkv", 600_020, 10_000, v, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", "file",
+		"-ss", "600.020", "-t", "10.000", "-i", "file:/m/in.mkv", "-map", "0:0", "-an", "-sn", "-dn",
+		"-c:0", "hevc_qsv", "-low_power", "1", "-preset", "medium", "-q:0", "16",
+		"-filter:0", "format=nv12", "-fps_mode:0", "passthrough", "-enc_time_base:0", "1:90000",
+		"-max_muxing_queue_size", "4096", "-f", "matroska", "/m/.w.mkv"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	full, err := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", v, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if argValue(full, "-hwaccel") != "qsv" {
+		t.Errorf("the full command lost the QSV decoder: %v", full)
+	}
+
+	// a resize: CPU frames go up to the iGPU, VA-API scales them as in the full command
+	v.OutHeight = 720
+	got, err = OptimizeWindowArgs("/m/in.mkv", "/m/.w.mkv", 600_020, 10_000, v, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(got, "-hwaccel") || argValue(got, "-filter_hw_device") != "qs" ||
+		argValue(got, "-filter:0") != "format=nv12,hwupload=extra_hw_frames=16,"+qsvScale(720, "nv12") {
+		t.Errorf("resize window: %v", got)
+	}
+
+	// 10 bits: the CPU's p010le, scaled to p010 on the GPU
+	v.Src = VideoStream{Codec: "hevc", Width: 3840, Height: 2160, PixFmt: "yuv420p10le", BitDepth: 10}
+	v.OutHeight = 1080
+	got, err = OptimizeWindowArgs("/m/in.mkv", "/m/.w.mkv", 600_020, 10_000, v, enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(got, "-hwaccel") || argValue(got, "-filter:0") != "format=p010le,hwupload=extra_hw_frames=16,"+qsvScale(1080, "p010le") {
+		t.Errorf("10-bit resize window: %v", got)
 	}
 }

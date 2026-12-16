@@ -106,6 +106,7 @@ const (
 	reasonNotWorthProbed  = "not_worth_probed"  // the probes found too little to save (an attempt, unlike Decide's not_worth)
 	reasonFFmpeg          = "ffmpeg"            // the encode failed
 	reasonProbe           = "probe"             // the source could not be probed
+	reasonMeasure         = "measure"           // the probes' measurement is broken (frames misaligned): never a quality verdict
 	reasonExists          = "exists"            // the result's or the original's name is taken
 	reasonSwap            = "swap"              // the swap failed and was undone
 	reasonRecover         = "recover"           // a crash left files Recover cannot tell apart

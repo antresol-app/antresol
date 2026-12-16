@@ -24,7 +24,7 @@ func TestParseVideoPackets(t *testing.T) {
 	if len(w) != 2 {
 		t.Fatalf("got %d windows, want 2: %+v", len(w), w)
 	}
-	want := []QWindow{{StartMs: 0, DurMs: 10_000, Bytes: 305}, {StartMs: 10_000, DurMs: 10_000, Bytes: 450}}
+	want := []QWindow{{StartMs: 0, DurMs: 10_000, Bytes: 305, Frames: 3}, {StartMs: 10_000, DurMs: 10_000, Bytes: 450, Frames: 2}}
 	for i := range want {
 		if w[i] != want[i] {
 			t.Errorf("window %d = %+v, want %+v", i, w[i], want[i])

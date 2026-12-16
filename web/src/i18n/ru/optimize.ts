@@ -176,6 +176,7 @@ export default {
   'optimize.skip.reverted': 'Оригинал возвращён',
   'optimize.skip.ffmpeg': 'Кодировщик не справился',
   'optimize.skip.probe': 'Не удалось изучить файл',
+  'optimize.skip.measure': 'Замер проб оказался ошибочным',
   'optimize.skip.exists': 'Имя для результата уже занято',
 
   'optimize.error.original_gone': 'Оригинал уже удалён',

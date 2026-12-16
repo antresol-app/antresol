@@ -315,10 +315,10 @@ func fakeProbes(name string, rest []string, dir string) bool {
 				}
 				v = sc.Lift
 			}
+			// one frame: the fake windows hold one packet each, and the
+			// probe encode one (checkFrames)
 			var b strings.Builder
-			for f := 1; f <= 10; f++ {
-				fmt.Fprintf(&b, "n:%d Y:%f U:%f V:%f All:%f (20.0)\n", f, v, v, v, v)
-			}
+			fmt.Fprintf(&b, "n:1 Y:%f U:%f V:%f All:%f (20.0)\n", v, v, v, v)
 			os.WriteFile(path, []byte(b.String()), 0o644)
 		}
 	case name == "ffmpeg" && strings.Contains(in, probeMarker):

@@ -217,6 +217,9 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 	if err != nil {
 		return Choice{}, err
 	}
+	if err := saneAtBest(mode, sp.best(), dark); err != nil {
+		return Choice{}, err
+	}
 	var refs LiftRefs
 	refRounds := 0
 	for _, p := range dark {
@@ -250,6 +253,11 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		}
 		if len(r) == 0 {
 			return nil, fmt.Errorf("optimize: no probe window measured at %s %d", mode, v)
+		}
+		if v == sp.best() {
+			if err := saneAtBest(mode, v, r); err != nil {
+				return nil, err
+			}
 		}
 		rounds++
 		cache[v] = r
@@ -503,4 +511,25 @@ func Report(tier, mode string, value int, probes []ProbeResult) QualityReport {
 		r.VMAF = vmafSum / float64(vmafN)
 	}
 	return r
+}
+
+// minSaneSSIM is the least mean SSIM a window may measure at the best
+// quality end of the range (QP or CRF 14, 20 Mbit/s) for the measurement to
+// be believed: an encode there is all but the source (.98-.99 on a grainy
+// BDRip), and a window under it was paired with the wrong frames of the
+// source (2026-12-16: QSV probes five frames late measured .72 at QP16).
+const minSaneSSIM = 0.90
+
+// saneAtBest checks the probes at value, the best quality end of mode's
+// range: a window under minSaneSSIM makes the whole search a broken
+// measurement (reasonMeasure), a failed job to retry once the probes are
+// fixed, never a file remembered as quality_unreachable.
+func saneAtBest(mode string, value int, probes []ProbeResult) error {
+	for _, p := range probes {
+		if p.Score.Frames > 0 && p.Score.SSIM < minSaneSSIM {
+			return &jobFailure{reasonMeasure, fmt.Sprintf("broken measurement: SSIM %.4f in the window at %d s at %s %d, the best quality end (under %.2f is not an encode, it is misaligned frames)",
+				p.Score.SSIM, p.W.StartMs/1000, mode, value, minSaneSSIM)}
+		}
+	}
+	return nil
 }

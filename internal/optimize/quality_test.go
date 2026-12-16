@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/media"
@@ -1064,4 +1065,61 @@ func TestReportJSON(t *testing.T) {
 	if string(b) != want {
 		t.Errorf("json:\n got %s\nwant %s", b, want)
 	}
+}
+
+// A window under minSaneSSIM at the best quality end is a broken
+// measurement (frames paired wrong, job 82: .72 at QP16), never a
+// quality_unreachable verdict: Search fails with reasonMeasure, both when the
+// lift ref round finds it and when the last round reaches the best end.
+func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
+	f := floors["balanced"]
+	misaligned := func(out []ProbeResult) []ProbeResult {
+		for i := range out {
+			out[i].Score.SSIM, out[i].Score.SSIMP5, out[i].Score.Lift = .725, .45, .6
+		}
+		return out
+	}
+	isMeasure := func(t *testing.T, c Choice, err error) {
+		t.Helper()
+		var jf *jobFailure
+		if !errors.As(err, &jf) || jf.reason != reasonMeasure {
+			t.Fatalf("got %+v, %v; want a %s failure", c, err, reasonMeasure)
+		}
+		if !strings.Contains(err.Error(), "broken measurement") {
+			t.Errorf("error %q does not say what is wrong", err)
+		}
+	}
+
+	t.Run("lift ref round", func(t *testing.T) {
+		ws := qwindows()
+		c, err := Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			var out []ProbeResult
+			for _, r := range goodProbes(ws, f) {
+				if !dark || r.W.Kind == media.QKindDark {
+					out = append(out, r)
+				}
+			}
+			return misaligned(out), nil
+		})
+		isMeasure(t, c, err)
+	})
+	t.Run("last round at the best end", func(t *testing.T) {
+		ws := []media.QWindow{qwin(100_000, 9_000_000, media.QKindHeavy), qwin(700_000, 4_000_000, media.QKindNormal)}
+		var calls []int
+		c, err := Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			calls = append(calls, v)
+			return misaligned(goodProbes(ws, f)), nil
+		})
+		isMeasure(t, c, err)
+		if calls[len(calls)-1] != qpLow {
+			t.Errorf("the search ended at %v, not at the best end", calls)
+		}
+	})
+	t.Run("a sane measurement still ends unreachable", func(t *testing.T) {
+		p := &fakeProber{t: t, ws: qwindows(), floor: floors["high"], passes: qpPasses(5, 0)}
+		c, err := Search(context.Background(), media.RateCQP, "high", p.probe)
+		if err != nil || c.OK || c.Why != WhyUnreachable {
+			t.Errorf("got %+v, %v", c, err)
+		}
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -718,5 +719,39 @@ func TestPlannedProbes(t *testing.T) {
 	}
 	if n := plannedProbes(media.RateCRF, wins[2:]); n != searchRounds*4 {
 		t.Errorf("no dark window: %d", n)
+	}
+}
+
+// checkFrames: a probe whose encode does not hold the source window's
+// frames, or whose measurement compared another number of frames, is a
+// broken measurement (reasonMeasure); one frame either way is a window's
+// edge; a window counted before Frames was kept (0) is not checked.
+func TestCheckFrames(t *testing.T) {
+	win := media.QWindow{StartMs: 600_000, DurMs: 10_000, Frames: 250}
+	for _, c := range []struct {
+		name            string
+		frames          int
+		encoded, scored int
+		broken          bool
+	}{
+		{"aligned", 250, 250, 250, false},
+		{"an edge frame", 250, 249, 250, false},
+		{"23.976 fps window", 240, 239, 240, false},
+		{"encode short", 250, 245, 250, true},
+		{"encode long", 250, 256, 256, true},
+		{"measurement longer", 250, 250, 260, true},
+		{"measurement shorter", 250, 250, 200, true},
+		{"no count kept", 0, 245, 245, false},
+	} {
+		w := win
+		w.Frames = c.frames
+		err := checkFrames(w, c.encoded, media.QScore{SSIM: .99, Frames: c.scored})
+		var jf *jobFailure
+		if got := errors.As(err, &jf) && jf.reason == reasonMeasure; got != c.broken {
+			t.Errorf("%s: got %v, want broken=%v", c.name, err, c.broken)
+		}
+		if c.broken && !strings.Contains(err.Error(), "broken measurement") {
+			t.Errorf("%s: %q does not say it", c.name, err)
+		}
 	}
 }

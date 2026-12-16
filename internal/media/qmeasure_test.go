@@ -575,3 +575,90 @@ func TestMeasureRealRun(t *testing.T) {
 		}
 	})
 }
+
+// A probe window as the optimizer runs it, end to end on the CPU: a source
+// with two B-frames of delay (as the BDRip of job 82), its window cut at a
+// mid-frame point by OptimizeWindowArgs, encoded at CRF 16 and measured by
+// MeasureArgs from the same point. The encode holds the window's frames and
+// pairs with the source frame for frame: SSIM above .97. A window shifted
+// by a few frames (the QSV decoder's fault on the server) scores far under.
+func TestOptimizeWindowMeasuredAligned(t *testing.T) {
+	ff := needFFmpeg(t)
+	fp, err := exec.LookPath("ffprobe")
+	if err != nil {
+		t.Skip("no ffprobe")
+	}
+	for _, enc := range []string{"libx264", "libx265"} {
+		if exec.Command(ff, "-hide_banner", "-h", "encoder="+enc).Run() != nil {
+			t.Skipf("no %s", enc)
+		}
+	}
+	out, err := exec.Command(ff, "-hide_banner", "-filters").Output()
+	if err != nil || !HasFilter(out, "ssim") || !HasFilter(out, "xpsnr") {
+		t.Skip("no ssim or xpsnr filter")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.mkv")
+	if b, err := exec.Command(ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25:duration=12",
+		"-c:v", "libx264", "-bf", "2", "-g", "50", "-crf", "10", "-pix_fmt", "yuv420p", src).CombinedOutput(); err != nil {
+		t.Fatalf("source: %v %s", err, b)
+	}
+	if b, _ := exec.Command(fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=has_b_frames", "-of", "csv=p=0", src).Output(); strings.TrimSpace(string(b)) != "2" {
+		t.Fatalf("the source has has_b_frames %q, want 2", b)
+	}
+
+	const startMs, durMs = 4_020, 4_000 // halfway between two frames, as seekMs puts it
+	frames := func(p string) int {
+		b, err := exec.Command(fp, "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", p).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(strings.Fields(string(b)))
+	}
+	score := func(t *testing.T, dist string) QScore {
+		t.Helper()
+		m := MeasureSpec{Ref: src, RefStartMs: startMs, DurMs: durMs, Dist: dist, OutW: 320, OutH: 180, StatsDir: filepath.Join(dir, "stats-"+filepath.Base(dist))}
+		if err := os.MkdirAll(m.StatsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for i, args := range MeasureArgs(m) {
+			if b, err := exec.Command(ff, args...).CombinedOutput(); err != nil {
+				t.Fatalf("measure run %d: %v\n%s", i, err, b)
+			}
+		}
+		rd := func(n string) []byte { b, _ := os.ReadFile(filepath.Join(m.StatsDir, n)); return b }
+		q, err := ParseScores(rd(MeasureSSIMLog), nil, rd(MeasureXPSNRLog), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+
+	win := filepath.Join(dir, "win.mkv")
+	v := OptimizeVideo{Index: 0, Rate: RateControl{Mode: RateCRF, Value: 16}, Src: VideoStream{Codec: "h264", Width: 320, Height: 180, PixFmt: "yuv420p", BitDepth: 8}}
+	args, err := OptimizeWindowArgs(src, win, startMs, durMs, v, OptimizeEncoder{Quality: RateCRF})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := exec.Command(ff, args...).CombinedOutput(); err != nil {
+		t.Fatalf("window encode: %v %s", err, b)
+	}
+	q := score(t, win)
+	if n := frames(win); n != 100 || q.Frames != 100 {
+		t.Errorf("the encode holds %d frames, %d compared; want 100 (4 s at 25 fps)", n, q.Frames)
+	}
+	if q.SSIM < .97 || q.SSIMP5 < .95 {
+		t.Errorf("SSIM %.4f p5 %.4f at CRF 16: the window does not pair with the source", q.SSIM, q.SSIMP5)
+	}
+
+	// the same encode five frames late, as the QSV decoder gave it: the
+	// measurement must see it (what minSaneSSIM and the frame check catch)
+	late := filepath.Join(dir, "late.mkv")
+	if b, err := exec.Command(ff, "-v", "error", "-y", "-ss", "3.820", "-t", "4", "-i", src, "-c:v", "libx265", "-crf", "16",
+		"-x265-params", "log-level=error", "-pix_fmt", "yuv420p", late).CombinedOutput(); err != nil {
+		t.Fatalf("late: %v %s", err, b)
+	}
+	if l := score(t, late); l.SSIM >= .90 {
+		t.Errorf("a window five frames late measured SSIM %.4f, not caught", l.SSIM)
+	}
+}

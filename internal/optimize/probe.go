@@ -320,6 +320,11 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	}
 	q.Choice, err = Search(ctx, q.Mode, j.Params.Quality, probe)
 	if err != nil {
+		var jf *jobFailure
+		if errors.As(err, &jf) && jf.reason == reasonMeasure {
+			w.Log.Error("optimize: BROKEN QUALITY MEASUREMENT, the job fails instead of a skip; fix the probes, then retry it",
+				"job", j.ID, "file", src, "encoder", encoderKey(enc), "err", err)
+		}
 		return q, err
 	}
 	// a search that ended early is done all the same
@@ -434,7 +439,7 @@ func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name st
 	if err := afterEncode(); err != nil {
 		return ProbeResult{}, err
 	}
-	b, err := w.videoBytes(ctx, hold, name)
+	b, frames, err := w.videoBytes(ctx, hold, name)
 	if err != nil {
 		return ProbeResult{}, err
 	}
@@ -444,7 +449,31 @@ func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name st
 	if err != nil {
 		return ProbeResult{}, fmt.Errorf("probe measure at %d ms: %w", win.StartMs, err)
 	}
+	if err := checkFrames(win, frames, score); err != nil {
+		return ProbeResult{}, err
+	}
 	return ProbeResult{W: win, Bytes: b, Score: score}, nil
+}
+
+// checkFrames is the frame count check of a probe of the window win: the
+// probe encode (encoded frames) must hold the source's frames of the window
+// (win.Frames, its packets; not checked when 0) and the measurement must
+// have compared that many (score.Frames: the ssim filter goes on to the end
+// of the longer input). One frame either way is a window's edge, more is a
+// probe that did not encode the window it was asked for, or a measurement
+// that paired the wrong frames: its figures mean nothing, and the job fails
+// (reasonMeasure) instead of judging the file by them.
+func checkFrames(win media.QWindow, encoded int, score media.QScore) error {
+	off := func(a, b int) bool { return a-b > 1 || b-a > 1 }
+	switch {
+	case win.Frames > 0 && off(encoded, win.Frames):
+		return &jobFailure{reasonMeasure, fmt.Sprintf("broken measurement: the probe encode of the window at %d s holds %d frames, the source's window %d",
+			win.StartMs/1000, encoded, win.Frames)}
+	case off(score.Frames, encoded):
+		return &jobFailure{reasonMeasure, fmt.Sprintf("broken measurement: %d frames compared in the window at %d s, the probe encode holds %d",
+			score.Frames, win.StartMs/1000, encoded)}
+	}
+	return nil
 }
 
 // measure runs the measurement of m (MeasureArgs) and reads its logs. The
@@ -525,29 +554,29 @@ func (w *Worker) decodedSize(ctx context.Context, hold func() bool, path, stream
 
 // videoBytes is the sum of the sizes of the video packets of the probe
 // encode path: the window's encode without the container around it, as the
-// source's window is counted.
-func (w *Worker) videoBytes(ctx context.Context, hold func() bool, path string) (int64, error) {
+// source's window is counted; frames is the number of the packets.
+func (w *Worker) videoBytes(ctx context.Context, hold func() bool, path string) (sum int64, frames int, err error) {
 	opts, in, err := media.InputArgs(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	args := append([]string{"-v", "error"}, opts...)
 	args = append(args, "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", in)
 	var out bytes.Buffer
 	var stderr tailBuffer
 	if err := w.runQ(ctx, hold, w.FFprobe, args, &out, &stderr, w.stall); err != nil {
-		return 0, fmt.Errorf("ffprobe %s: %v: %s", filepath.Base(path), err, stderr.String())
+		return 0, 0, fmt.Errorf("ffprobe %s: %v: %s", filepath.Base(path), err, stderr.String())
 	}
-	var sum int64
 	for _, line := range strings.Split(out.String(), "\n") {
 		if n, err := strconv.ParseInt(strings.Trim(strings.TrimSpace(line), ","), 10, 64); err == nil && n > 0 {
 			sum += n
+			frames++
 		}
 	}
 	if sum <= 0 {
-		return 0, fmt.Errorf("ffprobe %s: no video packet", filepath.Base(path))
+		return 0, 0, fmt.Errorf("ffprobe %s: no video packet", filepath.Base(path))
 	}
-	return sum, nil
+	return sum, frames, nil
 }
 
 // hasVMAF reports whether the ffmpeg has libvmaf; asked once.
