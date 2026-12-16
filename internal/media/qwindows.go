@@ -14,13 +14,17 @@ import (
 // heaviest by packet bytes, up to qMaxDark of the darkest by keyframe luma
 // and one of the middling ones. The chosen ones are at least qMinGapMs
 // apart (the heavy and the dark among themselves), and none lies in the
-// first or last qEdgePercent of the file (titles, credits, logos).
+// first or last qEdgePercent of the file (titles, credits, logos). A dark
+// one does not lie in the last qCreditsPercent either: end credits are dark,
+// and on the AMD box (2026-12-16) a dark pick at 95 % of a series episode
+// was its credits, SSIM .9999, a probe spent on nothing.
 const (
-	qWindowMs    int64 = 10_000
-	qMinGapMs    int64 = 60_000
-	qMaxHeavy          = 3
-	qMaxDark           = 2
-	qEdgePercent int64 = 3
+	qWindowMs       int64 = 10_000
+	qMinGapMs       int64 = 60_000
+	qMaxHeavy             = 3
+	qMaxDark              = 2
+	qEdgePercent    int64 = 3
+	qCreditsPercent int64 = 8
 
 	// A window is dark when its keyframes average below qDarkMeanBelow and
 	// none is below qDarkMinAbove (8-bit scale): a window with a black
@@ -232,7 +236,8 @@ func ParseKeyframeLuma(stderr []byte) map[int64]LumaStat {
 // all (ParseVideoPackets's) and luma (ParseKeyframeLuma's, may be nil): up to
 // three heaviest by bytes, up to two darkest (mean luma below 50 with no
 // keyframe at or under 18) and the middle one by bytes of the rest. Windows
-// in the first or last 3 % of the file or without packets are left out, and a
+// in the first or last 3 % of the file or without packets are left out, dark
+// ones in the last 8 % (the end credits) too, and a
 // heavy or dark window is at least 60 s from the ones chosen before it. A file
 // too short for that still gets a window, at least one whenever there is
 // any. The result is in time order, each with its Kind, and its Luma where
@@ -269,7 +274,11 @@ func PickWindows(all []QWindow, luma map[int64]LumaStat, durMs int64) []QWindow 
 	take(heavy, QKindHeavy, qMaxHeavy)
 
 	var dark []QWindow
+	credits := durMs - durMs*qCreditsPercent/100
 	for _, w := range pool {
+		if w.StartMs+w.DurMs > credits {
+			continue
+		}
 		if s, ok := luma[w.StartMs/qWindowMs]; ok && s.Mean < qDarkMeanBelow && s.Min > qDarkMinAbove {
 			dark = append(dark, w)
 		}

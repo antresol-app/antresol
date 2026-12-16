@@ -226,6 +226,35 @@ func TestPickWindowsDarkThresholds(t *testing.T) {
 	}
 }
 
+func TestPickWindowsDarkNotInCredits(t *testing.T) {
+	// 2000 s: the last 8 % is 1840-2000 s, the end credits. Window 184 is
+	// the darkest but starts there; 183 ends exactly at 1840 s and is dark.
+	// The heaviest window, 192, lies in the credits too: heavy keeps the
+	// 3 % rule alone (its edge starts at 1940 s).
+	all := qTestWindows(200, map[int]int64{192: 99_999, 10: 50_000, 50: 50_000})
+	luma := map[int64]LumaStat{
+		184: {Mean: 5, Min: 30},
+		186: {Mean: 6, Min: 30},
+		183: {Mean: 20, Min: 30},
+		40:  {Mean: 30, Min: 25},
+	}
+	var dark, heavy []int64
+	for _, w := range PickWindows(all, luma, 2_000_000) {
+		switch w.Kind {
+		case QKindDark:
+			dark = append(dark, w.StartMs)
+		case QKindHeavy:
+			heavy = append(heavy, w.StartMs)
+		}
+	}
+	if !slices.Equal(dark, []int64{400_000, 1_830_000}) {
+		t.Errorf("dark windows %v, want 400000 and 1830000", dark)
+	}
+	if !slices.Equal(heavy, []int64{100_000, 500_000, 1_920_000}) {
+		t.Errorf("heavy windows %v, want 100000, 500000 and 1920000", heavy)
+	}
+}
+
 func TestPickWindowsMedian(t *testing.T) {
 	// 120 s: windows 1-10 are inside the edges. Bytes grow with the index, so
 	// the heavy ones are 10 and, 60 s away, 4. Eight windows are left (1, 2, 3,
