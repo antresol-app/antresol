@@ -151,28 +151,50 @@
 .text:has(+ .control) .hint {
   overflow-wrap: anywhere;
 }
-/* A plain row (ListRow's `lined`): the label and the control share a line,
-   the control at the trailing edge, and the hint, the bar and the live line
-   stand under the two, as wide as the row. The text gives way (to its longest
-   word); then the control does: a pop-up's choice is cut by its ellipsis, a
-   status sentence wraps. */
+/* A plain row (ListRow's `lined`): the label and the control share a line, the
+   control at the trailing edge, and the hint, the bar and the live line stand
+   under the two, as wide as the row.
+   A COMPACT control (a switch, a pop-up, an icon button: `data-row-compact`, set
+   by those parts; a figure of text) never leaves the label's line: the text
+   gives way (to its longest word), then the choice is cut by its ellipsis.
+   Anything with words or room of its own in it (a button, a group of buttons,
+   a field) takes its place in the layout instead, and the text keeps a column
+   it can be read in
+   (--row-text-min): when the two do not fit, the control goes under the text,
+   starting where the text does, and wraps in its own width. */
 .body {
   flex: 1 1 0;
   min-width: 0;
 }
 .line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-3);
+  gap: var(--s-2h) var(--s-3);
 }
-/* A control never sets the row's height: the line is as tall as its label,
-   and a switch (31) or a pop-up (30–36) overflows it evenly, centred on it,
-   into the row's padding — a row is 52 pt on a phone, 44 wide, whatever
-   trails in it, as iOS lists are. Only text (a hint, a second line) makes a
-   row taller. */
+.line > .text {
+  flex: 1 1 var(--row-text-min);
+  min-width: min-content;
+}
 .line > .control {
   margin-left: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.line:not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a))) {
+  flex-wrap: nowrap;
+}
+.line:not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a))) > .text {
+  flex-basis: 0;
+}
+/* A compact control never sets the row's height: the line is as tall as its
+   label, and a switch (31) or a pop-up (30–36) overflows it evenly, centred on
+   it, into the row's padding — a row is 52 pt on a phone, 44 wide, whatever
+   trails in it, as iOS lists are. Only text (a hint, a second line) makes a
+   row taller. A button takes its height: it is no accessory. */
+.line:not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a))) > .control {
   height: 0;
+  flex-wrap: nowrap;
 }
 .body > .line + * {
   /* clear of a 31 pt switch that stands 4.5 pt below the label's line */
@@ -182,16 +204,10 @@
   overflow-wrap: anywhere;
 }
 /* A segmented control needs the width: on a phone it takes a line of its own
-   under the label, as wide as the row, the segments equal; on a wide window it
-   trails the label and sets the row's height itself. */
-.line > .control:has(> [role='radiogroup']) {
-  height: auto;
-}
+   under the label, as wide as the row, the segments equal. Where there is room
+   (a wide window) it trails the label and sets the row's height itself; where
+   the room is short (a sheet) the rule above wraps it under the text. */
 @media (max-width: 699px) {
-  .line:has(> .control > [role='radiogroup']) {
-    flex-wrap: wrap;
-    row-gap: var(--s-2h);
-  }
   .line > .control:has(> [role='radiogroup']) {
     flex: 1 0 100%;
   }

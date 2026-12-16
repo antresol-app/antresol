@@ -134,15 +134,47 @@ describe('ListRow, as iOS 26 Settings draws it', () => {
     expect(screen.getByText('Готово').closest('li')!.querySelector('.line')).toBeNull()
   })
 
-  it('a control never sets the row’s height, but a segmented control, which needs the width, does; it takes a line of its own on a phone', () => {
+  it('a compact control (switch, pop-up, icon button) never sets the row’s height or leaves the line; a button takes its place and the text keeps a column', () => {
+    rows(
+      <>
+        <ListRow label="a">
+          <Toggle label="a" checked onChange={() => {}} />
+        </ListRow>
+        <ListRow label="b">
+          <Select label="b" value="x" options={[{ value: 'x', label: 'X' }]} onChange={() => {}} />
+        </ListRow>
+        <ListRow label="c">
+          <IconButton icon="ellipsis" label="c" />
+        </ListRow>
+        <ListRow label="d">
+          <Button size="small">Действие</Button>
+        </ListRow>
+      </>,
+    )
+    // the parts that never wrap under the text say so; a button does not
+    expect(screen.getByRole('switch')).toHaveAttribute('data-row-compact')
+    expect(screen.getByRole('button', { name: 'b: X' })).toHaveAttribute('data-row-compact')
+    expect(screen.getByRole('button', { name: 'c' })).toHaveAttribute('data-row-compact')
+    expect(screen.getByRole('button', { name: 'Действие' })).not.toHaveAttribute('data-row-compact')
     const file = 'ui/List.module.css'
-    const control = rule(file, '.line > .control')
-    expect(control).toContain('height: 0')
-    expect(rule(file, ".line > .control:has(> [role='radiogroup'])")).toContain('height: auto')
-    expect(css(file)).toContain(".line:has(> .control > [role='radiogroup'])")
-    // the old rule that sent a control under a narrow text, and its token, are gone
-    expect(css(file)).not.toMatch(/row-text-min|\.shrink/)
-    expect(css('design/tokens.css')).not.toContain('--row-text-min')
+    const compact = '.line:not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a)))'
+    // (the selector has commas of its own: read the rules by their text)
+    const at = (selector: string) => {
+      const src = css(file).replace(/\/\*[\s\S]*?\*\//g, '')
+      const i = src.indexOf(`${selector} {`)
+      expect(i, selector).toBeGreaterThanOrEqual(0)
+      return src.slice(i, src.indexOf('}', i))
+    }
+    expect(at(`${compact} > .control`)).toMatch(/height: 0[\s\S]*flex-wrap: nowrap/)
+    expect(at(compact)).toContain('flex-wrap: nowrap')
+    expect(at(`${compact} > .text`)).toContain('flex-basis: 0')
+    // anything else: the line wraps, and the text keeps its column (--row-text-min) beside the control
+    expect(rule(file, '.line')).toContain('flex-wrap: wrap')
+    expect(rule(file, '.line > .text')).toMatch(/flex: 1 1 var\(--row-text-min\)/)
+    expect(css('design/tokens.css')).toMatch(/--row-text-min: 9rem/)
+    // a segmented control takes a line of its own on a phone; the pop-ups' glyph rows no longer carry the old shrink variant
+    expect(css(file)).toContain(".line > .control:has(> [role='radiogroup'])")
+    expect(css(file)).not.toMatch(/\.shrink/)
   })
 
   it('a pop-up on the row’s line is the choice alone (a class), one in a toolbar keeps its capsule', () => {
@@ -162,6 +194,8 @@ describe('ListRow, as iOS 26 Settings draws it', () => {
     expect(phone).toMatch(/\.inRow \{[^}]*background: transparent[^}]*font: var\(--t-list-row\)[^}]*color: var\(--label-2\)/)
     expect(phone).toMatch(/\.inRow \.value \{[^}]*font-weight: normal[^}]*color: var\(--label-2\)/)
     expect(css(file)).toMatch(/@media \(min-width: 700px\) \{\s*\.inRow \{\s*height: var\(--control-h-xs\)/)
+    // a finger's 44 pt, centred on the choice whatever its own height
+    expect(phone + css(file)).toContain('inset: calc(50% - var(--control-h-md) / 2) calc(-1 * var(--s-2))')
   })
 
   it('a switch keeps its 31 pt in the layout; the finger’s 44 is a hit area around it', () => {

@@ -10,19 +10,23 @@
 // ListLinkRow may carry a progress bar under their text (`progress`: work
 // under way, as iOS lists a download) and keep a title of any length to one
 // line and its hint to two (`clamp`).
-// iOS 26 Settings' rule for a row's control: it stands on the label's line, at
-// the trailing edge, and the text gives way to it — the label wraps (at its
-// longest word at the least), a choice is cut by its ellipsis, the control
-// never drops under the text. A control, whatever its height (a switch, a
-// pop-up), never makes the row taller than its text; the hint, the progress
-// bar and the live line stand under label and control, as wide as the row. A
-// segmented control, which needs the width, takes a line of its own on a phone,
-// under the label. An action is a row of its own (`ListSelectRow tone`), a way
-// to another screen a `ListLinkRow`. Two exceptions put the control under the
-// text: `wide` (a form, an ordered list: always) and `stack` (a list item's
-// figures or several controls: on a phone; a file's sizes, a device's pop-up
-// and menu), and a row with a figure and a chevron of its own (`value`,
-// `disclosure`) keeps its control under the text on a phone too.
+// iOS 26 Settings' rule for a row's control: a COMPACT one (a switch, a pop-up,
+// an icon button, a figure — the parts mark themselves with data-row-compact)
+// stands on the label's line, at the trailing edge, and the text gives way to
+// it: the label wraps (at its longest word at the least), a choice is cut by
+// its ellipsis, the control never drops under the text, and never makes the row
+// taller than its text. Anything else (a button, a group of buttons, a field)
+// takes its place in the layout and the text keeps a column it can be read in
+// (--row-text-min): when the two do not fit the control goes under the text and
+// wraps in its own width. The hint, the progress bar and the live line stand
+// under label and control, as wide as the row. A segmented control, which needs
+// the width, takes a line of its own on a phone, under the label. An action is
+// a row of its own (`ListSelectRow tone`), a way to another screen a
+// `ListLinkRow`. Two flags put the control under the text whatever the room:
+// `wide` (a form, an ordered list) and `stack` (a list item's figures or
+// several controls, on a phone: a file's sizes, a device's pop-up and menu),
+// and a row with a figure and a chevron of its own (`value`, `disclosure`)
+// keeps its control under the text on a phone too.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
@@ -245,12 +249,14 @@ export interface ListSelectRowProps {
   /** An action row's word, as Settings has them: «Добавить модель…», «Проверить» (accent), «Удалить» (destructive). */
   tone?: 'accent' | 'destructive'
   onSelect: () => void
+  /** The row's own id (an anchor to scroll to). */
+  id?: string
   className?: string
 }
 
-export function ListSelectRow({ label, hint, leading, selected, disabled, tone, onSelect, className }: ListSelectRowProps) {
+export function ListSelectRow({ label, hint, leading, selected, disabled, tone, onSelect, id, className }: ListSelectRowProps) {
   return (
-    <li className={[styles.row, styles.link, tone ? styles[tone] : '', className].filter(Boolean).join(' ')}>
+    <li id={id} className={[styles.row, styles.link, tone ? styles[tone] : '', className].filter(Boolean).join(' ')}>
       <button type="button" className={styles.linkButton} aria-pressed={selected} disabled={disabled} onClick={onSelect}>
         {leading}
         <span className={styles.text}>

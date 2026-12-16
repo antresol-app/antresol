@@ -41,6 +41,7 @@ function Trigger({ label, showLabel, text, disabled, className, id, p }: { label
     <button
       type="button"
       id={id}
+      data-row-compact={inRow || undefined}
       className={[styles.trigger, inRow ? styles.inRow : '', className].filter(Boolean).join(' ')}
       aria-label={`${label}: ${text}`}
       disabled={disabled}

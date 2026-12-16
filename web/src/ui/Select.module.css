@@ -87,8 +87,9 @@
   }
 }
 @media (pointer: coarse) and (max-width: 699px) {
+  /* the finger's 44 pt, centred on the choice whatever its own height */
   .inRow::after {
-    inset: calc(-1 * var(--s-3)) calc(-1 * var(--s-2));
+    inset: calc(50% - var(--control-h-md) / 2) calc(-1 * var(--s-2));
   }
 }
 @media (min-width: 700px) {

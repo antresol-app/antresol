@@ -20,6 +20,7 @@ export function Toggle({ label, checked, onChange, disabled, hideLabel = true, d
     <button
       type="button"
       role="switch"
+      data-row-compact
       aria-checked={checked}
       aria-label={hideLabel ? label : undefined}
       aria-describedby={describedBy}

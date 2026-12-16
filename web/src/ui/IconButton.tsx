@@ -84,6 +84,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       aria-pressed={toggled}
       aria-busy={loading || undefined}
       disabled={disabled || loading}
+      data-row-compact
       {...rest}
     >
       <Inner icon={icon} size={size} loading={loading} tile={tile} label={label} />
