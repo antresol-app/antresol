@@ -318,3 +318,23 @@ func TestIntendedSize(t *testing.T) {
 		}
 	}
 }
+
+// A cropped AMD encode: the stored sets, cropped as well as the in-band ones,
+// say 1072 rows, the first frame 1080. The repair goes by the frame and
+// rebuilds the stored sets at 1080.
+func TestRepairGoesByTheDecodedSize(t *testing.T) {
+	x := newWfx(t)
+	x.settings(nil)
+	x.mismatched(storedSets)
+	x.fakeFile("probe-part.json", strings.Replace(partProbe(1920, bt709, ""), `"height":1080`, `"height":1072`, 1))
+	x.fakeFile("frames-part.json", `{"frames":[{"width":1920,"height":1080}]}`)
+	x.fakeFile("probe-repaired.json", partProbe(1920, bt709, ""))
+	_, _, j := x.film("pass")
+	x.cycle()
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	if enc, _ := x.repairRuns(); !strings.Contains(enc, "hevc_metadata=width=1920:height=1080") {
+		t.Errorf("writer %q", enc)
+	}
+}

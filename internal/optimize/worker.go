@@ -1035,7 +1035,11 @@ func intendedSize(pr media.ProbeResult, d Decision) (w, h int) {
 // videoHeader is what a repair of the stored HEVC headers must keep of the
 // main video stream: what the file declares (ffprobe's stream fields) and
 // whether the mastering display and content light level metadata are
-// there, in the container or in the first frame (an SEI).
+// there, in the container or in the first frame (an SEI). Width and Height
+// are the first frame's, the size a player shows (the stream's when the frame
+// does not say): with the encoder's padding cropped (CropBottom) the in-band
+// parameter sets say 1080 where Mesa's stored ones, cropped as well, say 1072;
+// the repair rebuilds the stored ones from the in-band ones.
 type videoHeader struct {
 	Width, Height                          int
 	Primaries, Transfer, Space, Range, SAR string
@@ -1103,11 +1107,16 @@ func (w *Worker) probeVideoHeader(ctx context.Context, path string, idx int) (vi
 	}
 	var f struct {
 		Frames []struct {
+			Width    int      `json:"width"`
+			Height   int      `json:"height"`
 			SideData sideData `json:"side_data_list"`
 		} `json:"frames"`
 	}
 	if err := json.Unmarshal(b, &f); err != nil {
 		return videoHeader{}, fmt.Errorf("ffprobe %s: %w", filepath.Base(path), err)
+	}
+	if len(f.Frames) > 0 && f.Frames[0].Width > 0 && f.Frames[0].Height > 0 {
+		vh.Width, vh.Height = f.Frames[0].Width, f.Frames[0].Height
 	}
 	if len(f.Frames) > 0 {
 		vh.Mastering = vh.Mastering || has(f.Frames[0].SideData, sideMastering)
