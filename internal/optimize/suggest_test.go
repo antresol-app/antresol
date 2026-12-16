@@ -53,7 +53,7 @@ func TestSuggestListsWhatTheRulesTakeBiggestSavingFirst(t *testing.T) {
 	if f.Title != "movie" || f.Kind != "video" || f.Size != 12*gib || f.Codec != "h264" || f.Width != 1920 || f.Height != 1080 {
 		t.Errorf("file %+v", f)
 	}
-	if f.Quality != "balanced" || f.OutHeight != 1080 || f.OutBitrate <= 0 || f.EstBytes <= 0 || f.EstBytes >= f.Size {
+	if f.Quality != "balanced" || f.OutHeight != 1080 || f.OutBitrate != 0 || f.EstBytes <= 0 || f.EstBytes >= f.Size {
 		t.Errorf("what it becomes: %+v", f)
 	}
 	if got.Preview {
@@ -474,7 +474,7 @@ func TestDescribeJobsAsSuggestions(t *testing.T) {
 	if e.FileID != epFile || e.Title != "The Hive" || e.Show != "Tiny World" || e.Season != 2 || e.Episode != 6 || e.Kind != "video" {
 		t.Errorf("episode %+v", e)
 	}
-	if e.Codec != "h264" || e.Width != 3840 || e.Height != 2160 || e.Bitrate != 20_000_000 || e.OutHeight != 1080 || e.Quality != "compact" || e.OutBitrate <= 0 {
+	if e.Codec != "h264" || e.Width != 3840 || e.Height != 2160 || e.Bitrate != 20_000_000 || e.OutHeight != 1080 || e.Quality != "compact" || e.OutBitrate != 0 {
 		t.Errorf("what it is and becomes %+v", e)
 	}
 	if e.Size != 4*gib || e.EstBytes != jobs[0].EstAfter || e.EstBytes <= 0 {

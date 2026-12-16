@@ -1,0 +1,413 @@
+package optimize
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/antresol-app/antresol/internal/heavy"
+	"github.com/antresol-app/antresol/internal/media"
+)
+
+// probeMarker is in the name of every probe encode of a job:
+// ".<srcbase>.vault-probe-<jobID>-<n>.mkv", next to the source (the same
+// folder as the encode's temp file, so the same filesystem). Only a file that
+// carries it with the job's id is ever removed as a probe file.
+const probeMarker = ".vault-probe-"
+
+// probeName is the n-th probe encode of job jobID of src.
+func probeName(src string, jobID int64, n int) string {
+	return filepath.Join(filepath.Dir(src), "."+filepath.Base(src)+probeMarker+strconv.FormatInt(jobID, 10)+"-"+strconv.Itoa(n)+".mkv")
+}
+
+// isProbeOf reports whether the file name is a probe encode of job jobID:
+// hidden, the marker with the job's id, a number, ".mkv".
+func isProbeOf(name string, jobID int64) bool {
+	mark := probeMarker + strconv.FormatInt(jobID, 10) + "-"
+	i := strings.LastIndex(name, mark)
+	if !strings.HasPrefix(name, ".") || i < 0 || !strings.HasSuffix(name, ".mkv") {
+		return false
+	}
+	n := strings.TrimSuffix(name[i+len(mark):], ".mkv")
+	_, err := strconv.Atoi(n)
+	return err == nil && n != "" && !strings.HasPrefix(n, "-") && !strings.HasPrefix(n, "+")
+}
+
+// removeProbes removes every probe encode job jobID left next to src: those
+// of a round that was cut short, or of a run a crash ended (Recover).
+func (w *Worker) removeProbes(src string, jobID int64) {
+	if src == "" {
+		return
+	}
+	dir := filepath.Dir(src)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			w.Log.Warn("optimize: look for probe files", "dir", dir, "err", err)
+		}
+		return
+	}
+	for _, e := range ents {
+		if e.Type().IsRegular() && isProbeOf(e.Name(), jobID) {
+			w.removeProbe(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+func (w *Worker) removeProbe(p string) {
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		w.Log.Warn("optimize: remove probe file", "path", p, "err", err)
+	}
+}
+
+// statsPrefix starts the name of a job's folder of measurement logs in the
+// worker's temp folder: "optimize-quality-<jobID>-<random>".
+const statsPrefix = "optimize-quality-"
+
+func (w *Worker) tmpRoot() string {
+	if w.TmpDir != "" {
+		return w.TmpDir
+	}
+	return os.TempDir()
+}
+
+// removeStats removes the measurement log folders of job jobID that a crash
+// left in the temp folder.
+func (w *Worker) removeStats(jobID int64) {
+	root := w.tmpRoot()
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	prefix := statsPrefix + strconv.FormatInt(jobID, 10) + "-"
+	for _, e := range ents {
+		if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+			os.RemoveAll(filepath.Join(root, e.Name()))
+		}
+	}
+}
+
+// qualityProbe is what the probes of a picture settled. All are the file's
+// 10 s windows (ParseVideoPackets), Windows the ones probed. Choice is
+// Search's. When it is OK, Rate is what the picture is encoded at, CropRight
+// and CropBottom the padding the encoder adds (the first probe showed it),
+// Est the file's size to expect. Report sums up the probes of the chosen
+// value (of the last value probed when none was chosen).
+type qualityProbe struct {
+	All, Windows          []media.QWindow
+	Mode                  string
+	Choice                Choice
+	Rate                  media.RateControl
+	CropRight, CropBottom int
+	Est                   int64
+	Report                QualityReport
+}
+
+// probeRate is the rate control of value in mode: a quality parameter, or
+// for RateVBR a bit rate in kbit/s, whose ceiling is three times as much
+// but no more than the source's heaviest window (heaviest, bit/s; 0 unknown)
+// and never under the rate itself.
+func probeRate(mode string, value int, heaviest int64) media.RateControl {
+	if mode != media.RateVBR {
+		return media.RateControl{Mode: mode, Value: value}
+	}
+	b := int64(value) * 1000
+	ceil := 3 * b
+	if heaviest > 0 {
+		ceil = min(ceil, heaviest)
+	}
+	return media.RateControl{Mode: media.RateVBR, Bitrate: b, MaxRate: max(ceil, b)}
+}
+
+// heaviestRate is the bit rate of the heaviest of the windows, 0 with none.
+func heaviestRate(all []media.QWindow) int64 {
+	var top int64
+	for _, w := range all {
+		if w.DurMs > 0 {
+			top = max(top, w.Bytes*8*1000/w.DurMs)
+		}
+	}
+	return top
+}
+
+// maxPad is the most an encoder is taken to pad the picture by (its block
+// size; AMD pads 1080 rows to 1088): a probe encode whose picture is larger
+// than asked by this much or more, or smaller, is a wrong encode.
+const maxPad = 64
+
+// probeQuality chooses what the picture of src (size bytes) is encoded at:
+// it finds the windows to probe (packet sizes, keyframe luma), then Search
+// encodes them with enc as the encode would and measures them against the
+// source, round after round, until the quality parameter is found. Every
+// command runs at the lowest priority, stands still while the turn holds
+// and is killed when the turn's window closes (errWindowClosed) or ctx
+// ends (its cause). The probe files go after each window and on every way
+// out; the measurement logs go to a folder of the job in the worker's temp
+// folder, removed at the end.
+func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src string, size int64, pr media.ProbeResult,
+	d Decision, enc media.OptimizeEncoder) (q qualityProbe, err error) {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	hold := func() bool {
+		if turn.Expired() {
+			stop(errWindowClosed)
+		}
+		return turn.Hold()
+	}
+	defer func() {
+		if cause := context.Cause(ctx); ctx.Err() != nil && cause != nil {
+			err = cause
+		}
+	}()
+	defer w.removeProbes(src, j.ID)
+
+	v := *pr.Video
+	dur := pr.DurationMs
+	if err := os.MkdirAll(w.tmpRoot(), 0o755); err != nil {
+		return q, err
+	}
+	stats, err := os.MkdirTemp(w.tmpRoot(), statsPrefix+strconv.FormatInt(j.ID, 10)+"-")
+	if err != nil {
+		return q, err
+	}
+	defer os.RemoveAll(stats)
+
+	// the windows: packet sizes from ffprobe's stdout alone (its last line
+	// of one number is the start time), keyframe luma from ffmpeg's stderr
+	var packets bytes.Buffer
+	var perr tailBuffer
+	if err := w.runQ(ctx, hold, w.FFprobe, media.PacketArgs(src, v.Index), &packets, &perr, scanStalls*w.stall); err != nil {
+		return q, &jobFailure{reasonProbe, fmt.Sprintf("packet sizes: %v: %s", err, perr.String())}
+	}
+	var luma bytes.Buffer
+	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, v.Index), nil, &luma, scanStalls*w.stall); err != nil {
+		tail := luma.Bytes()
+		return q, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
+	}
+	q.All = media.ParseVideoPackets(packets.Bytes(), dur)
+	q.Windows = media.PickWindows(q.All, media.ParseKeyframeLuma(luma.Bytes()), dur)
+	if len(q.Windows) == 0 {
+		return q, &jobFailure{reasonProbe, "no window of the picture to probe"}
+	}
+	q.Mode = enc.QualityMode()
+	heaviest := heaviestRate(q.All)
+	vmaf := w.hasVMAF(ctx)
+
+	ov := optimizeVideo(pr, d)
+	outW, outH := intendedSize(pr, d)
+	cropKnown := false
+	n := 0
+	rounds := 0
+	started := time.Now()
+	probe := func(ctx context.Context, value int) ([]ProbeResult, error) {
+		rounds++
+		ov.Rate = probeRate(q.Mode, value, heaviest)
+		var out []ProbeResult
+		for _, win := range q.Windows {
+			name := probeName(src, j.ID, n)
+			n++
+			r, err := w.probeWindow(ctx, hold, src, name, win, ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
+				func() error {
+					if cropKnown {
+						return nil
+					}
+					cw, ch, err := w.decodedSize(ctx, hold, name)
+					if err != nil {
+						return err
+					}
+					if cw < outW || ch < outH || cw-outW >= maxPad || ch-outH >= maxPad {
+						return &jobFailure{reasonVerify, fmt.Sprintf("the probe encode is %dx%d, want %dx%d", cw, ch, outW, outH)}
+					}
+					ov.CropRight, ov.CropBottom, cropKnown = cw-outW, ch-outH, true
+					return nil
+				})
+			w.removeProbe(name)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, r)
+		}
+		return out, nil
+	}
+	q.Choice, err = Search(ctx, q.Mode, j.Params.Quality, probe)
+	if err != nil {
+		return q, err
+	}
+	q.Rate = probeRate(q.Mode, q.Choice.Value, heaviest)
+	q.CropRight, q.CropBottom = ov.CropRight, ov.CropBottom
+	q.Report = Report(j.Params.Quality, q.Mode, q.Choice.Value, q.Choice.Probes)
+	var inWindows int64
+	for _, win := range q.All {
+		inWindows += win.Bytes
+	}
+	rest := max(max(size-inWindows, 0)-d.AudioSaving, 0)
+	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
+	w.Log.Info("optimize: probed", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value, "ok", q.Choice.OK,
+		"windows", len(q.Windows), "rounds", rounds, "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
+		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))
+	return q, nil
+}
+
+// probeWindow encodes the window win of src into name as the encode would
+// (ov, enc), then, once the encode is there, runs afterEncode (the crop is
+// read from the first one), counts its video bytes and measures it against
+// the source cropped to outW x outH. The logs go to stats, removed after.
+func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, ov media.OptimizeVideo,
+	enc media.OptimizeEncoder, outW, outH, stream int, vmaf bool, stats string, afterEncode func() error) (ProbeResult, error) {
+	args, err := media.OptimizeWindowArgs(src, name, win.StartMs, win.DurMs, ov, enc)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	var stderr tailBuffer
+	if err := w.runQ(ctx, hold, w.FFmpeg, args, nil, &stderr, w.stall); err != nil {
+		return ProbeResult{}, fmt.Errorf("probe encode at %d ms: %v: %s", win.StartMs, err, stderr.String())
+	}
+	if err := afterEncode(); err != nil {
+		return ProbeResult{}, err
+	}
+	b, err := w.videoBytes(ctx, hold, name)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs, DurMs: win.DurMs, RefStream: stream,
+		Dist: name, DistStream: 0, OutW: outW, OutH: outH, Downscale: outH < ov.Src.Height,
+		Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: stats})
+	if err != nil {
+		return ProbeResult{}, fmt.Errorf("probe measure at %d ms: %w", win.StartMs, err)
+	}
+	return ProbeResult{W: win, Bytes: b, Score: score}, nil
+}
+
+// measure runs the measurement of m (MeasureArgs) and reads its logs. The
+// SSIM run must succeed; a lift or VMAF run that fails leaves that figure
+// unmeasured (0: a dark window then fails its lift floor).
+func (w *Worker) measure(ctx context.Context, hold func() bool, m media.MeasureSpec) (media.QScore, error) {
+	if err := os.MkdirAll(m.StatsDir, 0o755); err != nil {
+		return media.QScore{}, err
+	}
+	defer os.RemoveAll(m.StatsDir)
+	kinds := []string{media.MeasureSSIMLog}
+	if m.Lift {
+		kinds = append(kinds, media.MeasureLiftLog)
+	}
+	if m.VMAF {
+		kinds = append(kinds, media.MeasureVMAFLog)
+	}
+	ok := map[string]bool{}
+	for i, args := range media.MeasureArgs(m) {
+		var stderr tailBuffer
+		err := w.runQ(ctx, hold, w.FFmpeg, append([]string{"-loglevel", "error", "-nostats"}, args...), nil, &stderr, w.stall)
+		if ctx.Err() != nil {
+			return media.QScore{}, ctx.Err()
+		}
+		if err != nil {
+			if i == 0 {
+				return media.QScore{}, fmt.Errorf("ffmpeg: %v: %s", err, stderr.String())
+			}
+			w.Log.Info("optimize: a measurement run failed, its figure is not measured", "log", kinds[i], "err", err, "stderr", stderr.String())
+			continue
+		}
+		ok[kinds[i]] = true
+	}
+	read := func(name string) []byte {
+		if !ok[name] && name != media.MeasureXPSNRLog {
+			return nil
+		}
+		b, _ := os.ReadFile(filepath.Join(m.StatsDir, name))
+		return b
+	}
+	ssim, lift, xpsnr, vmaf := read(media.MeasureSSIMLog), read(media.MeasureLiftLog), read(media.MeasureXPSNRLog), read(media.MeasureVMAFLog)
+	s, err := media.ParseScores(ssim, lift, xpsnr, vmaf)
+	if err != nil && lift != nil {
+		// a lift log that cannot be read is a lift not measured
+		s, err = media.ParseScores(ssim, nil, xpsnr, vmaf)
+	}
+	return s, err
+}
+
+// decodedSize is the size of the first decoded frame of the probe encode
+// path: what a player shows, the encoder's padding included unless the
+// stream says to crop it.
+func (w *Worker) decodedSize(ctx context.Context, hold func() bool, path string) (width, height int, err error) {
+	opts, in, err := media.InputArgs(path)
+	if err != nil {
+		return 0, 0, err
+	}
+	args := append([]string{"-v", "error"}, opts...)
+	args = append(args, "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "frame=width,height", "-of", "csv=p=0", in)
+	var out bytes.Buffer
+	var stderr tailBuffer
+	if err := w.runQ(ctx, hold, w.FFprobe, args, &out, &stderr, w.stall); err != nil {
+		return 0, 0, fmt.Errorf("ffprobe %s: %v: %s", filepath.Base(path), err, stderr.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		f := strings.Split(strings.TrimSpace(line), ",")
+		if len(f) < 2 {
+			continue
+		}
+		a, e1 := strconv.Atoi(f[0])
+		b, e2 := strconv.Atoi(f[1])
+		if e1 == nil && e2 == nil && a > 0 && b > 0 {
+			return a, b, nil
+		}
+	}
+	return 0, 0, fmt.Errorf("ffprobe %s: no decoded frame size in %q", filepath.Base(path), out.String())
+}
+
+// videoBytes is the sum of the sizes of the video packets of the probe
+// encode path: the window's encode without the container around it, as the
+// source's window is counted.
+func (w *Worker) videoBytes(ctx context.Context, hold func() bool, path string) (int64, error) {
+	opts, in, err := media.InputArgs(path)
+	if err != nil {
+		return 0, err
+	}
+	args := append([]string{"-v", "error"}, opts...)
+	args = append(args, "-select_streams", "v:0", "-show_entries", "packet=size", "-of", "csv=p=0", in)
+	var out bytes.Buffer
+	var stderr tailBuffer
+	if err := w.runQ(ctx, hold, w.FFprobe, args, &out, &stderr, w.stall); err != nil {
+		return 0, fmt.Errorf("ffprobe %s: %v: %s", filepath.Base(path), err, stderr.String())
+	}
+	var sum int64
+	for _, line := range strings.Split(out.String(), "\n") {
+		if n, err := strconv.ParseInt(strings.Trim(strings.TrimSpace(line), ","), 10, 64); err == nil && n > 0 {
+			sum += n
+		}
+	}
+	if sum <= 0 {
+		return 0, fmt.Errorf("ffprobe %s: no video packet", filepath.Base(path))
+	}
+	return sum, nil
+}
+
+// hasVMAF reports whether the ffmpeg has libvmaf; asked once.
+func (w *Worker) hasVMAF(ctx context.Context) bool {
+	w.vmafMu.Lock()
+	defer w.vmafMu.Unlock()
+	if w.vmafKnown {
+		return w.vmaf
+	}
+	var out bytes.Buffer
+	if err := w.runQ(ctx, func() bool { return false }, w.FFmpeg, []string{"-hide_banner", "-filters"}, &out, io.Discard, w.stall); err != nil {
+		return false // asked again next time
+	}
+	w.vmaf, w.vmafKnown = media.HasFilter(out.Bytes(), "libvmaf"), true
+	return w.vmaf
+}
+
+// runQ runs one command of the probes: at the lowest priority, held stopped
+// while hold says so, killed once it has run for limit.
+func (w *Worker) runQ(ctx context.Context, hold func() bool, name string, args []string, stdout, stderr io.Writer, limit time.Duration) error {
+	cmd := w.Command(ctx, name, args...)
+	media.LowPriority(cmd)
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	return media.RunYieldingLimit(cmd, hold, w.poll, limit)
+}

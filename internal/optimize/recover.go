@@ -9,8 +9,8 @@ import (
 )
 
 // Recover puts the jobs a crash or a stop interrupted in order, at start-up,
-// before any job runs. A running job's encode is lost: its temp file goes
-// and the job is queued again. A swapping job is finished or undone from
+// before any job runs. A running job's encode is lost: its temp file, its
+// probe encodes and their measurement logs go and the job is queued again. A swapping job is finished or undone from
 // what is on the disk, where ReplaceFile's two renames (the original aside,
 // then the encode in) may have stopped:
 //
@@ -37,8 +37,11 @@ func (w *Worker) Recover(ctx context.Context) error {
 		if j.TmpPath != "" {
 			w.removeTemp(headerFixName(j.TmpPath))
 		}
+		// the probe encodes beside the source and the measurement logs
+		w.removeProbes(j.SrcPath, j.ID)
+		w.removeStats(j.ID)
 		w.Log.Info("optimize: an interrupted encode is queued again", "job", j.ID)
-		j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt = StateQueued, "", "", "", nil
+		j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt, j.Quality = StateQueued, "", "", "", nil, nil
 		if err := svc.Store.Set(ctx, j); err != nil {
 			errs = append(errs, err)
 		}

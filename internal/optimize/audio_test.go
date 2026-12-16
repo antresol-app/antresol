@@ -69,7 +69,7 @@ func enc(dur float64, rate int64) int64 { return rate * int64(dur*1000) / 8000 }
 func TestSlimKnivesOutAllTracks(t *testing.T) {
 	in := knivesOut()
 	d := Decide(in, slim(TracksAll), 15, false)
-	if !d.Do || !d.AudioOnly || d.OutHeight != 1080 || d.VideoBitrate != 0 || d.OutExt != ".mkv" {
+	if !d.Do || !d.AudioOnly || d.OutHeight != 1080 || d.Rate != (media.RateControl{}) || d.OutExt != ".mkv" {
 		t.Fatalf("%+v", d)
 	}
 	want := map[int]string{1: "copy", 2: "copy", 3: "copy", 4: "encode", 5: "copy"}
@@ -204,7 +204,7 @@ func TestSlimPictureNotWorthAudioIs(t *testing.T) {
 		t.Fatalf("picture alone: %+v", d)
 	}
 	d := Decide(in, pic.WithAudio(AudioRule{Slim: true, Tracks: TracksAll}), 50, false)
-	if !d.Do || !d.AudioOnly || d.VideoBitrate != 0 || d.AudioSaving != 1e9-enc(7200, 640_000) {
+	if !d.Do || !d.AudioOnly || d.AudioSaving != 1e9-enc(7200, 640_000) {
 		t.Fatalf("audio alone: %+v", d)
 	}
 }
@@ -316,7 +316,7 @@ func TestSlimWithThePicture(t *testing.T) {
 	p := hevcRule(0, "balanced").WithAudio(AudioRule{Slim: true, Tracks: TracksAll})
 	d := Decide(in, p, 15, false)
 	pic := Decide(in, hevcRule(0, "balanced"), 15, false)
-	if !d.Do || d.AudioOnly || d.VideoBitrate != pic.VideoBitrate || d.EncodeTime != pic.EncodeTime {
+	if !d.Do || d.AudioOnly || d.OutHeight != pic.OutHeight || d.EncodeTime != pic.EncodeTime {
 		t.Fatalf("%+v", d)
 	}
 	if d.EstBytes != pic.EstBytes-d.AudioSaving || d.AudioSaving <= 0 {

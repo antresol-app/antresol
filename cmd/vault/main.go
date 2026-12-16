@@ -443,7 +443,7 @@ func run() error {
 	// addon's hold on a path keeps it out (the holds load below, so the
 	// lookup reads them at the call; without addons nothing is held)
 	optWorker := &optimize.Worker{Accel: accel, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, Busy: segWorker.Busy,
-		Log: slog.Default().With("component", "optimize")}
+		TmpDir: filepath.Join(cfg.DataDir, "tmp", "optimize"), Log: slog.Default().With("component", "optimize")}
 	optSvc := &optimize.Service{DB: database, Store: optimize.Store{DB: database}, Scanner: jobs.Scanner,
 		Checker: optimize.Checker{DB: database, Held: func(path string) bool {
 			if holds == nil {

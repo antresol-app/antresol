@@ -24,40 +24,64 @@ type Input struct {
 
 // Decision says whether and how a file is re-encoded. Skip is the reason it
 // is not (a code whose text is the i18n key optimize.skip.<code>); Do is
-// false then. OutHeight and VideoBitrate are the picture's size and rate
-// (bit/s); EstBytes is the whole file's size to expect; EncodeTime how long
-// the encode takes on the GPU, to be fitted into a schedule window.
+// false then. OutHeight is the picture's height; EstBytes is the whole
+// file's size to expect (before the probes, the prior: priorShare);
+// EncodeTime how long the probes and the encode take on the GPU, to be fitted
+// into a schedule window.
+//
+// Rate, CropRight and CropBottom are what the picture is encoded at: Decide
+// leaves them zero, the worker sets them from the probes (the quality
+// parameter Search chose, the padding the probe encode showed).
 //
 // Audio is what the audio rule does with each audio track of a video (nil:
 // the rule is off, every track is copied), AudioSaving what that saves.
 // AudioOnly: the picture is copied as it is and only the audio changes
-// (VideoBitrate is 0, OutHeight the source's).
+// (OutHeight is the source's).
 type Decision struct {
-	Do           bool
-	Skip         string
-	OutHeight    int
-	VideoBitrate int64
-	EstBytes     int64
-	OutExt       string
-	EncodeTime   time.Duration
-	Audio        []AudioPlan
-	AudioSaving  int64
-	AudioOnly    bool
+	Do          bool
+	Skip        string
+	OutHeight   int
+	EstBytes    int64
+	OutExt      string
+	EncodeTime  time.Duration
+	Audio       []AudioPlan
+	AudioSaving int64
+	AudioOnly   bool
+
+	Rate                  media.RateControl
+	CropRight, CropBottom int
 }
 
-// The bitrate a video gets is the source's, scaled down by the quality's
-// ratio and by the pixels that remain, but never above the quality's cap
-// for 1080p (scaled to the picture size). A library of Blu-ray
-// remuxes is 25-45 Mbit/s: for those the cap decides. Both tables are
-// tuned for 1080p remuxes and WEB-DLs.
-var (
-	qualityRatio   = map[string]float64{"high": .65, "balanced": .5, "compact": .38}
-	qualityCap1080 = map[string]float64{"high": 10e6, "balanced": 7e6, "compact": 5e6}
+// priorShares are the share of its bytes a picture is expected to keep at
+// each tier before any probe has been made (the suggestions, the queue's
+// estimate): the probes' estimate replaces it once the job runs. A tier that
+// is none of the three is balanced. Fixed for now; the store has no cheap
+// query of the finished jobs' shares per tier to learn them from.
+var priorShares = map[string]float64{"high": .55, "balanced": .45, "compact": .35}
+
+func priorShare(tier string) float64 { return priorShares[tierName(tier)] }
+
+// The probe phase before an encode, as EncodeTime counts it: Search's rounds,
+// each encoding and measuring every window (at most 3 heavy, 2 dark and a
+// middling one, 10 s each, never more than the whole file) at about 1.2
+// times the time the encode of as much takes.
+const (
+	probeRounds     = searchRounds
+	probeWindows    = 6
+	probeWindowSecs = 10
 )
 
+// probeTime is how long the probes of a picture of durMs take: rounds ×
+// min(windows × 10 s, the file) × 1.2 at the encode's speed.
+func probeTime(durMs int64) time.Duration {
+	per := min(time.Duration(probeWindows*probeWindowSecs)*time.Second, time.Duration(max(durMs, 0))*time.Millisecond)
+	return time.Duration(float64(probeRounds) * float64(per) * 1.2 / encodeSpeed)
+}
+
 const (
-	// floorBitrate1080 is the least a 1080p picture is given: below it the
-	// source is already so small that HEVC cannot hold its quality.
+	// floorBitrate1080 is the least a 1080p picture is expected to keep
+	// (the prior's floor, scaled to the picture size): below it the source
+	// is already so small that HEVC cannot hold its quality with less.
 	floorBitrate1080 = 1e6
 	// encodeSpeed: hevc_qsv in low-power mode encodes a 1080p remux at
 	// 8.5x realtime (measured on an Intel Alder Lake iGPU); 8 leaves some
@@ -134,11 +158,6 @@ func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 	}
 	plan := planAudio(in, p)
 	saved, changes := audioSaving(plan)
-	audioOnly := func() Decision {
-		v := in.Probe.Video
-		return Decision{Do: true, AudioOnly: true, OutHeight: v.Height, OutExt: ".mkv", Audio: plan, AudioSaving: saved,
-			EstBytes: max(in.Size-saved, 0), EncodeTime: slimTime(plan, in.Probe.DurationMs, in.Size)}
-	}
 	if d.Do {
 		if changes {
 			d.Audio, d.AudioSaving = plan, saved
@@ -147,18 +166,41 @@ func decideVideo(in Input, p Params, minSavingPct int, manual bool) Decision {
 		if manual || worth(d.EstBytes, in.Size, minSavingPct) {
 			return d
 		}
-		if changes && slimWorth(saved, in.Size, minSavingPct) {
-			return audioOnly()
+		if a, ok := audioOnlyPlan(in, plan, minSavingPct, false); ok {
+			return a
 		}
 		return Decision{Skip: "not_worth"}
 	}
 	if !changes {
 		return d
 	}
-	if manual || slimWorth(saved, in.Size, minSavingPct) {
-		return audioOnly()
+	if a, ok := audioOnlyPlan(in, plan, minSavingPct, manual); ok {
+		return a
 	}
 	return Decision{Skip: "not_worth"}
+}
+
+// audioOnlyInstead is the audio-only job a video becomes when its picture is
+// left alone after all (the probes found it unreachable or not worth it): ok
+// when the audio rule changes a track and that is worth it (slimWorth; a
+// manual job whenever it changes one).
+func audioOnlyInstead(in Input, p Params, minSavingPct int, manual bool) (Decision, bool) {
+	if p.Kind == "audio" || in.Probe.Video == nil {
+		return Decision{}, false
+	}
+	return audioOnlyPlan(in, planAudio(in, p), minSavingPct, manual)
+}
+
+// audioOnlyPlan is the audio-only job of plan, ok when plan changes a track
+// and manual or the saving is worth it.
+func audioOnlyPlan(in Input, plan []AudioPlan, minSavingPct int, manual bool) (Decision, bool) {
+	saved, changes := audioSaving(plan)
+	if !changes || !manual && !slimWorth(saved, in.Size, minSavingPct) {
+		return Decision{}, false
+	}
+	v := in.Probe.Video
+	return Decision{Do: true, AudioOnly: true, OutHeight: v.Height, OutExt: ".mkv", Audio: plan, AudioSaving: saved,
+		EstBytes: max(in.Size-saved, 0), EncodeTime: slimTime(plan, in.Probe.DurationMs, in.Size)}, true
 }
 
 // decidePicture judges the picture of a video: whether it is re-encoded, at
@@ -195,14 +237,6 @@ func decidePicture(in Input, p Params) Decision {
 	if !fits {
 		outH = p.MaxHeight
 	}
-	srcW := v.Width
-	if srcW <= 0 {
-		srcW = v.Height * 16 / 9
-	}
-	outW := int(math.Trunc(float64(outH)*float64(srcW)/float64(v.Height)/2)) * 2
-	outPixels := float64(outW) * float64(outH)
-	pix := outPixels / (float64(srcW) * float64(v.Height))
-	k := math.Pow(outPixels/(1920*1080), .75)
 
 	// The stream's own rate may be the container's (probe.go falls back to
 	// it), which includes the audio: the size arithmetic bounds it.
@@ -221,26 +255,23 @@ func decidePicture(in Input, p Params) Decision {
 		return Decision{Skip: "no_probe"}
 	}
 
-	ratio := 1.0
-	if !efficient {
-		ratio = qualityRatio[p.Quality]
-		if ratio == 0 {
-			ratio = qualityRatio["balanced"]
-		}
-	}
-	capRate := qualityCap1080[p.Quality]
-	if capRate == 0 {
-		capRate = qualityCap1080["balanced"]
-	}
-	target := math.Min(float64(srcVideo)*ratio*math.Pow(pix, .75), capRate*k)
-	target = math.Max(target, floorBitrate1080*k)
-
-	d := Decision{Do: true, OutHeight: outH, VideoBitrate: int64(math.Round(target)), OutExt: ".mkv"}
+	d := Decision{Do: true, OutHeight: outH, OutExt: ".mkv"}
 	// the audio, subtitles and the rest keep their size; only the video
-	// part of the file changes
-	rest := max(in.Size-srcVideo*dur/8000, 0)
-	d.EstBytes = d.VideoBitrate*dur/8000 + rest
-	d.EncodeTime = time.Duration(dur) * time.Millisecond / encodeSpeed
+	// part of the file changes, to the tier's prior share until the probes
+	// say, but not below the floor's rate for its picture size (a source
+	// already that lean has nothing to give: the probes would only find it
+	// so), nor above what it is
+	srcVideoBytes := srcVideo * dur / 8000
+	rest := max(in.Size-srcVideoBytes, 0)
+	srcW := v.Width
+	if srcW <= 0 {
+		srcW = v.Height * 16 / 9
+	}
+	outPixels := float64(outH) * float64(srcW) / float64(v.Height) * float64(outH)
+	floor := floorBitrate1080 * math.Pow(outPixels/(1920*1080), .75) * float64(dur) / 8000
+	video := math.Min(math.Max(float64(srcVideoBytes)*priorShare(p.Quality), floor), float64(srcVideoBytes))
+	d.EstBytes = rest + int64(math.Round(video))
+	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur)
 	return d
 }
 

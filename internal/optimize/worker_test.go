@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,21 @@ import (
 //	repaired                           the repair ran (written by the fake)
 //	step                               how far the encode is (written by the fake)
 //	runs                               every command line, one per line (written by the fake)
+//
+// The probes before a picture's encode (probe.go):
+//
+//	packets-q.txt                      the source's packet list (PacketArgs; default: one
+//	                                   packet halfway through FAKE_DUR_MS of nine tenths of
+//	                                   the source's size)
+//	luma.txt                           the keyframe luma (LumaArgs's stderr; default: none)
+//	probe-size.txt                     the decoded size of a probe encode (default FAKE_SIZE,
+//	                                   the source's)
+//	probe-bytes.json                   {"<value>": bytes} of a probe encode (default 400000)
+//	scores.json                        {"<value>": {"ssim": s, "lift": l}} of a probe's
+//	                                   measurement (default: SSIM .99, lift .99)
+//	lift-fail                          the lift measurement fails
+//	probe-sleep                        how long a probe encode takes, ms
+//	probing                            a probe encode is running (written by the fake)
 func TestOptimizeHelperProcess(t *testing.T) {
 	if os.Getenv("GO_WANT_OPTIMIZE_HELPER") != "1" {
 		return
@@ -65,6 +81,9 @@ func TestOptimizeHelperProcess(t *testing.T) {
 	which := "src"
 	if strings.Contains(in, ".optimize-") {
 		which = "part"
+	}
+	if fakeProbes(name, rest, dir) {
+		os.Exit(0)
 	}
 	switch name {
 	case "ffprobe":
@@ -195,6 +214,107 @@ func TestOptimizeHelperProcess(t *testing.T) {
 	os.Exit(3)
 }
 
+// probeValue is the quality parameter (kbit/s for a bit rate) of a probe
+// encode's command line.
+func probeValue(args []string) string {
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "-crf:0", "-qp:0", "-q:0", "-global_quality:0":
+			return args[i+1]
+		case "-b:0":
+			n, _ := strconv.ParseInt(args[i+1], 10, 64)
+			return strconv.FormatInt(n/1000, 10)
+		}
+	}
+	return "?"
+}
+
+// fakeProbes answers the commands of the probes (see TestOptimizeHelperProcess);
+// false for any other command.
+func fakeProbes(name string, rest []string, dir string) bool {
+	joined := strings.Join(rest, " ")
+	in := rest[len(rest)-1]
+	read := func(file, def string) []byte {
+		b, err := os.ReadFile(filepath.Join(dir, file))
+		if err != nil {
+			return []byte(def)
+		}
+		return b
+	}
+	// the value a probe encode was made at, which it wrote in its file
+	valueOf := func(path string) string {
+		b, _ := os.ReadFile(strings.TrimPrefix(path, "file:"))
+		return strings.TrimPrefix(string(b), "q=")
+	}
+	switch {
+	case name == "ffprobe" && strings.Contains(joined, "packet=pts_time,dts_time,size"):
+		// by default nine tenths of the source in one window: one window to
+		// probe, and what the probes save is most of the file
+		var size int64
+		if fi, err := os.Stat(strings.TrimPrefix(in, "file:")); err == nil {
+			size = fi.Size()
+		}
+		durMs, _ := strconv.ParseInt(os.Getenv("FAKE_DUR_MS"), 10, 64)
+		at := float64(durMs) / 2000
+		os.Stdout.Write(read("packets-q.txt", fmt.Sprintf("%f,%f,%d,\n0.000000\n", at, at, size*9/10)))
+	case name == "ffprobe" && strings.Contains(joined, "frame=width,height"):
+		os.Stdout.Write(read("probe-size.txt", os.Getenv("FAKE_SIZE")+"\n"))
+	case name == "ffprobe" && strings.Contains(joined, "packet=size") && strings.Contains(in, probeMarker):
+		var sizes map[string]int64
+		json.Unmarshal(read("probe-bytes.json", "{}"), &sizes)
+		n, ok := sizes[valueOf(in)]
+		if !ok {
+			n = 400000
+		}
+		fmt.Printf("%d\n", n)
+	case name == "ffmpeg" && in == "-filters":
+	case name == "ffmpeg" && strings.Contains(joined, "-skip_frame nokey"):
+		os.Stderr.Write(read("luma.txt", ""))
+	case name == "ffmpeg" && strings.Contains(joined, "-filter_complex") && strings.Contains(joined, "stats_file="):
+		// a measurement: the second input is the probe encode
+		var dist string
+		for i, n := 0, 0; i+1 < len(rest); i++ {
+			if rest[i] == "-i" {
+				if n++; n == 2 {
+					dist = rest[i+1]
+				}
+			}
+		}
+		var scores map[string]struct{ SSIM, Lift float64 }
+		json.Unmarshal(read("scores.json", "{}"), &scores)
+		sc, ok := scores[valueOf(dist)]
+		if !ok {
+			sc.SSIM, sc.Lift = .99, .99
+		}
+		for _, m := range regexp.MustCompile(`stats_file=([^\[;]+)\[`).FindAllStringSubmatch(joined, -1) {
+			path := strings.ReplaceAll(m[1], `\\`, "")
+			v := sc.SSIM
+			if strings.HasSuffix(path, media.MeasureLiftLog) {
+				if exists(filepath.Join(dir, "lift-fail")) {
+					fmt.Fprintln(os.Stderr, "lift failed")
+					os.Exit(1)
+				}
+				v = sc.Lift
+			}
+			var b strings.Builder
+			for f := 1; f <= 10; f++ {
+				fmt.Fprintf(&b, "n:%d Y:%f U:%f V:%f All:%f (20.0)\n", f, v, v, v, v)
+			}
+			os.WriteFile(path, []byte(b.String()), 0o644)
+		}
+	case name == "ffmpeg" && strings.Contains(in, probeMarker):
+		os.WriteFile(filepath.Join(dir, "probing"), nil, 0o644)
+		if ms, err := os.ReadFile(filepath.Join(dir, "probe-sleep")); err == nil {
+			n, _ := strconv.Atoi(string(ms))
+			time.Sleep(time.Duration(n) * time.Millisecond)
+		}
+		os.WriteFile(in, []byte("q="+probeValue(rest)), 0o644)
+	default:
+		return false
+	}
+	return true
+}
+
 // syncBuf is a log sink the worker's goroutines may write to.
 type syncBuf struct {
 	mu sync.Mutex
@@ -246,7 +366,12 @@ func newWfx(t *testing.T) *wfx {
 			cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-test.run=^TestOptimizeHelperProcess$", "--", name}, args...)...)
 			// no second of the race detector's wait at every exit of the fake:
 			// the tests measure what a check or an encode takes
-			cmd.Env = append(os.Environ(), "GO_WANT_OPTIMIZE_HELPER=1", "FAKE_DIR="+x.fake, "GORACE=atexit_sleep_ms=0")
+			cmd.Env = append(os.Environ(), "GO_WANT_OPTIMIZE_HELPER=1", "FAKE_DIR="+x.fake, "GORACE=atexit_sleep_ms=0",
+				fmt.Sprintf("FAKE_DUR_MS=%d", x.probe.DurationMs))
+			if v := x.probe.Video; v != nil {
+				// the probes' default answers: a probe encode as big as the source
+				cmd.Env = append(cmd.Env, fmt.Sprintf("FAKE_SIZE=%d,%d", v.Width, v.Height))
+			}
 			return cmd
 		},
 		FreeSpace: func(string) (uint64, uint64, error) { return x.free, x.total, nil },
@@ -305,7 +430,8 @@ func (x *wfx) runs() []string {
 func (x *wfx) encodes() int {
 	n := 0
 	for _, r := range x.runs() {
-		if strings.HasPrefix(r, "ffmpeg") && !strings.Contains(r, "-f null") && !strings.Contains(r, "-f mpegts") {
+		if strings.HasPrefix(r, "ffmpeg") && !strings.Contains(r, "-f null") && !strings.Contains(r, "-f mpegts") &&
+			!strings.Contains(r, probeMarker) && !strings.HasSuffix(r, "-filters") {
 			n++
 		}
 	}

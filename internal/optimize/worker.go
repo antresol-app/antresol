@@ -53,6 +53,9 @@ type Worker struct {
 	FreeSpace func(dir string) (free, total uint64, err error)
 	Probe     func(ctx context.Context, path string) (media.ProbeResult, error)
 	Progress  bgtask.Tracker
+	// TmpDir holds the measurement logs of the probes, a folder per job
+	// ("": os.TempDir()).
+	TmpDir string
 
 	// poll is how often playback is looked at, stall how long an ffmpeg may
 	// run without progress, or an ffprobe at all, before it is taken for hung
@@ -61,6 +64,10 @@ type Worker struct {
 
 	once sync.Once
 	kick chan struct{}
+
+	// whether the ffmpeg has libvmaf, once asked (hasVMAF)
+	vmafMu          sync.Mutex
+	vmaf, vmafKnown bool
 
 	mu      sync.Mutex
 	current int64                   // the job being run, 0 none
@@ -518,6 +525,7 @@ func (w *Worker) fail(ctx context.Context, j Job, reason, detail string) {
 // requeue puts the job back in the queue as it was before it ran.
 func (w *Worker) requeue(ctx context.Context, j Job) {
 	j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt, j.Reason, j.Error = StateQueued, "", "", "", nil, "", ""
+	j.Quality = nil
 	if err := w.Svc.Store.Set(context.WithoutCancel(ctx), j); err != nil {
 		w.Log.Warn("optimize: requeue", "job", j.ID, "err", err)
 	}
@@ -678,14 +686,64 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		return jobDeferred
 	}
 
-	if ran, err := w.encode(jobCtx, turn, j, src, tmp, pr, d); err != nil {
+	enc := w.optimizeEncoder()
+	var probed time.Duration // the estimate of the probes, which need counts
+	if j.Params.Kind != "audio" && !d.AudioOnly {
+		probed = probeTime(pr.DurationMs)
+		// the probes choose the quality parameter the picture is encoded at
+		q, err := w.probeQuality(jobCtx, turn, j, src, cand.Size, pr, d, enc)
+		if err != nil {
+			if out, ok := stopped(""); ok {
+				return out
+			}
+			if errors.Is(err, errWindowClosed) {
+				// the probes are no encode: nothing is counted against the
+				// file, it waits for the next window
+				w.requeue(ctx, j)
+				return jobRequeued
+			}
+			reason := reasonFFmpeg
+			var jf *jobFailure
+			if errors.As(err, &jf) {
+				reason = jf.reason
+			}
+			w.fail(ctx, j, reason, err.Error())
+			return jobEnded
+		}
+		j.Quality, j.EstAfter = &q.Report, q.Est
+		why := ""
+		switch {
+		case !q.Choice.OK:
+			why = WhyUnreachable
+		case !manual && !worth(q.Est, cand.Size, st.MinSavingPct):
+			why = "not_worth"
+		}
+		if why != "" {
+			// the picture stays as it is; its heavy audio may still be
+			// slimmed, as Decide does with a picture it leaves alone
+			a, ok := audioOnlyInstead(in, j.Params, st.MinSavingPct, manual)
+			if !ok {
+				w.skip(ctx, j, why, true)
+				return jobEnded
+			}
+			w.Log.Info("optimize: the picture stays, the audio alone is slimmed", "job", j.ID, "why", why)
+			d, j.Quality, j.EstAfter = a, nil, a.EstBytes
+		} else {
+			d.Rate, d.CropRight, d.CropBottom = q.Rate, q.CropRight, q.CropBottom
+		}
+		if err := w.Svc.Store.Set(ctx, j); err != nil {
+			w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
+		}
+	}
+
+	if ran, err := w.encode(jobCtx, turn, j, src, tmp, pr, d, enc); err != nil {
 		w.removeTemp(tmp)
 		if out, ok := stopped(""); ok {
 			return out
 		}
 		if errors.Is(err, errWindowClosed) {
 			if backlog {
-				w.windowKilled(ctx, j, pr, ran, need, st)
+				w.windowKilled(ctx, j, pr, ran, need, probed, st)
 			} else {
 				// «Back to Schedule» outside the window: the window's end
 				// did not stop it, so nothing is counted against the file
@@ -760,15 +818,17 @@ type encodeRun struct {
 }
 
 // windowKilled deals with an encode the window's end killed, started when at
-// least need of the window was left. One that ran for less than need was held
-// stopped for part of that time: it says nothing of the file and just waits
+// least need of the window was left, probed of which is the estimate of the
+// probes before it (0 when none ran). One that ran for less than need without
+// probed was held stopped for part of that time: it says nothing of the file and just waits
 // for another window. So does one that got further than anything says: a speed
 // or a kill would be held against the file on a guess. Any other is recorded:
-// how long the whole encode would take at the speed it ran, and one more kill.
+// how long the whole encode would take at the speed it ran (and the probes
+// before it), and one more kill.
 // An encode that would be longer than the longest window, or that was killed
 // maxWindowKills times, is skipped; any other waits for a window it fits.
-func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need time.Duration, st Settings) {
-	if need > 0 && ran.ran < need {
+func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need, probed time.Duration, st Settings) {
+	if need > 0 && ran.ran < need-probed {
 		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
 		w.requeue(ctx, j)
 		return
@@ -780,7 +840,7 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 	}
 	j.Kills++
 	if ran.mediaUs > 0 && ran.ran > 0 && pr.DurationMs > 0 {
-		ms := int64(float64(pr.DurationMs) * float64(ran.ran.Microseconds()) / float64(ran.mediaUs))
+		ms := int64(float64(pr.DurationMs)*float64(ran.ran.Microseconds())/float64(ran.mediaUs)) + probed.Milliseconds()
 		j.EncodeMs = max(j.EncodeMs, ms)
 	}
 	longest := st.When.Window(w.gate().Window()).Longest()
@@ -798,7 +858,8 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 // window is closed, held or not, and killed (errStalled) once it ran for
 // w.stall without getting any further (progressWriter.moves). The progress
 // goes to the tracker.
-func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision) (encodeRun, error) {
+func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision,
+	enc media.OptimizeEncoder) (encodeRun, error) {
 	var args []string
 	var err error
 	var frameRate float64 // of the video encoded, 0 for music
@@ -806,28 +867,12 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		a := pr.Audio[0]
 		args, err = media.OptimizeAudioArgs(src, tmp, a.SampleRate, a.Channels, j.Params.MP3)
 	} else {
-		v := *pr.Video
-		outH := 0 // the size stays
-		if d.OutHeight < v.Height {
-			outH = d.OutHeight
-		}
-		var movText []int
-		for _, s := range pr.Subs {
-			if s.Codec == "mov_text" {
-				movText = append(movText, s.Index)
-			}
-		}
-		ov := media.OptimizeVideo{Index: v.Index, OutHeight: outH, Rate: media.RateControl{Mode: media.RateVBR, Bitrate: d.VideoBitrate},
-			Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs()}
+		ov := optimizeVideo(pr, d)
 		if d.AudioOnly {
 			// the picture is copied: the progress is the media time
 			args, err = media.OptimizeRemuxArgs(src, tmp, ov)
 		} else {
-			frameRate = v.FrameRate
-			var enc media.OptimizeEncoder
-			if w.Accel != nil {
-				enc = w.Accel.OptimizeEncoder()
-			}
+			frameRate = pr.Video.FrameRate
 			args, err = media.OptimizeVideoArgs(src, tmp, ov, enc)
 		}
 	}
@@ -893,6 +938,35 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	}
 	w.Log.Info("optimize: encoded", "job", j.ID, "took", time.Since(start).Round(time.Second))
 	return run, nil
+}
+
+// optimizeVideo is the re-encode of the video of pr as d says: the picture
+// at d's height (0: as it is), rate and crop, the mov_text subtitles made
+// SubRip, the data streams left out, the audio as d's plan says. The probes
+// encode their windows from it too.
+func optimizeVideo(pr media.ProbeResult, d Decision) media.OptimizeVideo {
+	v := *pr.Video
+	outH := 0 // the size stays
+	if d.OutHeight < v.Height {
+		outH = d.OutHeight
+	}
+	var movText []int
+	for _, s := range pr.Subs {
+		if s.Codec == "mov_text" {
+			movText = append(movText, s.Index)
+		}
+	}
+	return media.OptimizeVideo{Index: v.Index, OutHeight: outH, Rate: d.Rate, CropRight: d.CropRight, CropBottom: d.CropBottom,
+		Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs()}
+}
+
+// optimizeEncoder is the encoder of a re-encode now (the CPU's without an
+// Accel).
+func (w *Worker) optimizeEncoder() media.OptimizeEncoder {
+	if w.Accel != nil {
+		return w.Accel.OptimizeEncoder()
+	}
+	return media.OptimizeEncoder{}
 }
 
 // encodedIndex is the index, in the encode, of the source's main video

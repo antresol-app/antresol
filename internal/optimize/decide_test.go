@@ -30,35 +30,34 @@ func hevcRule(max int, q string) Params {
 	return Params{Kind: "video", MaxHeight: max, HEVC: true, Quality: q}
 }
 
+// est is the prior's estimate of vid(codec, h, mbps, dur) at share: the
+// video part shrinks to share of itself, the 5.1 track's 640 kbit/s stays.
+func est(mbps float64, dur int, share float64) int64 {
+	video := int64(mbps*1e6) * int64(dur) / 8
+	return 640_000*int64(dur)/8 + int64(math.Round(float64(video)*share))
+}
+
 func TestDecideH264ToHEVCBalanced(t *testing.T) {
 	in := vid("h264", 1080, 8, 3600)
 	d := Decide(in, hevcRule(0, "balanced"), 15, false)
-	if !d.Do || d.Skip != "" || d.OutHeight != 1080 || d.VideoBitrate != 4_000_000 || d.OutExt != ".mkv" {
+	if !d.Do || d.Skip != "" || d.OutHeight != 1080 || d.OutExt != ".mkv" || d.Rate != (media.RateControl{}) {
 		t.Fatalf("%+v", d)
 	}
-	// the video shrinks from 8 to 4 Mbit/s, the rest of the file stays
-	want := int64(4_000_000)*3600/8 + 640_000*3600/8
-	if d.EstBytes != want {
+	// before the probes the picture is taken to keep the tier's prior share
+	if want := est(8, 3600, .45); d.EstBytes != want {
 		t.Fatalf("EstBytes %d, want %d", d.EstBytes, want)
 	}
-	if d.EncodeTime != 450*time.Second {
+	// the encode at 8x, and the probes: 5 rounds of 6 windows of 10 s, 1.2x
+	if d.EncodeTime != 450*time.Second+45*time.Second || probeTime(8000) != 6*time.Second {
 		t.Fatalf("EncodeTime %v", d.EncodeTime)
 	}
 }
 
-func TestDecideRemuxCapped(t *testing.T) {
+func TestDecidePriorShareByTier(t *testing.T) {
 	in := vid("h264", 1080, 40, 7200)
-	d := Decide(in, hevcRule(0, "balanced"), 15, false)
-	if !d.Do || d.VideoBitrate != 7_000_000 {
-		t.Fatalf("%+v", d)
-	}
-	want := 7_000_000*int64(7200)/8 + (in.Size - 40_000_000*int64(7200)/8)
-	if d.EstBytes != want {
-		t.Fatalf("EstBytes %d, want %d", d.EstBytes, want)
-	}
-	for q, cap := range map[string]int64{"high": 10_000_000, "compact": 5_000_000} {
-		if d := Decide(in, hevcRule(0, q), 15, false); d.VideoBitrate != cap {
-			t.Errorf("%s: %d, want %d", q, d.VideoBitrate, cap)
+	for q, share := range map[string]float64{"high": .55, "balanced": .45, "compact": .35, "": .45, "odd": .45} {
+		if d := Decide(in, hevcRule(0, q), 15, false); !d.Do || d.EstBytes != est(40, 7200, share) {
+			t.Errorf("%q: %+v, want est %d", q, d, est(40, 7200, share))
 		}
 	}
 }
@@ -67,31 +66,24 @@ func TestDecide4KCap1080(t *testing.T) {
 	in := vid("hevc", 2160, 60, 7200)
 	in.Probe.Video.HDR, in.Probe.Video.ColorTransfer = true, "smpte2084"
 	d := Decide(in, hevcRule(1080, "balanced"), 15, false)
-	if !d.Do || d.OutHeight != 1080 || d.VideoBitrate != 7_000_000 {
+	if !d.Do || d.OutHeight != 1080 || d.EstBytes != est(60, 7200, .45) {
 		t.Fatalf("%+v", d)
 	}
 	// 4K stays 4K when only HEVC is asked for: it is HEVC already
 	if d := Decide(in, hevcRule(0, "balanced"), 15, true); d.Skip != "conforms" {
 		t.Fatalf("%+v", d)
 	}
-	// a 4K cap scales the cap by the pixel count: 4K gets 7 Mbit/s * 4^0.75
 	d = Decide(vid("h264", 2160, 80, 7200), hevcRule(2160, "balanced"), 15, false)
-	if !d.Do || d.OutHeight != 2160 || d.VideoBitrate < 19_700_000 || d.VideoBitrate > 19_800_000 {
+	if !d.Do || d.OutHeight != 2160 {
 		t.Fatalf("%+v", d)
 	}
 }
 
 func TestDecideHEVCSourceOnlyDownscaled(t *testing.T) {
-	// the quality ratio does not apply to a source that is HEVC already:
-	// only the smaller picture needs fewer bits
 	in := vid("hevc", 1440, 6, 3600)
 	d := Decide(in, hevcRule(1080, "compact"), 15, false)
-	if !d.Do || d.OutHeight != 1080 {
+	if !d.Do || d.OutHeight != 1080 || d.EstBytes != est(6, 3600, .35) {
 		t.Fatalf("%+v", d)
-	}
-	pix := (1080.0 * 1920) / (1440.0 * 2560)
-	if lo, hi := int64(6e6*math.Pow(pix, .75))-2000, int64(6e6*math.Pow(pix, .75))+2000; d.VideoBitrate < lo || d.VideoBitrate > hi {
-		t.Fatalf("bitrate %d, want ~%d", d.VideoBitrate, lo+2000)
 	}
 }
 
@@ -163,15 +155,25 @@ func TestDecideInterlaced(t *testing.T) {
 }
 
 func TestDecideNotWorth(t *testing.T) {
-	in := vid("h264", 1080, 1.1, 3600)
-	d := Decide(in, hevcRule(0, "compact"), 15, false)
+	// balanced keeps .45 of the picture: a 60 % minimum saving is out of
+	// reach of the prior
+	in := vid("h264", 1080, 8, 3600)
+	d := Decide(in, hevcRule(0, "balanced"), 60, false)
 	if d.Do || d.Skip != "not_worth" {
 		t.Fatalf("%+v", d)
 	}
-	// 1.1 * .38 would be 0.42 Mbit/s: the floor of 1.0 holds
-	d = Decide(in, hevcRule(0, "compact"), 15, true)
-	if !d.Do || d.VideoBitrate != 1_000_000 {
+	d = Decide(in, hevcRule(0, "balanced"), 60, true)
+	if !d.Do || d.EstBytes != est(8, 3600, .45) {
 		t.Fatalf("manual: %+v", d)
+	}
+	// a source already near 1 Mbit/s at 1080p is not expected to shrink
+	// below that: not worth it at compact either
+	in = vid("h264", 1080, 1.1, 3600)
+	if d := Decide(in, hevcRule(0, "compact"), 15, false); d.Do || d.Skip != "not_worth" {
+		t.Fatalf("lean source: %+v", d)
+	}
+	if d := Decide(in, hevcRule(0, "compact"), 15, true); !d.Do || d.EstBytes != est(1, 3600, 1) {
+		t.Fatalf("lean source, manual: %+v", d)
 	}
 }
 
@@ -196,13 +198,13 @@ func TestDecideContainerRateOnly(t *testing.T) {
 	in := vid("h264", 1080, 20, 3600)
 	in.Probe.Video.BitRate = 21_000_000 // container rate: video + audio + overhead
 	d := Decide(in, hevcRule(0, "high"), 15, false)
-	if !d.Do || d.VideoBitrate != 10_000_000 {
+	if !d.Do || d.EstBytes != est(20, 3600, .55) {
 		t.Fatalf("%+v", d)
 	}
 	// a case the stream rate would decide: the file really holds 10 Mbit/s
 	in = vid("h264", 1080, 10, 3600)
 	in.Probe.Video.BitRate = 20_000_000
-	if d := Decide(in, hevcRule(0, "balanced"), 15, false); d.VideoBitrate != 5_000_000 {
+	if d := Decide(in, hevcRule(0, "balanced"), 15, false); d.EstBytes != est(10, 3600, .45) {
 		t.Fatalf("size arithmetic ignored: %+v", d)
 	}
 }

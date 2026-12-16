@@ -14,7 +14,9 @@ import (
 // Suggestion is a library file the optimizer's rules would take now, with
 // what it is and what it would become. Bitrate is the picture's (video) or
 // the sound's (audio) in bit/s as the cached probe has it, 0 when unknown;
-// OutBitrate the video's bit rate after, 0 for music. Quality is the
+// OutBitrate the video's bit rate after, always 0 now: the picture is
+// encoded at a quality the probes choose, whose rate is not known before
+// (the web leaves the rate out then). Quality is the
 // preset: the video quality (high, balanced, compact) or the MP3 choice.
 // AudioOnly: only the heavy audio of the video changes («тяжёлый звук»),
 // the picture is copied (offered when it saves slimWorthBytes or the
@@ -374,7 +376,7 @@ func skippedOf(c Candidate, reason, detail string) SkippedFile {
 
 func suggestionOf(pl planned) Suggestion {
 	sg := Suggestion{FileID: pl.FileID, Title: pl.Title, Kind: pl.Kind, Size: pl.Size, DurationMs: pl.Probe.DurationMs,
-		EstBytes: pl.dec.EstBytes, OutHeight: pl.dec.OutHeight, OutBitrate: pl.dec.VideoBitrate,
+		EstBytes: pl.dec.EstBytes, OutHeight: pl.dec.OutHeight,
 		AudioOnly: pl.dec.AudioOnly, AudioSaving: pl.dec.AudioSaving}
 	sg.Codec, sg.Width, sg.Height, sg.Bitrate = facts(pl.Candidate)
 	switch pl.Kind {

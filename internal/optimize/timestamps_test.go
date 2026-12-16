@@ -82,7 +82,7 @@ func TestWorkerTimestampCollisions(t *testing.T) {
 			// stream 3 is left out of the encode), the encode first
 			var scans []string
 			for _, r := range x.runs() {
-				if strings.Contains(r, "packet=pts") {
+				if strings.Contains(r, "packet=pts") && !strings.Contains(r, "packet=pts_time") {
 					scans = append(scans, r)
 				}
 			}
@@ -125,7 +125,7 @@ func TestWorkerTimestampCollisionsStreamIndex(t *testing.T) {
 	}
 	var scans []string
 	for _, r := range x.runs() {
-		if strings.Contains(r, "packet=pts") {
+		if strings.Contains(r, "packet=pts") && !strings.Contains(r, "packet=pts_time") {
 			scans = append(scans, r)
 		}
 	}
