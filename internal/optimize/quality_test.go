@@ -792,12 +792,19 @@ func TestEstimateConstantShare(t *testing.T) {
 		t.Errorf("one window size: EstimateBytes = %d, want %d", got, want)
 	}
 	// All windows of one size: the same.
-	eq := []media.QWindow{qwin(0, 5_000_000, "heavy"), qwin(1, 5_000_000, "normal")}
+	eq := []media.QWindow{qwin(0, 5_000_000, "normal"), qwin(1, 5_000_000, "dark")}
 	eqp := []ProbeResult{{W: eq[0], Bytes: 1_000_000}, {W: eq[1], Bytes: 4_000_000}}
 	share = math.Sqrt(0.2 * 0.8)
 	want = int64(math.Round(share*10_000_000)) + 7
 	if got := EstimateBytes(eq, eqp, 7); got != want {
 		t.Errorf("equal sizes: EstimateBytes = %d, want %d", got, want)
+	}
+	// One of them heavy: a window as heavy as it takes the heavy probes'
+	// share.
+	eq[0].Kind = "heavy"
+	eqp[0].W.Kind = "heavy"
+	if got := EstimateBytes(eq, eqp, 7); got != 2_000_007 {
+		t.Errorf("equal sizes, one heavy: EstimateBytes = %d, want 2000007", got)
 	}
 }
 
@@ -838,6 +845,78 @@ func TestEstimateFit(t *testing.T) {
 	}
 	if dflat := math.Abs(float64(EstimateBytes(all, flat, rest) - want)); dflat < math.Abs(float64(got-want)) {
 		t.Errorf("a flat share does as well as the fit: %v vs %v", dflat, got-want)
+	}
+}
+
+// The heavy probes and the others are fitted apart. The shares here are
+// like those of the anime episodes calibrated on the AMD box: the heaviest
+// windows keep far more of their bytes (.46) than the bulk of the file (.33,
+// a little curved), and one fit over all five probes overshoots the whole by
+// about 17 %, as it did there. The two fits come within 5 %.
+func TestEstimateHeavyFitApart(t *testing.T) {
+	light := func(b float64) float64 { return .33 * math.Pow(b/1e6, -.08) * (1 + .04*math.Pow(math.Log(b/1.8e6), 2)) }
+	heavy := func(b float64) float64 { return .46 * math.Pow(b/8e6, -.1) }
+	var all []media.QWindow
+	add := func(b float64) {
+		all = append(all, qwin(int64(len(all))*10_000, int64(b), media.QKindNormal))
+	}
+	for i := range 130 { // the bulk, 0.6 to 3 MB
+		add(.6e6 + 2.4e6*float64(i)/129)
+	}
+	for i := range 10 { // a few heavier, 3.5 to 5.5 MB
+		add(3.5e6 + 2e6*float64(i)/9)
+	}
+	for _, b := range []float64{6e6, 6.5e6, 7e6, 7.5e6, 8e6} { // the heaviest
+		add(b)
+	}
+	share := func(w media.QWindow) float64 {
+		if w.Bytes >= 6e6 {
+			return heavy(float64(w.Bytes))
+		}
+		return light(float64(w.Bytes))
+	}
+	var exact float64
+	for _, w := range all {
+		exact += share(w) * float64(w.Bytes)
+	}
+	probe := func(w media.QWindow, kind string) ProbeResult {
+		w.Kind = kind
+		return ProbeResult{W: w, Bytes: int64(math.Round(share(w) * float64(w.Bytes)))}
+	}
+	n := len(all)
+	probes := []ProbeResult{
+		probe(all[n-1], media.QKindHeavy), probe(all[n-3], media.QKindHeavy), probe(all[n-5], media.QKindHeavy),
+		probe(all[11], media.QKindDark), probe(all[65], media.QKindNormal),
+	}
+	const rest = 0
+	off := func(got int64) float64 { return float64(got)/exact - 1 }
+
+	// one fit over all of them: the probes taken as of one kind
+	var one []ProbeResult
+	for _, p := range probes {
+		p.W.Kind = media.QKindNormal
+		one = append(one, p)
+	}
+	if d := off(EstimateBytes(all, one, rest)); d < .15 || d > .20 {
+		t.Fatalf("test data: one fit is off by %+.1f %%, want about +17 %%", d*100)
+	}
+	if d := off(EstimateBytes(all, probes, rest)); math.Abs(d) > .05 {
+		t.Errorf("the two fits are off by %+.1f %%, want within 5 %%", d*100)
+	}
+	t.Logf("one fit %+.1f %%, two fits %+.1f %%", off(EstimateBytes(all, one, rest))*100, off(EstimateBytes(all, probes, rest))*100)
+
+	// With only heavy probes, or none, the one fit serves.
+	var heavies []ProbeResult
+	for _, p := range probes[:3] {
+		w := p.W
+		w.Kind = media.QKindNormal
+		heavies = append(heavies, ProbeResult{W: w, Bytes: p.Bytes})
+	}
+	if EstimateBytes(all, probes[:3], rest) != EstimateBytes(all, heavies, rest) {
+		t.Error("heavy probes alone are not fitted as one")
+	}
+	if EstimateBytes(all, probes[3:], rest) != EstimateBytes(all, one[3:], rest) {
+		t.Error("dark and normal probes alone are not fitted as one")
 	}
 }
 

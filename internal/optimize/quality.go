@@ -320,23 +320,48 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 // EstimateBytes is the size the whole video would have when it is encoded as
 // the probes were: the sum over all windows of what each would shrink to,
 // plus restBytes for what lies outside the windows. A probe says what share
-// of its window's source bytes the encode took. Shares fall as the picture
-// gets heavier (heavy scenes compress better), so the shares of the probes
-// are fitted by least squares as log share = a + b*log srcBytes, b held to
-// [-1, 0.5], and the fit gives the share of every window. With one distinct
-// window size among the probes the share is the same everywhere.
+// of its window's source bytes the encode took. Shares change with how heavy
+// the picture is, so the shares of the probes are fitted by least squares as
+// log share = a + b*log srcBytes, b held to [-1, 0.5], and the fit gives the
+// share of every window. With one distinct window size among the probes the
+// share is the same everywhere.
+//
+// The heavy probes and the others are fitted apart: a window at least as
+// heavy as the lightest heavy probe takes the heavy probes' fit, a lighter
+// one the fit of the dark and normal probes. On the AMD box (2026-12-16) one
+// fit over all the probes overshot two full anime episodes by 15 and 17 %:
+// three of the five probes are the heaviest windows, whose share there was
+// well above the rest (.47 against .37), and the line through them carried
+// their share over the light part of the file. With no heavy probe or none
+// other, the one fit over all of them serves.
+//
 // A share is never above 1: an encode is not taken to grow a window. With no
 // usable probe nothing is saved.
 func EstimateBytes(all []media.QWindow, probes []ProbeResult, restBytes int64) int64 {
-	var xs, ys []float64
+	var xs, ys, hxs, hys, lxs, lys []float64
+	var cut int64 = -1 // the lightest heavy probe's window bytes
 	for _, p := range probes {
 		if p.W.Bytes <= 0 || p.Bytes <= 0 {
 			continue
 		}
-		xs = append(xs, math.Log(float64(p.W.Bytes)))
-		ys = append(ys, math.Log(float64(p.Bytes)/float64(p.W.Bytes)))
+		x, y := math.Log(float64(p.W.Bytes)), math.Log(float64(p.Bytes)/float64(p.W.Bytes))
+		xs, ys = append(xs, x), append(ys, y)
+		if p.W.Kind == media.QKindHeavy {
+			hxs, hys = append(hxs, x), append(hys, y)
+			if cut < 0 || p.W.Bytes < cut {
+				cut = p.W.Bytes
+			}
+		} else {
+			lxs, lys = append(lxs, x), append(lys, y)
+		}
 	}
 	a, b, fitted := fitShares(xs, ys)
+	ha, hb, la, lb := a, b, a, b
+	split := len(hxs) > 0 && len(lxs) > 0
+	if split {
+		ha, hb, _ = fitShares(hxs, hys)
+		la, lb, _ = fitShares(lxs, lys)
+	}
 
 	var total float64
 	for _, w := range all {
@@ -345,6 +370,10 @@ func EstimateBytes(all []media.QWindow, probes []ProbeResult, restBytes int64) i
 		}
 		share := 1.0
 		if fitted {
+			a, b := la, lb
+			if !split || w.Bytes >= cut {
+				a, b = ha, hb
+			}
 			share = math.Min(math.Exp(a+b*math.Log(float64(w.Bytes))), 1)
 		}
 		total += share * float64(w.Bytes)
