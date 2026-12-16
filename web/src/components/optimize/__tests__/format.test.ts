@@ -85,12 +85,12 @@ describe('diskFigures', () => {
 
 describe('qualityLine', () => {
   const quality = (patch: Partial<OptimizeJobQuality> = {}): OptimizeJobQuality => ({
-    tier: 'balanced', mode: 'icq', value: 24, ssim: 0.9913, worstSsim: 0.9858, worstAtMs: 1_750_000, worstP5: 0.97, worstLift: 0.96, xpsnr: 41.5, vmaf: 95.2, windows: 5, ...patch,
+    tier: 'balanced', mode: 'icq', value: 24, ssim: 0.9913, worstSsim: 0.9861, worstAtMs: 1_750_000, worstP5: 0.97, worstLift: 0.96, xpsnr: 41.5, vmaf: 95.2, windows: 5, ...patch,
   })
   afterEach(() => setLanguagePref('system'))
 
-  it('says the likeness and the worst scene in Russian: SSIM × 100, one decimal, the scene at m:ss', () => {
-    expect(qualityLine(quality(), t)).toBe('сходство 99,1 % · худшее 98,6 % на 29:10')
+  it('says the likeness and the worst scene in Russian: SSIM × 100, one decimal, a no-break space before %, the scene at m:ss', () => {
+    expect(qualityLine(quality(), t)).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10')
   })
 
   it('says it in English with a decimal point and no space before the percent sign', () => {
@@ -99,9 +99,18 @@ describe('qualityLine', () => {
   })
 
   it('keeps one decimal where the value is round, and counts hours from an hour in', () => {
-    expect(qualityLine(quality({ ssim: 0.99, worstSsim: 0.985, worstAtMs: 3_725_000 }), t)).toBe('сходство 99,0 % · худшее 98,5 % на 1:02:05')
-    expect(qualityLine(quality({ worstAtMs: 0 }), t)).toBe('сходство 99,1 % · худшее 98,6 % на 0:00')
+    expect(qualityLine(quality({ ssim: 0.99, worstSsim: 0.985, worstAtMs: 3_725_000 }), t)).toBe('сходство 99,0\u00a0% · худшее 98,5\u00a0% на 1:02:05')
+    expect(qualityLine(quality({ worstAtMs: 0 }), t)).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 0:00')
     expect(qualityLine(quality({ worstAtMs: 3_599_000 }), t)).toMatch(/на 59:59$/)
+  })
+
+  it('cuts the figure down instead of rounding it: just under a floor never reads as the floor', () => {
+    expect(qualityLine(quality({ worstSsim: 0.98496 }), t)).toContain('худшее 98,4\u00a0%')
+    expect(qualityLine(quality({ ssim: 0.97999 }), t)).toContain('сходство 97,9\u00a0%')
+    // the floors themselves stay what they are, whichever way the double falls
+    for (const [ssim, shown] of [[0.985, '98,5'], [0.98, '98,0'], [0.97, '97,0'], [0.975, '97,5']] as const) expect(qualityLine(quality({ ssim }), t)).toContain(`сходство ${shown}\u00a0%`)
+    setLanguagePref('en')
+    expect(qualityLine(quality({ worstSsim: 0.98496 }), t)).toContain('worst 98.4%')
   })
 
   it('says nothing for a job that was not measured', () => {
@@ -115,7 +124,7 @@ describe('qualityLine', () => {
       expect(ru[key], key).toBeTruthy()
       expect(en[key], key).toBeTruthy()
     }
-    expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником не ниже 98,5 % в каждой проверенной сцене')
+    expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене')
     expect(translate('en', 'optimize.quality.compact.hint')).toBe('Likeness to the source at least 97% in every checked scene')
   })
 })

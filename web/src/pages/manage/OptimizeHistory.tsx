@@ -40,13 +40,18 @@ const PAGE = 100
 
 type T = ReturnType<typeof useT>
 
-/** The states of a job that is not over. */
-const OPEN_STATES: readonly OptimizeJob['state'][] = ['queued', 'running', 'swapping']
+/**
+ * Whether a job's quality report is of its result: the server replaces the probes' report with the result's only once the
+ * result is measured, so that is a finished job (done, reverted) or one that failed on the quality check itself. A job
+ * that is still going, was cancelled, was skipped, or failed any other way (ffmpeg, verify, a scene bigger than the
+ * source) holds the probes' figures, which describe no result.
+ */
+const reportsResult = (j: OptimizeJob): boolean => j.state === 'done' || j.state === 'reverted' || (j.state === 'failed' && j.reason === 'quality')
 
 /** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера · сходство 99,1 % · худшее 98,6 % на 29:10». The likeness is at
- * the end, for a job that is over and was measured (a job still in the queue holds only its probes' figures, which its
- * encode may change; an old one and music have none). A failure's error (ffmpeg's words, often a screenful) is not in it:
- * it goes under the line, cut to two lines, the rest behind «Подробнее» (ui/ClampedText). */
+ * the end, for a job whose report is of its result (reportsResult) and that was measured (an old job and music have none).
+ * A failure's error (ffmpeg's words, often a screenful) is not in it: it goes under the line, cut to two lines, the rest
+ * behind «Подробнее» (ui/ClampedText). */
 export function jobLine(j: OptimizeJob, t: T): string {
   const parts: string[] = []
   if (j.state === 'done' && j.sizeAfter > 0) {
@@ -59,7 +64,7 @@ export function jobLine(j: OptimizeJob, t: T): string {
   if (j.reason) parts.push(reasonText(j.reason, t))
   parts.push(ago(j.finishedAt ?? j.createdAt))
   if (j.canRevert && j.origUntil) parts.push(t('optimize.history.keptUntil', { date: new Date(j.origUntil).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }))
-  if (!OPEN_STATES.includes(j.state)) parts.push(qualityLine(j.quality, t))
+  if (reportsResult(j)) parts.push(qualityLine(j.quality, t))
   return parts.filter(Boolean).join(' · ')
 }
 

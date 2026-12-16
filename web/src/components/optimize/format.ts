@@ -67,16 +67,30 @@ export function reasonText(code: string, t: TFunction): string {
   return words === `optimize.skip.${code}` ? code : words
 }
 
+const likenessFormats = new Map<string, Intl.NumberFormat>()
+
+/**
+ * A likeness (SSIM, 0–1) as a percent with one decimal, in the language's typography («99,1 %» with a no-break space in
+ * Russian, “99.1%” in English), cut down to the decimal, not rounded: a figure just under a quality floor must not read as
+ * the floor («98,4 %» for 0.98496, never «98,5 %»).
+ */
+function likenessPercent(ssim: number): string {
+  const key = locale()
+  let f = likenessFormats.get(key)
+  if (!f) likenessFormats.set(key, (f = new Intl.NumberFormat(key, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 })))
+  // the small addend keeps 0.985, which the double holds as 0.98499…, at «98,5»
+  return f.format(Math.floor(ssim * 1000 + 1e-9) / 1000)
+}
+
 /**
  * How well a job's picture was kept, in the app's words: «сходство 99,1 % · худшее 98,6 % на 29:10» ("likeness 99.1% · worst
- * 98.6% at 29:10"): SSIM as a percent with one decimal, the worst window where it starts (m:ss, h:mm:ss from an hour in).
- * '' when the job was not measured (an old one, music, audio only), or the report checked no window.
+ * 98.6% at 29:10"): SSIM as a percent with one decimal (cut down, see likenessPercent), the worst window where it starts
+ * (m:ss, h:mm:ss from an hour in). '' when the job was not measured (an old one, music, audio only) or the report holds no
+ * likeness figures.
  */
 export function qualityLine(q: OptimizeJobQuality | null | undefined, t: TFunction): string {
   if (!q || !(q.ssim > 0) || !(q.worstSsim > 0)) return ''
-  const one = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-  const percent = (ssim: number) => t('optimize.percent', { n: one.format(ssim * 100) })
-  return t('optimize.history.likeness', { ssim: percent(q.ssim), worst: percent(q.worstSsim), at: formatDuration(Math.max(q.worstAtMs, 0) / 1000) })
+  return t('optimize.history.likeness', { ssim: likenessPercent(q.ssim), worst: likenessPercent(q.worstSsim), at: formatDuration(Math.max(q.worstAtMs, 0) / 1000) })
 }
 
 /** What went wrong with an action on a job: the server's code in words, else its text. */

@@ -21,9 +21,9 @@ export default {
   'optimize.quality.balanced': 'Сбалансированное',
   'optimize.quality.compact': 'Компактное',
   // the floor is the likeness every checked scene of the result has to reach (internal/optimize/quality.go: floors)
-  'optimize.quality.high.hint': 'Сходство с исходником не ниже 98,5 % в каждой проверенной сцене',
-  'optimize.quality.balanced.hint': 'Сходство с исходником не ниже 98 % в каждой проверенной сцене',
-  'optimize.quality.compact.hint': 'Сходство с исходником не ниже 97 % в каждой проверенной сцене',
+  'optimize.quality.high.hint': 'Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене',
+  'optimize.quality.balanced.hint': 'Сходство с исходником не ниже 98\u00a0% в каждой проверенной сцене',
+  'optimize.quality.compact.hint': 'Сходство с исходником не ниже 97\u00a0% в каждой проверенной сцене',
   'optimize.lossless': 'Музыку без потерь — в MP3',
   'optimize.mp3': 'Битрейт MP3',
   'optimize.mp3.320': '320 кбит/с',
