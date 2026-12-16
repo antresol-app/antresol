@@ -445,7 +445,7 @@ func TestParseProbeFrameRate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Video == nil || math.Abs(r.Video.FrameRate-want) > 1e-9 {
+		if r.Video == nil || math.Abs(r.Video.FrameRate-want) > 1e-9 || r.Video.RFrameRate != 1000 {
 			t.Errorf("%s: %+v, want %v", in, r.Video, want)
 		}
 	}

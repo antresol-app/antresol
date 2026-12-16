@@ -1571,10 +1571,53 @@ func (w *Worker) verifyDecodedSize(ctx context.Context, hold func() bool, tmp st
 	return nil
 }
 
+// What "no scene of the result is bigger than the source's" is measured by:
+// sceneSpan neighbouring 10 s windows (a stretch sliding by one window), the
+// result's bytes in them against the source's, with sizeSlack bytes and
+// sceneSlackPct percent of the source's to spare. A sum over a few windows
+// is not moved by a keyframe the encoder put a frame to the other side of a
+// window's edge than the source has it. A window whose source bytes are
+// under quietWindow (black, a fade, a still) is left out of both sums: an
+// encoder spends more than a nearly empty source does there, and its growth
+// costs nothing.
+const (
+	sceneSpan     = 3
+	sceneSlackPct = 1
+	quietWindow   = 64 << 10
+)
+
+// scenesOver counts the stretches of sceneSpan windows of got (the result)
+// that are bigger than the same ones of src beyond what is spared; first is
+// the index of the first such stretch, span and srcSpan its sums. The two
+// lists are of the same file length (ParseVideoPackets with one duration);
+// with fewer windows than a stretch the whole file is one.
+func scenesOver(src, got []media.QWindow) (over, first int, span, srcSpan int64) {
+	n := min(len(src), len(got))
+	width := min(sceneSpan, n)
+	first = -1
+	for i := 0; i+width <= n && width > 0; i++ {
+		var a, b int64
+		for k := i; k < i+width; k++ {
+			if src[k].Bytes < quietWindow {
+				continue
+			}
+			a += src[k].Bytes
+			b += got[k].Bytes
+		}
+		if b > a+sizeSlack+a*sceneSlackPct/100 {
+			if over++; first < 0 {
+				first, span, srcSpan = i, b, a
+			}
+		}
+	}
+	return over, first, span, srcSpan
+}
+
 // verifyPicture holds the encoded picture tmp to the choice it was encoded
-// at (pc). No 10 s window of it may be bigger than the source's same window
-// by more than sizeSlack bytes (reasonSceneOverSource), and the probe windows,
-// measured on it at their own times against the source, must each meet the
+// at (pc). No stretch of it may be bigger than the source's same stretch
+// (scenesOver: reasonSceneOverSource), and the probe windows, measured on it
+// at their own times against the source (from half a frame past their start,
+// seekOffsetMs, as the probes), must each meet the
 // floors of the tier, the lift on the dark ones (reasonQuality). The
 // measurement's report goes to pc.result, the probes' encoder, crop and
 // sizes kept in it. The measurement logs go to a folder of the job in the
@@ -1598,17 +1641,9 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	if err != nil {
 		return failed("%v", err)
 	}
-	over, first := 0, -1
-	for i := range min(len(all), len(got)) {
-		if got[i].Bytes > all[i].Bytes+sizeSlack {
-			if over++; first < 0 {
-				first = i
-			}
-		}
-	}
-	if over > 0 {
-		return StateFailed, reasonSceneOverSource, fmt.Sprintf("%d windows of 10 s are bigger than the source's, the first at %d s: %d bytes, the source's %d",
-			over, got[first].StartMs/1000, got[first].Bytes, all[first].Bytes)
+	if over, first, span, srcSpan := scenesOver(all, got); over > 0 {
+		return StateFailed, reasonSceneOverSource, fmt.Sprintf("%d stretches of %d s are bigger than the source's, the first from %d s: %d bytes, the source's %d",
+			over, sceneSpan*10, all[first].StartMs/1000, span, srcSpan)
 	}
 
 	if err := os.MkdirAll(w.tmpRoot(), 0o755); err != nil {
@@ -1621,10 +1656,12 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	defer os.RemoveAll(stats)
 	outW, outH := intendedSize(pr, d)
 	vmaf := w.hasVMAF(ctx)
+	off := seekOffsetMs(v)
 	var probes []ProbeResult
 	for n, win := range windows {
-		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs, DurMs: win.DurMs, RefStream: v.Index,
-			Dist: tmp, DistStartMs: win.StartMs, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
+		// both files from half a frame past the window's start, as the probes
+		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs + off, DurMs: win.DurMs, RefStream: v.Index,
+			Dist: tmp, DistStartMs: win.StartMs + off, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
 			Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
 		if err != nil {
 			return failed("measure the result at %d ms: %v", win.StartMs, err)

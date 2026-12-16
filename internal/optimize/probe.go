@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -162,6 +163,25 @@ func probeRate(mode string, value int, heaviest int64) media.RateControl {
 	return media.RateControl{Mode: media.RateVBR, Bitrate: b, MaxRate: max(ceil, b)}
 }
 
+// seekOffsetMs is half a frame of the picture v, in ms, by its average frame
+// rate (r_frame_rate when that is unknown); 0 when neither is known or the
+// rate is not a film's. A window is read from its start plus this much, on
+// both sides of every measurement: two files seeked to a point half a frame
+// from any frame land on the same frame whatever their containers round a
+// timestamp to (an MP4's 1/24000 against Matroska's milliseconds), and the
+// pairing by frame number holds. The probes read their windows from the same
+// point, so a probe and the check of the result measure the same frames.
+func seekOffsetMs(v media.VideoStream) int64 {
+	fps := v.FrameRate
+	if fps <= 0 {
+		fps = v.RFrameRate
+	}
+	if fps < 1 || fps > 240 {
+		return 0
+	}
+	return int64(math.Round(500 / fps))
+}
+
 // heaviestRate is the bit rate of the heaviest of the windows, 0 with none.
 func heaviestRate(all []media.QWindow) int64 {
 	var top int64
@@ -251,7 +271,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		for _, win := range q.Windows {
 			name := probeName(src, j.ID, n)
 			n++
-			r, err := w.probeWindow(ctx, hold, src, name, win, ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
+			r, err := w.probeWindow(ctx, hold, src, name, win, seekOffsetMs(v), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
 				func() error {
 					if cropKnown {
 						return nil
@@ -332,19 +352,21 @@ func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path strin
 	return media.ParseVideoPackets(packets.Bytes(), dur), nil
 }
 
-// probeWindow encodes the window win of src into name as the encode would
-// (ov, enc), then, once the encode is there, runs afterEncode (the crop is
-// read from the first one), counts its video bytes and measures it against
-// the source cropped to outW x outH. The logs go to stats, removed after.
-func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, ov media.OptimizeVideo,
+// probeWindow encodes the window win of src, read from off ms past its start
+// (seekOffsetMs), into name as the encode would (ov, enc), then, once the
+// encode is there, runs afterEncode (the crop is read from the first one),
+// counts its video bytes and measures it against the source from the same
+// point, cropped to outW x outH. The logs go to stats, removed after.
+func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, off int64, ov media.OptimizeVideo,
 	enc media.OptimizeEncoder, outW, outH, stream int, vmaf bool, stats string, afterEncode func() error) (ProbeResult, error) {
-	args, err := media.OptimizeWindowArgs(src, name, win.StartMs, win.DurMs, ov, enc)
+	at := win.StartMs + off
+	args, err := media.OptimizeWindowArgs(src, name, at, win.DurMs, ov, enc)
 	if err != nil {
 		return ProbeResult{}, err
 	}
 	var stderr tailBuffer
 	if err := w.runQ(ctx, hold, w.FFmpeg, args, nil, &stderr, w.stall); err != nil {
-		return ProbeResult{}, fmt.Errorf("probe encode at %d ms: %v: %s", win.StartMs, err, stderr.String())
+		return ProbeResult{}, fmt.Errorf("probe encode at %d ms: %v: %s", at, err, stderr.String())
 	}
 	if err := afterEncode(); err != nil {
 		return ProbeResult{}, err
@@ -353,7 +375,7 @@ func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name st
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs, DurMs: win.DurMs, RefStream: stream,
+	score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: at, DurMs: win.DurMs, RefStream: stream,
 		Dist: name, DistStream: 0, OutW: outW, OutH: outH, Downscale: outH < ov.Src.Height,
 		Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: stats})
 	if err != nil {

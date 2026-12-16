@@ -46,6 +46,10 @@ type VideoStream struct {
 	// FrameRate is the average frames a second (ffprobe's avg_frame_rate);
 	// 0 when unknown and in probe-cache rows made before it was recorded.
 	FrameRate float64 `json:",omitempty"`
+	// RFrameRate is ffprobe's r_frame_rate, the lowest rate that represents
+	// every timestamp: the frame rate to go by when the average is unknown;
+	// 0 when unknown and in probe-cache rows made before it was recorded.
+	RFrameRate float64 `json:",omitempty"`
 }
 
 // Interlaced: the picture is stored as fields (top or bottom first). An
@@ -153,6 +157,7 @@ type ffprobeOut struct {
 		ColorTransfer string            `json:"color_transfer"`
 		FieldOrder    string            `json:"field_order"`
 		AvgFrameRate  string            `json:"avg_frame_rate"`
+		RFrameRate    string            `json:"r_frame_rate"`
 		BitRate       string            `json:"bit_rate"`
 		PixFmt        string            `json:"pix_fmt"`
 		RawBits       string            `json:"bits_per_raw_sample"`
@@ -387,6 +392,7 @@ func parseProbe(js []byte, path string) (ProbeResult, error) {
 				HDR:     s.ColorTransfer == "smpte2084" || s.ColorTransfer == "arib-std-b67",
 				BitRate: br, PixFmt: s.PixFmt, BitDepth: bitDepth(s.RawBits, s.PixFmt), CodecTag: s.CodecTag,
 				ColorTransfer: s.ColorTransfer, FieldOrder: s.FieldOrder, FrameRate: frameRate(s.AvgFrameRate),
+				RFrameRate: frameRate(s.RFrameRate),
 			}
 			for _, d := range s.SideData {
 				if d.Type == sideDolbyVision {
