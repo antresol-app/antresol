@@ -3,7 +3,9 @@ package api
 import (
 	"log"
 	"net/http"
+	"slices"
 
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/media"
 )
@@ -64,6 +66,30 @@ func (h *lib) playbackCaps(r *http.Request, c media.ClientCaps, quality string) 
 		}
 	}
 	return c, q
+}
+
+// appDVProfiles are the Dolby Vision profiles an app that does not say
+// (ClientCaps.DVProfiles nil: a build older than the field) shows, by the
+// platform it signed in with: AVPlayer decodes 5 and 8; Media3 falls back
+// to the HEVC base layer of 8 but has nothing for 5 without a Dolby Vision
+// decoder, which few Android devices have. Other platforms: unknown.
+var appDVProfiles = map[string][]int{
+	auth.PlatformIOS: {5, 8}, auth.PlatformIPadOS: {5, 8}, auth.PlatformTVOS: {5, 8},
+	auth.PlatformAndroid: {8}, auth.PlatformAndroidTV: {8},
+}
+
+// withAppDVProfiles fills in c.DVProfiles for a native app that did not
+// say (appDVProfiles).
+func withAppDVProfiles(r *http.Request, c media.ClientCaps) media.ClientCaps {
+	if c.DVProfiles != nil {
+		return c
+	}
+	if s, ok := auth.SessionFrom(r.Context()); ok && s.Kind == auth.KindNative {
+		if p, ok := appDVProfiles[s.Device.Platform]; ok {
+			c.DVProfiles = slices.Clone(p)
+		}
+	}
+	return c
 }
 
 // remoteQuality is the saved «Качество вне дома».

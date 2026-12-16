@@ -41,7 +41,9 @@ type deviceCopyRequest struct {
 	// none left the copy carries the server's own choice.
 	Audio []copyAudioRef `json:"audio"`
 	// Caps is what the app plays (as /api/play's); only its video codecs
-	// count: with "hevc" a re-encoded copy may be HEVC. None: H.264.
+	// and Dolby Vision profiles count: with "hevc" a re-encoded copy may be
+	// HEVC (none: H.264); a profile 5 picture is copied only for an app
+	// that shows it (none: by the platform, withAppDVProfiles).
 	Caps *media.ClientCaps `json:"caps"`
 }
 
@@ -79,6 +81,17 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	caps, q := h.playbackCaps(r, media.ClientCaps{}, in.Quality)
+	// a Dolby Vision profile 5 picture: copied as it is for an app that
+	// shows it, refused for the others (a re-encode or an hvc1 copy tints it)
+	var asked media.ClientCaps
+	if in.Caps != nil {
+		asked = *in.Caps
+	}
+	dv := withAppDVProfiles(r, asked).DVProfiles
+	if pl := media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, -1).WithDolbyVision(p, dv); pl.Unplayable != "" {
+		writeErr(w, r, http.StatusUnsupportedMediaType, pl.Unplayable)
+		return
+	}
 	// the files beside the video are listed only when a track of them may play
 	var offered []extAudio
 	if in.wantsExternal() {
@@ -124,7 +137,8 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 	// HEVC for a client that plays it, when the copy is re-encoded and the
 	// hardware encodes HEVC (a copied video is the same copy either way)
 	key.HEVC = in.Caps != nil && slices.ContainsFunc(in.Caps.VideoCodecs, func(c string) bool { return media.NormCodec(c) == "hevc" }) &&
-		!media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, audio).VideoCopy && h.DeviceCopies.HEVCOut()
+		!media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, audio).WithDolbyVision(p, dv).VideoCopy && h.DeviceCopies.HEVCOut()
+	key.DV = media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, audio).WithDolbyVision(p, dv).KeepDV
 	if extA != nil {
 		key.ExtAudioHash = extA.copyHash()
 	}
@@ -144,6 +158,7 @@ func (h *lib) deviceCopyRequest(w http.ResponseWriter, r *http.Request) {
 	if extA != nil {
 		pl = media.PlanDeviceCopyExternalAudio(p, ext, caps.MaxHeight, caps.MaxBitrate, extA.media(), i18n.FromContext(r.Context()))
 	}
+	pl = pl.WithDolbyVision(p, dv)
 	pl.HEVC = key.HEVC
 	for _, t := range more {
 		if t.pos >= 0 {

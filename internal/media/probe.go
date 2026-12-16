@@ -40,6 +40,11 @@ type VideoStream struct {
 	HDRLightLevel *bool `json:",omitempty"`
 	// DolbyVision: the stream carries a Dolby Vision configuration record.
 	DolbyVision bool `json:",omitempty"`
+	// DVProfile and DVCompat are that record's dv_profile and
+	// dv_bl_signal_compatibility_id (0: none, or a probe-cache row made
+	// before they were recorded; see DVNoCompatibleBase).
+	DVProfile int `json:",omitempty"`
+	DVCompat  int `json:",omitempty"`
 	// FieldOrder is ffprobe's field_order ("progressive", "tt", "bb", "tb",
 	// "bt", "unknown"); "" in probe-cache rows made before it was recorded.
 	FieldOrder string `json:",omitempty"`
@@ -89,6 +94,39 @@ func (v *VideoStream) NoHDRMastering() bool {
 // (an older probe-cache row): ProbeHDRMeta fills it in.
 func (v *VideoStream) NeedsHDRMeta() bool {
 	return v.HDRTransfer() == "smpte2084" && v.HDRMastering == nil
+}
+
+// DVNoCompatibleBase: a Dolby Vision picture without a base layer another
+// decoder shows right (profile 5, IPTPQc2; 10.0): a player without Dolby
+// Vision and a transcode that does not apply the RPU both show it tinted
+// green and purple. A record's compatibility id says it (0: none); a
+// probe-cache row made before the id was recorded counts as one when
+// profile 5 is named or the picture signals no HDR transfer of its own
+// (profile 8.1 and 8.4 carry PQ or HLG; 5 says nothing).
+func (v *VideoStream) DVNoCompatibleBase() bool {
+	switch {
+	case v == nil || !v.DolbyVision:
+		return false
+	case v.DVProfile == 5:
+		return true
+	case v.DVProfile > 0:
+		return v.DVCompat == 0
+	}
+	return !v.HDR && (v.ColorTransfer == "" || v.ColorTransfer == "unknown" || v.ColorTransfer == "unspecified")
+}
+
+// DVSampleEntry: the file's sample entry is a Dolby Vision one (MP4 dvh1,
+// dvhe, dav1, dva1, dvav): a player without Dolby Vision may refuse the
+// track even when its base layer is HEVC, AV1 or H.264 it decodes.
+func (v *VideoStream) DVSampleEntry() bool {
+	if v == nil {
+		return false
+	}
+	switch v.CodecTag {
+	case "dvh1", "dvhe", "dav1", "dva1", "dvav":
+		return true
+	}
+	return false
 }
 
 // HDRMeta is the HDR10 metadata ProbeHDRMeta found.
@@ -188,6 +226,10 @@ type ffprobeOut struct {
 
 type ffprobeSideData struct {
 	Type string `json:"side_data_type"`
+	// a Dolby Vision configuration record's profile and base-layer
+	// compatibility id
+	DVProfile int `json:"dv_profile"`
+	DVCompat  int `json:"dv_bl_signal_compatibility_id"`
 }
 
 // The side data names of HDR10 metadata (stream and frame side_data_list).
@@ -415,6 +457,7 @@ func parseProbe(js []byte, path string) (ProbeResult, error) {
 			for _, d := range s.SideData {
 				if d.Type == sideDolbyVision {
 					r.Video.DolbyVision = true
+					r.Video.DVProfile, r.Video.DVCompat = d.DVProfile, d.DVCompat
 				}
 			}
 			// the container's HDR10 metadata settles it; else the first

@@ -274,8 +274,17 @@ func (s *Server) decide(r *http.Request, p media.ProbeResult, in PlaybackInfoDto
 	} else {
 		d = media.Decide(p, c, audio)
 	}
+	if d.Unplayable != "" {
+		// a Dolby Vision picture the transcoder would tint
+		return decision{}, errNoStream
+	}
 	if d.Mode == "direct" { // HLS has no direct: copy both streams
 		d.Mode = "remux"
+		if p.Video.DVNoCompatibleBase() {
+			// the copy stays dvh1 with its record (fMP4: the TS muxer has no
+			// sample entry to keep it in), as Decide's own remux does
+			d.KeepDV, d.FMP4 = true, true
+		}
 	}
 	// Jellyfin clients ask for their transcode as MPEG-TS H.264: never HEVC
 	d.HEVCClient = false

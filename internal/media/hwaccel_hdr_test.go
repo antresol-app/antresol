@@ -231,3 +231,27 @@ func TestHLSFallbackDropsHEVCAndGPUTonemap(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Mesa's radeonsi has no VA-API tone mapping ("VAAPI driver doesn't support
+// HDR" before the first frame): the probe fails, so an HDR10 transcode for
+// an SDR client tone-maps on the CPU and still decodes and encodes on the
+// GPU, and never runs tonemap_vaapi.
+func TestAMDWithoutVAAPITonemapUsesCPU(t *testing.T) {
+	defer setHWOpts("", nil)
+	f := fakeHW{goos: "linux", files: []string{"/dev/dri/renderD128"}, vendor: "0x1002",
+		works: []string{"h264_vaapi", "hevc_vaapi", "tonemap-cpu"}}
+	st := ResolveHW(context.Background(), f.opts("vaapi"))
+	if st.Mode != HWVAAPI || st.TonemapGPU || !st.TonemapCPU {
+		t.Fatalf("%+v", st)
+	}
+	a := fakeAccel(AccelConfig{Mode: "vaapi", Tonemap: true}, st)
+	d := a.plan(a.Mode(), Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160,
+		TargetHeight: 1080, HDRTransfer: "smpte2084", AudioIndex: -1})
+	if d.Tonemap != "cpu" {
+		t.Fatalf("tonemap %q", d.Tonemap)
+	}
+	args := strings.Join(BuildArgs(HWVAAPI, "/m/a.mkv", d, 0, "/w/s1"), " ")
+	if strings.Contains(args, "tonemap_vaapi") || !strings.Contains(args, "tonemap=tonemap=hable") || !strings.Contains(args, "h264_vaapi") {
+		t.Fatalf("args: %s", args)
+	}
+}

@@ -271,7 +271,7 @@ func (p *inputPlay) play(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusBadGateway, msgInputUnreadable)
 		return
 	}
-	caps, q := p.playbackCaps(r, body.Caps, body.Quality)
+	caps, q := p.playbackCaps(r, withAppDVProfiles(r, body.Caps), body.Quality)
 	uid := userOf(r).ID
 	// the audio sidecars, as /api/play has a file's: probed once the video
 	// is, and waited for up to inputTrackWait
@@ -306,6 +306,10 @@ func (p *inputPlay) play(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d, audioIndex := decideAudio(pr, caps, ext, pick, 0)
+	if d.Unplayable != "" {
+		writeErr(w, r, http.StatusUnsupportedMediaType, d.Unplayable)
+		return
+	}
 	if pick.pos >= 0 {
 		d.AudioInputByteSeek = ia.seeks[ext[pick.pos].path]
 	}

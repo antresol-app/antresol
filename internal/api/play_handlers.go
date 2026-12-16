@@ -154,7 +154,7 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "probe "+f.Path, err)
 		return
 	}
-	caps, q := h.playbackCaps(r, in.Caps, in.Quality)
+	caps, q := h.playbackCaps(r, withAppDVProfiles(r, in.Caps), in.Quality)
 	ext := h.externalAudio(r.Context(), f, p.DurationMs, p.StartMs)
 	burned := h.burnable(p, in.BurnSubtitle)
 	pick := askedAudio(ext, in.AudioIndex, in.AudioSrc)
@@ -164,6 +164,10 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 		pick.pos = h.preferredCleaned(r.Context(), userOf(r).ID, media.Decide(p, caps, -1).AudioIndex, ext)
 	}
 	d, audioIndex := decideAudio(p, caps, ext, pick, burned)
+	if d.Unplayable != "" {
+		writeErr(w, r, http.StatusUnsupportedMediaType, d.Unplayable)
+		return
+	}
 	out := playAnswer(in, p, d, audioIndex, ext, subTracks(f, p, h.DataDir), q)
 	if burned > 0 {
 		out["burnedSubtitle"] = burned

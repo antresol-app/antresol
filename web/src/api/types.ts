@@ -601,6 +601,8 @@ export interface ClientCaps {
   containers: string[]
   maxHeight?: number
   maxBitrate?: number
+  /** Dolby Vision profiles the browser decodes (5, 8); absent: not said. */
+  dvProfiles?: number[]
 }
 
 /** The player's quality menu. */

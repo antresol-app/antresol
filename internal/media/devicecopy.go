@@ -73,6 +73,29 @@ type DeviceCopyPlan struct {
 	// DeviceCopyKey.HEVC); OutHEVC: it is (set when the copy runs: the
 	// hardware's HEVC encoder works and «HEVC на выходе» is on).
 	HEVC, OutHEVC bool
+	// KeepDV: the copied video keeps its Dolby Vision sample entry and
+	// configuration (Decision.KeepDV).
+	KeepDV bool
+	// Unplayable: Decision.Unplayable (a profile 5 source the client is not
+	// known to show); the caller refuses the copy with it.
+	Unplayable string
+}
+
+// WithDolbyVision is pl for a client that shows the Dolby Vision profiles
+// profiles (ClientCaps.DVProfiles): a profile 5 HEVC source it shows is
+// copied as it is, dvh1 with its record, even over the quality caps (a
+// re-encode would tint it). Anything else is left as it was.
+func (pl DeviceCopyPlan) WithDolbyVision(p ProbeResult, profiles []int) DeviceCopyPlan {
+	v := p.Video
+	if !v.DVNoCompatibleBase() || normCodec(v.Codec) != "hevc" || !slices.Contains(profiles, dvProfileOf(v)) {
+		return pl
+	}
+	pl.Unplayable, pl.KeepDV = "", true
+	if !pl.VideoCopy {
+		pl.VideoCopy, pl.TargetHeight, pl.MaxBitrate = true, 0, 0
+		pl.Reason = strings.TrimPrefix(pl.Reason+"; Dolby Vision kept as it is", "; ")
+	}
+	return pl
 }
 
 // PlanDeviceCopy decides a device copy of p: the video is copied when it
@@ -103,6 +126,12 @@ func PlanDeviceCopy(p ProbeResult, ext []ExternalSub, maxHeight int, maxBitrate 
 		if maxBitrate > 0 && v.BitRate > maxBitrate {
 			pl.VideoCopy = false
 			reasons = append(reasons, "bitrate over the cap")
+		}
+		if v.DVNoCompatibleBase() {
+			// neither a re-encode (the transcoder does not apply the RPU)
+			// nor an hvc1 copy shows it right: only a client that shows it
+			// gets it, as it is (WithDolbyVision)
+			pl.Unplayable = MsgDolbyVisionUnplayable
 		}
 		if !pl.VideoCopy {
 			pl.MaxBitrate = maxBitrate
@@ -313,7 +342,10 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 
 	if pl.VideoCopy {
 		a = append(a, "-c:v", "copy")
-		if normCodec(pl.VideoCodec) == "hevc" {
+		switch {
+		case normCodec(pl.VideoCodec) == "hevc" && pl.KeepDV:
+			a = append(a, "-tag:v", "dvh1", "-strict", "unofficial") // as Decision.KeepDV
+		case normCodec(pl.VideoCodec) == "hevc":
 			a = append(a, "-tag:v", "hvc1") // AVPlayer plays only hvc1-tagged HEVC
 		}
 	} else {
@@ -408,6 +440,9 @@ type DeviceCopyKey struct {
 	// in order: DeviceCopyFileAudioKey or DeviceCopyExternalAudioKey of
 	// each. None: the id is the one a single-track copy always had.
 	MoreAudio []string
+	// DV: a profile 5 picture copied as it is (DeviceCopyPlan.KeepDV): not
+	// the tinted hvc1 copy earlier servers made of the same file.
+	DV bool
 }
 
 // DeviceCopyFileAudioKey is DeviceCopyKey.MoreAudio's entry of the file's
@@ -427,6 +462,10 @@ func (k DeviceCopyKey) ID() string {
 	}
 	if k.HEVC {
 		s += "|hevc"
+	}
+	if k.DV {
+		// a copy made before it kept Dolby Vision is an hvc1 one, tinted
+		s += "|dv"
 	}
 	if len(k.MoreAudio) > 0 {
 		s += "|m" + strings.Join(k.MoreAudio, ",")

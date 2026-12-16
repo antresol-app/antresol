@@ -21,6 +21,17 @@ const AUDIO: [string, string][] = [
   ['flac', 'audio/mp4; codecs="flac"'],
 ]
 
+/**
+ * Dolby Vision profiles by the codec string of their sample entry (dvh1,
+ * level 06 = 4K 24 fps). Profile 5 has no base layer another decoder shows
+ * right: a browser that does not say it decodes it gets the server's
+ * refusal instead of a green and purple picture.
+ */
+const DOLBY_VISION: [number, string][] = [
+  [5, 'video/mp4; codecs="dvh1.05.06"'],
+  [8, 'video/mp4; codecs="dvh1.08.06"'],
+]
+
 /** Containers a <video src> can open. Matroska is never claimed: browsers play it only partly. */
 const CONTAINERS: [string, string][] = [
   ['mp4', 'video/mp4'],
@@ -66,6 +77,7 @@ export function detectCaps(): ClientCaps {
     videoCodecs: pick(VIDEO),
     audioCodecs: pick(AUDIO),
     containers: CONTAINERS.filter(([, t]) => canPlay(t)).map(([n]) => n),
+    dvProfiles: DOLBY_VISION.filter(([, t]) => canPlay(t) && mse(t)).map(([p]) => p),
   }
 }
 

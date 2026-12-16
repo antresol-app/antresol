@@ -99,7 +99,7 @@ func (h *lib) deviceCopyOptions(w http.ResponseWriter, r *http.Request) {
 	orig := media.Lang639_2(h.origLang(r.Context(), it))
 	lang := i18n.FromContext(r.Context())
 
-	pl := media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, -1)
+	pl := media.PlanDeviceCopy(p, nil, caps.MaxHeight, caps.MaxBitrate, -1).WithDolbyVision(p, withAppDVProfiles(r, media.ClientCaps{}).DVProfiles)
 	out := copyOptions{FileID: f.ID, DurationMs: p.DurationMs, Quality: q, Audio: []copyAudioOption{},
 		Video: copyVideoOption{Copy: pl.VideoCopy, Height: pl.SourceHeight, Bytes: media.DeviceCopyVideoBytes(p, pl, st.Size())}}
 	if !pl.VideoCopy && pl.TargetHeight > 0 {

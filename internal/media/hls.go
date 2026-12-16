@@ -871,7 +871,12 @@ func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir s
 
 	if !transcode {
 		a = append(a, "-c:v", "copy")
-		if normCodec(d.VideoCodec) == "hevc" {
+		switch {
+		case normCodec(d.VideoCodec) == "hevc" && d.KeepDV:
+			// the mp4 muxer writes the configuration record only when
+			// allowed unofficial boxes (checked with ffmpeg 7.1)
+			a = append(a, "-tag:v", "dvh1", "-strict", "unofficial")
+		case normCodec(d.VideoCodec) == "hevc":
 			a = append(a, "-tag:v", "hvc1")
 		}
 	} else {

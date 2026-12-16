@@ -1,6 +1,7 @@
 package media
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,13 @@ type ClientCaps struct {
 	// (AVPlayer); other HEVC files are remuxed (HLS tags the copy hvc1).
 	// The native app sets it; browsers never do.
 	HevcNeedsHvc1 bool `json:"hevcNeedsHvc1"`
+	// DVProfiles are the Dolby Vision profiles the player shows right as
+	// the file has them (5, 8…): its own Dolby Vision decoder, or a player
+	// that falls back to a compatible base layer by itself (Media3 with
+	// profile 8). nil: the client did not say (an app older than the field,
+	// the Jellyfin API; playbackCaps fills it in for an app whose platform
+	// is known): the file is served as before. Empty: none.
+	DVProfiles []int `json:"dvProfiles"`
 	// Lang is the interface language of Decision.Reason (i18n code; ""
 	// = Russian). The handler sets it from the request.
 	Lang string `json:"-"`
@@ -70,6 +78,37 @@ type Decision struct {
 	// HEVC (fMP4 segments) instead of H.264.
 	Tonemap string
 	OutHEVC bool
+	// KeepDV: the copied video keeps its Dolby Vision signalling (an
+	// HLS remux of a picture without a compatible base layer: the dvh1
+	// sample entry and its configuration record), else the player shows
+	// it tinted.
+	KeepDV bool
+	// Unplayable is why the file cannot be shown right (a Russian i18n key
+	// the handler localizes; "" = it can): a Dolby Vision picture without a
+	// compatible base layer would have to be re-encoded, and the
+	// transcoder does not apply its RPU. The caller refuses with it.
+	Unplayable string
+}
+
+// MsgDolbyVisionUnplayable is Decision.Unplayable of a Dolby Vision picture
+// the client cannot show and the server cannot convert.
+const MsgDolbyVisionUnplayable = "Это видео в Dolby Vision без совместимого слоя: устройство его не показывает, а перекодировать его без искажения цветов сервер пока не умеет. Выберите другую версию или файл."
+
+// MsgDolbyVisionNoBurn is Decision.Unplayable of a Dolby Vision picture the
+// client shows, with an image subtitle to burn in (a re-encode).
+const MsgDolbyVisionNoBurn = "Субтитры-картинки нельзя наложить на это видео в Dolby Vision — выберите текстовые субтитры или без субтитров."
+
+// dvProfileOf is the Dolby Vision profile of v as a client's list names it
+// (a probe-cache row without the profile: 5 when nothing else shows the
+// picture right, else 8).
+func dvProfileOf(v *VideoStream) int {
+	switch {
+	case v.DVProfile > 0:
+		return v.DVProfile
+	case v.DVNoCompatibleBase():
+		return 5
+	}
+	return 8
 }
 
 // tempoOn: a tempo other than none.
@@ -157,9 +196,27 @@ func Decide(p ProbeResult, c ClientCaps, audioIndex int) Decision {
 			d.VideoCopy = false
 			reasons = append(reasons, i18n.TL(l, "битрейт выше допустимого"))
 		}
-		if c.HevcNeedsHvc1 && normCodec(v.Codec) == "hevc" && v.CodecTag != "hvc1" {
+		dvShown := v.DolbyVision && slices.Contains(c.DVProfiles, dvProfileOf(v))
+		if c.HevcNeedsHvc1 && normCodec(v.Codec) == "hevc" && v.CodecTag != "hvc1" && !(dvShown && v.CodecTag == "dvh1") {
 			// the picture is fine to copy, only the file's tag is not
 			needsTag = true
+		}
+		switch {
+		case !v.DolbyVision || c.DVProfiles == nil || dvShown:
+		case v.DVNoCompatibleBase():
+			// played as plain HEVC it comes out green and purple
+			d.VideoCopy = false
+			reasons = append(reasons, i18n.TL(l, "устройство не показывает Dolby Vision профиля %d", dvProfileOf(v)))
+		case v.DVSampleEntry() && normCodec(v.Codec) == "hevc":
+			// the base layer is HDR10, HLG or SDR any HEVC decoder shows;
+			// the HLS copy tags it hvc1 and leaves the configuration out
+			needsTag = true
+		}
+		if !d.VideoCopy && dvShown && v.DVNoCompatibleBase() && inList(c.VideoCodecs, v.Codec) {
+			// a re-encode would lose the colours (Unplayable): only the
+			// height or bitrate caps asked for it, the original plays instead
+			d.VideoCopy, d.TargetHeight = true, 0
+			reasons = append(reasons, i18n.TL(l, "Dolby Vision не перекодируется: играет оригинал"))
 		}
 	}
 
@@ -197,6 +254,7 @@ func Decide(p ProbeResult, c ClientCaps, audioIndex int) Decision {
 
 	if d.VideoCopy {
 		d.Mode = "remux"
+		d.KeepDV = p.Video.DVNoCompatibleBase()
 		if !containerOK {
 			reasons = append(reasons, i18n.TL(l, "контейнер %s не поддерживается браузером", p.Container))
 		}
@@ -205,6 +263,9 @@ func Decide(p ProbeResult, c ClientCaps, audioIndex int) Decision {
 		}
 	} else {
 		d.Mode = "transcode"
+		if p.Video.DVNoCompatibleBase() {
+			d.Unplayable = MsgDolbyVisionUnplayable
+		}
 	}
 	d.Reason = strings.Join(reasons, "; ")
 	return d
@@ -298,8 +359,13 @@ func DecideExternal(p ProbeResult, c ClientCaps, a AudioStream, path string, bur
 // sub into the picture: the video is always re-encoded (the copy and direct
 // paths are off), the rest follows Decide.
 func DecideBurn(p ProbeResult, c ClientCaps, audioIndex, sub int) Decision {
+	plain := Decide(p, c, audioIndex)
 	c.VideoCodecs, c.Containers = nil, nil
 	d := Decide(p, c, audioIndex)
+	if d.Unplayable != "" && plain.Unplayable == "" {
+		// the picture itself plays; only burning the subtitle in would tint it
+		d.Unplayable = MsgDolbyVisionNoBurn
+	}
 	d.BurnSub = sub
 	d.Reason = strings.TrimPrefix(d.Reason+"; "+i18n.TL(c.Lang, "субтитры вшиваются в картинку"), "; ")
 	return d

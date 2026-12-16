@@ -28,6 +28,15 @@ describe('useCaps', () => {
     expect(result.current.containers).toEqual(expect.arrayContaining(['mp4', 'webm']))
   })
 
+  it('reports the Dolby Vision profiles the browser decodes, none when it decodes none', () => {
+    mockMediaSource((t) => !/dvh1\.05/.test(t))
+    mockCanPlay((t) => (/dvh1/.test(t) ? 'maybe' : 'probably'))
+    expect(detectCaps().dvProfiles).toEqual([8])
+    mockMediaSource(() => true)
+    mockCanPlay((t) => (/dvh1/.test(t) ? '' : 'probably'))
+    expect(detectCaps().dvProfiles).toEqual([])
+  })
+
   it('never reports MKV, even when the browser says it can play it', () => {
     mockMediaSource(() => true)
     mockCanPlay(() => 'probably')
