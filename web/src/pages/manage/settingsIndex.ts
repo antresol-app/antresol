@@ -100,6 +100,7 @@ const INNER: Record<string, Inner[]> = {
     { title: 'settings.trickplay', also: ['settings.trickplayGroup', 'settings.trickplay.hint'] },
     { title: 'settings.trickplayBudget' },
     { title: 'settings.voclean.group' },
+    { title: 'settings.voclean.recheck' },
   ],
   'settings/heavy': [{ title: 'settings.heavy.label' }],
   'settings/kindle': [{ title: 'settings.mail' }, { title: 'settings.tg.title' }],

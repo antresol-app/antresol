@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 
@@ -22,6 +23,9 @@ const vocleanBackfillKey = "voclean_backfill"
 type VocleanAdmin interface {
 	Status(ctx context.Context) (voclean.Status, error)
 	Recheck(ctx context.Context) (int, error)
+	NotCleaned(ctx context.Context) ([]voclean.NotCleaned, error)
+	Retry(ctx context.Context, fileID int64, voIndex int) (bool, error)
+	RetryFailed(ctx context.Context) (int, error)
 	Kick()
 }
 
@@ -53,7 +57,13 @@ type vocleanView struct {
 //   - GET /api/admin/voclean: vocleanView;
 //   - POST /api/admin/voclean/backfill {on, recheck}: «Обработать всю
 //     медиатеку» on or off; recheck: «Перепроверить неподходящие» (the not
-//     eligible and given-up tracks measured again). Answers vocleanView.
+//     eligible and given-up tracks measured again). Answers vocleanView;
+//   - GET /api/admin/voclean/tracks: «Неподходящие дорожки», the tracks not
+//     eligible or failed, each with its reason ({tracks: [voclean.NotCleaned]});
+//   - POST /api/admin/voclean/tracks/{fileId}/{voIndex}/retry: «Повторить» on
+//     a failed track (204; 409 when it is not failed now);
+//   - POST /api/admin/voclean/retry-failed: «Повторить все неудавшиеся»
+//     ({retried: n}).
 func mountVoclean(r chi.Router, deps Deps) {
 	if deps.Voclean == nil || deps.DB == nil {
 		return
@@ -63,6 +73,9 @@ func mountVoclean(r chi.Router, deps Deps) {
 		r.Use(auth.RequireAdmin)
 		r.Get("/api/admin/voclean", v.get)
 		r.Post("/api/admin/voclean/backfill", v.backfill)
+		r.Get("/api/admin/voclean/tracks", v.tracks)
+		r.Post("/api/admin/voclean/tracks/{fileId}/{voIndex}/retry", v.retry)
+		r.Post("/api/admin/voclean/retry-failed", v.retryFailed)
 	})
 }
 
@@ -105,4 +118,44 @@ func (v *vocleanAPI) backfill(w http.ResponseWriter, r *http.Request) {
 	}
 	v.w.Kick() // the queue read again with the new setting
 	v.get(w, r)
+}
+
+func (v *vocleanAPI) tracks(w http.ResponseWriter, r *http.Request) {
+	list, err := v.w.NotCleaned(r.Context())
+	if err != nil {
+		internalErr(w, r, "voclean tracks", err)
+		return
+	}
+	if list == nil {
+		list = []voclean.NotCleaned{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tracks": list})
+}
+
+func (v *vocleanAPI) retry(w http.ResponseWriter, r *http.Request) {
+	fileID, err1 := strconv.ParseInt(chi.URLParam(r, "fileId"), 10, 64)
+	voIndex, err2 := strconv.Atoi(chi.URLParam(r, "voIndex"))
+	if err1 != nil || err2 != nil {
+		writeErr(w, r, http.StatusBadRequest, "Неверный запрос")
+		return
+	}
+	ok, err := v.w.Retry(r.Context(), fileID, voIndex)
+	if err != nil {
+		internalErr(w, r, "voclean retry", err)
+		return
+	}
+	if !ok {
+		writeErr(w, r, http.StatusConflict, "Дорожка уже не в ошибках")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (v *vocleanAPI) retryFailed(w http.ResponseWriter, r *http.Request) {
+	n, err := v.w.RetryFailed(r.Context())
+	if err != nil {
+		internalErr(w, r, "voclean retry failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"retried": n})
 }

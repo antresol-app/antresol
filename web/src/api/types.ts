@@ -984,6 +984,55 @@ export interface VocleanStatus {
   backfill: boolean
 }
 
+/** A reason a voice-over is not cleaned (voclean.Reason*): settings.voclean.reason.<code>. */
+export type VocleanReason =
+  | 'failed'
+  | 'layouts_differ'
+  | 'stereo'
+  | 'mono'
+  | 'layout'
+  | 'too_short'
+  | 'silent'
+  | 'another_cut'
+  | 'not_laid_over'
+  | 'no_voices'
+  | 'drifts'
+  | 'no_dialogue'
+  | 'dub'
+  | 'interleaved'
+  | 'other'
+
+/** GET /api/admin/voclean/tracks: a track of «Неподходящие дорожки» (voclean.NotCleaned). */
+export interface VocleanTrack {
+  fileId: number
+  voIndex: number
+  state: 'failed' | 'not_eligible'
+  reason: VocleanReason
+  /** why in the measure's words, or the failure's error ('' / absent: not kept) */
+  detail?: string
+  kind: string
+  /** the film, or the episode's own title */
+  title: string
+  show?: string
+  season?: number
+  episode?: number
+  /** the video file */
+  path: string
+  lang: string
+  trackTitle: string
+  studio: string
+  /** '' and 0 for an external voice-over */
+  codec: string
+  channels: number
+  /** an external voice-over's file */
+  external?: string
+  origLang: string
+  origChannels: number
+  fails: number
+  /** a failed track's next try; absent when given up */
+  retryAt?: string
+}
+
 /** A background worker's progress (bgtask.Progress), «Задачи». */
 export interface TaskProgress {
   /** trickplay, segments, loudness, transcripts, optimize, vofit (an unknown one is shown by its id) */

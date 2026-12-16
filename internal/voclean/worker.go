@@ -501,7 +501,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		made++
 		w.log().Info("voclean: cleaned", "file", j.path, "track", t.Vo.Index, "studio", t.studio,
 			"lag_ms", cleanMs[i].LagMs, "took", time.Since(start).Round(time.Second))
-		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=?, start_ms=?, fails=0, retry_at=NULL, updated_at=?
+		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=?, start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
 			WHERE file_id=? AND vo_index=?`, jobs[i].Out, MethodSubtraction, measureJSON(cleanMs[i]), offset, w.stamp(), j.fileID, t.Vo.Index); err != nil {
 			return made, err
 		}
@@ -570,8 +570,8 @@ func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure
 			retry = w.now().Add(d).UTC().Format(time.RFC3339)
 		}
 		w.log().Warn("voclean: track failed", "file", j.path, "track", t.Vo.Index, "fails", fails, "err", cause)
-		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='failed', fails=?, retry_at=?, path='', measure_json=?, updated_at=?
-			WHERE file_id=? AND vo_index=?`, fails, retry, measureJSON(m), w.stamp(), j.fileID, t.Vo.Index); err != nil {
+		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='failed', fails=?, retry_at=?, path='', measure_json=?, error=?, updated_at=?
+			WHERE file_id=? AND vo_index=?`, fails, retry, measureJSON(m), cause.Error(), w.stamp(), j.fileID, t.Vo.Index); err != nil {
 			return err
 		}
 	}

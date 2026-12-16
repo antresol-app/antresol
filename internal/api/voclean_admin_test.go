@@ -13,6 +13,8 @@ type fakeVoclean struct {
 	st       voclean.Status
 	kicks    int
 	rechecks int
+	list     []voclean.NotCleaned
+	retried  [][2]int64
 }
 
 func (f *fakeVoclean) Status(context.Context) (voclean.Status, error) { return f.st, nil }
@@ -22,7 +24,26 @@ func (f *fakeVoclean) Recheck(context.Context) (int, error) {
 	f.st.NotEligible = 0
 	return 0, nil
 }
-func (f *fakeVoclean) Kick() { f.kicks++ }
+func (f *fakeVoclean) Kick()                                                    { f.kicks++ }
+func (f *fakeVoclean) NotCleaned(context.Context) ([]voclean.NotCleaned, error) { return f.list, nil }
+func (f *fakeVoclean) Retry(_ context.Context, file int64, vo int) (bool, error) {
+	for _, n := range f.list {
+		if n.FileID == file && n.VoIndex == vo && n.State == "failed" {
+			f.retried = append(f.retried, [2]int64{file, int64(vo)})
+			return true, nil
+		}
+	}
+	return false, nil
+}
+func (f *fakeVoclean) RetryFailed(context.Context) (int, error) {
+	n := 0
+	for _, t := range f.list {
+		if t.State == "failed" {
+			n++
+		}
+	}
+	return n, nil
+}
 
 func TestVocleanAdmin(t *testing.T) {
 	f := &fakeVoclean{st: voclean.Status{Done: 7, Queued: 3, Failed: 1, NotEligible: 2}}
@@ -71,5 +92,54 @@ func TestVocleanAdmin(t *testing.T) {
 	}
 	if LoadVocleanBackfill(ctx, e.db) {
 		t.Fatal("a kid turned it on")
+	}
+}
+
+// «Неподходящие дорожки»: the list with each track's reason, «Повторить» on
+// a failed one (409 on one that is not failed), «Повторить все
+// неудавшиеся»; admins only.
+func TestVocleanAdminTracks(t *testing.T) {
+	f := &fakeVoclean{}
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
+	if w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin); w.Code != 200 || w.Body.String() != `{"tracks":[]}`+"\n" {
+		t.Fatalf("empty: %d %s", w.Code, w.Body)
+	}
+	f.list = []voclean.NotCleaned{
+		{FileID: 4, VoIndex: 1, State: "failed", Reason: voclean.ReasonFailed, Detail: "ffmpeg: exit status 1", Kind: "movie", Title: "Брат", Lang: "rus", Codec: "eac3", Channels: 6, Fails: 2, RetryAt: "2026-12-17T10:00:00Z"},
+		{FileID: 5, VoIndex: 2, State: "not_eligible", Reason: voclean.ReasonMono, Detail: "1 channels: only 5.1 and 7.1", Kind: "episode", Title: "Цикл", Show: "Тьма", Season: 2, Episode: 6, Channels: 1},
+	}
+	w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin)
+	var out struct {
+		Tracks []map[string]any `json:"tracks"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 || len(out.Tracks) != 2 {
+		t.Fatalf("%d %s %v", w.Code, w.Body, err)
+	}
+	if tr := out.Tracks[1]; tr["reason"] != "mono" || tr["show"] != "Тьма" || tr["season"] != float64(2) || tr["state"] != "not_eligible" {
+		t.Fatalf("%v", tr)
+	}
+	if tr := out.Tracks[0]; tr["detail"] != "ffmpeg: exit status 1" || tr["retryAt"] != "2026-12-17T10:00:00Z" || tr["codec"] != "eac3" {
+		t.Fatalf("%v", tr)
+	}
+	if w := e.do("POST", "/api/admin/voclean/tracks/4/1/retry", "", e.admin); w.Code != 204 || len(f.retried) != 1 {
+		t.Fatalf("retry: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("POST", "/api/admin/voclean/tracks/5/2/retry", "", e.admin); w.Code != 409 {
+		t.Fatalf("retry not eligible: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("POST", "/api/admin/voclean/tracks/x/2/retry", "", e.admin); w.Code != 400 {
+		t.Fatalf("bad id: %d", w.Code)
+	}
+	if w := e.do("POST", "/api/admin/voclean/retry-failed", "", e.admin); w.Code != 200 || w.Body.String() != `{"retried":1}`+"\n" {
+		t.Fatalf("retry all: %d %s", w.Code, w.Body)
+	}
+	kid := e.kid("")
+	for _, c := range [][2]string{{"GET", "/api/admin/voclean/tracks"}, {"POST", "/api/admin/voclean/tracks/4/1/retry"}, {"POST", "/api/admin/voclean/retry-failed"}} {
+		if w := e.do(c[0], c[1], "", kid); w.Code != 403 {
+			t.Fatalf("kid %s: %d", c[1], w.Code)
+		}
+	}
+	if len(f.retried) != 1 {
+		t.Fatalf("a kid retried: %v", f.retried)
 	}
 }

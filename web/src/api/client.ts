@@ -9,6 +9,7 @@ import type {
   TranscodingSettings,
   TranscodingView,
   VocleanStatus,
+  VocleanTrack,
   TasksView,
   NetCheck,
   HelperHealth,
@@ -593,6 +594,9 @@ export const getAddonHelpers = (signal?: AbortSignal) => request<HelperHealth[]>
 export const getNetworkHealth = (signal?: AbortSignal) => request<NetCheck[]>('GET', '/api/admin/health/network', undefined, signal)
 export const getVoclean = (signal?: AbortSignal) => request<VocleanStatus>('GET', '/api/admin/voclean', undefined, signal)
 export const setVocleanBackfill = (b: { on: boolean; recheck?: boolean }) => request<VocleanStatus>('POST', '/api/admin/voclean/backfill', b)
+export const getVocleanTracks = (signal?: AbortSignal) => request<{ tracks: VocleanTrack[] }>('GET', '/api/admin/voclean/tracks', undefined, signal)
+export const retryVocleanTrack = (fileId: number, voIndex: number) => request<void>('POST', `/api/admin/voclean/tracks/${fileId}/${voIndex}/retry`)
+export const retryVocleanFailed = () => request<{ retried: number }>('POST', '/api/admin/voclean/retry-failed')
 export const probeTranscoding = () => request<TranscodingView>('POST', '/api/settings/transcoding/probe')
 /** Asks the entries (ids; none: every one that is on) or a draft one that is not saved; the statuses are stored. */
 export const testAIModels = (body: { ids?: string[]; entry?: AIModel }) => request<{ ok: boolean; results: AICheck[] }>('POST', '/api/settings/ai/test', body)

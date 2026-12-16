@@ -342,10 +342,10 @@ export function ManageFrame({ nested, children }: { nested: boolean; children: R
  * title starts right under the bar); on a wide window, or where nothing takes
  * it, it is a plain link at the top of the page.
  */
-export function SettingsBackLink({ to }: { to: string }) {
+export function SettingsBackLink({ to, label: own }: { to: string; /** The screen it leads to («Обработка»); «Настройки» by default. */ label?: string }) {
   const t = useT()
   const compact = useIsCompact()
-  const label = t('common.settings')
+  const label = own ?? t('common.settings')
   const inBar = useNavBackSlot(compact ? { to, label } : null)
   if (inBar) return null
   return (

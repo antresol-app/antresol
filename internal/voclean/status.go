@@ -46,7 +46,7 @@ func (w *Worker) Recheck(ctx context.Context) (int, error) {
 	if w.DB == nil {
 		return 0, nil
 	}
-	res, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', measure_json='', path='', fails=0, retry_at=NULL, updated_at=?
+	res, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', measure_json='', path='', fails=0, retry_at=NULL, error='', updated_at=?
 		WHERE state='not_eligible' OR (state='failed' AND retry_at IS NULL)`, w.stamp())
 	if err != nil {
 		return 0, err

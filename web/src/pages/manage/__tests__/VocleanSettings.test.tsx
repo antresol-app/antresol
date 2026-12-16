@@ -52,8 +52,16 @@ describe('cleaned voice-overs settings', () => {
     expect(screen.getByText(/^120 из 154 · 77\s?%$/)).toBeInTheDocument()
     expect(screen.getByText('В очереди').closest('li')).toHaveTextContent('34')
     expect(screen.getByText('Ошибки').closest('li')).toHaveTextContent('2')
-    expect(screen.getByText('Не подходят или с ошибкой: 7')).toBeInTheDocument()
+    // «Неподходящие дорожки»: a link row with the count, not a plain line
+    expect(screen.getByRole('link', { name: /Неподходящие дорожки/ })).toHaveTextContent('7')
     expect(screen.queryByRole('button', { name: /Ход обработки/ })).toBeNull()
+  })
+
+  it('opens the list of the tracks not cleaned', async () => {
+    stub(status(), () => status())
+    render(<VocleanSection />)
+    await userEvent.click(await screen.findByRole('link', { name: /Неподходящие дорожки/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/processing/voclean')
   })
 
   it('hides the failed row while nothing failed', async () => {

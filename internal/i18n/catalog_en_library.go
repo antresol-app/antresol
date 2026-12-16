@@ -63,5 +63,7 @@ func init() {
 		// internal/media: device copy errors (CopyStatus.Error)
 		"Не удалось подготовить копию":          "Couldn’t prepare the copy",
 		"На сервере не хватает места для копии": "There isn’t enough space on the server for the copy",
+		// internal/api: «Неподходящие дорожки» (cleaned voice-overs)
+		"Дорожка уже не в ошибках": "The track has not failed anymore",
 	})
 }
