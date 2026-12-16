@@ -93,17 +93,19 @@ var (
 
 // The reasons the worker sets, besides Decide's and the Checker's.
 const (
-	reasonChanged     = "changed"          // the file changed since it was queued
-	reasonTooShort    = "window_too_short" // the encode is longer than any window
-	reasonHDRLost     = "hdr_lost"         // the result lost the source's HDR
-	reasonVerify      = "verify"           // the result is not the source
-	reasonFFmpeg      = "ffmpeg"           // the encode failed
-	reasonProbe       = "probe"            // the source could not be probed
-	reasonExists      = "exists"           // the result's or the original's name is taken
-	reasonSwap        = "swap"             // the swap failed and was undone
-	reasonRecover     = "recover"          // a crash left files Recover cannot tell apart
-	reasonInterrupted = "interrupted"      // a swap failed and could not be undone; Recover looks at it
-	reasonCancelled   = "cancelled"        // the skip row of a cancelled job
+	reasonChanged         = "changed"           // the file changed since it was queued
+	reasonTooShort        = "window_too_short"  // the encode is longer than any window
+	reasonHDRLost         = "hdr_lost"          // the result lost the source's HDR
+	reasonVerify          = "verify"            // the result is not the source
+	reasonQuality         = "quality"           // a probe window of the result is under the tier's floor
+	reasonSceneOverSource = "scene_over_source" // a 10 s window of the result is bigger than the source's
+	reasonFFmpeg          = "ffmpeg"            // the encode failed
+	reasonProbe           = "probe"             // the source could not be probed
+	reasonExists          = "exists"            // the result's or the original's name is taken
+	reasonSwap            = "swap"              // the swap failed and was undone
+	reasonRecover         = "recover"           // a crash left files Recover cannot tell apart
+	reasonInterrupted     = "interrupted"       // a swap failed and could not be undone; Recover looks at it
+	reasonCancelled       = "cancelled"         // the skip row of a cancelled job
 )
 
 // maxWindowKills: an encode that ran as long as it was thought to need and
@@ -699,6 +701,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 
 	var probed time.Duration // how long the probes ran (0: none ran)
+	var pc *pictureCheck     // what verify measures an encoded picture by
 	if picture {
 		q := reuse
 		if reused {
@@ -749,6 +752,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 			d, j.Quality, j.EstAfter = a, nil, a.EstBytes
 		} else {
 			d.Rate, d.CropRight, d.CropBottom = q.Rate, q.CropRight, q.CropBottom
+			pc = &pictureCheck{jobID: j.ID, tier: j.Params.Quality, all: q.All, windows: q.Windows, report: q.Report}
 		}
 		if err := w.Svc.Store.Set(ctx, j); err != nil {
 			w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
@@ -803,9 +807,13 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 	}
 
-	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual)
+	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual, pc)
 	if out, ok := stopped(tmp); ok {
 		return out
+	}
+	if pc != nil && pc.result != nil {
+		// the report is of the result now, not of its probes
+		j.Quality = pc.result
 	}
 	if state != "" {
 		w.removeTemp(tmp)
@@ -1292,7 +1300,7 @@ func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp st
 // streamFacts is what the check compares of one stream.
 type streamFacts struct {
 	Type, Codec, Lang   string
-	Height              int
+	Width, Height       int
 	Transfer, Primaries string
 	PixFmt              string
 	BitDepth            int // bits_per_raw_sample, 0 when not given
@@ -1358,6 +1366,7 @@ func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 			Index     int               `json:"index"`
 			Type      string            `json:"codec_type"`
 			Codec     string            `json:"codec_name"`
+			Width     int               `json:"width"`
 			Height    int               `json:"height"`
 			Transfer  string            `json:"color_transfer"`
 			Primaries string            `json:"color_primaries"`
@@ -1386,7 +1395,7 @@ func (w *Worker) inspect(ctx context.Context, path string) (fileFacts, error) {
 		if lang == "" {
 			lang = s.Tags["LANGUAGE"]
 		}
-		sf := streamFacts{Type: s.Type, Codec: s.Codec, Lang: normLang(lang), Height: s.Height, Transfer: s.Transfer,
+		sf := streamFacts{Type: s.Type, Codec: s.Codec, Lang: normLang(lang), Width: s.Width, Height: s.Height, Transfer: s.Transfer,
 			Primaries: s.Primaries, PixFmt: s.PixFmt, Channels: s.Channels}
 		sf.BitDepth, _ = strconv.Atoi(s.RawBits)
 		for _, d := range s.SideData {
@@ -1458,10 +1467,13 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 
 // verify checks the encode tmp against the source src. state "" says it
 // may take the source's place; otherwise the job ends in state (skipped:
-// not worth it; failed: not the source) for reason.
+// not worth it; failed: not the source) for reason. An encoded picture (pc
+// not nil) must also decode at the size it declares, have no 10 s window
+// bigger than the source's and meet the floors on the probe windows
+// (verifyPicture).
 // The decodes stand still while hold says so.
 func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision,
-	kind string, minSavingPct int, manual bool) (state, reason, detail string) {
+	kind string, minSavingPct int, manual bool, pc *pictureCheck) (state, reason, detail string) {
 	fi, err := os.Stat(tmp)
 	if err != nil {
 		return StateFailed, reasonVerify, err.Error()
@@ -1496,6 +1508,11 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 		if st, r, det := w.verifyVideo(ctx, tmp, a, b, pr, d); st != "" {
 			return st, r, det
 		}
+		if pc != nil && !d.AudioOnly {
+			if err := w.verifyDecodedSize(ctx, hold, tmp, encodedIndex(pr, d), b, pr, d); err != nil {
+				return failed("%v", err)
+			}
+		}
 	}
 	// the result must decode where a player seeks: the start, the middle
 	// and the end
@@ -1510,6 +1527,126 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 		if st, r, det := w.verifyTimestamps(ctx, hold, src, tmp, a, pr, d); st != "" {
 			return st, r, det
 		}
+	}
+	// the likeness last: it decodes the probe windows of both files
+	if pc != nil && kind != "audio" && !d.AudioOnly {
+		return w.verifyPicture(ctx, hold, src, tmp, pr, d, pc)
+	}
+	return "", "", ""
+}
+
+// pictureCheck is what verify holds an encoded picture to: the source's
+// 10 s windows (all) and the probe windows (windows) of the choice it was
+// encoded at, none when the choice was reused from a run before (they are
+// found again from the source), and the probes' report (report), whose
+// figures the result's measurement replaces in result.
+type pictureCheck struct {
+	jobID        int64
+	tier         string
+	all, windows []media.QWindow
+	report       QualityReport
+	result       *QualityReport
+}
+
+// verifyDecodedSize checks that the first decoded frame of the encode's main
+// video (stream, an index of tmp) is the size the stream declares (b's facts,
+// whose height verifyVideo held to the one asked for) and the size the
+// encode was asked for, the encoder's padding cropped. The header repair
+// (fixHeaders) looks at it only when it rebuilds the stored headers; an
+// encode it leaves alone (libx265, sets that match) is seen here.
+func (w *Worker) verifyDecodedSize(ctx context.Context, hold func() bool, tmp string, stream int, b fileFacts, pr media.ProbeResult, d Decision) error {
+	wantW, wantH := intendedSize(pr, d)
+	cw, ch, err := w.decodedSize(ctx, hold, tmp, strconv.Itoa(stream))
+	if err != nil {
+		return fmt.Errorf("decoded size: %w", err)
+	}
+	if stream >= 0 && stream < len(b.streams) {
+		if s := b.streams[stream]; s.Width > 0 && s.Height > 0 && (cw != s.Width || ch != s.Height) {
+			return fmt.Errorf("the picture decodes at %dx%d, the stream declares %dx%d", cw, ch, s.Width, s.Height)
+		}
+	}
+	if cw != wantW || ch != wantH {
+		return fmt.Errorf("the picture decodes at %dx%d, want %dx%d", cw, ch, wantW, wantH)
+	}
+	return nil
+}
+
+// verifyPicture holds the encoded picture tmp to the choice it was encoded
+// at (pc). No 10 s window of it may be bigger than the source's same window
+// by more than sizeSlack bytes (reasonSceneOverSource), and the probe windows,
+// measured on it at their own times against the source, must each meet the
+// floors of the tier, the lift on the dark ones (reasonQuality). The
+// measurement's report goes to pc.result, the probes' encoder, crop and
+// sizes kept in it. The measurement logs go to a folder of the job in the
+// worker's temp folder, removed at the end.
+func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp string, pr media.ProbeResult, d Decision,
+	pc *pictureCheck) (string, string, string) {
+	failed := func(format string, args ...any) (string, string, string) {
+		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
+	}
+	v, dur := *pr.Video, pr.DurationMs
+	stream := encodedIndex(pr, d)
+	all, windows := pc.all, pc.windows
+	if len(windows) == 0 {
+		// a choice made by a run before: its windows are found again
+		var err error
+		if all, windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur); err != nil {
+			return failed("the source's windows: %v", err)
+		}
+	}
+	got, err := w.packetWindows(ctx, hold, tmp, stream, dur)
+	if err != nil {
+		return failed("%v", err)
+	}
+	over, first := 0, -1
+	for i := range min(len(all), len(got)) {
+		if got[i].Bytes > all[i].Bytes+sizeSlack {
+			if over++; first < 0 {
+				first = i
+			}
+		}
+	}
+	if over > 0 {
+		return StateFailed, reasonSceneOverSource, fmt.Sprintf("%d windows of 10 s are bigger than the source's, the first at %d s: %d bytes, the source's %d",
+			over, got[first].StartMs/1000, got[first].Bytes, all[first].Bytes)
+	}
+
+	if err := os.MkdirAll(w.tmpRoot(), 0o755); err != nil {
+		return failed("%v", err)
+	}
+	stats, err := os.MkdirTemp(w.tmpRoot(), statsPrefix+strconv.FormatInt(pc.jobID, 10)+"-")
+	if err != nil {
+		return failed("%v", err)
+	}
+	defer os.RemoveAll(stats)
+	outW, outH := intendedSize(pr, d)
+	vmaf := w.hasVMAF(ctx)
+	var probes []ProbeResult
+	for n, win := range windows {
+		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs, DurMs: win.DurMs, RefStream: v.Index,
+			Dist: tmp, DistStartMs: win.StartMs, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
+			Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
+		if err != nil {
+			return failed("measure the result at %d ms: %v", win.StartMs, err)
+		}
+		var b int64
+		for _, g := range got {
+			if g.StartMs == win.StartMs {
+				b = g.Bytes
+			}
+		}
+		probes = append(probes, ProbeResult{W: win, Bytes: b, Score: score})
+	}
+	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
+	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate
+	r.SrcVideoBytes, r.RestAfter = pc.report.SrcVideoBytes, pc.report.RestAfter
+	pc.result = &r
+	w.Log.Info("optimize: the result measured", "job", pc.jobID, "windows", len(probes), "ssim", r.SSIM, "worst", r.WorstSSIM,
+		"p5", r.WorstP5, "lift", r.WorstLift)
+	if quality, _ := floorFor(pc.tier).judge(probes); !quality {
+		f := floorFor(pc.tier)
+		return StateFailed, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
+			r.Tier, f.SSIM, f.SSIMP5, f.Lift, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
 	}
 	return "", "", ""
 }

@@ -280,10 +280,10 @@ func TestCropFromProbe(t *testing.T) {
 	if !strings.Contains(encode, crop) {
 		t.Errorf("encode without the crop: %q", encode)
 	}
-	// the size is read once
+	// the size of a probe encode is read once
 	n := 0
 	for _, r := range x.runs() {
-		if strings.Contains(r, "frame=width,height") {
+		if strings.Contains(r, "frame=width,height") && strings.Contains(r, probeMarker) {
 			n++
 		}
 	}

@@ -230,22 +230,9 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	}
 	defer os.RemoveAll(stats)
 
-	// the windows: packet sizes from ffprobe's stdout alone (its last line
-	// of one number is the start time), keyframe luma from ffmpeg's stderr
-	var packets bytes.Buffer
-	var perr tailBuffer
-	if err := w.runQ(ctx, hold, w.FFprobe, media.PacketArgs(src, v.Index), &packets, &perr, scanStalls*w.stall); err != nil {
-		return q, &jobFailure{reasonProbe, fmt.Sprintf("packet sizes: %v: %s", err, perr.String())}
-	}
-	var luma bytes.Buffer
-	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, v.Index), nil, &luma, scanStalls*w.stall); err != nil {
-		tail := luma.Bytes()
-		return q, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
-	}
-	q.All = media.ParseVideoPackets(packets.Bytes(), dur)
-	q.Windows = media.PickWindows(q.All, media.ParseKeyframeLuma(luma.Bytes()), dur)
-	if len(q.Windows) == 0 {
-		return q, &jobFailure{reasonProbe, "no window of the picture to probe"}
+	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur)
+	if err != nil {
+		return q, err
 	}
 	q.Mode = enc.QualityMode()
 	heaviest := heaviestRate(q.All)
@@ -269,7 +256,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 					if cropKnown {
 						return nil
 					}
-					cw, ch, err := w.decodedSize(ctx, hold, name)
+					cw, ch, err := w.decodedSize(ctx, hold, name, "v:0")
 					if err != nil {
 						return err
 					}
@@ -309,6 +296,40 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		"windows", len(q.Windows), "rounds", rounds, "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
 		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))
 	return q, nil
+}
+
+// pictureWindows finds the 10 s windows of the video stream (an ffprobe
+// index) of src, dur ms long: all of them with their packet bytes, and the
+// ones to measure (PickWindows). The packet sizes come from ffprobe's stdout
+// alone (its last line of one number is the start time), the keyframe luma
+// from ffmpeg's stderr. A failure is a *jobFailure, reasonProbe.
+func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64) (all, windows []media.QWindow, err error) {
+	all, err = w.packetWindows(ctx, hold, src, stream, dur)
+	if err != nil {
+		return nil, nil, &jobFailure{reasonProbe, err.Error()}
+	}
+	var luma bytes.Buffer
+	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, &luma, scanStalls*w.stall); err != nil {
+		tail := luma.Bytes()
+		return nil, nil, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
+	}
+	windows = media.PickWindows(all, media.ParseKeyframeLuma(luma.Bytes()), dur)
+	if len(windows) == 0 {
+		return nil, nil, &jobFailure{reasonProbe, "no window of the picture to probe"}
+	}
+	return all, windows, nil
+}
+
+// packetWindows is every 10 s window of the video stream (an ffprobe index)
+// of path with the bytes of its packets, the file taken to be dur ms long
+// (ParseVideoPackets).
+func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path string, stream int, dur int64) ([]media.QWindow, error) {
+	var packets bytes.Buffer
+	var perr tailBuffer
+	if err := w.runQ(ctx, hold, w.FFprobe, media.PacketArgs(path, stream), &packets, &perr, scanStalls*w.stall); err != nil {
+		return nil, fmt.Errorf("packet sizes of %s: %v: %s", filepath.Base(path), err, perr.String())
+	}
+	return media.ParseVideoPackets(packets.Bytes(), dur), nil
 }
 
 // probeWindow encodes the window win of src into name as the encode would
@@ -388,16 +409,16 @@ func (w *Worker) measure(ctx context.Context, hold func() bool, m media.MeasureS
 	return s, err
 }
 
-// decodedSize is the size of the first decoded frame of the probe encode
-// path: what a player shows, the encoder's padding included unless the
-// stream says to crop it.
-func (w *Worker) decodedSize(ctx context.Context, hold func() bool, path string) (width, height int, err error) {
+// decodedSize is the size of the first decoded frame of the stream (an
+// ffprobe stream specifier) of path: what a player shows, the encoder's
+// padding included unless the stream says to crop it.
+func (w *Worker) decodedSize(ctx context.Context, hold func() bool, path, stream string) (width, height int, err error) {
 	opts, in, err := media.InputArgs(path)
 	if err != nil {
 		return 0, 0, err
 	}
 	args := append([]string{"-v", "error"}, opts...)
-	args = append(args, "-select_streams", "v:0", "-read_intervals", "%+#1", "-show_entries", "frame=width,height", "-of", "csv=p=0", in)
+	args = append(args, "-select_streams", stream, "-read_intervals", "%+#1", "-show_entries", "frame=width,height", "-of", "csv=p=0", in)
 	var out bytes.Buffer
 	var stderr tailBuffer
 	if err := w.runQ(ctx, hold, w.FFprobe, args, &out, &stderr, w.stall); err != nil {

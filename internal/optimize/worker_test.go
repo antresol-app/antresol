@@ -61,6 +61,13 @@ import (
 //	lift-fail                          the lift measurement fails
 //	probe-sleep                        how long a probe encode takes, ms
 //	probing                            a probe encode is running (written by the fake)
+//
+// The check of an encoded picture (verifyPicture) asks the same of the encode:
+//
+//	packets-q-part.txt                 the encode's packet list (default as packets-q.txt's,
+//	                                   of the encode's size)
+//	part-size.txt                      the decoded size of the encode (default FAKE_SIZE)
+//	scores.json "result"               the encode's measurement (default: SSIM .99, lift .99)
 func TestOptimizeHelperProcess(t *testing.T) {
 	if os.Getenv("GO_WANT_OPTIMIZE_HELPER") != "1" {
 		return
@@ -256,9 +263,17 @@ func fakeProbes(name string, rest []string, dir string) bool {
 		}
 		durMs, _ := strconv.ParseInt(os.Getenv("FAKE_DUR_MS"), 10, 64)
 		at := float64(durMs) / 2000
-		os.Stdout.Write(read("packets-q.txt", fmt.Sprintf("%f,%f,%d,\n0.000000\n", at, at, size*9/10)))
+		file := "packets-q.txt"
+		if strings.Contains(in, ".optimize-") {
+			file = "packets-q-part.txt"
+		}
+		os.Stdout.Write(read(file, fmt.Sprintf("%f,%f,%d,\n0.000000\n", at, at, size*9/10)))
 	case name == "ffprobe" && strings.Contains(joined, "frame=width,height"):
-		os.Stdout.Write(read("probe-size.txt", os.Getenv("FAKE_SIZE")+"\n"))
+		file := "probe-size.txt"
+		if strings.Contains(in, ".optimize-") {
+			file = "part-size.txt"
+		}
+		os.Stdout.Write(read(file, os.Getenv("FAKE_SIZE")+"\n"))
 	case name == "ffprobe" && strings.Contains(joined, "packet=size") && strings.Contains(in, probeMarker):
 		var sizes map[string]int64
 		json.Unmarshal(read("probe-bytes.json", "{}"), &sizes)
@@ -282,7 +297,11 @@ func fakeProbes(name string, rest []string, dir string) bool {
 		}
 		var scores map[string]struct{ SSIM, Lift float64 }
 		json.Unmarshal(read("scores.json", "{}"), &scores)
-		sc, ok := scores[valueOf(dist)]
+		key := "result" // the encode itself, too big to read
+		if !strings.Contains(dist, ".optimize-") {
+			key = valueOf(dist)
+		}
+		sc, ok := scores[key]
 		if !ok {
 			sc.SSIM, sc.Lift = .99, .99
 		}
@@ -557,7 +576,7 @@ func TestWorkerEncodesAndSwaps(t *testing.T) {
 	// three decode checks of the result
 	n := 0
 	for _, r := range x.runs() {
-		if strings.Contains(r, "-f null") && !strings.Contains(r, "trace_headers") && strings.Contains(r, partName(out, j.ID)) {
+		if strings.Contains(r, "-f null") && !strings.Contains(r, "trace_headers") && !strings.Contains(r, "-filter_complex") && strings.Contains(r, partName(out, j.ID)) {
 			n++
 		}
 	}
