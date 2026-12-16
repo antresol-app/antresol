@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"bytes"
+	"io"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -114,6 +115,73 @@ func (p *progressWriter) report() {
 	if reached > 0 && p.durUs > 0 && p.set != nil {
 		p.set(int(min(reached*100/p.durUs, 100)))
 	}
+}
+
+// timeWriter passes what a scan of a whole file writes on to out and tells
+// at the media time, in seconds, its lines have reached (parse reads it from
+// a line; false: none in it), once a second of media at most: the scan's
+// progress. A line ends in a newline or a carriage return.
+type timeWriter struct {
+	out   io.Writer
+	at    func(sec float64)
+	parse func(line []byte) (float64, bool)
+	line  []byte
+	told  float64
+	any   bool
+}
+
+func (t *timeWriter) Write(b []byte) (int, error) {
+	n, err := t.out.Write(b)
+	t.line = append(t.line, b[:n]...)
+	for {
+		i := bytes.IndexAny(t.line, "\r\n")
+		if i < 0 {
+			break
+		}
+		if sec, ok := t.parse(t.line[:i]); ok && (!t.any || sec >= t.told+1) {
+			t.told, t.any = sec, true
+			t.at(sec)
+		}
+		t.line = t.line[i+1:]
+	}
+	if len(t.line) > maxProgressLine {
+		t.line = t.line[:0]
+	}
+	return n, err
+}
+
+// packetTime is the time of a packet line of the packet scan
+// ("pts_time,dts_time,size,"; media.PacketArgs): its pts, else its dts.
+func packetTime(line []byte) (float64, bool) {
+	f := bytes.Split(bytes.TrimSpace(line), []byte(","))
+	if len(f) < 3 {
+		return 0, false // the start time's line, or none
+	}
+	for _, v := range f[:2] {
+		if sec, err := strconv.ParseFloat(string(v), 64); err == nil && sec >= 0 && sec < 1e9 {
+			return sec, true
+		}
+	}
+	return 0, false
+}
+
+// lumaTime is the time of a frame line of the keyframe scan
+// (media.LumaArgs): its "pts_time:".
+func lumaTime(line []byte) (float64, bool) {
+	const key = "pts_time:"
+	i := bytes.Index(line, []byte(key))
+	if i < 0 {
+		return 0, false
+	}
+	v := line[i+len(key):]
+	if j := bytes.IndexAny(v, " \t"); j >= 0 {
+		v = v[:j]
+	}
+	sec, err := strconv.ParseFloat(string(v), 64)
+	if err != nil || !(sec >= 0 && sec < 1e9) { // NaN too
+		return 0, false
+	}
+	return sec, true
 }
 
 // tailBuffer keeps the last bytes written to it: the end of ffmpeg's error

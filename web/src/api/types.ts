@@ -1051,6 +1051,8 @@ export interface RunningJob {
   durationSec?: number
   etaSec?: number
   startedAt?: string
+  /** the compression's stage ('scan', 'probe', 'encode', 'verify'), percent then that stage's; absent when not known */
+  phase?: string
   /** the app page it opens */
   link?: string
 }

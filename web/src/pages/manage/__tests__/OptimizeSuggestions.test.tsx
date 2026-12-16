@@ -235,6 +235,24 @@ describe('«Предложения для сжатия»', () => {
       expect(heading.compareDocumentPosition(suggestionsTotal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     })
 
+    it.each([
+      [{ phase: 'scan', phaseProgress: 12, progress: 0, eta: 0 }, /^Подбор сцен · 12\s?%$/, '12', /^Подбор сцен: 12\s?%$/],
+      [{ phase: 'probe', phaseProgress: 40, progress: 0, eta: 0 }, /^Подбор качества · 40\s?%$/, '40', /^Подбор качества: 40\s?%$/],
+      [{ phase: 'encode', phaseProgress: 37 }, /^Сжатие · 37\s?% · осталось ≈10 мин$/, '37', /^Сжатие: 37\s?%$/],
+      [{ phase: 'verify', phaseProgress: 0, progress: 100, eta: 0 }, /^Проверка · 0\s?%$/, '0', /^Проверка: 0\s?%$/],
+    ] as [Partial<OptimizeJob>, RegExp, string, RegExp][])('shows the stage %o of the running job, its percent and a bar for it; the time left only while it encodes', async (stage, text, now, barName) => {
+      mount(two, undefined, () => ({ jobs: [{ ...running(), ...stage }], totals: noQueue.totals }))
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(text))
+      // the bar is named by the stage: «Подбор качества: 40 %»
+      expect(screen.getByRole('progressbar', { name: barName })).toHaveAttribute('aria-valuenow', now)
+    })
+
+    it('a stage the app does not know is told as before', async () => {
+      mount(two, undefined, () => ({ jobs: [{ ...running(), phase: 'later' as OptimizeJob['phase'], phaseProgress: 5 }], totals: noQueue.totals }))
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Сжимается · 37\s?% · осталось ≈10 мин$/))
+      expect(screen.getByRole('progressbar', { name: /Ход сжатия/ })).toHaveAttribute('aria-valuenow', '37')
+    })
+
     it('«Отменить» cancels the job and reads the queue and the suggestions again', async () => {
       let cancelled = false
       const calls = mount(

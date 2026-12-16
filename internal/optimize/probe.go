@@ -256,10 +256,13 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	}
 	defer os.RemoveAll(stats)
 
-	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur)
+	w.setPhase(PhaseScan)
+	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur, func(pct int) { w.setPhasePct(PhaseScan, pct) })
 	if err != nil {
 		return q, err
 	}
+	w.setPhase(PhaseProbe)
+	planned, encoded := plannedProbes(enc.QualityMode(), q.Windows), 0
 	q.Mode = enc.QualityMode()
 	heaviest := heaviestRate(q.All)
 	vmaf := w.hasVMAF(ctx)
@@ -308,6 +311,8 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 			if err != nil {
 				return nil, err
 			}
+			encoded++
+			w.setPhasePct(PhaseProbe, encoded*100/max(planned, 1))
 			measured[value][win.StartMs] = r
 			out = append(out, r)
 		}
@@ -317,6 +322,8 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	if err != nil {
 		return q, err
 	}
+	// a search that ended early is done all the same
+	w.setPhasePct(PhaseProbe, 100)
 	q.Rate = probeRate(q.Mode, q.Choice.Value, heaviest)
 	q.CropRight, q.CropBottom = ov.CropRight, ov.CropBottom
 	q.Report = Report(j.Params.Quality, q.Mode, q.Choice.Value, q.Choice.Probes)
@@ -338,18 +345,50 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	return q, nil
 }
 
+// plannedProbes is the most probe encodes the search in rate mode mode
+// spends on windows: every window in each of its rounds, and the dark ones
+// once more in the lift refs' round (probeTime's model of the rounds).
+func plannedProbes(mode string, windows []media.QWindow) int {
+	rounds := probeRounds
+	if mode == media.RateVBR {
+		rounds = searchRoundsVBR
+	}
+	n := rounds * len(windows)
+	for _, win := range windows {
+		if win.Kind == media.QKindDark {
+			n += liftRefRounds
+		}
+	}
+	return n
+}
+
 // pictureWindows finds the 10 s windows of the video stream (an ffprobe
 // index) of src, dur ms long: all of them with their packet bytes, and the
 // ones to measure (PickWindows). The packet sizes come from ffprobe's stdout
 // alone (its last line of one number is the start time), the keyframe luma
-// from ffmpeg's stderr. A failure is a *jobFailure, reasonProbe.
-func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64) (all, windows []media.QWindow, err error) {
-	all, err = w.packetWindows(ctx, hold, src, stream, dur)
+// from ffmpeg's stderr. A failure is a *jobFailure, reasonProbe. scan (nil:
+// none) is told how far the two reads of the file are, in percent: the
+// packets the first half, the keyframes the second, each by the media time
+// it has reached.
+func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64, scan func(pct int)) (all, windows []media.QWindow, err error) {
+	half := func(base int) func(sec float64) {
+		if scan == nil || dur <= 0 {
+			return nil
+		}
+		return func(sec float64) {
+			scan(base + int(min(max(sec*1000/float64(dur), 0), 1)*50))
+		}
+	}
+	all, err = w.packetWindows(ctx, hold, src, stream, dur, half(0))
 	if err != nil {
 		return nil, nil, &jobFailure{reasonProbe, err.Error()}
 	}
 	var luma bytes.Buffer
-	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, &luma, scanStalls*w.stall); err != nil {
+	var lumaOut io.Writer = &luma
+	if at := half(50); at != nil {
+		lumaOut = &timeWriter{out: &luma, at: at, parse: lumaTime}
+	}
+	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, lumaOut, scanStalls*w.stall); err != nil {
 		tail := luma.Bytes()
 		return nil, nil, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
 	}
@@ -362,11 +401,16 @@ func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src strin
 
 // packetWindows is every 10 s window of the video stream (an ffprobe index)
 // of path with the bytes of its packets, the file taken to be dur ms long
-// (ParseVideoPackets).
-func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path string, stream int, dur int64) ([]media.QWindow, error) {
+// (ParseVideoPackets). at (nil: none) is told the time, in seconds, of the
+// packets as they are read.
+func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path string, stream int, dur int64, at func(sec float64)) ([]media.QWindow, error) {
 	var packets bytes.Buffer
 	var perr tailBuffer
-	if err := w.runQ(ctx, hold, w.FFprobe, media.PacketArgs(path, stream), &packets, &perr, scanStalls*w.stall); err != nil {
+	var out io.Writer = &packets
+	if at != nil {
+		out = &timeWriter{out: &packets, at: at, parse: packetTime}
+	}
+	if err := w.runQ(ctx, hold, w.FFprobe, media.PacketArgs(path, stream), out, &perr, scanStalls*w.stall); err != nil {
 		return nil, fmt.Errorf("packet sizes of %s: %v: %s", filepath.Base(path), err, perr.String())
 	}
 	return media.ParseVideoPackets(packets.Bytes(), dur), nil

@@ -1,11 +1,14 @@
 package optimize
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -671,4 +674,49 @@ func TestEncodeKilledAfterOverrunProbes(t *testing.T) {
 	}
 	stop()
 	ended(t, done)
+}
+
+// The scan's progress is the media time its lines reached, once a second at
+// most; a line may come in pieces, and what is written goes on whole.
+func TestTimeWriter(t *testing.T) {
+	var out bytes.Buffer
+	var got []float64
+	tw := &timeWriter{out: &out, at: func(sec float64) { got = append(got, sec) }, parse: packetTime}
+	in := "0.000000,-0.083000,5210,\n0.041,0.000,300,\n1.2,1.1,400,\nN/A,2.5,10,\n3.0"
+	for _, part := range []string{in[:10], in[10:30], in[30:]} {
+		if _, err := tw.Write([]byte(part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Write([]byte(",N/A,1,\n12.5\n"))
+	if out.String() != in+",N/A,1,\n12.5\n" {
+		t.Errorf("passed on %q", out.String())
+	}
+	if want := []float64{0, 1.2, 2.5}; !slices.Equal(got, want) {
+		t.Errorf("times %v, want %v", got, want) // 3.0 is within a second of 2.5; 12.5 is the start time
+	}
+
+	got = nil
+	lw := &timeWriter{out: io.Discard, at: func(sec float64) { got = append(got, sec) }, parse: lumaTime}
+	lw.Write([]byte("[Parsed_metadata_3 @ 0x1] frame:0    pts:0       pts_time:0\n[Parsed_metadata_3 @ 0x1] lavfi.signalstats.YAVG=16.2\r" +
+		"frame=  10 fps=0.0 q=-0.0 size=N/A time=00:00:40.00\r[Parsed_metadata_3 @ 0x1] frame:1    pts:41000   pts_time:41.5\n" +
+		"[Parsed_metadata_3 @ 0x1] frame:2 pts:1 pts_time:nan\n"))
+	if want := []float64{0, 41.5}; !slices.Equal(got, want) {
+		t.Errorf("luma times %v, want %v", got, want)
+	}
+}
+
+// The probe stage's plan: every window in each round of the rate mode's
+// search, the dark ones once more for their lift refs.
+func TestPlannedProbes(t *testing.T) {
+	wins := []media.QWindow{{Kind: media.QKindDark}, {Kind: media.QKindDark}, {}, {}, {}, {}}
+	if n := plannedProbes(media.RateCQP, wins); n != searchRounds*6+2 {
+		t.Errorf("cqp: %d", n)
+	}
+	if n := plannedProbes(media.RateVBR, wins); n != searchRoundsVBR*6+2 {
+		t.Errorf("vbr: %d", n)
+	}
+	if n := plannedProbes(media.RateCRF, wins[2:]); n != searchRounds*4 {
+		t.Errorf("no dark window: %d", n)
+	}
 }

@@ -465,9 +465,44 @@ func TestOptimizeActiveJobsAsCards(t *testing.T) {
 	if d := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=done", ""), 200); len(d.Jobs) != 1 || d.Jobs[0].File != nil {
 		t.Errorf("done %+v", d.Jobs)
 	}
-	// the progress is the running job's alone: the worker says another one is going
+	type phased struct {
+		ID            int64   `json:"id"`
+		Progress      int     `json:"progress"`
+		Phase         *string `json:"phase"`
+		PhaseProgress *int    `json:"phaseProgress"`
+	}
+	// a server that does not tell the stage: no phase, no phaseProgress
+	for _, c := range optJSON[struct{ Jobs []phased }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200).Jobs {
+		if c.Phase != nil || c.PhaseProgress != nil {
+			t.Errorf("job %d has a stage without one told: %+v", c.ID, c)
+		}
+	}
+	// the probes: the stage and its percent, 0 included; the encode's progress stays its own
+	for _, tc := range []struct {
+		phase string
+		pct   int
+	}{{"scan", 0}, {"probe", 37}, {"encode", 50}, {"verify", 100}} {
+		x.svc.Phase = func() (int64, string, int) { return run.ID, tc.phase, tc.pct }
+		jobs := optJSON[struct{ Jobs []phased }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200).Jobs
+		r := jobs[0]
+		if r.Phase == nil || *r.Phase != tc.phase || r.PhaseProgress == nil || *r.PhaseProgress != tc.pct || r.Progress != 50 {
+			t.Errorf("%s: %+v", tc.phase, r)
+		}
+		for _, c := range jobs[1:] {
+			if c.Phase != nil || c.PhaseProgress != nil {
+				t.Errorf("a queued job %d has a stage: %+v", c.ID, c)
+			}
+		}
+	}
+	// no stage said: nothing told
+	x.svc.Phase = func() (int64, string, int) { return run.ID, "", 0 }
+	if r := optJSON[struct{ Jobs []phased }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200).Jobs[0]; r.Phase != nil || r.PhaseProgress != nil {
+		t.Errorf("no stage: %+v", r)
+	}
+	// the progress and the stage are the running job's alone: the worker says another one is going
 	x.svc.Running = func() (int64, int) { return 999, 80 }
-	if again := optJSON[struct{ Jobs []card }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200); again.Jobs[0].Progress != 0 || again.Jobs[0].Eta != 0 {
+	x.svc.Phase = func() (int64, string, int) { return 999, "probe", 40 }
+	if again := optJSON[struct{ Jobs []phased }](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200); again.Jobs[0].Progress != 0 || again.Jobs[0].Phase != nil || again.Jobs[0].PhaseProgress != nil {
 		t.Errorf("progress of another job: %+v", again.Jobs[0])
 	}
 }

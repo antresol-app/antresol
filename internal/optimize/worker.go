@@ -73,6 +73,10 @@ type Worker struct {
 	current int64                   // the job being run, 0 none
 	abort   context.CancelCauseFunc // stops it
 	full    bool                    // the lack of space was logged
+	// the stage the job being run is in (Phase*; "" none) and how far it is
+	// in it, in percent (the encode's is the tracker's)
+	phase    string
+	phasePct int
 }
 
 // idleEvery is how often the worker looks for work without a Kick, also
@@ -202,6 +206,69 @@ func (w *Worker) setCurrent(id int64, abort context.CancelCauseFunc) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.current, w.abort = id, abort
+	w.phase, w.phasePct = "", 0
+}
+
+// The stages of a running job, as the API names them (Phase).
+const (
+	// PhaseScan reads the whole file to pick the probe windows: its packet
+	// sizes, then its keyframes' luma.
+	PhaseScan = "scan"
+	// PhaseProbe encodes and measures the probe windows, round after round.
+	PhaseProbe = "probe"
+	// PhaseEncode is the encode itself.
+	PhaseEncode = "encode"
+	// PhaseVerify checks the result: the header repair, the streams, the
+	// stretches, the decodes, the timestamps, the likeness.
+	PhaseVerify = "verify"
+)
+
+// Phase says which job is being run, the stage it is in (Phase*) and how far
+// that stage is, in percent; 0, "", 0 when none is. The encode's percent is
+// Running's.
+func (w *Worker) Phase() (jobID int64, phase string, percent int) {
+	w.mu.Lock()
+	id, ph, pct := w.current, w.phase, w.phasePct
+	w.mu.Unlock()
+	if id == 0 || ph == "" {
+		return id, "", 0
+	}
+	if ph == PhaseEncode {
+		pct = w.Progress.Snapshot().NowPercent
+	}
+	return id, ph, max(0, min(pct, 100))
+}
+
+// setPhase starts the stage phase of the job being run, at 0 %.
+func (w *Worker) setPhase(phase string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.phase, w.phasePct = phase, 0
+}
+
+// setPhasePct says how far the stage phase is, in percent; nothing when the
+// job is in another one by now.
+func (w *Worker) setPhasePct(phase string, pct int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.phase == phase {
+		w.phasePct = max(0, min(pct, 100))
+	}
+}
+
+// phaseSteps counts the steps of a stage done of total, as its percent.
+type phaseSteps struct {
+	w           *Worker
+	phase       string
+	done, total int
+}
+
+func (s *phaseSteps) step() {
+	if s == nil || s.total <= 0 {
+		return
+	}
+	s.done = min(s.done+1, s.total)
+	s.w.setPhasePct(s.phase, s.done*100/s.total)
 }
 
 // Run recovers from an earlier crash, then works on every Kick and every
@@ -592,6 +659,14 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	j.State, j.StartedAt = StateRunning, &now
 	w.Progress.SetNow(j.Title, 0)
 	defer w.Progress.SetNow("", 0)
+	// a picture is scanned and probed first, unless its choice is kept from a
+	// run before; the probe below may still find it needs no encode of the
+	// picture
+	if _, kept := reusedChoice(j, w.optimizeEncoder()); j.Params.Kind == "audio" || kept {
+		w.setPhase(PhaseEncode)
+	} else {
+		w.setPhase(PhaseScan)
+	}
 
 	// stopped says whether the job was cancelled, or the server is stopping or
 	// the queue set the job aside (no failure), and ends or requeues it then
@@ -775,6 +850,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 	}
 
+	w.setPhase(PhaseEncode)
 	if ran, err := w.encode(jobCtx, turn, j, src, tmp, pr, d, enc); err != nil {
 		w.removeTemp(tmp)
 		if out, ok := stopped(""); ok {
@@ -793,9 +869,13 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.fail(ctx, j, reasonFFmpeg, err.Error())
 		return jobEnded
 	}
+	w.setPhase(PhaseVerify)
+	steps := w.verifySteps(j.Params.Kind, d, pc)
 	if j.Params.Kind != "audio" && !d.AudioOnly {
 		wantW, wantH := intendedSize(pr, d)
-		if err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d), wantW, wantH); err != nil {
+		err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d), wantW, wantH)
+		steps.step()
+		if err != nil {
 			w.removeTemp(tmp)
 			if out, ok := stopped(""); ok {
 				return out
@@ -810,7 +890,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 	}
 
-	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual, pc)
+	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual, pc, steps)
 	if out, ok := stopped(tmp); ok {
 		return out
 	}
@@ -1489,9 +1569,10 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 // than sceneTolerancePct (verifyScenes; the saving check above comes first,
 // so only a result that saves enough as a whole gets the tolerance) and meet
 // the floors on the probe windows (verifyPicture).
-// The decodes stand still while hold says so.
+// The decodes stand still while hold says so. Each check done is a step of
+// steps (verifySteps; nil: none counted).
 func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision,
-	kind string, minSavingPct int, manual bool, pc *pictureCheck) (state, reason, detail string) {
+	kind string, minSavingPct int, manual bool, pc *pictureCheck, steps *phaseSteps) (state, reason, detail string) {
 	fi, err := os.Stat(tmp)
 	if err != nil {
 		return StateFailed, reasonVerify, err.Error()
@@ -1515,6 +1596,7 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 	if err != nil {
 		return failed("%v", err)
 	}
+	steps.step()
 	if math.Abs(a.dur-b.dur) > 1 {
 		return failed("duration %.1f s, source %.1f s", b.dur, a.dur)
 	}
@@ -1535,14 +1617,16 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 			if st, r, det := w.verifyScenes(ctx, hold, src, tmp, pr, d, pc, fi.Size(), srcSize); st != "" {
 				return st, r, det
 			}
+			steps.step()
 		}
 	}
 	// the result must decode where a player seeks: the start, the middle
 	// and the end
-	for _, frac := range []float64{.1, .5, .9} {
+	for _, frac := range [verifyDecodes]float64{.1, .5, .9} {
 		if err := w.decodeCheck(ctx, hold, tmp, b.dur*frac); err != nil {
 			return failed("decode at %.0f%%: %v", frac*100, err)
 		}
+		steps.step()
 	}
 	// the whole file's timestamps, last: it reads the file through; a
 	// picture that was copied keeps the source's
@@ -1550,12 +1634,35 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 		if st, r, det := w.verifyTimestamps(ctx, hold, src, tmp, a, pr, d); st != "" {
 			return st, r, det
 		}
+		steps.step()
 	}
 	// the likeness last: it decodes the probe windows of both files
 	if pc != nil && kind != "audio" && !d.AudioOnly {
-		return w.verifyPicture(ctx, hold, src, tmp, pr, d, pc)
+		return w.verifyPicture(ctx, hold, src, tmp, pr, d, pc, steps)
 	}
 	return "", "", ""
+}
+
+// verifyDecodes is how many points verify decodes the result at.
+const verifyDecodes = 3
+
+// verifySteps are the steps of the verify stage of a job of kind encoded as
+// d says, pc its picture check (nil: none), as run and verify take them: the
+// header repair, the look at both files' streams, the decoded size with the
+// stretches, each decode, the timestamps, each probe window measured.
+func (w *Worker) verifySteps(kind string, d Decision, pc *pictureCheck) *phaseSteps {
+	total := 1 + verifyDecodes // the streams, the decodes
+	if kind != "audio" && !d.AudioOnly {
+		total += 2 // the header repair, the timestamps
+		if pc != nil {
+			wins := len(pc.windows)
+			if wins == 0 {
+				wins = len(pc.report.ProbeWindows)
+			}
+			total += 1 + wins // the size and the stretches, the likeness
+		}
+	}
+	return &phaseSteps{w: w, phase: PhaseVerify, total: total}
 }
 
 // pictureCheck is what verify holds an encoded picture to: the source's
@@ -1704,11 +1811,11 @@ func (w *Worker) verifyScenes(ctx context.Context, hold func() bool, src, tmp st
 			return failed("the choice of the probes before keeps no windows")
 		}
 		var err error
-		if pc.all, err = w.packetWindows(ctx, hold, src, v.Index, dur); err != nil {
+		if pc.all, err = w.packetWindows(ctx, hold, src, v.Index, dur, nil); err != nil {
 			return failed("the source's windows: %v", err)
 		}
 	}
-	got, err := w.packetWindows(ctx, hold, tmp, encodedIndex(pr, d), dur)
+	got, err := w.packetWindows(ctx, hold, tmp, encodedIndex(pr, d), dur, nil)
 	if err != nil {
 		return failed("%v", err)
 	}
@@ -1743,7 +1850,7 @@ func (w *Worker) verifyScenes(ctx context.Context, hold func() bool, src, tmp st
 // sizes kept in it. The measurement logs go to a folder of the job in the
 // worker's temp folder, removed at the end.
 func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp string, pr media.ProbeResult, d Decision,
-	pc *pictureCheck) (string, string, string) {
+	pc *pictureCheck, steps *phaseSteps) (string, string, string) {
 	failed := func(format string, args ...any) (string, string, string) {
 		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
 	}
@@ -1781,6 +1888,7 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 			}
 		}
 		probes = append(probes, ProbeResult{W: win, Bytes: b, Score: score})
+		steps.step()
 	}
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate

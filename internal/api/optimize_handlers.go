@@ -339,6 +339,14 @@ type optimizeJobView struct {
 	// known yet).
 	Progress int `json:"progress"`
 	Eta      int `json:"eta"`
+	// Phase is the stage a running job is in: "scan" (the file is read to
+	// pick the probe windows), "probe" (the windows are encoded and measured
+	// to choose the quality), "encode", "verify" (the result is checked, the
+	// header repair included); absent for a job that is not running, and
+	// from a server that does not say. PhaseProgress is how far that stage
+	// is, 0-100, present with Phase alone. Progress stays the encode's.
+	Phase         string `json:"phase,omitempty"`
+	PhaseProgress *int   `json:"phaseProgress,omitempty"`
 	// File, for a job that is not over, is what its file is and what the job
 	// makes of it, as a suggestion says it.
 	File *optimize.Suggestion `json:"file,omitempty"`
@@ -471,6 +479,12 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 	if o.svc.Running != nil {
 		running, pct = o.svc.Running()
 	}
+	var phaseJob int64
+	var phase string
+	var phasePct int
+	if o.svc.Phase != nil {
+		phaseJob, phase, phasePct = o.svc.Phase()
+	}
 	now := time.Now()
 	out := make([]optimizeJobView, 0, len(jobs))
 	for _, j := range jobs {
@@ -486,6 +500,10 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 			if j.StartedAt != nil {
 				v.Eta = etaSeconds(pct, *j.StartedAt, now)
 			}
+		}
+		if j.State == optimize.StateRunning && j.ID == phaseJob && phase != "" {
+			p := phasePct
+			v.Phase, v.PhaseProgress = phase, &p
 		}
 		out = append(out, v)
 	}

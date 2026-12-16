@@ -1434,3 +1434,75 @@ func TestWorkerRunning(t *testing.T) {
 		t.Errorf("over: %d %d", id, pct)
 	}
 }
+
+// Phase says the stage of the running job and how far it is: the encode's is
+// the encode's progress, the others their own; a stage left does not take a
+// late figure, and the job's end clears it.
+func TestWorkerPhase(t *testing.T) {
+	w := &Worker{}
+	if id, ph, pct := w.Phase(); id != 0 || ph != "" || pct != 0 {
+		t.Errorf("idle: %d %q %d", id, ph, pct)
+	}
+	w.setCurrent(7, func(error) {})
+	if id, ph, pct := w.Phase(); id != 7 || ph != "" || pct != 0 {
+		t.Errorf("no stage yet: %d %q %d", id, ph, pct)
+	}
+	w.setPhase(PhaseScan)
+	w.setPhasePct(PhaseScan, 30)
+	if _, ph, pct := w.Phase(); ph != PhaseScan || pct != 30 {
+		t.Errorf("scan: %q %d", ph, pct)
+	}
+	w.setPhase(PhaseProbe)
+	w.setPhasePct(PhaseScan, 90) // late
+	if _, ph, pct := w.Phase(); ph != PhaseProbe || pct != 0 {
+		t.Errorf("probe: %q %d", ph, pct)
+	}
+	w.setPhasePct(PhaseProbe, 140)
+	if _, _, pct := w.Phase(); pct != 100 {
+		t.Errorf("probe past 100: %d", pct)
+	}
+	w.setPhase(PhaseEncode)
+	w.Progress.SetNow("A film", 42)
+	if _, ph, pct := w.Phase(); ph != PhaseEncode || pct != 42 {
+		t.Errorf("encode: %q %d", ph, pct)
+	}
+	w.setPhase(PhaseVerify)
+	s := &phaseSteps{w: w, phase: PhaseVerify, total: 4}
+	s.step()
+	if _, ph, pct := w.Phase(); ph != PhaseVerify || pct != 25 {
+		t.Errorf("verify: %q %d", ph, pct)
+	}
+	for range 6 {
+		s.step()
+	}
+	if _, _, pct := w.Phase(); pct != 100 {
+		t.Errorf("verify done: %d", pct)
+	}
+	var none *phaseSteps
+	none.step()
+	w.setCurrent(0, nil)
+	if id, ph, pct := w.Phase(); id != 0 || ph != "" || pct != 0 {
+		t.Errorf("over: %d %q %d", id, ph, pct)
+	}
+}
+
+// The verify stage counts each of its checks: a picture's include the header
+// repair, the stretches, the timestamps and each probe window; music's only
+// the streams and the decodes.
+func TestVerifySteps(t *testing.T) {
+	w := &Worker{}
+	if s := w.verifySteps("audio", Decision{}, nil); s.total != 1+verifyDecodes {
+		t.Errorf("music: %d", s.total)
+	}
+	if s := w.verifySteps("video", Decision{AudioOnly: true}, nil); s.total != 1+verifyDecodes {
+		t.Errorf("audio only: %d", s.total)
+	}
+	pc := &pictureCheck{windows: make([]media.QWindow, 6)}
+	if s := w.verifySteps("video", Decision{}, pc); s.total != 1+verifyDecodes+2+1+6 {
+		t.Errorf("picture: %d", s.total)
+	}
+	reused := &pictureCheck{report: QualityReport{ProbeWindows: make([]media.QWindow, 5)}}
+	if s := w.verifySteps("video", Decision{}, reused); s.total != 1+verifyDecodes+2+1+5 {
+		t.Errorf("reused choice: %d", s.total)
+	}
+}

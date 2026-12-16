@@ -222,6 +222,9 @@ export interface OptimizeJobQuality {
   maxSceneOver?: number
 }
 
+/** The stages of a running job: reading the file to pick scenes, encoding and measuring samples to choose the quality, the encode, checking the result. */
+export type OptimizePhase = 'scan' | 'probe' | 'encode' | 'verify'
+
 export interface OptimizeJob {
   id: number
   fileId: number
@@ -243,6 +246,10 @@ export interface OptimizeJob {
   progress: number
   /** the seconds it still needs at the pace so far, 0 while not known */
   eta: number
+  /** the stage a running job is in; absent otherwise, and from an older server */
+  phase?: OptimizePhase
+  /** how far that stage is, 0–100; present with phase */
+  phaseProgress?: number
   /** a job that is not over: its file as a suggestion tells it, with the job's own choice */
   file?: OptimizeSuggestion
   /** how well the picture was kept; absent for a job that was not measured (an old one, music, audio only) */

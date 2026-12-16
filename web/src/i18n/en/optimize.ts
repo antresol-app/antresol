@@ -215,7 +215,12 @@ export default {
   'optimize.queue.loadFailed': 'Couldn’t get the compression queue',
   'optimize.queue.eta': '≈{time} left',
   'optimize.queue.progress': 'Compression progress: {title}',
+  'optimize.queue.phaseProgress': '{phase}: {percent}',
   'optimize.queue.cancelling': 'Cancelling…',
+  'optimize.phase.scan': 'Finding scenes',
+  'optimize.phase.probe': 'Choosing quality',
+  'optimize.phase.encode': 'Compressing',
+  'optimize.phase.verify': 'Checking',
   'optimize.queue.shown': 'Showing {shown} of {total}',
 
   'optimize.skipped.summary': { one: '{count} file · {size}', other: '{count} files · {size}' },

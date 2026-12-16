@@ -352,6 +352,10 @@ describe('«Задачи → Сейчас»', () => {
     expect(tEn('tasks.now.none')).toBe('Nothing is running right now')
     expect(runningTitle(running[0]!, t)).toBe('Сериал · С2, Э3')
     expect(runningLine({ id: 's', kind: 'scan', title: '' }, t)).toBe('')
+    // the compression's stage after its name; a stage this app does not know is left out
+    const opt = { id: 'optimize:2', kind: 'optimize', title: 'Аватар', percent: 40, bytesTotal: 8 * 1024 ** 3 }
+    expect(runningLine({ ...opt, phase: 'probe' }, t)).toBe('Сжатие медиатеки · Подбор качества · 8,0 ГБ')
+    expect(runningLine({ ...opt, phase: 'later' }, t)).toBe('Сжатие медиатеки · 8,0 ГБ')
     expect(Object.keys(ru).filter((k) => k.startsWith('tasks.now.')).sort()).toEqual(Object.keys(en).filter((k) => k.startsWith('tasks.now.')).sort())
   })
 })

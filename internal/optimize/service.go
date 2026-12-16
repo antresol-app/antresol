@@ -61,6 +61,10 @@ type Service struct {
 	Abort   func(jobID int64)
 	Kick    func()
 	Running func() (jobID int64, percent int)
+	// Phase says which job is being run, the stage it is in (PhaseScan,
+	// PhaseProbe, PhaseEncode, PhaseVerify; "" not known) and how far that
+	// stage is, in percent; nil: not known.
+	Phase func() (jobID int64, phase string, percent int)
 	// Order lists the queued jobs in the order the worker takes them (the
 	// worker's Order); nil: in the order of a queue without a viewer.
 	Order func(ctx context.Context) ([]Job, error)

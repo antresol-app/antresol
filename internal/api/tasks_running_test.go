@@ -290,13 +290,21 @@ func TestDeviceOf(t *testing.T) {
 }
 
 type fakeOptimize struct {
-	id   int64
-	pct  int
-	jobs []optimize.Job
-	err  error
+	id       int64
+	pct      int
+	phase    string
+	phasePct int
+	jobs     []optimize.Job
+	err      error
 }
 
 func (f fakeOptimize) Running() (int64, int) { return f.id, f.pct }
+func (f fakeOptimize) Phase() (int64, string, int) {
+	if f.phase == "" {
+		return f.id, "", 0
+	}
+	return f.id, f.phase, f.phasePct
+}
 func (f fakeOptimize) InFlight(context.Context) ([]optimize.Job, error) {
 	return f.jobs, f.err
 }
@@ -311,6 +319,20 @@ func TestRunningOptimize(t *testing.T) {
 	if len(got) != 1 || got[0].Title != "Дюна" || *got[0].Percent != 40 || got[0].EtaSec != 900 || got[0].BytesTotal != 5<<30 ||
 		got[0].Link != "/manage/optimize" || !got[0].StartedAt.Equal(started) {
 		t.Fatalf("%+v", got)
+	}
+	if got[0].Phase != "" {
+		t.Errorf("a stage without one told: %+v", got[0])
+	}
+	// the stage: its percent, and the time left only while it encodes
+	jobs := fakeOptimize{id: 2, pct: 0, phase: "probe", phasePct: 30, jobs: []optimize.Job{{ID: 2, Title: "Дюна", StartedAt: &started}}}
+	s.optimize = jobs
+	if got := s.optimizeJobs(context.Background()); len(got) != 1 || got[0].Phase != "probe" || *got[0].Percent != 30 || got[0].EtaSec != 0 {
+		t.Errorf("probe: %+v", got)
+	}
+	jobs.phase, jobs.pct, jobs.phasePct = "encode", 40, 40
+	s.optimize = jobs
+	if got := s.optimizeJobs(context.Background()); len(got) != 1 || got[0].Phase != "encode" || *got[0].Percent != 40 || got[0].EtaSec != 900 {
+		t.Errorf("encode: %+v", got)
 	}
 	s.optimize = fakeOptimize{}
 	if got := s.optimizeJobs(context.Background()); len(got) != 0 {

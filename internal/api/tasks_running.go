@@ -68,6 +68,10 @@ type RunningJob struct {
 	DurationSec float64   `json:"durationSec,omitempty"`
 	EtaSec      int       `json:"etaSec,omitempty"`
 	StartedAt   time.Time `json:"startedAt,omitzero"`
+	// Phase: the compression's stage ("scan", "probe", "encode",
+	// "verify"; the jobs API's phase), Percent then that stage's; absent
+	// when not known (Percent the encode's).
+	Phase string `json:"phase,omitempty"`
 	// Link is the app page the row opens ("" none).
 	Link string `json:"link,omitempty"`
 }
@@ -102,6 +106,7 @@ type (
 	// optimizeLister: the compression's running job and its progress.
 	optimizeLister interface {
 		Running() (jobID int64, percent int)
+		Phase() (jobID int64, phase string, percent int)
 		InFlight(ctx context.Context) ([]optimize.Job, error)
 	}
 	// importLister: *playlistimport.Store.
@@ -131,6 +136,13 @@ func (o optimizeService) Running() (int64, int) {
 		return 0, 0
 	}
 	return o.s.Running()
+}
+
+func (o optimizeService) Phase() (int64, string, int) {
+	if o.s.Phase == nil {
+		return 0, "", 0
+	}
+	return o.s.Phase()
 }
 
 func (o optimizeService) InFlight(ctx context.Context) ([]optimize.Job, error) {
@@ -308,6 +320,13 @@ func (s *runningSources) optimizeJobs(ctx context.Context) []RunningJob {
 		if oj.StartedAt != nil {
 			j.StartedAt = *oj.StartedAt
 			j.EtaSec = etaSeconds(p, *oj.StartedAt, s.now())
+		}
+		// the stage and its percent; the time left is the encode's alone
+		if pid, ph, pp := s.optimize.Phase(); pid == id && ph != "" {
+			j.Phase, j.Percent = ph, pct(float64(pp))
+			if ph != optimize.PhaseEncode {
+				j.EtaSec = 0
+			}
 		}
 		return []RunningJob{j}
 	}

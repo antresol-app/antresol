@@ -23,6 +23,7 @@ import { APP_NAME } from '../../brand'
 import { errorText, getTasks } from '../../api/client'
 import { returnTask, runTaskNow, type TaskQueue } from '../../api/heavy'
 import type { LibraryStatus, RunningJob, TaskProgress, TasksView, VocleanStatus } from '../../api/types'
+import { phaseName } from '../../components/optimize/format'
 import { formatPercent, locale, t as tr, useT, type Key } from '../../i18n'
 import { clock, humanMinutes } from '../../player/timeline'
 import { ago, formatRate, formatSize } from '../../state/format'
@@ -130,6 +131,8 @@ export function runningLine(j: RunningJob, t: T): string {
       break
     default:
       if (j.title && kind) parts.push(t(kind.label))
+      // the compression's stage: «Подбор качества»
+      if (j.kind === 'optimize') parts.push(phaseName(j.phase, t))
   }
   // an addon's hint says how its download goes: next to what is done
   if (j.subtitle && j.kind === 'addon') parts.push(j.subtitle)

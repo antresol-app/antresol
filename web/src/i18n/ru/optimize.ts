@@ -219,7 +219,12 @@ export default {
   'optimize.queue.loadFailed': 'Не удалось получить очередь сжатия',
   'optimize.queue.eta': 'осталось ≈{time}',
   'optimize.queue.progress': 'Ход сжатия: {title}',
+  'optimize.queue.phaseProgress': '{phase}: {percent}',
   'optimize.queue.cancelling': 'Отменяется…',
+  'optimize.phase.scan': 'Подбор сцен',
+  'optimize.phase.probe': 'Подбор качества',
+  'optimize.phase.encode': 'Сжатие',
+  'optimize.phase.verify': 'Проверка',
   'optimize.queue.shown': 'Показано {shown} из {total}',
 
   'optimize.skipped.summary': { one: '{count} файл · {size}', few: '{count} файла · {size}', many: '{count} файлов · {size}' },

@@ -1,7 +1,9 @@
 // «В очереди» on «Предложения для сжатия»: the jobs that are not over, as
 // cards like the suggestions' (the file's name, what it is → what it becomes,
-// the sizes). The one being encoded has its progress bar, the percent and
-// what is left, as the server's worker reports them; «Отменить» drops a
+// the sizes). The one being worked on has its stage («Подбор сцен», «Подбор
+// качества», «Сжатие», «Проверка»), that stage's percent and progress bar,
+// and while it encodes what is left, as the server's worker reports them (a
+// server that tells no stage: the encode's alone, «Сжимается»); «Отменить» drops a
 // queued job or stops the running one. Read again while the page is open
 // (the queue moves), as the history is: a job that leaves it on its own
 // (finished, failed) tells the page, whose counts of what is «Уже в очереди»
@@ -9,9 +11,9 @@
 // Nothing queued: nothing shown.
 import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
-import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs } from '../../api/optimize'
+import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase } from '../../api/optimize'
 import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
-import { actionError } from '../../components/optimize/format'
+import { actionError, phaseName } from '../../components/optimize/format'
 import { formatPercent, useT } from '../../i18n'
 import { humanMinutes } from '../../player/timeline'
 import { formatSize } from '../../state/format'
@@ -29,12 +31,22 @@ export const QUEUE_PAGE = 50
 
 type T = ReturnType<typeof useT>
 
-/** The line under a job that is being worked on: «Сжимается · 37 % · осталось ≈ 12 мин». */
+/** The stage of a running job, its name and how far it is, 0–100; null from a server that does not tell it (or one this app does not know). */
+export function jobPhase(j: OptimizeJob, t: T): { phase: OptimizePhase; name: string; percent: number } | null {
+  const name = j.state === 'running' ? phaseName(j.phase, t) : ''
+  if (!name || !j.phase) return null
+  return { phase: j.phase, name, percent: Math.min(100, Math.max(0, Math.floor(j.phaseProgress ?? 0))) }
+}
+
+/** The line under a job that is being worked on: «Подбор качества · 40 %», «Сжатие · 37 % · осталось ≈ 12 мин»; from an older server «Сжимается · 37 % · …». */
 export function jobStatus(j: OptimizeJob, t: T): string {
   if (j.state === 'swapping') return t('optimize.state.swapping')
   if (j.state !== 'running') return ''
-  const left = j.eta > 0 ? humanMinutes(Math.max(1, j.eta / 60)) : ''
-  return [t('optimize.state.running'), formatPercent(j.progress), left ? t('optimize.queue.eta', { time: left }) : ''].filter(Boolean).join(' · ')
+  const p = jobPhase(j, t)
+  // the time left is the encode's: before it nothing says it, after it it is over
+  const left = j.eta > 0 && (!p || p.phase === 'encode') ? humanMinutes(Math.max(1, j.eta / 60)) : ''
+  const head = p ? [p.name, formatPercent(p.percent)] : [t('optimize.state.running'), formatPercent(j.progress)]
+  return [...head, left ? t('optimize.queue.eta', { time: left }) : ''].filter(Boolean).join(' · ')
 }
 
 export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: number; onChanged?: () => void }) {
@@ -102,6 +114,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
             const f = j.file
             const label = f ? fileTitle(f) : j.title
             const stopping = cancelled.has(j.id)
+            const phase = jobPhase(j, t)
             return (
               <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={(stopping ? t('optimize.queue.cancelling') : jobStatus(j, t)) || undefined} stack>
                 <div className={styles.nums}>
@@ -109,7 +122,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
                   {j.sizeBefore > 0 && j.estAfter > 0 && (
                     <span className={styles.saving}>{t('optimize.suggest.saving', { size: formatSize(Math.max(j.sizeBefore - j.estAfter, 0)), percent: Math.round((Math.max(j.sizeBefore - j.estAfter, 0) / j.sizeBefore) * 100) })}</span>
                   )}
-                  {j.state === 'running' && <ProgressBar value={j.progress / 100} label={t('optimize.queue.progress', { title: label })} className={styles.jobProgress} />}
+                  {j.state === 'running' && <ProgressBar value={(phase ? phase.percent : j.progress) / 100} label={phase ? t('optimize.queue.phaseProgress', { phase: phase.name, percent: formatPercent(phase.percent) }) : t('optimize.queue.progress', { title: label })} className={styles.jobProgress} />}
                 </div>
                 {(j.state === 'queued' || j.state === 'running') && (
                   <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => void cancel(j)}>
