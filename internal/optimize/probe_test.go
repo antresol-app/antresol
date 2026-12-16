@@ -518,9 +518,9 @@ func TestProbesLeaveTooLittleOfTheWindow(t *testing.T) {
 
 // A choice is reused only for the encoder's own rate mode and the job's tier.
 func TestReusedChoice(t *testing.T) {
-	cqp := media.OptimizeEncoder{Mode: media.HWVAAPI, Quality: media.RateCQP}
+	cqp := media.OptimizeEncoder{Mode: media.HWVAAPI, Device: "/dev/dri/renderD128", Quality: media.RateCQP}
 	j := Job{Params: Params{Kind: "video", Quality: "compact"}, EstAfter: 123,
-		Quality: &QualityReport{Tier: "compact", Mode: media.RateCQP, Value: 27, CropBottom: 8}}
+		Quality: &QualityReport{Tier: "compact", Mode: media.RateCQP, Value: 27, CropBottom: 8, Encoder: encoderKey(cqp)}}
 	q, ok := reusedChoice(j, cqp)
 	if !ok || q.Rate != (media.RateControl{Mode: media.RateCQP, Value: 27}) || q.CropBottom != 8 || q.Est != 123 || !q.Choice.OK {
 		t.Fatalf("%+v %v", q, ok)
@@ -528,13 +528,26 @@ func TestReusedChoice(t *testing.T) {
 	if _, ok := reusedChoice(j, media.OptimizeEncoder{}); ok {
 		t.Errorf("a CQP choice reused on the CPU")
 	}
+	// QSV opens in CQP as well: its QP is not the AMD one, its padding not
+	// the AMD crop
+	if _, ok := reusedChoice(j, media.OptimizeEncoder{Mode: media.HWQSV, Quality: media.RateCQP}); ok {
+		t.Errorf("a VA-API choice reused on QSV")
+	}
+	if _, ok := reusedChoice(j, media.OptimizeEncoder{Mode: media.HWVAAPI, Device: "/dev/dri/renderD129", Quality: media.RateCQP}); ok {
+		t.Errorf("a choice reused on another GPU")
+	}
+	old := *j.Quality
+	old.Encoder = "" // a report from before the encoder was kept
+	if _, ok := reusedChoice(Job{Params: j.Params, Quality: &old}, cqp); ok {
+		t.Errorf("a report without its encoder reused")
+	}
 	j.Params.Quality = "high"
 	if _, ok := reusedChoice(j, cqp); ok {
 		t.Errorf("a compact choice reused for high")
 	}
 	vbr := media.OptimizeEncoder{Mode: media.HWVAAPI}
 	j = Job{Params: Params{Kind: "video", Quality: "balanced"},
-		Quality: &QualityReport{Tier: "balanced", Mode: media.RateVBR, Value: 4000, MaxRate: 9_000_000}}
+		Quality: &QualityReport{Tier: "balanced", Mode: media.RateVBR, Value: 4000, MaxRate: 9_000_000, Encoder: encoderKey(vbr)}}
 	if q, ok := reusedChoice(j, vbr); !ok || q.Rate != (media.RateControl{Mode: media.RateVBR, Bitrate: 4_000_000, MaxRate: 9_000_000}) {
 		t.Errorf("vbr %+v %v", q.Rate, ok)
 	}
@@ -588,6 +601,52 @@ func TestProbesHeldWhenTheWindowCloses(t *testing.T) {
 		t.Errorf("kills %d, encode %d ms", got.Kills, got.EncodeMs)
 	}
 	x.noProbeFiles()
+	stop()
+	ended(t, done)
+}
+
+// A job whose choice was probed on VA-API, queued again while the server
+// moved to QSV: it probes again on QSV and encodes at that choice.
+func TestChoiceOfAnotherEncoderProbesAgain(t *testing.T) {
+	x := newProbeFx(t)
+	x.vaapi()
+	x.scores(26, valueRange(14, 36)...)
+	_, _, j := x.film("pass")
+	j.Quality = &QualityReport{Tier: "balanced", Mode: media.RateCQP, Value: 20, CropBottom: 8, Windows: 1,
+		Encoder: encoderKey(x.w.Accel.OptimizeEncoder())}
+	if err := x.svc.Store.Set(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	a := &media.Accel{Resolve: func(context.Context, media.HWOptions) media.HWStatus {
+		return media.HWStatus{Mode: media.HWQSV, HEVC: true, HEVCQuality: media.RateCQP}
+	}}
+	a.Apply(context.Background(), media.AccelConfig{Mode: media.HWQSV}, false)
+	x.w.Accel = a
+	x.cycle()
+	got := x.job(j.ID)
+	if got.State != StateDone || got.Quality == nil || got.Quality.Value != 26 || got.Quality.Encoder != encoderKey(a.OptimizeEncoder()) {
+		t.Fatalf("job %+v %+v; log %s", got, got.Quality, x.log)
+	}
+	probes, encode := x.probeRuns()
+	if len(probes) == 0 || !strings.Contains(encode, "hevc_qsv") || !strings.Contains(encode, "-q:0 26") || strings.Contains(encode, "crop_bottom=8") {
+		t.Errorf("%d probes, encode %q", len(probes), encode)
+	}
+}
+
+// Probes that overran their share of the window, then an encode the window's
+// end kills after it ran its estimate: a kill, the encode's own time learned,
+// the choice kept for the next window.
+func TestEncodeKilledAfterOverrunProbes(t *testing.T) {
+	// 1.5 s known: 0.5 s of it for the probes, which take longer
+	x, s, j, stop, done := nightProbe(t, 1500)
+	x.hang()
+	x.encoding(1, 12) // 1.2 s of encoding: more than its 1 s estimate
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 1 || got.Quality == nil || got.EncodeMs < 1500 {
+		t.Fatalf("kills %d, encode %d ms, quality %+v; log %s", got.Kills, got.EncodeMs, got.Quality, x.log)
+	}
 	stop()
 	ended(t, done)
 }

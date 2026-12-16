@@ -118,11 +118,23 @@ type qualityProbe struct {
 // reusedChoice is the choice a job already made, when it can be encoded at
 // again without probing: the job was queued again after its probes (a window
 // closed, the server stopped), its file and parameters did not change (the
-// stamp, which run checks first), and the encoder is in the same rate mode.
+// stamp, which run checks first), and the encoder is the one the probes ran
+// on (encoderKey: the same QP looks different on another GPU, and the crop is
+// that encoder's padding) in the same rate mode.
 // ok is false when the probes must run.
+// encoderKey names an encoder as the probes' choice holds for it: its mode,
+// render node and rate mode ("cpu" for libx265).
+func encoderKey(enc media.OptimizeEncoder) string {
+	mode := enc.Mode
+	if mode != media.HWQSV && mode != media.HWVAAPI {
+		mode = "cpu"
+	}
+	return mode + "|" + enc.Device + "|" + enc.QualityMode()
+}
+
 func reusedChoice(j Job, enc media.OptimizeEncoder) (qualityProbe, bool) {
 	r := j.Quality
-	if r == nil || r.Value <= 0 || r.Mode != enc.QualityMode() || r.Tier != tierName(j.Params.Quality) {
+	if r == nil || r.Value <= 0 || r.Encoder != encoderKey(enc) || r.Mode != enc.QualityMode() || r.Tier != tierName(j.Params.Quality) {
 		return qualityProbe{}, false
 	}
 	rate := media.RateControl{Mode: r.Mode, Value: r.Value}
@@ -289,6 +301,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	rest := max(max(size-inWindows, 0)-d.AudioSaving, 0)
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
 	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
+	q.Report.Encoder = encoderKey(enc)
 	if q.Mode == media.RateVBR {
 		q.Report.MaxRate = q.Rate.MaxRate
 	}

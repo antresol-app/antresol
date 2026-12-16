@@ -166,7 +166,7 @@ func (x *wfx) age(fileID int64, age time.Duration) {
 // once and needs of a window what its encode does (the window accounting of
 // an encode, without the probes' share).
 func (x *wfx) chosen(id int64) {
-	x.exec(`UPDATE optimize_jobs SET quality_json=? WHERE id=?`, `{"tier":"balanced","mode":"crf","value":28,"windows":1}`, id)
+	x.exec(`UPDATE optimize_jobs SET quality_json=? WHERE id=?`, `{"tier":"balanced","mode":"crf","value":28,"windows":1,"encoder":"cpu||crf"}`, id)
 }
 
 func (x *wfx) hang() {

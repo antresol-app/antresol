@@ -649,7 +649,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	reuse, reused := reusedChoice(j, enc)
 	reused = reused && picture
 	// the encode alone, without the probes
-	encEst := time.Duration(pr.DurationMs) * time.Millisecond / encodeSpeed
+	encEst := encodeEstimate(pr)
 	// old work: the window's end stops its encode
 	backlog := turn.Class() == heavy.Backlog
 	var need time.Duration // of a window, for old work
@@ -759,7 +759,9 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 			window, now := st.When.Window(w.gate().Window()), w.Now()
 			if window.Mode == "windows" && (!window.Open(now) || encEst > window.Closes(now).Sub(now)) {
 				w.Log.Info("optimize: the probes left too little of the window, job queued again", "job", j.ID, "probes", probed.Round(time.Second))
-				j.EncodeMs = encEst.Milliseconds()
+				if j.EncodeMs == 0 {
+					j.EncodeMs = encEst.Milliseconds()
+				}
 				w.requeue(ctx, j)
 				return jobRequeued
 			}
@@ -857,7 +859,10 @@ type encodeRun struct {
 // speed it ran (the probes' choice is kept, the next run does not probe), and
 // one more kill (killed).
 func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need, probed time.Duration, st Settings) {
-	if need > 0 && ran.ran < need-probed {
+	// what the window held for the encode: what need left after the
+	// probes, and at least the encode's estimate (probes that overran left
+	// less of need than the window had)
+	if need > 0 && ran.ran < max(need-probed, encodeEstimate(pr)) {
 		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
 		w.requeue(ctx, j)
 		return
@@ -990,6 +995,12 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	}
 	w.Log.Info("optimize: encoded", "job", j.ID, "took", time.Since(start).Round(time.Second))
 	return run, nil
+}
+
+// encodeEstimate is how long the encode of pr takes alone, without the
+// probes.
+func encodeEstimate(pr media.ProbeResult) time.Duration {
+	return time.Duration(pr.DurationMs) * time.Millisecond / encodeSpeed
 }
 
 // optimizeVideo is the re-encode of the video of pr as d says: the picture
