@@ -16,11 +16,13 @@
 // it: the label wraps (at its longest word at the least), a choice is cut by
 // its ellipsis, the control never drops under the text, and never makes the row
 // taller than its text. Anything else (a button, a group of buttons, a field)
-// takes its place in the layout and the text keeps a column it can be read in
-// (--row-text-min): when the two do not fit the control goes under the text and
-// wraps in its own width. The hint, the progress bar and the live line stand
-// under label and control, as wide as the row. A segmented control, which needs
-// the width, takes a line of its own on a phone, under the label. An action is
+// takes its place in the layout and the text (the label and, under it, its hint,
+// bar and live line) keeps a column it can be read in (--row-text-min): when the
+// two do not fit the control goes under the whole text — label, hint, then
+// buttons, as iOS lays them — and wraps in its own width. Beside a compact
+// control the hint, the bar and the live line stand under label and control, as
+// wide as the row. A segmented control, which needs the width, takes a line of
+// its own on a phone, under the text. An action is
 // a row of its own (`ListSelectRow tone`), a way to another screen a
 // `ListLinkRow`. Two flags put the control under the text whatever the room:
 // `wide` (a form, an ordered list) and `stack` (a list item's figures or
@@ -122,7 +124,7 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
   const hasValue = value != null && value !== ''
   const trail = hasValue || disclosure !== undefined
   const control = children != null && children !== false
-  // a plain row: the label and the control share the line, the rest stands under both
+  // a plain row: the text (label, hint, bar, live line) and the control share the line
   const lined = control && !trail && !stack && !wide
   const under = (
     <>
@@ -150,12 +152,14 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
       {lined ? (
         <div className={styles.body}>
           <div className={styles.line}>
-            <div className={styles.text}>{name}</div>
+            <div className={styles.text}>
+              {name}
+              {under}
+            </div>
             <div className={styles.control}>
               <RowLine>{children}</RowLine>
             </div>
           </div>
-          {under}
         </div>
       ) : (
         <>

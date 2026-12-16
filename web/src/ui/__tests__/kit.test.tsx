@@ -91,7 +91,7 @@ describe('Slider', () => {
 describe('ListRow, as iOS 26 Settings draws it', () => {
   const rows = (children: React.ReactNode) => render(<GroupedSection>{children}</GroupedSection>)
 
-  it('the control stands on the label’s line; the hint, the bar and the live line stand under the two', () => {
+  it('the text holds the label, then its hint, bar and live line, and the control follows the text: wrapped under it, it comes last', () => {
     rows(
       <ListRow label="Метка" hint="Подсказка" status="Готово" progress={{ value: 0.5, label: 'Ход' }}>
         <Toggle label="Метка" checked onChange={() => {}} />
@@ -99,12 +99,14 @@ describe('ListRow, as iOS 26 Settings draws it', () => {
     )
     const line = screen.getByRole('switch').parentElement!.parentElement!
     expect(line).toHaveClass('line')
-    expect(line.contains(screen.getByText('Метка'))).toBe(true)
-    for (const under of [screen.getByText('Подсказка'), screen.getByRole('status'), screen.getByRole('progressbar')]) {
-      expect(line.contains(under)).toBe(false)
-      expect(line.parentElement!.contains(under)).toBe(true)
-      expect(line.compareDocumentPosition(under) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    }
+    const text = screen.getByText('Метка').parentElement!
+    expect(text).toHaveClass('text')
+    expect(line.firstElementChild).toBe(text)
+    expect(line.lastElementChild!.contains(screen.getByRole('switch'))).toBe(true)
+    // in this order, so a control that wraps under the text stands after all of it
+    expect([...text.children].map((c) => c.textContent || c.getAttribute('aria-label') || c.getAttribute('role'))).toEqual(['Метка', 'Подсказка', expect.any(String), 'Готово'])
+    for (const part of [screen.getByText('Подсказка'), screen.getByRole('status'), screen.getByRole('progressbar')]) expect(text.contains(part)).toBe(true)
+    expect(text.compareDocumentPosition(line.lastElementChild!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // the hint keeps its id for the control that describes itself by it
   })
 
@@ -165,9 +167,12 @@ describe('ListRow, as iOS 26 Settings draws it', () => {
       expect(i, selector).toBeGreaterThanOrEqual(0)
       return src.slice(i, src.indexOf('}', i))
     }
-    expect(at(`${compact} > .control`)).toMatch(/height: 0[\s\S]*flex-wrap: nowrap/)
-    expect(at(compact)).toContain('flex-wrap: nowrap')
-    expect(at(`${compact} > .text`)).toContain('flex-basis: 0')
+    // a compact control: the line is a grid, the text's parts its items; the label and the control share the first row, the rest stands under both
+    expect(at(compact)).toContain('display: grid')
+    expect(at(`${compact} > .text`)).toContain('display: contents')
+    expect(at(`${compact} > .text > .label`)).toContain('grid-area: 1 / 1')
+    expect(at(`${compact} > .text > :not(.label)`)).toContain('grid-column: 1 / -1')
+    expect(at(`${compact} > .control`)).toMatch(/grid-area: 1 \/ 2[\s\S]*height: 0[\s\S]*flex-wrap: nowrap/)
     // anything else: the line wraps, and the text keeps its column (--row-text-min) beside the control
     expect(rule(file, '.line')).toContain('flex-wrap: wrap')
     expect(rule(file, '.line > .text')).toMatch(/flex: 1 1 var\(--row-text-min\)/)

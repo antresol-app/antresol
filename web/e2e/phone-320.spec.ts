@@ -2,8 +2,9 @@
 // and in English: nothing scrolls sideways, a settings row keeps its chevron
 // and cuts a long value with an ellipsis, and a plain row (ui/List) keeps its
 // text a column it can be read in, without a word broken inside (a button or a
-// group of them goes under the text when the two do not fit, a switch or a
-// pop-up stays on the label's line and the text gives way), never cuts a
+// group of them goes under the text — after its label and its hint — when the
+// two do not fit, a switch or a pop-up stays on the label's line and the text
+// gives way), never cuts a
 // button's words and never lets its control leave the row. The causes were in
 // the primitives (ui/Button, ui/List, the section list's rows), so this walks
 // the screens that use them.
@@ -28,8 +29,8 @@ async function rowProblems(page: Page): Promise<string[]> {
     }
     // a plain row (ui/List): the text keeps a column it can be read in and never breaks a word
     // inside; a compact control (a switch, a pop-up, an icon button) stays on the label's line, any
-    // other (a button, a group of them, a field) goes under the text when it does not fit, and
-    // nothing leaves the row
+    // other (a button, a group of them, a field) goes under the text when it does not fit — after
+    // the label and its hint, bar and live line, never between them — and nothing leaves the row
     const rectsOf = (el: Element) => {
       const r = document.createRange()
       r.selectNodeContents(el)
@@ -81,8 +82,16 @@ async function rowProblems(page: Page): Promise<string[]> {
       // the control is inside its row: nothing hangs out of its top, bottom or sides (a group of buttons on two lines included)
       if (bottom > box.bottom + 0.5 || top < box.top - 0.5) bad.push(`"${name}": its control leaves the row`)
       if (right > box.right + 0.5 || left < box.left - 0.5) bad.push(`"${name}": its control leaves the row sideways`)
-      // a compact control stays on the label's line
-      if (compact && (top + bottom) / 2 > text.getBoundingClientRect().bottom + 0.5) bad.push(`"${name}": a compact control dropped under the text`)
+      // a compact control stays on the label's line (its text is `display: contents`: the label is the box)
+      if (compact && (top + bottom) / 2 > label.getBoundingClientRect().bottom + 0.5) bad.push(`"${name}": a compact control dropped under the text`)
+      // a control that went under the text (it shares the text's columns) starts below all of it:
+      // the label, then its hint, bar and live line, then the control, as iOS lays them
+      const t = text.getBoundingClientRect()
+      if (!compact && Math.min(t.right, right) - Math.max(t.left, left) > 0.5) {
+        for (const part of text.children) {
+          if (part.getBoundingClientRect().bottom > top + 0.5) bad.push(`"${name}": its control stands before the ${/_hint_/.test(part.className) ? 'hint' : /_progress_/.test(part.className) ? 'bar' : 'label'}`)
+        }
+      }
       // the text and the control never overlap (a segmented control has a line of its own)
       if (!ctl.querySelector('[role="radiogroup"]')) {
         for (const l of rectsOf(text)) {
