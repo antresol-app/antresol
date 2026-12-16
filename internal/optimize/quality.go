@@ -309,6 +309,13 @@ func fitShares(xs, ys []float64) (a, b float64, ok bool) {
 // WorstLift the lowest shadow-lift SSIM of a dark window (0 with no dark
 // window), XPSNR and VMAF the means of the windows that have them (they gate
 // nothing). Windows is how many were measured.
+//
+// The rest is what the worker keeps to encode at the choice again without
+// probing (a job queued again whose file did not change) and to learn the
+// prior from: CropRight and CropBottom the encoder's padding cropped, MaxRate
+// the ceiling of a vbr choice (bit/s), SrcVideoBytes the source's video
+// bytes in its whole windows and RestAfter what the result holds besides its
+// video (the audio as the plan leaves it, subtitles, the container).
 type QualityReport struct {
 	Tier      string  `json:"tier"`
 	Mode      string  `json:"mode"`
@@ -321,6 +328,12 @@ type QualityReport struct {
 	VMAF      float64 `json:"vmaf"`
 	WorstAtMs int64   `json:"worstAtMs"`
 	Windows   int     `json:"windows"`
+
+	CropRight     int   `json:"cropRight,omitempty"`
+	CropBottom    int   `json:"cropBottom,omitempty"`
+	MaxRate       int64 `json:"maxRate,omitempty"`
+	SrcVideoBytes int64 `json:"srcVideoBytes,omitempty"`
+	RestAfter     int64 `json:"restAfter,omitempty"`
 }
 
 // Report sums up the probes of the value an encode was made at.

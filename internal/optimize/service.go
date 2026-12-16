@@ -172,7 +172,7 @@ func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, rec
 		return ParamsFor(st, kind)
 	}
 	sc.Manual = manual || recheck
-	studios := s.studios(ctx)
+	studios, shares := s.studios(ctx), s.priorShares(ctx)
 	cands, left, err := s.Checker.Judged(ctx, sc, paramsOf)
 	if err != nil {
 		return nil, nil, err
@@ -187,7 +187,9 @@ func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, rec
 		}
 		// a cached probe may lack the Dolby Vision flag or stream index: the
 		// estimate is approximate, and the worker probes again before it encodes
-		d := Decide(c.input(studios), params, st.MinSavingPct, manual)
+		in := c.input(studios)
+		in.Shares = shares
+		d := Decide(in, params, st.MinSavingPct, manual)
 		out = append(out, planned{Candidate: c, params: params, stamp: Stamp(c.Size, c.MTime, params), dec: d})
 	}
 	return out, left, nil
@@ -209,6 +211,16 @@ func (s *Service) studios(ctx context.Context) []string {
 		s.log().Warn("optimize: favourite studios", "err", err)
 	}
 	return list
+}
+
+// priorShares are the prior shares the finished jobs taught (none when they
+// cannot be read: the defaults hold then).
+func (s *Service) priorShares(ctx context.Context) map[string]float64 {
+	m, err := s.Store.PriorShares(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.log().Warn("optimize: prior shares", "err", err)
+	}
+	return m
 }
 
 // input is what Decide is told of the candidate.

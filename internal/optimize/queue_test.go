@@ -85,6 +85,10 @@ func (t *watchedTurn) Release() {
 }
 
 // at is a time of day on Monday 30 November 2026, in the server's zone.
+// filmNeed is what a two-hour film needs of a window: its encode at 8x and
+// its probes.
+const filmNeed = 15*time.Minute + 15*time.Minute + 270*time.Second
+
 func at(hour, min int) time.Time { return time.Date(2026, 11, 30, hour, min, 0, 0, time.Local) }
 
 // nightly is a window open every day from one time to another.
@@ -158,6 +162,13 @@ func (x *wfx) age(fileID int64, age time.Duration) {
 // hang makes the encode one that only a stop ends. It gets nowhere (no frame,
 // no byte, no media time), so no speed is measured from it, however slow this
 // machine is.
+// chosen gives the job the choice of earlier probes, so its run encodes at
+// once and needs of a window what its encode does (the window accounting of
+// an encode, without the probes' share).
+func (x *wfx) chosen(id int64) {
+	x.exec(`UPDATE optimize_jobs SET quality_json=? WHERE id=?`, `{"tier":"balanced","mode":"crf","value":28,"windows":1}`, id)
+}
+
 func (x *wfx) hang() {
 	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": (10 * time.Minute).Milliseconds(), "moves": []string{"out_time_us"}})
 	x.fakeFile("encode.json", string(b))
@@ -290,9 +301,9 @@ func TestWorkerAsksTheQueue(t *testing.T) {
 		{"fresh", fresh, now.Add(-time.Hour), time.Time{}, false, 0},
 		{"picked", picked, now.Add(-30 * day), now.Add(-2 * time.Hour), false, 0},
 		{"hot", hot, now.Add(-30 * day), now.Add(-3 * time.Hour), false, 0},
-		{"bulk", bulk, now.Add(-time.Minute), time.Time{}, true, 15 * time.Minute},
-		{"big", big, now.Add(-30 * day), time.Time{}, true, 15 * time.Minute},
-		{"small", small, now.Add(-30 * day), time.Time{}, true, 15 * time.Minute},
+		{"bulk", bulk, now.Add(-time.Minute), time.Time{}, true, filmNeed},
+		{"big", big, now.Add(-30 * day), time.Time{}, true, filmNeed},
+		{"small", small, now.Add(-30 * day), time.Time{}, true, filmNeed},
 		{"older", older, now.Add(-40 * day), time.Time{}, false, 12345 * time.Millisecond},
 	} {
 		var item int64
@@ -314,9 +325,10 @@ func TestWorkerAsksTheQueue(t *testing.T) {
 		if !j.Yields || j.Changed == nil || j.Urgent != nil {
 			t.Fatalf("%s: %+v", want.name, j)
 		}
-		// the estimate of a two-hour film is about a quarter of an hour
+		// the estimate of a two-hour film is about a quarter of an hour, and
+		// its probes
 		slack := time.Duration(0)
-		if want.need == 15*time.Minute {
+		if want.need == filmNeed {
 			slack = time.Minute
 		}
 		if diff := j.Need - want.need; diff < -slack || diff > slack {
@@ -348,6 +360,7 @@ func TestWorkerWindowCloseRequeues(t *testing.T) {
 	x.probe.DurationMs = 8000
 	x.hang()
 	_, _, j := x.film("pass")
+	x.chosen(j.ID)
 	stop, done := x.start()
 	x.encoding(1, 12)
 	x.setNow(at(4, 0).Add(time.Second))
@@ -1142,6 +1155,7 @@ func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "durUs": durUs})
 		x.fakeFile("encode.json", string(b))
 		fileID, _, j := x.film("pass")
+		x.chosen(j.ID)
 		if kills > 0 {
 			x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, kills, j.ID)
 		}
@@ -1219,6 +1233,7 @@ func nightKill(t *testing.T, rate float64, still string, kills int) (*wfx, *watc
 	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "moves": []string{"frame", "total_size"}, "stillTime": still})
 	x.fakeFile("encode.json", string(b))
 	_, _, j := x.film("pass")
+	x.chosen(j.ID)
 	if kills > 0 {
 		x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, kills, j.ID)
 	}
@@ -1311,6 +1326,7 @@ func TestWorkerOwnWindowClosesMidEncode(t *testing.T) {
 	x.probe.DurationMs = 8000
 	x.hang()
 	_, _, j := x.film("pass")
+	x.chosen(j.ID)
 	stop, done := x.start()
 	x.encoding(1, 12)
 	x.setNow(at(4, 0).Add(time.Second))

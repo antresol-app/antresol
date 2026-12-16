@@ -89,7 +89,9 @@ func (w *Worker) removeStats(jobID int64) {
 	prefix := statsPrefix + strconv.FormatInt(jobID, 10) + "-"
 	for _, e := range ents {
 		if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
-			os.RemoveAll(filepath.Join(root, e.Name()))
+			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+				w.Log.Warn("optimize: remove measurement logs", "dir", e.Name(), "err", err)
+			}
 		}
 	}
 }
@@ -99,7 +101,9 @@ func (w *Worker) removeStats(jobID int64) {
 // Search's. When it is OK, Rate is what the picture is encoded at, CropRight
 // and CropBottom the padding the encoder adds (the first probe showed it),
 // Est the file's size to expect. Report sums up the probes of the chosen
-// value (of the last value probed when none was chosen).
+// value (of the last value probed when none was chosen). Ran is how long the
+// probes ran, the time the turn held them stopped left out (also when they
+// failed or were stopped).
 type qualityProbe struct {
 	All, Windows          []media.QWindow
 	Mode                  string
@@ -108,6 +112,26 @@ type qualityProbe struct {
 	CropRight, CropBottom int
 	Est                   int64
 	Report                QualityReport
+	Ran                   time.Duration
+}
+
+// reusedChoice is the choice a job already made, when it can be encoded at
+// again without probing: the job was queued again after its probes (a window
+// closed, the server stopped), its file and parameters did not change (the
+// stamp, which run checks first), and the encoder is in the same rate mode.
+// ok is false when the probes must run.
+func reusedChoice(j Job, enc media.OptimizeEncoder) (qualityProbe, bool) {
+	r := j.Quality
+	if r == nil || r.Value <= 0 || r.Mode != enc.QualityMode() || r.Tier != tierName(j.Params.Quality) {
+		return qualityProbe{}, false
+	}
+	rate := media.RateControl{Mode: r.Mode, Value: r.Value}
+	if r.Mode == media.RateVBR {
+		b := int64(r.Value) * 1000
+		rate = media.RateControl{Mode: media.RateVBR, Bitrate: b, MaxRate: max(r.MaxRate, b)}
+	}
+	return qualityProbe{Mode: r.Mode, Choice: Choice{Value: r.Value, OK: true}, Rate: rate,
+		CropRight: r.CropRight, CropBottom: r.CropBottom, Est: j.EstAfter, Report: *r}, true
 }
 
 // probeRate is the rate control of value in mode: a quality parameter, or
@@ -155,13 +179,28 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	d Decision, enc media.OptimizeEncoder) (q qualityProbe, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
+	// the time the probes ran: each command asks hold on every tick, and
+	// what the turn said holds until the next one
+	began, last := time.Now(), time.Now()
+	var held time.Duration
+	paused := false
 	hold := func() bool {
+		now := time.Now()
+		if paused {
+			held += now.Sub(last)
+		}
+		last = now
 		if turn.Expired() {
 			stop(errWindowClosed)
 		}
-		return turn.Hold()
+		paused = turn.Hold()
+		return paused
 	}
 	defer func() {
+		if paused {
+			held += time.Since(last)
+		}
+		q.Ran = max(time.Since(began)-held, 0)
 		if cause := context.Cause(ctx); ctx.Err() != nil && cause != nil {
 			err = cause
 		}
@@ -249,6 +288,10 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	}
 	rest := max(max(size-inWindows, 0)-d.AudioSaving, 0)
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
+	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
+	if q.Mode == media.RateVBR {
+		q.Report.MaxRate = q.Rate.MaxRate
+	}
 	w.Log.Info("optimize: probed", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value, "ok", q.Choice.OK,
 		"windows", len(q.Windows), "rounds", rounds, "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
 		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))

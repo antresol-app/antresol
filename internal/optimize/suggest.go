@@ -340,9 +340,10 @@ func (s *Service) Describe(ctx context.Context, jobs []Job) (map[int64]Suggestio
 	if err != nil {
 		return nil, err
 	}
+	shares := s.priorShares(ctx)
 	for _, j := range jobs {
 		c := Candidate{FileID: j.FileID, Path: j.SrcPath, Title: j.Title, Kind: j.Params.Kind, Size: j.SizeBefore, Probe: probes[j.FileID]}
-		d := Decide(Input{Probe: c.Probe, Path: c.Path, Size: c.Size}, j.Params, 0, true)
+		d := Decide(Input{Probe: c.Probe, Path: c.Path, Size: c.Size, Shares: shares}, j.Params, 0, true)
 		sg := suggestionOf(planned{Candidate: c, params: j.Params, dec: d})
 		if j.EstAfter > 0 {
 			sg.EstBytes = j.EstAfter

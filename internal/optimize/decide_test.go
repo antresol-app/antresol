@@ -47,8 +47,10 @@ func TestDecideH264ToHEVCBalanced(t *testing.T) {
 	if want := est(8, 3600, .45); d.EstBytes != want {
 		t.Fatalf("EstBytes %d, want %d", d.EstBytes, want)
 	}
-	// the encode at 8x, and the probes: 5 rounds of 6 windows of 10 s, 1.2x
-	if d.EncodeTime != 450*time.Second+45*time.Second || probeTime(8000) != 6*time.Second {
+	// the encode at 8x, and the probes: the scans (1/8 of the duration) and
+	// five rounds of at most 60 s of windows at 0.9
+	if d.EncodeTime != 450*time.Second+450*time.Second+270*time.Second || probeTime(8000) != 37*time.Second ||
+		probeTime(24*60_000).Round(time.Second) != 450*time.Second {
 		t.Fatalf("EncodeTime %v", d.EncodeTime)
 	}
 }

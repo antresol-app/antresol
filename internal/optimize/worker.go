@@ -522,10 +522,11 @@ func (w *Worker) fail(ctx context.Context, j Job, reason, detail string) {
 	w.finish(ctx, j, StateFailed, reason, detail, reason)
 }
 
-// requeue puts the job back in the queue as it was before it ran.
+// requeue puts the job back in the queue as it was before it ran, but for
+// the choice of its probes (Quality, EstAfter): the next run encodes at it
+// when the file did not change (reusedChoice).
 func (w *Worker) requeue(ctx context.Context, j Job) {
 	j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt, j.Reason, j.Error = StateQueued, "", "", "", nil, "", ""
-	j.Quality = nil
 	if err := w.Svc.Store.Set(context.WithoutCancel(ctx), j); err != nil {
 		w.Log.Warn("optimize: requeue", "job", j.ID, "err", err)
 	}
@@ -633,7 +634,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	manual := j.Source == "manual"
 	in := cand.input(nil)
-	in.Probe = pr
+	in.Probe, in.Shares = pr, w.Svc.priorShares(jobCtx)
 	if j.Params.SlimAudio && j.Params.AudioTracks != "" {
 		in.Studios = w.Svc.studios(jobCtx)
 	}
@@ -642,12 +643,23 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.skip(ctx, j, d.Skip, true)
 		return jobEnded
 	}
+	enc := w.optimizeEncoder()
+	picture := j.Params.Kind != "audio" && !d.AudioOnly
+	// a job queued again after its probes encodes at the choice they made
+	reuse, reused := reusedChoice(j, enc)
+	reused = reused && picture
+	// the encode alone, without the probes
+	encEst := time.Duration(pr.DurationMs) * time.Millisecond / encodeSpeed
 	// old work: the window's end stops its encode
 	backlog := turn.Class() == heavy.Backlog
 	var need time.Duration // of a window, for old work
 	if backlog {
-		// a speed measured on this file beats the estimate
+		// a speed measured on this file beats the estimate; a choice made
+		// before needs no probes
 		need = d.EncodeTime
+		if reused {
+			need = encEst
+		}
 		if j.EncodeMs > 0 {
 			need = time.Duration(j.EncodeMs) * time.Millisecond
 		}
@@ -686,29 +698,36 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		return jobDeferred
 	}
 
-	enc := w.optimizeEncoder()
-	var probed time.Duration // the estimate of the probes, which need counts
-	if j.Params.Kind != "audio" && !d.AudioOnly {
-		probed = probeTime(pr.DurationMs)
-		// the probes choose the quality parameter the picture is encoded at
-		q, err := w.probeQuality(jobCtx, turn, j, src, cand.Size, pr, d, enc)
-		if err != nil {
-			if out, ok := stopped(""); ok {
-				return out
+	var probed time.Duration // how long the probes ran (0: none ran)
+	if picture {
+		q := reuse
+		if reused {
+			w.Log.Info("optimize: the choice of the probes before is kept", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value)
+		} else {
+			// the probes choose the quality parameter the picture is encoded at
+			var err error
+			q, err = w.probeQuality(jobCtx, turn, j, src, cand.Size, pr, d, enc)
+			probed = q.Ran
+			if err != nil {
+				if out, ok := stopped(""); ok {
+					return out
+				}
+				if errors.Is(err, errWindowClosed) {
+					if backlog {
+						w.probesKilled(ctx, j, probed, need, encEst, st)
+					} else {
+						w.requeue(ctx, j)
+					}
+					return jobRequeued
+				}
+				reason := reasonFFmpeg
+				var jf *jobFailure
+				if errors.As(err, &jf) {
+					reason = jf.reason
+				}
+				w.fail(ctx, j, reason, err.Error())
+				return jobEnded
 			}
-			if errors.Is(err, errWindowClosed) {
-				// the probes are no encode: nothing is counted against the
-				// file, it waits for the next window
-				w.requeue(ctx, j)
-				return jobRequeued
-			}
-			reason := reasonFFmpeg
-			var jf *jobFailure
-			if errors.As(err, &jf) {
-				reason = jf.reason
-			}
-			w.fail(ctx, j, reason, err.Error())
-			return jobEnded
 		}
 		j.Quality, j.EstAfter = &q.Report, q.Est
 		why := ""
@@ -733,6 +752,17 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 		if err := w.Svc.Store.Set(ctx, j); err != nil {
 			w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
+		}
+		if backlog && probed > 0 && !d.AudioOnly {
+			// the probes took their time: the encode must still fit what is
+			// left of the window, else it waits for one, its choice kept
+			window, now := st.When.Window(w.gate().Window()), w.Now()
+			if window.Mode == "windows" && (!window.Open(now) || encEst > window.Closes(now).Sub(now)) {
+				w.Log.Info("optimize: the probes left too little of the window, job queued again", "job", j.ID, "probes", probed.Round(time.Second))
+				j.EncodeMs = encEst.Milliseconds()
+				w.requeue(ctx, j)
+				return jobRequeued
+			}
 		}
 	}
 
@@ -818,15 +848,14 @@ type encodeRun struct {
 }
 
 // windowKilled deals with an encode the window's end killed, started when at
-// least need of the window was left, probed of which is the estimate of the
-// probes before it (0 when none ran). One that ran for less than need without
-// probed was held stopped for part of that time: it says nothing of the file and just waits
-// for another window. So does one that got further than anything says: a speed
-// or a kill would be held against the file on a guess. Any other is recorded:
-// how long the whole encode would take at the speed it ran (and the probes
-// before it), and one more kill.
-// An encode that would be longer than the longest window, or that was killed
-// maxWindowKills times, is skipped; any other waits for a window it fits.
+// least need of the window was left, probed of which the probes before it ran
+// (0 when none ran). One that ran for less than what was left of need after
+// the probes was held stopped for part of that time: it says nothing of the
+// file and just waits for another window. So does one that got further than
+// anything says: a speed or a kill would be held against the file on a
+// guess. Any other is recorded: how long the whole encode would take at the
+// speed it ran (the probes' choice is kept, the next run does not probe), and
+// one more kill (killed).
 func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, ran encodeRun, need, probed time.Duration, st Settings) {
 	if need > 0 && ran.ran < need-probed {
 		w.Log.Info("optimize: the window closed on a held encode, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second), "need", need.Round(time.Second))
@@ -838,18 +867,41 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 		w.requeue(ctx, j)
 		return
 	}
-	j.Kills++
 	if ran.mediaUs > 0 && ran.ran > 0 && pr.DurationMs > 0 {
-		ms := int64(float64(pr.DurationMs)*float64(ran.ran.Microseconds())/float64(ran.mediaUs)) + probed.Milliseconds()
+		ms := int64(float64(pr.DurationMs) * float64(ran.ran.Microseconds()) / float64(ran.mediaUs))
 		j.EncodeMs = max(j.EncodeMs, ms)
 	}
+	w.killed(ctx, j, st, "the window closed during the encode")
+}
+
+// probesKilled deals with probes the window's end killed, started when at
+// least need of the window was left, encEst of which is the encode's. Probes
+// that ran for less than the rest of need were held stopped for part of it,
+// and the job just waits for another window. Any other is recorded as an
+// encode is: the job needs at least what the probes ran and the encode
+// besides, and one more kill.
+func (w *Worker) probesKilled(ctx context.Context, j Job, probed, need, encEst time.Duration, st Settings) {
+	if need > 0 && probed < need-encEst {
+		w.Log.Info("optimize: the window closed on held probes, job queued again", "job", j.ID, "ran", probed.Round(time.Second))
+		w.requeue(ctx, j)
+		return
+	}
+	j.EncodeMs = max(j.EncodeMs, (probed + encEst).Milliseconds())
+	w.killed(ctx, j, st, "the window closed during the probes")
+}
+
+// killed counts one more kill of the job by a window's end: one that needs
+// more than the longest window (EncodeMs), or was killed maxWindowKills
+// times, is skipped; any other waits for a window it fits.
+func (w *Worker) killed(ctx context.Context, j Job, st Settings, what string) {
+	j.Kills++
 	longest := st.When.Window(w.gate().Window()).Longest()
 	if longest > 0 && time.Duration(j.EncodeMs)*time.Millisecond > longest || j.Kills >= maxWindowKills {
 		w.Log.Info("optimize: the encode does not fit any window", "job", j.ID, "encodeMs", j.EncodeMs, "kills", j.Kills)
 		w.skip(ctx, j, reasonTooShort, true)
 		return
 	}
-	w.Log.Info("optimize: the window closed during the encode, job queued again", "job", j.ID, "encodeMs", j.EncodeMs, "kills", j.Kills)
+	w.Log.Info("optimize: "+what+", job queued again", "job", j.ID, "encodeMs", j.EncodeMs, "kills", j.Kills)
 	w.requeue(ctx, j)
 }
 

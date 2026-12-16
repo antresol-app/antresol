@@ -20,6 +20,9 @@ type Input struct {
 	CueSplit bool
 	OrigLang string
 	Studios  []string
+	// Shares are the learned prior shares by tier (Store.PriorShares); a
+	// tier not in it, or nil, takes the default.
+	Shares map[string]float64
 }
 
 // Decision says whether and how a file is re-encoded. Skip is the reason it
@@ -54,28 +57,44 @@ type Decision struct {
 
 // priorShares are the share of its bytes a picture is expected to keep at
 // each tier before any probe has been made (the suggestions, the queue's
-// estimate): the probes' estimate replaces it once the job runs. A tier that
-// is none of the three is balanced. Fixed for now; the store has no cheap
-// query of the finished jobs' shares per tier to learn them from.
+// estimate) when no finished job of the tier says otherwise: the probes'
+// estimate replaces it once the job runs. A tier that is none of the three
+// is balanced.
 var priorShares = map[string]float64{"high": .55, "balanced": .45, "compact": .35}
 
-func priorShare(tier string) float64 { return priorShares[tierName(tier)] }
+// priorShare is the tier's share learned from the finished jobs (learned,
+// Store.PriorShares), else its default.
+func priorShare(tier string, learned map[string]float64) float64 {
+	t := tierName(tier)
+	if v, ok := learned[t]; ok && v > 0 && v <= 1 {
+		return v
+	}
+	return priorShares[t]
+}
 
-// The probe phase before an encode, as EncodeTime counts it: Search's rounds,
-// each encoding and measuring every window (at most 3 heavy, 2 dark and a
-// middling one, 10 s each, never more than the whole file) at about 1.2
-// times the time the encode of as much takes.
+// How long the probes before an encode take, at encodeSpeed 8. Measured on
+// the AMD box (Mesa VA-API, ffmpeg 7.1, 2026-12-16), a 24-minute 1080p
+// episode: 7.3 and 7.6 min of probes (6 windows; 3 and 5 rounds), about 0.3
+// of its duration. About 3 min of it were the two scans of the whole file
+// (packet sizes, keyframe luma), which grow with the file: scanShare of its
+// duration. The rest, about 4.5 min, were the rounds: each encodes and
+// measures (SSIM, XPSNR, lift on the CPU) at most 60 s of windows, at about
+// probePace of their duration. The two together make 0.3 of a 24-minute file
+// and keep a long film's estimate from growing with the rounds as if they did.
 const (
+	scanShare       = 0.125
+	probePace       = 0.9
 	probeRounds     = searchRounds
-	probeWindows    = 6
-	probeWindowSecs = 10
+	probeWindowsDur = 60 * time.Second
 )
 
-// probeTime is how long the probes of a picture of durMs take: rounds ×
-// min(windows × 10 s, the file) × 1.2 at the encode's speed.
+// probeTime is how long the probes of a picture of durMs take: the scans
+// and the rounds, scaled by the encode's speed against the 8 they were
+// measured at.
 func probeTime(durMs int64) time.Duration {
-	per := min(time.Duration(probeWindows*probeWindowSecs)*time.Second, time.Duration(max(durMs, 0))*time.Millisecond)
-	return time.Duration(float64(probeRounds) * float64(per) * 1.2 / encodeSpeed)
+	dur := time.Duration(max(durMs, 0)) * time.Millisecond
+	t := float64(dur)*scanShare + float64(probeRounds)*float64(min(probeWindowsDur, dur))*probePace
+	return time.Duration(t * 8 / encodeSpeed)
 }
 
 const (
@@ -269,7 +288,7 @@ func decidePicture(in Input, p Params) Decision {
 	}
 	outPixels := float64(outH) * float64(srcW) / float64(v.Height) * float64(outH)
 	floor := floorBitrate1080 * math.Pow(outPixels/(1920*1080), .75) * float64(dur) / 8000
-	video := math.Min(math.Max(float64(srcVideoBytes)*priorShare(p.Quality), floor), float64(srcVideoBytes))
+	video := math.Min(math.Max(float64(srcVideoBytes)*priorShare(p.Quality, in.Shares), floor), float64(srcVideoBytes))
 	d.EstBytes = rest + int64(math.Round(video))
 	d.EncodeTime = time.Duration(dur)*time.Millisecond/encodeSpeed + probeTime(dur)
 	return d

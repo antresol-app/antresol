@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -396,4 +397,197 @@ func TestStoreKeepsQuality(t *testing.T) {
 	if got := x.job(j.ID); got.Quality != nil {
 		t.Fatalf("%+v", got.Quality)
 	}
+}
+
+// A picture the probes find unreachable stays as it is, but heavy audio
+// worth slimming still makes an audio-only job, a hand pick too (ruling: the
+// picture is never encoded under the floor; the audio rule is no picture).
+func TestUnreachablePictureSlimsTheAudio(t *testing.T) {
+	for _, source := range []string{"manual", "pass"} {
+		t.Run(source, func(t *testing.T) {
+			x := newProbeFx(t)
+			x.settings(func(s *Settings) { s.Video.HEVC = true; s.Audio = AudioRule{Slim: true, Tracks: TracksAll} })
+			x.scores(0, valueRange(14, 36)...)
+			x.probe = media.ProbeResult{Container: "mkv", DurationMs: 7200_000,
+				Video: &media.VideoStream{Index: 0, Codec: "h264", Width: 1920, Height: 1080, BitDepth: 8, PixFmt: "yuv420p"},
+				Audio: []media.AudioStream{
+					{Index: 1, Codec: "ac3", Channels: 6, Lang: "rus", BitRate: 640_000},
+					{Index: 2, Codec: "truehd", Profile: "Dolby TrueHD + Dolby Atmos", Channels: 8, Lang: "eng", StatBytes: 3 << 30}}}
+			fileID, _ := x.video("Film.mkv", filmSize, 2*time.Hour)
+			raw, _ := json.Marshal(x.probe)
+			x.exec(`UPDATE files SET probe_json=? WHERE id=?`, string(raw), fileID)
+			x.fakeFile("probe-src.json", `{"format":{"duration":"7200.000"},"streams":[
+				{"index":0,"codec_type":"video","codec_name":"h264","height":1080},
+				{"index":1,"codec_type":"audio","codec_name":"ac3","channels":6,"tags":{"language":"rus"}},
+				{"index":2,"codec_type":"audio","codec_name":"truehd","channels":8,"tags":{"language":"eng"}}]}`)
+			x.fakeFile("probe-part.json", `{"format":{"duration":"7200.100"},"streams":[
+				{"index":0,"codec_type":"video","codec_name":"h264","height":1080},
+				{"index":1,"codec_type":"audio","codec_name":"ac3","channels":6,"tags":{"language":"rus"}},
+				{"index":2,"codec_type":"audio","codec_name":"eac3","channels":6,"tags":{"language":"eng"}}]}`)
+			x.fakeFile("packets-part.txt", "0\n0\n")
+			x.encode(7*gib, 0, false)
+			if n, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{fileID}}, nil, source, false); err != nil || n != 1 {
+				t.Fatalf("enqueue %d %v", n, err)
+			}
+			jobs, _ := x.svc.Store.InState(context.Background(), StateQueued)
+			x.cycle()
+			got := x.job(jobs[0].ID)
+			if got.State != StateDone || got.Quality != nil {
+				t.Fatalf("job %+v; log %s", got, x.log)
+			}
+			probes, encode := x.probeRuns()
+			if len(probes) == 0 || strings.Contains(encode, "hevc") || strings.Contains(encode, "libx265") || !strings.Contains(encode, "eac3") {
+				t.Errorf("%d probes, encode %q", len(probes), encode)
+			}
+		})
+	}
+}
+
+// nightProbe starts a pass over one old 8 s film (its encode estimated at
+// 1 s) in a night window, the probes slow; it returns once they run.
+//
+// encodeMs is what the job is known to need (0: the estimate, 1 s of encode
+// and 37 s of probes); the probes' share of it is what they may run before
+// the window's end on them is a kill.
+func nightProbe(t *testing.T, encodeMs int64) (*wfx, *heavy.Scheduler, Job, context.CancelFunc, <-chan struct{}) {
+	x := newProbeFx(t)
+	s, _ := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
+	x.probe.DurationMs = 8000
+	x.fakeFile("probe-sleep", "300")
+	_, _, j := x.film("pass")
+	if encodeMs > 0 {
+		x.exec(`UPDATE optimize_jobs SET encode_ms=? WHERE id=?`, encodeMs, j.ID)
+	}
+	stop, done := x.start()
+	waitFor(t, "the probes", func() bool { return exists(x.fakePath("probing")) })
+	return x, s, j, stop, done
+}
+
+// The window closes during the probes after they ran longer than their
+// estimate, nothing held: the kill is counted and the job needs at least what
+// they ran and the encode. (Held probes the window closes on are only queued
+// again, as a held encode is.)
+func TestProbesKilledByTheWindow(t *testing.T) {
+	// 1.5 s known: 0.5 s of it for the probes, which run longer
+	x, s, j, stop, done := nightProbe(t, 1500)
+	x.fakeFile("probe-sleep", "10000")
+	time.Sleep(time.Second)
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 1 || got.EncodeMs < 1000+900 || got.Quality != nil {
+		t.Errorf("kills %d, encode %d ms, quality %+v; log %s", got.Kills, got.EncodeMs, got.Quality, x.log)
+	}
+	if x.encodes() != 0 {
+		t.Errorf("%d encodes", x.encodes())
+	}
+	x.noProbeFiles()
+	stop()
+	ended(t, done)
+}
+
+// The probes leave less of the window than the encode needs: the job waits
+// for the next window with its choice, and then encodes at it without
+// probing again.
+func TestProbesLeaveTooLittleOfTheWindow(t *testing.T) {
+	x, s, j, stop, done := nightProbe(t, 0)
+	// half a second left when the probes end: the encode needs one
+	x.setNow(at(4, 0).Add(-500 * time.Millisecond))
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != 0 || got.EncodeMs != 1000 || got.Quality == nil || got.Quality.Mode != media.RateCRF {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	probes, _ := x.probeRuns()
+	if x.encodes() != 0 || len(probes) == 0 {
+		t.Fatalf("%d encodes, %d probes", x.encodes(), len(probes))
+	}
+	value := got.Quality.Value
+	x.setNow(at(1, 0).AddDate(0, 0, 1))
+	x.waitJob(j.ID, StateDone)
+	again, encode := x.probeRuns()
+	if len(again) != len(probes) {
+		t.Errorf("probed again: %d probe encodes, %d before", len(again), len(probes))
+	}
+	if !strings.Contains(encode, "-crf:0 "+itoa(value)) {
+		t.Errorf("encode %q, want crf %d", encode, value)
+	}
+	stop()
+	ended(t, done)
+}
+
+// A choice is reused only for the encoder's own rate mode and the job's tier.
+func TestReusedChoice(t *testing.T) {
+	cqp := media.OptimizeEncoder{Mode: media.HWVAAPI, Quality: media.RateCQP}
+	j := Job{Params: Params{Kind: "video", Quality: "compact"}, EstAfter: 123,
+		Quality: &QualityReport{Tier: "compact", Mode: media.RateCQP, Value: 27, CropBottom: 8}}
+	q, ok := reusedChoice(j, cqp)
+	if !ok || q.Rate != (media.RateControl{Mode: media.RateCQP, Value: 27}) || q.CropBottom != 8 || q.Est != 123 || !q.Choice.OK {
+		t.Fatalf("%+v %v", q, ok)
+	}
+	if _, ok := reusedChoice(j, media.OptimizeEncoder{}); ok {
+		t.Errorf("a CQP choice reused on the CPU")
+	}
+	j.Params.Quality = "high"
+	if _, ok := reusedChoice(j, cqp); ok {
+		t.Errorf("a compact choice reused for high")
+	}
+	vbr := media.OptimizeEncoder{Mode: media.HWVAAPI}
+	j = Job{Params: Params{Kind: "video", Quality: "balanced"},
+		Quality: &QualityReport{Tier: "balanced", Mode: media.RateVBR, Value: 4000, MaxRate: 9_000_000}}
+	if q, ok := reusedChoice(j, vbr); !ok || q.Rate != (media.RateControl{Mode: media.RateVBR, Bitrate: 4_000_000, MaxRate: 9_000_000}) {
+		t.Errorf("vbr %+v %v", q.Rate, ok)
+	}
+	if _, ok := reusedChoice(Job{Params: j.Params}, vbr); ok {
+		t.Errorf("reused without a report")
+	}
+}
+
+// The prior is learned from the newest finished jobs of each tier.
+func TestPriorSharesLearned(t *testing.T) {
+	x := newProbeFx(t)
+	ctx := context.Background()
+	add := func(tier string, after, rest, video int64) {
+		_, _, j := x.film("pass")
+		j.State, j.SizeAfter = StateDone, after
+		j.Quality = &QualityReport{Tier: tier, Mode: "cqp", Value: 25, RestAfter: rest, SrcVideoBytes: video}
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+		x.exec(`DELETE FROM files`) // the next film is a new file
+	}
+	add("compact", 1100, 100, 4000) // .25
+	add("compact", 2100, 100, 4000) // .5
+	add("high", 900, 100, 1000)     // .8
+	add("balanced", 900, 100, 0)    // no source size: left out
+	got, err := x.svc.Store.PriorShares(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["compact"] != .375 || got["high"] != .8 {
+		t.Fatalf("%v", got)
+	}
+	in := vid("h264", 1080, 8, 3600)
+	in.Shares = got
+	if d := Decide(in, hevcRule(0, "compact"), 15, false); d.EstBytes != est(8, 3600, .375) {
+		t.Errorf("learned: %+v", d)
+	}
+	if d := Decide(in, hevcRule(0, "balanced"), 15, false); d.EstBytes != est(8, 3600, .45) {
+		t.Errorf("default: %+v", d)
+	}
+}
+
+// Probes the window closes on before they ran their estimate were held for
+// part of it: queued again, no kill, nothing learned.
+func TestProbesHeldWhenTheWindowCloses(t *testing.T) {
+	x, s, j, stop, done := nightProbe(t, 0)
+	x.fakeFile("probe-sleep", "10000")
+	x.setNow(at(4, 0).Add(time.Second))
+	x.waitState(s, "window")
+	if got := x.requeued(j.ID); got.Kills != 0 || got.EncodeMs != 0 {
+		t.Errorf("kills %d, encode %d ms", got.Kills, got.EncodeMs)
+	}
+	x.noProbeFiles()
+	stop()
+	ended(t, done)
 }

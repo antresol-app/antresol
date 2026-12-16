@@ -276,6 +276,49 @@ func (s Store) Set(ctx context.Context, j Job) error {
 	return err
 }
 
+// priorJobs is how many of the newest finished jobs of a tier PriorShares
+// learns from.
+const priorJobs = 50
+
+// PriorShares is the share of its video a picture kept, by tier: the mean
+// over the newest priorJobs finished jobs of that tier whose quality report
+// says what their source's video and the result's rest were. A tier with no
+// such job is not in the map (the default share holds then).
+func (s Store) PriorShares(ctx context.Context) (map[string]float64, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT size_after, quality_json FROM optimize_jobs
+		WHERE state='done' AND quality_json<>'' ORDER BY id DESC LIMIT ?`, priorJobs*len(floors)*4)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	sum, n := map[string]float64{}, map[string]int{}
+	for rows.Next() {
+		var after int64
+		var raw string
+		if err := rows.Scan(&after, &raw); err != nil {
+			return nil, err
+		}
+		var q QualityReport
+		if json.Unmarshal([]byte(raw), &q) != nil || q.SrcVideoBytes <= 0 || after <= 0 || n[q.Tier] >= priorJobs {
+			continue
+		}
+		video := after - q.RestAfter
+		if video <= 0 {
+			continue
+		}
+		sum[q.Tier] += min(float64(video)/float64(q.SrcVideoBytes), 1)
+		n[q.Tier]++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := map[string]float64{}
+	for t, k := range n {
+		out[t] = sum[t] / float64(k)
+	}
+	return out, nil
+}
+
 // qualityJSON is the quality_json column of a report, empty for none.
 func qualityJSON(q *QualityReport) (string, error) {
 	if q == nil {

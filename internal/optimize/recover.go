@@ -41,7 +41,9 @@ func (w *Worker) Recover(ctx context.Context) error {
 		w.removeProbes(j.SrcPath, j.ID)
 		w.removeStats(j.ID)
 		w.Log.Info("optimize: an interrupted encode is queued again", "job", j.ID)
-		j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt, j.Quality = StateQueued, "", "", "", nil, nil
+		// the probes' choice (Quality) is kept: the next run encodes at it
+		// when the file did not change
+		j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt = StateQueued, "", "", "", nil
 		if err := svc.Store.Set(ctx, j); err != nil {
 			errs = append(errs, err)
 		}
