@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -35,6 +36,10 @@ import (
 //	                                   (default 1000000; the others say 0)}
 //	decode-err                         what a decode check prints on stderr
 //	decode-sleep                       how long a decode check takes, ms
+//	trace-part.txt, trace-repaired.txt the trace_headers output of the encode before / after
+//	                                   a repair of its HEVC headers (default: none in-band)
+//	repair-fail                        the repair's writer fails
+//	repaired                           the repair ran (written by the fake)
 //	step                               how far the encode is (written by the fake)
 //	runs                               every command line, one per line (written by the fake)
 func TestOptimizeHelperProcess(t *testing.T) {
@@ -81,7 +86,50 @@ func TestOptimizeHelperProcess(t *testing.T) {
 		os.Stdout.Write(b)
 		os.Exit(0)
 	case "ffmpeg":
-		if strings.Contains(strings.Join(rest, " "), "-f null") {
+		joined := strings.Join(rest, " ")
+		if strings.Contains(joined, "trace_headers") {
+			// the stored and in-band parameter sets of the encode (none
+			// in-band by default), another answer once the repair ran
+			file := "trace-part.txt"
+			if _, err := os.Stat(filepath.Join(dir, "repaired")); err == nil {
+				file = "trace-repaired.txt"
+			}
+			b, err := os.ReadFile(filepath.Join(dir, file))
+			if err != nil {
+				b = []byte("[trace_headers @ 0x1] Extradata\n")
+			}
+			os.Stderr.Write(b)
+			os.Exit(0)
+		}
+		if in == "pipe:1" {
+			// the repair's writer
+			if _, err := os.Stat(filepath.Join(dir, "repair-fail")); err == nil {
+				fmt.Fprintln(os.Stderr, "writer failed")
+				os.Exit(1)
+			}
+			fmt.Print("mpegts")
+			os.Exit(0)
+		}
+		if strings.Contains(joined, "-i pipe:0") {
+			// the repair's reader: the encode (its second input) copied
+			io.ReadAll(os.Stdin)
+			var from string
+			for i := len(rest) - 2; i >= 0; i-- {
+				if rest[i] == "-i" {
+					from = strings.TrimPrefix(rest[i+1], "file:")
+					break
+				}
+			}
+			fi, err := os.Stat(from)
+			if err != nil {
+				os.Exit(2)
+			}
+			os.WriteFile(in, []byte("repaired"), 0o644)
+			os.Truncate(in, fi.Size())
+			os.WriteFile(filepath.Join(dir, "repaired"), nil, 0o644)
+			os.Exit(0)
+		}
+		if strings.Contains(joined, "-f null") {
 			ms, _ := os.ReadFile(filepath.Join(dir, "decode-sleep"))
 			if n, _ := strconv.Atoi(string(ms)); n > 0 {
 				time.Sleep(time.Duration(n) * time.Millisecond)
@@ -242,7 +290,7 @@ func (x *wfx) runs() []string {
 func (x *wfx) encodes() int {
 	n := 0
 	for _, r := range x.runs() {
-		if strings.HasPrefix(r, "ffmpeg") && !strings.Contains(r, "-f null") {
+		if strings.HasPrefix(r, "ffmpeg") && !strings.Contains(r, "-f null") && !strings.Contains(r, "-f mpegts") {
 			n++
 		}
 	}
@@ -368,7 +416,7 @@ func TestWorkerEncodesAndSwaps(t *testing.T) {
 	// three decode checks of the result
 	n := 0
 	for _, r := range x.runs() {
-		if strings.Contains(r, "-f null") && strings.Contains(r, partName(out, j.ID)) {
+		if strings.Contains(r, "-f null") && !strings.Contains(r, "trace_headers") && strings.Contains(r, partName(out, j.ID)) {
 			n++
 		}
 	}

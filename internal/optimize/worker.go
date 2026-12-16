@@ -696,6 +696,16 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.fail(ctx, j, reasonFFmpeg, err.Error())
 		return jobEnded
 	}
+	if j.Params.Kind != "audio" && !d.AudioOnly {
+		if err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d)); err != nil {
+			w.removeTemp(tmp)
+			if out, ok := stopped(""); ok {
+				return out
+			}
+			w.fail(ctx, j, reasonFFmpeg, err.Error())
+			return jobEnded
+		}
+	}
 
 	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual)
 	if out, ok := stopped(tmp); ok {
@@ -877,6 +887,115 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 	}
 	w.Log.Info("optimize: encoded", "job", j.ID, "took", time.Since(start).Round(time.Second))
 	return run, nil
+}
+
+// encodedIndex is the index, in the encode, of the source's main video
+// stream: the command leaves the data streams and the dropped audio tracks
+// out, so the ones before it do not count.
+func encodedIndex(pr media.ProbeResult, d Decision) int {
+	dropped := d.dropped()
+	n := pr.Video.Index
+	for i := 0; i < pr.Video.Index; i++ {
+		if dropped[i] || slices.Contains(pr.DataStreams, i) {
+			n--
+		}
+	}
+	return n
+}
+
+// headerFixName is the temp file the repair of tmp's stored HEVC headers
+// writes: a temp file of the same job (removeTemp takes it).
+func headerFixName(tmp string) string {
+	return strings.TrimSuffix(tmp, ".part") + ".hevc.part"
+}
+
+// hevcHeaders looks at the stored and the in-band HEVC parameter sets of
+// stream (an index of the file) of path: one ffmpeg that reads one packet,
+// at the lowest priority, killed after w.stall.
+func (w *Worker) hevcHeaders(ctx context.Context, path string, stream int) (media.HEVCHeaders, error) {
+	run := func(ctx context.Context, args []string) ([]byte, error) {
+		limited, cancel := context.WithTimeoutCause(ctx, w.stall, errProbeStalled)
+		defer cancel()
+		cmd := w.Command(limited, w.FFmpeg, args...)
+		media.LowPriority(cmd)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		err := cmd.Run()
+		if err != nil {
+			if context.Cause(limited) == errProbeStalled {
+				err = fmt.Errorf("%w (%v): %v", errProbeStalled, w.stall, err)
+			}
+			tail := stderr.Bytes()
+			tail = tail[max(0, len(tail)-tailBytes):]
+			return nil, fmt.Errorf("ffmpeg: %v: %s", err, tail)
+		}
+		return stderr.Bytes(), nil
+	}
+	return media.HEVCParamSetsMatch(ctx, run, path, stream)
+}
+
+// fixHeaders makes the HEVC parameter sets the encode tmp stores the ones
+// its stream (index idx) carries in-band, when they differ: an AMD VAAPI
+// encoder writes its own (media.HEVCRepairArgs), which Apple's players
+// refuse. The stream is copied into a sibling temp file with the stored
+// sets rebuilt, and that takes tmp's place; nothing is re-encoded. An
+// encode with no in-band sets (libx265) or matching ones is left as it is.
+// The copy runs at the lowest priority and stands still while hold says
+// so; the temp file goes on every path but success.
+func (w *Worker) fixHeaders(ctx context.Context, hold func() bool, j Job, tmp string, idx int) error {
+	h, err := w.hevcHeaders(ctx, tmp, idx)
+	if err != nil {
+		return fmt.Errorf("stored HEVC headers: %w", err)
+	}
+	if !h.InBand || h.Match {
+		return nil
+	}
+	opts, in, err := media.InputArgs(tmp)
+	if err != nil {
+		return err
+	}
+	b, err := w.probeOutput(ctx, append(append([]string{"-v", "error"}, opts...),
+		"-print_format", "json", "-show_entries", "stream=index,width,height:stream_disposition", in))
+	if err != nil {
+		return fmt.Errorf("ffprobe %s: %w", filepath.Base(tmp), err)
+	}
+	var o struct {
+		Streams []struct {
+			Index       int            `json:"index"`
+			Width       int            `json:"width"`
+			Height      int            `json:"height"`
+			Disposition map[string]int `json:"disposition"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return fmt.Errorf("ffprobe %s: %w", filepath.Base(tmp), err)
+	}
+	if idx < 0 || idx >= len(o.Streams) || o.Streams[idx].Index != idx {
+		return fmt.Errorf("ffprobe %s: no stream %d", filepath.Base(tmp), idx)
+	}
+	v := o.Streams[idx]
+	fixed := headerFixName(tmp)
+	enc, mux, err := media.HEVCRepairArgs(tmp, fixed, media.HEVCRepair{Index: idx, Width: v.Width, Height: v.Height,
+		Disposition: media.DispositionArg(v.Disposition), Streams: len(o.Streams), AUD: h.AUD})
+	if err != nil {
+		return err
+	}
+	w.Log.Info("optimize: the stored HEVC headers differ from the stream's, rebuilt", "job", j.ID, "size", fmt.Sprintf("%dx%d", v.Width, v.Height))
+	w.removeTemp(fixed)
+	from, to := w.Command(ctx, w.FFmpeg, enc...), w.Command(ctx, w.FFmpeg, mux...)
+	media.LowPriority(from)
+	media.LowPriority(to)
+	var e1, e2 tailBuffer
+	from.Stderr, to.Stderr = &e1, &e2
+	if err := media.RunPipeYielding(from, to, hold, w.poll, scanStalls*w.stall); err != nil {
+		w.removeTemp(fixed)
+		return fmt.Errorf("repair of the stored HEVC headers: %v: %s %s", err, e1.String(), e2.String())
+	}
+	if err := os.Rename(fixed, tmp); err != nil {
+		w.removeTemp(fixed)
+		return fmt.Errorf("repair of the stored HEVC headers: %w", err)
+	}
+	return nil
 }
 
 // streamFacts is what the check compares of one stream.
@@ -1207,6 +1326,12 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 	}
 	if v.Codec != "hevc" || v.Height != wantH {
 		return failed("video %s %dp, want hevc %dp", v.Codec, v.Height, wantH)
+	}
+	// the stored parameter sets are the stream's own (fixHeaders)
+	if h, err := w.hevcHeaders(ctx, tmp, mainOut); err != nil {
+		return failed("stored HEVC headers: %v", err)
+	} else if h.InBand && !h.Match {
+		return failed("stored HEVC headers differ from the stream's")
 	}
 	hdr := pr.Video.HDR || sv.Transfer == "smpte2084" || sv.Transfer == "arib-std-b67"
 	lost := StateFailed

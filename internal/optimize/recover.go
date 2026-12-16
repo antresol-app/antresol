@@ -34,6 +34,9 @@ func (w *Worker) Recover(ctx context.Context) error {
 	var errs []error
 	for _, j := range running {
 		w.removeTemp(j.TmpPath)
+		if j.TmpPath != "" {
+			w.removeTemp(headerFixName(j.TmpPath))
+		}
 		w.Log.Info("optimize: an interrupted encode is queued again", "job", j.ID)
 		j.State, j.TmpPath, j.OutPath, j.OrigPath, j.StartedAt = StateQueued, "", "", "", nil
 		if err := svc.Store.Set(ctx, j); err != nil {
