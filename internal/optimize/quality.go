@@ -453,6 +453,12 @@ type QualityReport struct {
 
 	LiftRefs     LiftRefs        `json:"liftRefs,omitempty"`
 	ProbeWindows []media.QWindow `json:"probeWindows,omitempty"`
+
+	// MaxSceneOver: of the result, how much its 30 s stretch that grew the
+	// most is bigger than the source's, a fraction (0.118: +11.8 %); 0 when
+	// none grew or it was not looked at. Within sceneTolerancePct, or the
+	// result would not be kept.
+	MaxSceneOver float64 `json:"maxSceneOver,omitempty"`
 }
 
 // Report sums up the probes of the value an encode was made at.

@@ -363,6 +363,9 @@ type optimizeQualityView struct {
 	VMAF      float64 `json:"vmaf"`
 	WorstAtMs int64   `json:"worstAtMs"`
 	Windows   int     `json:"windows"`
+	// MaxSceneOver: how much the result's 30 s stretch that grew the most
+	// is bigger than the source's, a fraction; absent when none grew.
+	MaxSceneOver float64 `json:"maxSceneOver,omitempty"`
 }
 
 // qualityView is a job's report as the API says it (nil: none).
@@ -371,7 +374,8 @@ func qualityView(q *optimize.QualityReport) *optimizeQualityView {
 		return nil
 	}
 	return &optimizeQualityView{Tier: q.Tier, Mode: q.Mode, Value: q.Value, SSIM: q.SSIM, WorstSSIM: q.WorstSSIM,
-		WorstP5: q.WorstP5, WorstLift: q.WorstLift, XPSNR: q.XPSNR, VMAF: q.VMAF, WorstAtMs: q.WorstAtMs, Windows: q.Windows}
+		WorstP5: q.WorstP5, WorstLift: q.WorstLift, XPSNR: q.XPSNR, VMAF: q.VMAF, WorstAtMs: q.WorstAtMs, Windows: q.Windows,
+		MaxSceneOver: q.MaxSceneOver}
 }
 
 // etaSeconds is how long an encode that is pct percent done since started

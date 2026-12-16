@@ -218,6 +218,8 @@ export interface OptimizeJobQuality {
   vmaf: number
   /** how many windows were checked */
   windows: number
+  /** how much the result's 30 s stretch that grew the most is bigger than the source's (0.118: +11.8 %); absent when none grew */
+  maxSceneOver?: number
 }
 
 export interface OptimizeJob {

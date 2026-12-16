@@ -818,8 +818,18 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		// the report is of the result now, not of its probes
 		j.Quality = pc.result
 	}
+	// a stretch that grew within the tolerance: its detail goes with a
+	// later skip or failure; a kept result has it only in its report
+	// (MaxSceneOver) and the log, no error text on a done job
+	note := ""
+	if pc != nil {
+		note = pc.sceneNote
+	}
 	if state != "" {
 		w.removeTemp(tmp)
+		if note != "" {
+			detail = strings.TrimPrefix(detail+"; "+note, "; ")
+		}
 		if state == StateSkipped {
 			// a verdict on the file (not_worth, scene_over_source, quality):
 			// remembered, its detail kept in the job's error
@@ -1473,10 +1483,12 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 // verify checks the encode tmp against the source src. state "" says it
 // may take the source's place; otherwise the job ends in state (skipped:
 // a verdict on the file, remembered: not worth it, a stretch bigger than the
-// source's, under the floors; failed: not the source) for reason. An
-// encoded picture (pc not nil) must also decode at the size it declares,
-// have no 30 s stretch bigger than the source's (verifyScenes) and meet the
-// floors on the probe windows (verifyPicture).
+// source's by more than sceneTolerancePct, under the floors; failed: not the
+// source) for reason. An encoded picture (pc not nil) must also decode at the
+// size it declares, have no 30 s stretch bigger than the source's by more
+// than sceneTolerancePct (verifyScenes; the saving check above comes first,
+// so only a result that saves enough as a whole gets the tolerance) and meet
+// the floors on the probe windows (verifyPicture).
 // The decodes stand still while hold says so.
 func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision,
 	kind string, minSavingPct int, manual bool, pc *pictureCheck) (state, reason, detail string) {
@@ -1559,6 +1571,11 @@ type pictureCheck struct {
 	all, windows, got []media.QWindow
 	report            QualityReport
 	result            *QualityReport
+	// sceneOver is how much the stretch that grew the most is bigger than
+	// the source's (a fraction; 0: none grew), sceneNote its detail, for a
+	// result that passed within sceneTolerancePct; set by verifyScenes.
+	sceneOver float64
+	sceneNote string
 }
 
 // verifyDecodedSize checks that the first decoded frame of the encode's main
@@ -1584,30 +1601,54 @@ func (w *Worker) verifyDecodedSize(ctx context.Context, hold func() bool, tmp st
 	return nil
 }
 
-// What "no scene of the result is bigger than the source's" is measured by:
-// sceneSpan neighbouring 10 s windows (a stretch sliding by one window), the
-// result's bytes in them against the source's, with sizeSlack bytes and
-// sceneSlackPct percent of the source's to spare. A sum over a few windows
-// is not moved by a keyframe the encoder put a frame to the other side of a
-// window's edge than the source has it. A window whose source bytes are
-// under quietWindow (black, a fade, a still) is left out of both sums: an
+// What "no scene of the result is much bigger than the source's" is measured
+// by: sceneSpan neighbouring 10 s windows (a stretch sliding by one window),
+// the result's bytes in them against the source's, with sizeSlack bytes and
+// sceneTolerancePct percent of the source's to spare. A sum over a few
+// windows is not moved by a keyframe the encoder put a frame to the other
+// side of a window's edge than the source has it. A window whose source bytes
+// are under quietWindow (black, a fade, a still) is left out of both sums: an
 // encoder spends more than a nearly empty source does there, and its growth
 // costs nothing.
+//
+// sceneTolerancePct: a stretch may grow by this much. The probes sample a
+// few windows of the film, not every scene, so a stretch none of them saw
+// can come out bigger than the source's at the parameter whose probes all
+// met the tier's floor; that floor still holds where it was measured, and
+// the whole result has already passed the saving check (verify refuses a
+// result that saves too little before it looks at the stretches). Refusing
+// such a file after a full encode threw away a result that was smaller as a
+// whole (+11.8 % on one stretch); a stretch past the tolerance is still a
+// sign the parameter starves the encoder there, and stays a skip. The probe
+// windows themselves are held to the source's size without it (Search).
 const (
-	sceneSpan     = 3
-	sceneSlackPct = 1
-	quietWindow   = 64 << 10
+	sceneSpan         = 3
+	sceneTolerancePct = 15
+	quietWindow       = 64 << 10
 )
 
-// scenesOver counts the stretches of sceneSpan windows of got (the result)
-// that are bigger than the same ones of src beyond what is spared; first is
-// the index of the first such stretch, span and srcSpan its sums. The two
-// lists are of the same file length (ParseVideoPackets with one duration);
-// with fewer windows than a stretch the whole file is one.
-func scenesOver(src, got []media.QWindow) (over, first int, span, srcSpan int64) {
+// sceneCheck is what scenesOver found: over, the stretches bigger than the
+// source's beyond what is spared (sizeSlack and sceneTolerancePct); grew,
+// those bigger than the source's by more than sizeSlack, within the
+// tolerance or not. worst is the index of the stretch that grew the most
+// against the source's, of the ones over the tolerance when there are any
+// (-1: none grew), span and srcSpan its sums, maxOver its growth as a
+// fraction of srcSpan.
+type sceneCheck struct {
+	over, grew    int
+	worst         int
+	span, srcSpan int64
+	maxOver       float64
+}
+
+// scenesOver holds the stretches of sceneSpan windows of got (the result)
+// to the same ones of src. The two lists are of the same file length
+// (ParseVideoPackets with one duration); with fewer windows than a stretch
+// the whole file is one.
+func scenesOver(src, got []media.QWindow) sceneCheck {
+	c := sceneCheck{worst: -1}
 	n := min(len(src), len(got))
 	width := min(sceneSpan, n)
-	first = -1
 	for i := 0; i+width <= n && width > 0; i++ {
 		var a, b int64
 		for k := i; k < i+width; k++ {
@@ -1617,24 +1658,38 @@ func scenesOver(src, got []media.QWindow) (over, first int, span, srcSpan int64)
 			a += src[k].Bytes
 			b += got[k].Bytes
 		}
-		if b > a+sizeSlack+a*sceneSlackPct/100 {
-			if over++; first < 0 {
-				first, span, srcSpan = i, b, a
-			}
+		if b <= a+sizeSlack {
+			continue
+		}
+		c.grew++
+		isOver := b > a+sizeSlack+a*sceneTolerancePct/100
+		// a > 0: b grew past the slack, so a window that counts is in it
+		f := float64(b-a) / float64(a)
+		// once a stretch is over the tolerance, worst is one of those: a
+		// small stretch can grow more in percent and still be within it,
+		// as the slack is a larger part of it
+		switch {
+		case isOver && c.over == 0, c.worst < 0, isOver == (c.over > 0) && f > c.maxOver:
+			c.worst, c.span, c.srcSpan, c.maxOver = i, b, a, f
+		}
+		if isOver {
+			c.over++
 		}
 	}
-	return over, first, span, srcSpan
+	return c
 }
 
 // verifyScenes holds the encoded picture tmp to the source by its 30 s
-// stretches (scenesOver): none may be bigger than the source's same one. It
-// counts the result's packets (pc.got) and, for a choice reused from a run
-// before, the source's (pc.all) and takes its probe windows from the report
-// (pc.windows), for verifyPicture. A bigger stretch is a verdict on the
-// file, not a breakage: it ends as a remembered skip (reasonSceneOverSource),
-// its detail the result's size (size, of srcSize) and its video bytes, and
-// the stretch's start and bytes against the source's, so the policy (strict
-// or a tolerance) can be judged from the nights' data.
+// stretches (scenesOver): none may be bigger than the source's same one by
+// more than sceneTolerancePct. It counts the result's packets (pc.got) and,
+// for a choice reused from a run before, the source's (pc.all) and takes its
+// probe windows from the report (pc.windows), for verifyPicture. A stretch
+// past the tolerance is a verdict on the file, not a breakage: it ends as a
+// remembered skip (reasonSceneOverSource). A stretch that grew within it
+// passes, its growth kept in pc (sceneOver, sceneNote) for the report and the
+// detail of a later skip or failure, and logged. Either detail names the largest growth: the stretch's start and
+// bytes against the source's, and the result's size (size, of srcSize) and
+// its video bytes, so the tolerance can be judged from the nights' data.
 func (w *Worker) verifyScenes(ctx context.Context, hold func() bool, src, tmp string, pr media.ProbeResult, d Decision,
 	pc *pictureCheck, size, srcSize int64) (string, string, string) {
 	failed := func(format string, args ...any) (string, string, string) {
@@ -1658,20 +1713,24 @@ func (w *Worker) verifyScenes(ctx context.Context, hold func() bool, src, tmp st
 		return failed("%v", err)
 	}
 	pc.got = got
-	if over, first, span, srcSpan := scenesOver(pc.all, got); over > 0 {
-		var video int64
-		for _, g := range got {
-			video += g.Bytes
-		}
-		pct := 0.0
-		if srcSpan > 0 {
-			pct = float64(span-srcSpan) * 100 / float64(srcSpan)
-		}
-		det := fmt.Sprintf("%d stretches of %d s are bigger than the source's, the first from %d s: %d bytes, the source's %d (+%.1f %%); the result is %d bytes (video %d), the source %d (%.1f %%)",
-			over, sceneSpan*10, pc.all[first].StartMs/1000, span, srcSpan, pct, size, video, srcSize, float64(size)*100/float64(max(srcSize, 1)))
+	c := scenesOver(pc.all, got)
+	if c.grew == 0 {
+		return "", "", ""
+	}
+	var video int64
+	for _, g := range got {
+		video += g.Bytes
+	}
+	pc.sceneOver = c.maxOver
+	if c.over > 0 {
+		det := fmt.Sprintf("%d stretches of %d s are bigger than the source's by more than %d %%, the largest from %d s: %d bytes, the source's %d (+%.1f %%); the result is %d bytes (video %d), the source %d (%.1f %%)",
+			c.over, sceneSpan*10, sceneTolerancePct, pc.all[c.worst].StartMs/1000, c.span, c.srcSpan, c.maxOver*100, size, video, srcSize, float64(size)*100/float64(max(srcSize, 1)))
 		w.Log.Info("optimize: a stretch of the result is bigger than the source's", "job", pc.jobID, "detail", det)
 		return StateSkipped, reasonSceneOverSource, det
 	}
+	pc.sceneNote = fmt.Sprintf("%d stretches of %d s are bigger than the source's within the %d %% allowed, the largest from %d s: %d bytes, the source's %d (+%.1f %%); the result is %d bytes (video %d), the source %d (%.1f %%)",
+		c.grew, sceneSpan*10, sceneTolerancePct, pc.all[c.worst].StartMs/1000, c.span, c.srcSpan, c.maxOver*100, size, video, srcSize, float64(size)*100/float64(max(srcSize, 1)))
+	w.Log.Info("optimize: a stretch of the result grew within the tolerance", "job", pc.jobID, "detail", pc.sceneNote)
 	return "", "", ""
 }
 
@@ -1726,6 +1785,7 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate
 	r.SrcVideoBytes, r.RestAfter, r.LiftRefs, r.ProbeWindows = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs, pc.report.ProbeWindows
+	r.MaxSceneOver = pc.sceneOver
 	pc.result = &r
 	w.Log.Info("optimize: the result measured", "job", pc.jobID, "windows", len(probes), "ssim", r.SSIM, "worst", r.WorstSSIM,
 		"p5", r.WorstP5, "lift", r.WorstLift)

@@ -93,23 +93,31 @@ func TestVerifyDecodedSize(t *testing.T) {
 }
 
 // No 30 s stretch of the encode (three windows, sliding by one) may be
-// bigger than the source's by more than 4096 bytes and 1 % of the source's:
-// a keyframe the encoder put across a window's edge passes, a stretch that
-// really grew fails as scene_over_source (before any measurement), and black
-// windows (under 64 KiB in the source) that grew pass.
+// bigger than the source's by more than 4096 bytes and 15 % of the
+// source's: a keyframe the encoder put across a window's edge passes, a
+// stretch that grew within the tolerance passes with its growth in the
+// report (maxSceneOver) and the log, no error text on the done job, a stretch that grew past it fails as
+// scene_over_source (before any measurement), and black windows (under
+// 64 KiB in the source) that grew pass.
 func TestVerifySceneOverSource(t *testing.T) {
 	const win, res = 13_000_000, 12_000_000
 	for _, c := range []struct {
 		name      string
 		src, part map[int]int64
 		ok        bool
-		why       string
+		why       string  // in the job's error, or in the log of a kept result
+		over      float64 // the report's maxSceneOver, of a kept result
 	}{
 		// window 3000 alone is 1 MB over the source's: its keyframe moved
 		// there from 3010
-		{"keyframe across an edge", nil, map[int]int64{3000: win + 1_000_000, 3010: res - 2_000_000}, true, ""},
-		{"a fatter stretch", nil, map[int]int64{2990: 13_200_000, 3000: 13_200_000, 3010: 13_200_000}, false, "the first from 2990 s"},
-		{"black windows", map[int]int64{3000: 14_000, 3010: 14_000, 3020: 14_000}, map[int]int64{3000: 61_000, 3010: 61_000, 3020: 61_000}, true, ""},
+		{"keyframe across an edge", nil, map[int]int64{3000: win + 1_000_000, 3010: res - 2_000_000}, true, "", 0},
+		// the stretch the probes did not see in the film the tolerance is
+		// for: +11.8 %, the result smaller as a whole
+		{"within the tolerance", nil, map[int]int64{2990: 14_534_000, 3000: 14_534_000, 3010: 14_534_000}, true,
+			"3 stretches of 30 s are bigger than the source's within the 15 % allowed, the largest from 2990 s: 43602000 bytes, the source's 39000000 (+11.8 %)", .118},
+		{"past the tolerance", nil, map[int]int64{2990: 15_080_000, 3000: 15_080_000, 3010: 15_080_000}, false,
+			"by more than 15 %, the largest from 2990 s: 45240000 bytes, the source's 39000000 (+16.0 %)", 0},
+		{"black windows", map[int]int64{3000: 14_000, 3010: 14_000, 3020: 14_000}, map[int]int64{3000: 61_000, 3010: 61_000, 3020: 61_000}, true, "", 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			x := newProbeFx(t)
@@ -119,14 +127,20 @@ func TestVerifySceneOverSource(t *testing.T) {
 			x.cycle()
 			got := x.job(j.ID)
 			if c.ok {
-				if got.State != StateDone {
+				if got.State != StateDone || got.Error != "" {
 					t.Fatalf("job %+v; log %s", got, x.log)
+				}
+				if c.why != "" && !strings.Contains(x.log.String(), c.why) {
+					t.Errorf("log has no %q: %s", c.why, x.log)
+				}
+				if got.Quality == nil || math.Abs(got.Quality.MaxSceneOver-c.over) > .0005 {
+					t.Errorf("report %+v, want maxSceneOver %.3f", got.Quality, c.over)
 				}
 				return
 			}
 			// a verdict on the file: a remembered skip, its sizes in the error
 			if got.State != StateSkipped || got.Reason != reasonSceneOverSource || x.skipReason(fileID) != reasonSceneOverSource ||
-				!strings.Contains(got.Error, c.why) || !strings.Contains(got.Error, "the result is ") || !strings.Contains(got.Error, "39600000 bytes, the source's 39000000") {
+				!strings.Contains(got.Error, c.why) || !strings.Contains(got.Error, "the result is ") {
 				t.Fatalf("job %+v; log %s", got, x.log)
 			}
 			if n := len(x.resultMeasures()); n != 0 {
@@ -138,8 +152,11 @@ func TestVerifySceneOverSource(t *testing.T) {
 	}
 }
 
-// The slack of a stretch: 4096 bytes and 1 % of the source's sum, the quiet
-// windows left out; a file shorter than three windows is one stretch.
+// The slack of a stretch: 4096 bytes and 15 % of the source's sum, the
+// quiet windows left out; a file shorter than three windows is one stretch.
+// A stretch that grew past 4096 bytes is counted and measured within the
+// tolerance too; the one that grew the most is named, of the ones over the
+// tolerance when there are any.
 func TestScenesOver(t *testing.T) {
 	ws := func(b ...int64) []media.QWindow {
 		var out []media.QWindow
@@ -150,18 +167,27 @@ func TestScenesOver(t *testing.T) {
 	}
 	const m = 1_000_000
 	for _, c := range []struct {
-		name     string
-		src, got []media.QWindow
-		over     int
+		name       string
+		src, got   []media.QWindow
+		over, grew int
+		worst      int
+		maxOver    float64
 	}{
-		{"at the slack", ws(m, m, m), ws(m, m, m+sizeSlack+3*m/100), 0},
-		{"a byte over", ws(m, m, m), ws(m, m, m+sizeSlack+3*m/100+1), 1},
-		{"quiet windows left out", ws(m, 1000, m, m), ws(m, 500_000, m, m), 0},
-		{"two windows, one stretch", ws(m, m), ws(m+m/2, m/2), 0},
-		{"grew in the middle", ws(m, m, m, m, m), ws(m, m, 2*m, m, m), 3},
+		{"at the tolerance", ws(m, m, m), ws(m, m, m+sizeSlack+3*m*15/100), 0, 1, 0, (sizeSlack + 3*m*.15) / (3 * m)},
+		{"a byte over", ws(m, m, m), ws(m, m, m+sizeSlack+3*m*15/100+1), 1, 1, 0, (sizeSlack + 3*m*.15 + 1) / (3 * m)},
+		{"within the slack", ws(m, m, m), ws(m, m, m+sizeSlack), 0, 0, -1, 0},
+		{"quiet windows left out", ws(m, 1000, m, m), ws(m, 500_000, m, m), 0, 0, -1, 0},
+		{"two windows, one stretch", ws(m, m), ws(m+m/2, m/2), 0, 0, -1, 0},
+		{"grew in the middle", ws(m, m, m, m, m), ws(m, m, 2*m, m, m), 3, 3, 0, 1.0 / 3},
+		{"the largest named", ws(m, m, m, m), ws(m, m, m+m*12/100, m+m*30/100), 0, 2, 1, .42 / 3},
+		// a small stretch grew 16.5 % and is within (the slack is 2 % of
+		// it), a big one grew 15.5 % and is over: the one over is named
+		{"the largest over named", ws(70_000, 70_000, 70_000, 1000, 1000, m, m, m),
+			ws(81_550, 81_550, 81_550, 500, 500, 1_155_000, 1_155_000, 1_155_000), 3, 6, 3, .155},
 	} {
-		if over, _, _, _ := scenesOver(c.src, c.got); over != c.over {
-			t.Errorf("%s: %d over, want %d", c.name, over, c.over)
+		got := scenesOver(c.src, c.got)
+		if got.over != c.over || got.grew != c.grew || got.worst != c.worst || math.Abs(got.maxOver-c.maxOver) > 1e-9 {
+			t.Errorf("%s: %+v, want over %d, grew %d, worst %d, maxOver %.6f", c.name, got, c.over, c.grew, c.worst, c.maxOver)
 		}
 	}
 }

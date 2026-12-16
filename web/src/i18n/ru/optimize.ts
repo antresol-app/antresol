@@ -169,7 +169,7 @@ export default {
   'optimize.skip.interrupted': 'Прервано',
   'optimize.skip.verify': 'Результат не прошёл проверку',
   'optimize.skip.quality': 'Результат хуже порога качества',
-  'optimize.skip.scene_over_source': 'Сцена результата больше исходной',
+  'optimize.skip.scene_over_source': 'Сцена результата больше исходной более чем на 15\u00a0%',
   'optimize.skip.quality_unreachable': 'Не удержать качество без роста размера',
   'optimize.skip.not_worth_probed': 'Не стоит: после проб экономия мала',
   'optimize.skip.swap': 'Не удалось подменить файл',
