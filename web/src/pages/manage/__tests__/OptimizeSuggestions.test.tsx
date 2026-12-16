@@ -213,23 +213,25 @@ describe('«Предложения для сжатия»', () => {
       })
     const totals = { ...noQueue.totals, queued: 1 }
 
-    it('shows the running job as a card with its progress, and the queued one beside it, over the suggestions', async () => {
+    it('shows the running job as a row with its progress, and the queued one under it, over the suggestions', async () => {
       const calls = mount(two, undefined, () => ({ jobs: [running(), waiting()], totals }))
       const heading = await screen.findByRole('heading', { name: 'В очереди' })
       expect(calls.some((c) => c.path.startsWith('/api/admin/optimize/jobs?') && c.path.includes('state=active'))).toBe(true)
-      // the same card as a suggestion: the name, what it is → what it becomes, the sizes
+      // the name on one line, the bar, the stage on the left and the sizes on the right; no codecs, no saving line
       const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
-      expect(within(card).getByText('H.264 · 1080p · 11,3 Мбит/с → HEVC · 720p · Компактное · 6,1 Мбит/с')).toBeInTheDocument()
-      expect(within(card).getByText('12,0 ГБ → ≈5,0 ГБ')).toBeInTheDocument()
+      expect(within(card).queryByText(/H\.264/)).toBeNull()
+      expect(within(card).queryByText(/−7,0 ГБ/)).toBeNull()
+      expect(within(card).getByText('12,0 → ≈5,0 ГБ')).toBeInTheDocument()
       // how far it is, and what is left
       const bar = within(card).getByRole('progressbar', { name: /Ход сжатия/ })
       expect(bar).toHaveAttribute('aria-valuenow', '37')
-      expect(within(card).getByRole('status')).toHaveTextContent(/Сжимается · 37\s?% · осталось ≈10 мин/)
-      expect(within(card).getByRole('button', { name: 'Отменить' })).toBeEnabled()
-      // a queued one waits: no bar, a cancel button
+      expect(within(card).getByRole('status')).toHaveTextContent(/^Сжимается · 37\s?% · осталось ≈10 мин$/)
+      expect(within(card).getByRole('button', { name: 'Отменить сжатие: Лес · С1, Э3 · Дождь' })).toBeEnabled()
+      // a queued one waits: no bar, its sizes alone (the section says it waits), a ✕
       const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(wait).queryByRole('progressbar')).toBeNull()
-      expect(within(wait).getByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+      expect(within(wait).getByText('4,0 → ≈2,0 ГБ')).toBeInTheDocument()
+      expect(within(wait).getByRole('button', { name: 'Отменить сжатие: Брат' })).toBeInTheDocument()
       // above the suggestions
       const suggestionsTotal = await screen.findByTestId('optimize-suggest-summary')
       expect(heading.compareDocumentPosition(suggestionsTotal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -265,7 +267,10 @@ describe('«Предложения для сжатия»', () => {
         },
       )
       const wait = (await screen.findByText('Брат', { selector: '[class*=label]' })).closest('li') as HTMLElement
-      await userEvent.click(within(wait).getByRole('button', { name: 'Отменить' }))
+      await userEvent.click(within(wait).getByRole('button', { name: /^Отменить сжатие/ }))
+      const ask = await screen.findByRole('alertdialog', { name: 'Остановить сжатие?' })
+      expect(ask).toHaveTextContent('Файл уберётся из очереди.')
+      await userEvent.click(within(ask).getByRole('button', { name: 'Остановить' }))
       await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/12/cancel')).toBe(true))
       await waitFor(() => expect(screen.queryByText('Брат', { selector: '[class*=label]' })).toBeNull())
       expect(calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length).toBeGreaterThan(1)
@@ -279,12 +284,13 @@ describe('«Предложения для сжатия»', () => {
         () => ({ jobs: stopped ? [] : [running()], totals: noQueue.totals }),
         () => new Response(null, { status: 204 }),
       )
-      await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+      await userEvent.click(await screen.findByRole('button', { name: /^Отменить сжатие/ }))
+      await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Остановить сжатие?' })).getByRole('button', { name: 'Остановить' }))
       await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/11/cancel')).toBe(true))
       // the worker has not stopped yet: the card is still there, as a job being cancelled
       const card = (await screen.findByText(/Лес · .*Дождь/, { selector: '[class*=label]' })).closest('li') as HTMLElement
       await waitFor(() => expect(within(card).getByRole('status')).toHaveTextContent('Отменяется…'))
-      expect(within(card).getByRole('button', { name: 'Отменить' })).toBeDisabled()
+      expect(within(card).getByRole('button', { name: /^Отменить сжатие/ })).toBeDisabled()
       // gone from the queue: gone from the page
       stopped = true
       document.dispatchEvent(new Event('visibilitychange'))
@@ -304,8 +310,19 @@ describe('«Предложения для сжатия»', () => {
 
     it('says a refusal in words, and shows no section when nothing is queued', async () => {
       mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals }), () => json({ error: 'not_cancellable' }, 409))
-      await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
+      await userEvent.click(await screen.findByRole('button', { name: /^Отменить сжатие/ }))
+      await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Остановить сжатие?' })).getByRole('button', { name: 'Остановить' }))
       expect(await screen.findByRole('alert')).toHaveTextContent('Задачу уже нельзя отменить')
+    })
+
+    it('the ✕ asks first: «Отмена» keeps the running job, and says the work done is lost', async () => {
+      const calls = mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals }), () => new Response(null, { status: 204 }))
+      await userEvent.click(await screen.findByRole('button', { name: /^Отменить сжатие/ }))
+      const ask = await screen.findByRole('alertdialog', { name: 'Остановить сжатие?' })
+      expect(ask).toHaveTextContent('Проделанная работа пропадёт, файл останется как был.')
+      await userEvent.click(within(ask).getByRole('button', { name: 'Отмена' }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(calls.some((c) => c.path.endsWith('/cancel'))).toBe(false)
     })
 
     it('has no «В очереди» when the queue is empty', async () => {
@@ -417,7 +434,7 @@ describe('«Предложения для сжатия»', () => {
       expect(within(sheet).getByText('Файл 130')).toBeInTheDocument()
       expect(within(sheet).getByText('Показаны самые крупные: 130 из 700')).toBeInTheDocument()
       await userEvent.click(within(sheet).getByRole('button', { name: /Закрыть/ }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     })
 
     it('says when the list could not be read, and tries again', async () => {

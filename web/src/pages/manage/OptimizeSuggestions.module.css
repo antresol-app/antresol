@@ -69,10 +69,14 @@
 .more {
   margin-top: var(--s-3);
 }
-/* the queue: a running job's bar is as wide as its sizes, under them */
-.jobProgress {
-  align-self: stretch;
-  margin-top: var(--s-1);
+/* the queue: a show's year («Africa (2013) · S1, E1 · Kalahari») and the
+   encode's time left are left out on a phone, where the name and the stage
+   line have less room */
+@media (max-width: 699px) {
+  .year,
+  .eta {
+    display: none;
+  }
 }
 .queueGap {
   margin-bottom: var(--s-8);

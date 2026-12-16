@@ -169,3 +169,13 @@ export function skipGroups(skipped: Record<string, number>): SkipGroup[] {
   for (const g of groups) g.count = g.codes.reduce((n, [, c]) => n + c, 0)
   return groups.filter((g) => g.count > 0)
 }
+
+/** A file's sizes as a list row says them, the unit once when both share it: «10,5 → ≈1,9 ГБ», «900 МБ → ≈1,2 ГБ»; the size alone while no estimate is known. */
+export function sizesShort(before: number, after: number, t: TFunction): string {
+  const from = formatSize(before)
+  if (after <= 0) return from
+  const to = formatSize(after)
+  const unit = (s: string) => s.slice(s.lastIndexOf(' ') + 1)
+  const head = unit(from) === unit(to) ? from.slice(0, from.lastIndexOf(' ')) : from
+  return t('optimize.history.sizesEst', { before: head, after: to })
+}

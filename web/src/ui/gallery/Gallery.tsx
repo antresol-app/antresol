@@ -225,6 +225,7 @@ export function Gallery() {
             <IconButton size={s} icon="watchlist" label="Хочу посмотреть" toggled={wl} onClick={() => setWl(!wl)} />
             <IconButton size={s} icon="ellipsis" label="Ещё" />
             <IconButton size={s} icon="trash" label="Удалить" tone="destructive" />
+            <IconButton size={s} icon="close" label="Отменить" tone="secondary" />
             <IconButton size={s} icon="eye" label="Следить (вкл.)" toggled />
             <IconButton size={s} icon="pause" label="Пауза" loading />
             <IconButton size={s} icon="pause" label="Пауза" disabled />
@@ -353,6 +354,10 @@ export function Gallery() {
       </Section>
 
       <Section title="GroupedSection · ListRow" note="The System Settings list, as iOS 26 Settings draws it. A compact control (a switch, a pop-up, an icon button) stands on its label's line at the trailing edge; the text gives way (the label wraps, a choice is cut by its ellipsis), the control never goes under it, and a row stays 52 pt (44 wide) whatever trails in it. A button or a field takes its place in the layout: the text keeps a column it can be read in, and the control goes under it when the two do not fit. The hint stands under both, as wide as the row. A segmented control takes a line of its own on a phone; an action is a row of its own (ListSelectRow tone), a way to another screen a ListLinkRow. wide: a form or an ordered list under the text; stack: a list item's figures or several controls under the text on a phone.">
+        <GroupedSection title="ListRow accessory · statusEnd" footer="A transfer list, as Files draws it: the name on one line (clamp), a thin bar, the stage on the left of the live line and a figure at its end (statusEnd); one quiet round ✕ (IconButton xs, tone secondary) centred on the whole row (accessory). A finger gets 44 pt on a touch screen.">
+          <ListRow label="Africa (2013) · S1, E1 · Kalahari" clamp progress={{ value: 0.02, label: 'Подбор сцен: 2 %' }} status="Подбор сцен · 2 %" statusEnd="10,5 → ≈1,9 ГБ" accessory={<IconButton icon="close" size="xs" tone="secondary" label="Отменить сжатие: Africa" />} />
+          <ListRow label="Star Wars: The Clone Wars (2008) · S04, E09 · Plan of Dissent 3" clamp hint="В очереди · 12,8 → ≈6,7 ГБ" accessory={<IconButton icon="close" size="xs" tone="secondary" label="Отменить сжатие: Star Wars" />} />
+        </GroupedSection>
         <GroupedSection title="ListRow value · disclosure" footer="A row with a control of its own that also has a figure and opens a screen: both where a link row draws them; null keeps the chevron's place. On phones the control goes under the text.">
           <ListRow label="Кадры для перемотки" hint="Готово 1204 из 3400 · ждёт очереди" value="35 %" disclosure={{ label: 'Настройки: Кадры для перемотки', onOpen: () => {} }}>
             <Button size="small" variant="secondary">

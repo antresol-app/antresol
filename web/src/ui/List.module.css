@@ -474,3 +474,34 @@
 .linkButton .text:has(> .clampOne) {
   min-width: 0;
 }
+
+/* ListRow's `statusEnd`: the live line with a figure at its trailing end (a
+   transfer's stage on the left, its sizes on the right); the line runs the
+   text's whole width, and when the two do not fit the figure goes under,
+   still at the trailing end */
+.statusLine {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--s-3);
+  max-width: none;
+  font-variant-numeric: tabular-nums;
+}
+.statusEnd {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* ListRow's `accessory`: one compact control at the trailing edge, centred on
+   the whole row (the row's own align-items), as far from the text as any
+   control */
+.accessory {
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-left: var(--s-3);
+}
+/* under a bar the live line keeps the bar's own gap from the label, so the
+   bar reads as a line between the two, as Files draws a transfer */
+.progress + .statusLine {
+  margin-top: var(--s-1h);
+}

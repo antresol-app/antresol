@@ -28,7 +28,10 @@
 // `wide` (a form, an ordered list) and `stack` (a list item's figures or
 // several controls, on a phone: a file's sizes, a device's pop-up and menu),
 // and a row with a figure and a chevron of its own (`value`, `disclosure`)
-// keeps its control under the text on a phone too.
+// keeps its control under the text on a phone too. `accessory`: one compact
+// control at the trailing edge, centred on the whole row however many lines
+// the text has, as iOS draws a transfer's ✕ in Files; the bar and the live
+// line (with `statusEnd`, a figure at its trailing end) keep the text's width.
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Icon } from '../components/Icon'
@@ -96,6 +99,8 @@ export interface ListRowProps {
   status?: ReactNode
   /** The live line is a warning (the warning tint): the setting is on but cannot work yet. */
   statusTone?: 'warning'
+  /** A figure at the trailing end of the live line, the status on its leading end (a transfer's sizes beside its stage). */
+  statusEnd?: ReactNode
   /** A poster, an avatar or an icon before the text. */
   leading?: ReactNode
   /** The control, or the trailing actions. */
@@ -117,10 +122,12 @@ export interface ListRowProps {
   progress?: RowProgress
   /** The label keeps to one line, the hint to two (cut with an ellipsis). */
   clamp?: boolean
+  /** One compact control (an IconButton) at the trailing edge, centred on the whole row: a transfer's ✕. */
+  accessory?: ReactNode
   className?: string
 }
 
-export function ListRow({ label, hint, status, statusTone, leading, children, id, hintId, stack, wide, value, disclosure, progress, clamp, className }: ListRowProps) {
+export function ListRow({ label, hint, status, statusTone, statusEnd, leading, children, id, hintId, stack, wide, value, disclosure, progress, clamp, accessory, className }: ListRowProps) {
   const hasValue = value != null && value !== ''
   const trail = hasValue || disclosure !== undefined
   const control = children != null && children !== false
@@ -134,12 +141,23 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
         </p>
       )}
       {progress && <ProgressBar className={styles.progress} value={progress.value} label={progress.label} tone={progress.tone} />}
-      {status && (
+      {status && !statusEnd && (
         <p className={[styles.hint, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')} role="status">
           {status}
         </p>
       )}
+      {statusEnd && (
+        <div className={[styles.hint, styles.statusLine, statusTone === 'warning' ? styles.warn : ''].filter(Boolean).join(' ')}>
+          <span role="status">{status}</span>
+          <span className={styles.statusEnd}>{statusEnd}</span>
+        </div>
+      )}
     </>
+  )
+  const trailing = accessory != null && accessory !== false && (
+    <div className={styles.accessory} data-row-accessory>
+      {accessory}
+    </div>
   )
   const name = (
     <div className={clampLabel(clamp)} id={id}>
@@ -177,6 +195,7 @@ export function ListRow({ label, hint, status, statusTone, leading, children, id
           )}
         </>
       )}
+      {trailing}
     </li>
   )
 }

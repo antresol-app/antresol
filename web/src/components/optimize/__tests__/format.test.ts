@@ -5,7 +5,7 @@ import type { OptimizeDiskSavings, OptimizeJobQuality, OptimizeTotals } from '..
 import { setLanguagePref, t, translate } from '../../../i18n'
 import { ru } from '../../../i18n/ru'
 import { en } from '../../../i18n/en'
-import { bitrateText, codecName, diskFigures, qualityLine, skipGroups, totalsLine } from '../format'
+import { bitrateText, codecName, diskFigures, qualityLine, sizesShort, skipGroups, totalsLine } from '../format'
 
 const GB = 2 ** 30
 const totals = (patch: Partial<OptimizeTotals>): OptimizeTotals => ({ freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0, ...patch })
@@ -126,5 +126,13 @@ describe('qualityLine', () => {
     }
     expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене')
     expect(translate('en', 'optimize.quality.compact.hint')).toBe('Likeness to the source at least 97% in every checked scene')
+  })
+})
+
+describe('sizesShort', () => {
+  it('writes the unit once when both sizes share it, both when they differ, the size alone with no estimate', () => {
+    expect(sizesShort(10.5 * GB, 1.9 * GB, t)).toBe('10,5 → ≈1,9 ГБ')
+    expect(sizesShort(1.2 * GB, 900 * 2 ** 20, t)).toBe('1,2 ГБ → ≈900 МБ')
+    expect(sizesShort(4 * GB, 0, t)).toBe('4,0 ГБ')
   })
 })

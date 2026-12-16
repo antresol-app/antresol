@@ -6,7 +6,7 @@
 // tasks' queue: its shared window, and «Run Now» there). Under the list: how
 // many files are left out and why, in a few groups; a group opens the files in
 // it, each with its reason (OptimizeSkipped). Over the list, «В очереди»: the
-// jobs queued or running, as cards with the running one's progress
+// jobs queued or running, as a transfer list with the running one's progress
 // (OptimizeQueue). At the very top, «Сжатие сэкономило …»: what compression
 // has given back, per disk (components/optimize/SavingsCard.tsx). With the
 // video rule off nothing is taken by itself, so the list says it is an offer

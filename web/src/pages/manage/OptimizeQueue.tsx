@@ -1,27 +1,30 @@
-// «В очереди» on «Предложения для сжатия»: the jobs that are not over, as
-// cards like the suggestions' (the file's name, what it is → what it becomes,
-// the sizes). The one being worked on has its stage («Подбор сцен», «Подбор
-// качества», «Сжатие», «Проверка»), that stage's percent and progress bar,
-// and while it encodes what is left, as the server's worker reports them (a
-// server that tells no stage: the encode's alone, «Сжимается»); «Отменить» drops a
-// queued job or stops the running one. Read again while the page is open
-// (the queue moves), as the history is: a job that leaves it on its own
-// (finished, failed) tells the page, whose counts of what is «Уже в очереди»
-// change with it. A job cancelled shows «Отменяется…» until it is gone.
-// Nothing queued: nothing shown.
+// «В очереди» on «Предложения для сжатия»: the jobs that are not over, as a
+// transfer list of iOS 26's Files. A row is the file's name on one line;
+// the one being worked on has a thin bar under it (its stage's progress),
+// and under the bar its stage and percent («Подбор сцен · 2 %», while it
+// encodes with what is left where there is room) on the left and its sizes
+// on the right («10,5 → ≈1,9 ГБ»); a queued one its sizes alone («12,8 →
+// ≈6,7 ГБ»: the section's name already says it waits). What the file is and
+// what it becomes (codec, bitrate, tier) is the suggestions' and the job's
+// screen's, not the queue's. The grey ✕ centred on the row asks first
+// («Остановить сжатие?»), then drops a queued job or stops the running one.
+// Read again while the page is open (the queue moves), as the history is: a
+// job that leaves it on its own (finished, failed) tells the page, whose
+// counts of what is «Уже в очереди» change with it. A job cancelled shows
+// «Отменяется…» until it is gone. Nothing queued: nothing shown.
 import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
 import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase } from '../../api/optimize'
-import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
-import { actionError, phaseName } from '../../components/optimize/format'
+import { fileTitle } from '../../components/optimize/fileText'
+import { actionError, phaseName, sizesShort } from '../../components/optimize/format'
 import { formatPercent, useT } from '../../i18n'
 import { humanMinutes } from '../../player/timeline'
-import { formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
+import { IconButton } from '../../ui/IconButton'
 import { GroupedSection, ListRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
-import { ProgressBar } from '../../ui/ProgressBar'
+import { Sheet } from '../../ui/Sheet'
 import styles from './OptimizeSuggestions.module.css'
 
 /** How often the queue is read again while the page is open. */
@@ -38,15 +41,38 @@ export function jobPhase(j: OptimizeJob, t: T): { phase: OptimizePhase; name: st
   return { phase: j.phase, name, percent: Math.min(100, Math.max(0, Math.floor(j.phaseProgress ?? 0))) }
 }
 
-/** The line under a job that is being worked on: «Подбор качества · 40 %», «Сжатие · 37 % · осталось ≈ 12 мин»; from an older server «Сжимается · 37 % · …». */
-export function jobStatus(j: OptimizeJob, t: T): string {
-  if (j.state === 'swapping') return t('optimize.state.swapping')
-  if (j.state !== 'running') return ''
+/** The line under a job that is being worked on: «Подбор качества · 40 %», «Сжатие · 37 %» and, while it encodes, what is left («осталось ≈ 12 мин»); from an older server «Сжимается · 37 % · …». */
+export function jobStatus(j: OptimizeJob, t: T): { head: string; left: string } {
+  if (j.state === 'swapping') return { head: t('optimize.state.swapping'), left: '' }
+  if (j.state !== 'running') return { head: '', left: '' }
   const p = jobPhase(j, t)
   // the time left is the encode's: before it nothing says it, after it it is over
-  const left = j.eta > 0 && (!p || p.phase === 'encode') ? humanMinutes(Math.max(1, j.eta / 60)) : ''
+  const left = j.eta > 0 && (!p || p.phase === 'encode') ? t('optimize.queue.eta', { time: humanMinutes(Math.max(1, j.eta / 60)) }) : ''
   const head = p ? [p.name, formatPercent(p.percent)] : [t('optimize.state.running'), formatPercent(j.progress)]
-  return [...head, left ? t('optimize.queue.eta', { time: left }) : ''].filter(Boolean).join(' · ')
+  return { head: head.join(' · '), left }
+}
+
+/** The stage line: the time left in a part a phone leaves out, so the stage and the sizes keep one line there. */
+function StatusText({ head, left }: { head: string; left: string }) {
+  return (
+    <>
+      {head}
+      {left && <span className={styles.eta}> · {left}</span>}
+    </>
+  )
+}
+
+/** A file's name with the show's year (« (2013)») in a part a phone leaves out, where the name has less room. */
+function JobTitle({ text }: { text: string }) {
+  const m = /^(.*?)( \(\d{4}\))( · .*)$/.exec(text)
+  if (!m) return text
+  return (
+    <>
+      {m[1]}
+      <span className={styles.year}>{m[2]}</span>
+      {m[3]}
+    </>
+  )
 }
 
 export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: number; onChanged?: () => void }) {
@@ -56,6 +82,8 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   const [error, setError] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(0)
+  // the job whose ✕ was pressed: «Остановить сжатие?» asks first
+  const [ask, setAsk] = useState<OptimizeJob | null>(null)
   // the jobs a cancel was sent for, until the queue no longer lists them (a running encode takes a moment to stop)
   const [cancelled, setCancelled] = useState<Set<number>>(new Set())
   // the jobs of the last answer: one that is missing from the next left the queue
@@ -111,28 +139,52 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
       {jobs.length > 0 && (
         <GroupedSection title={t('optimize.queue.title')} className={styles.queueGap} footer={total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
           {jobs.map((j) => {
-            const f = j.file
-            const label = f ? fileTitle(f) : j.title
+            const label = j.file ? fileTitle(j.file) : j.title
             const stopping = cancelled.has(j.id)
             const phase = jobPhase(j, t)
+            const sizes = sizesShort(j.sizeBefore, j.estAfter, t)
+            const waits = j.state === 'queued' && !stopping
             return (
-              <ListRow key={j.id} label={label} hint={f ? suggestionLine(f, t) : undefined} status={(stopping ? t('optimize.queue.cancelling') : jobStatus(j, t)) || undefined} stack>
-                <div className={styles.nums}>
-                  <span className={styles.after}>{t('optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(j.estAfter) })}</span>
-                  {j.sizeBefore > 0 && j.estAfter > 0 && (
-                    <span className={styles.saving}>{t('optimize.suggest.saving', { size: formatSize(Math.max(j.sizeBefore - j.estAfter, 0)), percent: Math.round((Math.max(j.sizeBefore - j.estAfter, 0) / j.sizeBefore) * 100) })}</span>
-                  )}
-                  {j.state === 'running' && <ProgressBar value={(phase ? phase.percent : j.progress) / 100} label={phase ? t('optimize.queue.phaseProgress', { phase: phase.name, percent: formatPercent(phase.percent) }) : t('optimize.queue.progress', { title: label })} className={styles.jobProgress} />}
-                </div>
-                {(j.state === 'queued' || j.state === 'running') && (
-                  <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => void cancel(j)}>
-                    {t('optimize.history.cancel')}
-                  </Button>
-                )}
-              </ListRow>
+              <ListRow
+                key={j.id}
+                label={<JobTitle text={label} />}
+                clamp
+                hint={waits ? sizes : undefined}
+                progress={
+                  j.state === 'running'
+                    ? { value: (phase ? phase.percent : j.progress) / 100, label: phase ? t('optimize.queue.phaseProgress', { phase: phase.name, percent: formatPercent(phase.percent) }) : t('optimize.queue.progress', { title: label }) }
+                    : undefined
+                }
+                status={waits ? undefined : stopping ? t('optimize.queue.cancelling') : <StatusText {...jobStatus(j, t)} />}
+                statusEnd={waits ? undefined : sizes}
+                accessory={
+                  (j.state === 'queued' || j.state === 'running') && (
+                    <IconButton icon="close" size="xs" tone="secondary" label={t('optimize.queue.cancel', { title: label })} loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => setAsk(j)} />
+                  )
+                }
+              />
             )
           })}
         </GroupedSection>
+      )}
+      {ask && (
+        <Sheet
+          title={t('optimize.queue.stopTitle')}
+          message={t(ask.state === 'running' ? 'optimize.queue.stopRunning' : 'optimize.queue.stopQueued')}
+          onCancel={() => setAsk(null)}
+          actions={[
+            { label: t('common.cancel'), kind: 'cancel', run: () => setAsk(null) },
+            {
+              label: t('optimize.queue.stop'),
+              kind: 'destructive',
+              run: () => {
+                const j = ask
+                setAsk(null)
+                void cancel(j)
+              },
+            },
+          ]}
+        />
       )}
       {total > jobs.length && (
         <div className={styles.more}>

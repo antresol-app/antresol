@@ -77,6 +77,13 @@
 .accent:hover:not(:disabled) {
   color: var(--accent);
 }
+/* the secondary label's glyph on the fill: a row's quiet ✕, as iOS draws one */
+.secondary {
+  color: var(--label-2);
+}
+.secondary:hover:not(:disabled) {
+  color: var(--label);
+}
 
 /* a toggle that is on («Следить», «Хочу посмотреть»): white like «Смотреть».
    .button.on outranks the global .glass, which a production build loads
