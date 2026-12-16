@@ -33,6 +33,8 @@ describe('TopNav', () => {
     )
     const header = document.querySelector('header[data-top-bar]') as HTMLElement
     expect(within(header).getByRole('link', { name: 'Настройки' })).toHaveAttribute('href', '/manage')
+    // it is a way back, not the page's own place in the navigation
+    expect(within(header).getByRole('link', { name: 'Настройки' })).not.toHaveAttribute('aria-current')
     expect(within(header).queryByRole('link', { name: /Antresol/ })).toBeNull()
     expect(within(header).getByRole('button', { name: new RegExp(admin.name) })).toBeInTheDocument()
     setViewport(1440)

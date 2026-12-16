@@ -55,10 +55,10 @@ export function TopNav({ user, onSwitchProfile }: TopNavProps) {
       {/* the layout's top bar: menus open below it, never over it (ui/floating.ts) */}
       <header className={[styles.header, 'scroll-edge', compact ? styles.compact : '', scrolled ? styles.scrolled : ''].join(' ')} data-top-bar>
         {compact && back ? (
-          <NavLink to={back.to} className={`${styles.back} glass-float`}>
+          <Link to={back.to} className={`${styles.back} glass-float`}>
             <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
             {back.label}
-          </NavLink>
+          </Link>
         ) : (
           <Link to="/" className={styles.brand} aria-label={t('comp.topNav.home', { app: APP_NAME })}>
             <LogoMark size={compact ? 28 : 30} />

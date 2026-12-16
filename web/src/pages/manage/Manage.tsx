@@ -13,7 +13,7 @@
 // Every row's tile is ui/SettingsIcon: one glyph set, one palette colour
 // each; an addon's tile names its glyph, colour and group (`manageTiles`).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { useIsCompact } from '../../state/useMediaQuery'
@@ -349,10 +349,10 @@ export function SettingsBackLink({ to }: { to: string }) {
   const inBar = useNavBackSlot(compact ? { to, label } : null)
   if (inBar) return null
   return (
-    <NavLink to={to} className={styles.back}>
+    <Link to={to} className={styles.back}>
       <Icon name="chevronLeft" size={18} strokeWidth={2.4} />
       {label}
-    </NavLink>
+    </Link>
   )
 }
 
