@@ -42,11 +42,13 @@ type T = ReturnType<typeof useT>
 
 /**
  * Whether a job's quality report is of its result: the server replaces the probes' report with the result's only once the
- * result is measured, so that is a finished job (done, reverted) or one that failed on the quality check itself. A job
- * that is still going, was cancelled, was skipped, or failed any other way (ffmpeg, verify, a scene bigger than the
- * source) holds the probes' figures, which describe no result.
+ * result is measured, so that is a finished job (done, reverted) or one left alone on the quality check itself (skipped
+ * as 'quality'; a job from before that ended failed as 'quality'). A job that is still going, was cancelled, was skipped
+ * any other way (a scene bigger than the source, not worth it) or failed (ffmpeg, verify) holds the probes' figures,
+ * which describe no result.
  */
-const reportsResult = (j: OptimizeJob): boolean => j.state === 'done' || j.state === 'reverted' || (j.state === 'failed' && j.reason === 'quality')
+const reportsResult = (j: OptimizeJob): boolean =>
+  j.state === 'done' || j.state === 'reverted' || ((j.state === 'failed' || j.state === 'skipped') && j.reason === 'quality')
 
 /** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера · сходство 99,1 % · худшее 98,6 % на 29:10». The likeness is at
  * the end, for a job whose report is of its result (reportsResult) and that was measured (an old job and music have none).

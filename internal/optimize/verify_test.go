@@ -124,8 +124,9 @@ func TestVerifySceneOverSource(t *testing.T) {
 				}
 				return
 			}
-			if got.State != StateFailed || got.Reason != reasonSceneOverSource || x.skipReason(fileID) != reasonSceneOverSource ||
-				!strings.Contains(got.Error, c.why) {
+			// a verdict on the file: a remembered skip, its sizes in the error
+			if got.State != StateSkipped || got.Reason != reasonSceneOverSource || x.skipReason(fileID) != reasonSceneOverSource ||
+				!strings.Contains(got.Error, c.why) || !strings.Contains(got.Error, "the result is ") || !strings.Contains(got.Error, "39600000 bytes, the source's 39000000") {
 				t.Fatalf("job %+v; log %s", got, x.log)
 			}
 			if n := len(x.resultMeasures()); n != 0 {
@@ -249,7 +250,7 @@ func TestVerifyQualityFloor(t *testing.T) {
 				x.noProbeFiles()
 				return
 			}
-			if got.State != StateFailed || got.Reason != reasonQuality || x.skipReason(fileID) != reasonQuality {
+			if got.State != StateSkipped || got.Reason != reasonQuality || x.skipReason(fileID) != reasonQuality || !strings.Contains(got.Error, "floor") {
 				t.Fatalf("job %+v; log %s", got, x.log)
 			}
 			switch c.name {
@@ -390,7 +391,7 @@ func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 				}
 				return
 			}
-			if got.State != StateFailed || got.Reason != reasonQuality {
+			if got.State != StateSkipped || got.Reason != reasonQuality {
 				t.Fatalf("job %+v; log %s", got, x.log)
 			}
 			x.untouched(fileID, src, j.ID)

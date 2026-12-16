@@ -99,6 +99,7 @@ const (
 	reasonVerify          = "verify"            // the result is not the source
 	reasonQuality         = "quality"           // a probe window of the result is under the tier's floor
 	reasonSceneOverSource = "scene_over_source" // a 30 s stretch of the result is bigger than the source's (scenesOver)
+	reasonNotWorthProbed  = "not_worth_probed"  // the probes found too little to save (an attempt, unlike Decide's not_worth)
 	reasonFFmpeg          = "ffmpeg"            // the encode failed
 	reasonProbe           = "probe"             // the source could not be probed
 	reasonExists          = "exists"            // the result's or the original's name is taken
@@ -636,7 +637,10 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	manual := j.Source == "manual"
 	in := cand.input(nil)
-	in.Probe, in.Shares, in.RateMode = pr, w.Svc.priorShares(jobCtx), w.optimizeEncoder().QualityMode()
+	// read once: a settings change between two reads would give Decide's
+	// time model one mode and the encode another
+	enc := w.optimizeEncoder()
+	in.Probe, in.Shares, in.RateMode = pr, w.Svc.priorShares(jobCtx), enc.QualityMode()
 	if j.Params.SlimAudio && j.Params.AudioTracks != "" {
 		in.Studios = w.Svc.studios(jobCtx)
 	}
@@ -645,7 +649,6 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.skip(ctx, j, d.Skip, true)
 		return jobEnded
 	}
-	enc := w.optimizeEncoder()
 	picture := j.Params.Kind != "audio" && !d.AudioOnly
 	// a job queued again after its probes encodes at the choice they made
 	reuse, reused := reusedChoice(j, enc)
@@ -738,7 +741,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		case !q.Choice.OK:
 			why = WhyUnreachable
 		case !manual && !worth(q.Est, cand.Size, st.MinSavingPct):
-			why = "not_worth"
+			why = reasonNotWorthProbed
 		}
 		if why != "" {
 			// the picture stays as it is; its heavy audio may still be
@@ -818,7 +821,9 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	if state != "" {
 		w.removeTemp(tmp)
 		if state == StateSkipped {
-			w.skip(ctx, j, reason, true)
+			// a verdict on the file (not_worth, scene_over_source, quality):
+			// remembered, its detail kept in the job's error
+			w.finish(ctx, j, StateSkipped, reason, detail, reason)
 		} else {
 			w.fail(ctx, j, reason, detail)
 		}
@@ -1467,10 +1472,11 @@ func (w *Worker) frameMastering(ctx context.Context, path string) (bool, error) 
 
 // verify checks the encode tmp against the source src. state "" says it
 // may take the source's place; otherwise the job ends in state (skipped:
-// not worth it; failed: not the source) for reason. An encoded picture (pc
-// not nil) must also decode at the size it declares, have no 10 s window
-// bigger than the source's and meet the floors on the probe windows
-// (verifyPicture).
+// a verdict on the file, remembered: not worth it, a stretch bigger than the
+// source's, under the floors; failed: not the source) for reason. An
+// encoded picture (pc not nil) must also decode at the size it declares,
+// have no 30 s stretch bigger than the source's (verifyScenes) and meet the
+// floors on the probe windows (verifyPicture).
 // The decodes stand still while hold says so.
 func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, srcSize int64, pr media.ProbeResult, d Decision,
 	kind string, minSavingPct int, manual bool, pc *pictureCheck) (state, reason, detail string) {
@@ -1512,6 +1518,11 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 			if err := w.verifyDecodedSize(ctx, hold, tmp, encodedIndex(pr, d), b, pr, d); err != nil {
 				return failed("%v", err)
 			}
+			// two packet scans: ahead of the decodes and the full-file
+			// timestamps, so a stretch bigger than the source's costs little
+			if st, r, det := w.verifyScenes(ctx, hold, src, tmp, pr, d, pc, fi.Size(), srcSize); st != "" {
+				return st, r, det
+			}
 		}
 	}
 	// the result must decode where a player seeks: the start, the middle
@@ -1537,15 +1548,17 @@ func (w *Worker) verify(ctx context.Context, hold func() bool, src, tmp string, 
 
 // pictureCheck is what verify holds an encoded picture to: the source's
 // 10 s windows (all) and the probe windows (windows) of the choice it was
-// encoded at, none when the choice was reused from a run before (they are
-// found again from the source), and the probes' report (report), whose
-// figures the result's measurement replaces in result.
+// encoded at, and the probes' report (report), whose figures the result's
+// measurement replaces in result. A choice reused from a run before comes
+// with neither list: verifyScenes takes its windows from
+// report.ProbeWindows and counts the source's packets again. got is the
+// result's 10 s windows, set by verifyScenes.
 type pictureCheck struct {
-	jobID        int64
-	tier         string
-	all, windows []media.QWindow
-	report       QualityReport
-	result       *QualityReport
+	jobID             int64
+	tier              string
+	all, windows, got []media.QWindow
+	report            QualityReport
+	result            *QualityReport
 }
 
 // verifyDecodedSize checks that the first decoded frame of the encode's main
@@ -1613,9 +1626,57 @@ func scenesOver(src, got []media.QWindow) (over, first int, span, srcSpan int64)
 	return over, first, span, srcSpan
 }
 
+// verifyScenes holds the encoded picture tmp to the source by its 30 s
+// stretches (scenesOver): none may be bigger than the source's same one. It
+// counts the result's packets (pc.got) and, for a choice reused from a run
+// before, the source's (pc.all) and takes its probe windows from the report
+// (pc.windows), for verifyPicture. A bigger stretch is a verdict on the
+// file, not a breakage: it ends as a remembered skip (reasonSceneOverSource),
+// its detail the result's size (size, of srcSize) and its video bytes, and
+// the stretch's start and bytes against the source's, so the policy (strict
+// or a tolerance) can be judged from the nights' data.
+func (w *Worker) verifyScenes(ctx context.Context, hold func() bool, src, tmp string, pr media.ProbeResult, d Decision,
+	pc *pictureCheck, size, srcSize int64) (string, string, string) {
+	failed := func(format string, args ...any) (string, string, string) {
+		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
+	}
+	v, dur := *pr.Video, pr.DurationMs
+	if len(pc.windows) == 0 {
+		// a choice made by a run before: the windows its probes measured
+		// (their lift refs are by them), the source's packets counted again
+		pc.windows = pc.report.ProbeWindows
+		if len(pc.windows) == 0 {
+			return failed("the choice of the probes before keeps no windows")
+		}
+		var err error
+		if pc.all, err = w.packetWindows(ctx, hold, src, v.Index, dur); err != nil {
+			return failed("the source's windows: %v", err)
+		}
+	}
+	got, err := w.packetWindows(ctx, hold, tmp, encodedIndex(pr, d), dur)
+	if err != nil {
+		return failed("%v", err)
+	}
+	pc.got = got
+	if over, first, span, srcSpan := scenesOver(pc.all, got); over > 0 {
+		var video int64
+		for _, g := range got {
+			video += g.Bytes
+		}
+		pct := 0.0
+		if srcSpan > 0 {
+			pct = float64(span-srcSpan) * 100 / float64(srcSpan)
+		}
+		det := fmt.Sprintf("%d stretches of %d s are bigger than the source's, the first from %d s: %d bytes, the source's %d (+%.1f %%); the result is %d bytes (video %d), the source %d (%.1f %%)",
+			over, sceneSpan*10, pc.all[first].StartMs/1000, span, srcSpan, pct, size, video, srcSize, float64(size)*100/float64(max(srcSize, 1)))
+		w.Log.Info("optimize: a stretch of the result is bigger than the source's", "job", pc.jobID, "detail", det)
+		return StateSkipped, reasonSceneOverSource, det
+	}
+	return "", "", ""
+}
+
 // verifyPicture holds the encoded picture tmp to the choice it was encoded
-// at (pc). No stretch of it may be bigger than the source's same stretch
-// (scenesOver: reasonSceneOverSource), and the probe windows, measured on it
+// at (pc), after verifyScenes. The probe windows, measured on it
 // at their own times against the source (from between the two frames around
 // their start, seekMs, as the probes), must each meet the
 // floors of the tier, the lift on the dark ones (reasonQuality). The
@@ -1627,28 +1688,11 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	failed := func(format string, args ...any) (string, string, string) {
 		return StateFailed, reasonVerify, fmt.Sprintf(format, args...)
 	}
-	v, dur := *pr.Video, pr.DurationMs
+	v := *pr.Video
 	stream := encodedIndex(pr, d)
-	all, windows := pc.all, pc.windows
+	windows, got := pc.windows, pc.got
 	if len(windows) == 0 {
-		// a choice made by a run before: the windows its probes measured
-		// (their lift refs are by them), the source's packets counted again
-		windows = pc.report.ProbeWindows
-		if len(windows) == 0 {
-			return failed("the choice of the probes before keeps no windows")
-		}
-		var err error
-		if all, err = w.packetWindows(ctx, hold, src, v.Index, dur); err != nil {
-			return failed("the source's windows: %v", err)
-		}
-	}
-	got, err := w.packetWindows(ctx, hold, tmp, stream, dur)
-	if err != nil {
-		return failed("%v", err)
-	}
-	if over, first, span, srcSpan := scenesOver(all, got); over > 0 {
-		return StateFailed, reasonSceneOverSource, fmt.Sprintf("%d stretches of %d s are bigger than the source's, the first from %d s: %d bytes, the source's %d",
-			over, sceneSpan*10, all[first].StartMs/1000, span, srcSpan)
+		return failed("no probe windows to measure the result at")
 	}
 
 	if err := os.MkdirAll(w.tmpRoot(), 0o755); err != nil {
@@ -1688,7 +1732,9 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	// the dark windows are held to the lift refs the probes measured
 	if quality, _ := floorFor(pc.tier).judge(probes, pc.report.LiftRefs); !quality {
 		f := floorFor(pc.tier)
-		return StateFailed, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f or the window's best less %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
+		// a verdict on the file, as a stretch bigger than the source's:
+		// remembered, not offered to «retry all»
+		return StateSkipped, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f or the window's best less %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
 			r.Tier, f.SSIM, f.SSIMP5, f.Lift, f.LiftDelta, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
 	}
 	return "", "", ""

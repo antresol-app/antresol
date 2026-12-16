@@ -53,10 +53,13 @@ describe('jobLine', () => {
     expect(jobLine(job({ quality: undefined }), t)).toBe(jobLine(job(), t))
   })
 
-  it('shows it for a reverted job, whose result was measured, and for one that failed on the quality check', () => {
+  it('shows it for a reverted job, whose result was measured, and for one left alone on the quality check', () => {
     expect(jobLine(job({ state: 'reverted', canRevert: false, origUntil: null, quality: measured() }), t)).toMatch(/Оригинал возвращён · .*сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10$/)
     const failed = jobLine(over({ state: 'failed', reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) }), t)
     expect(failed).toMatch(/Не удалось · Результат хуже порога качества · .*сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05$/)
+    // the worker ends it as a remembered skip now; a failed one is from before
+    const skipped = jobLine(over({ state: 'skipped', reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) }), t)
+    expect(skipped).toMatch(/Пропущено · Результат хуже порога качества · .*сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05$/)
   })
 
   it('shows nothing where the figures are the probes’s and describe no result', () => {
@@ -72,7 +75,8 @@ describe('jobLine', () => {
       { state: 'failed' },
       { state: 'skipped', reason: 'quality_unreachable' },
       { state: 'skipped', reason: 'not_worth' },
-      { state: 'skipped', reason: 'quality' },
+      { state: 'skipped', reason: 'not_worth_probed' },
+      { state: 'skipped', reason: 'scene_over_source' },
     ]
     for (const c of cases) expect(jobLine(over(c), t), JSON.stringify(c)).not.toMatch(/сходство/)
   })
@@ -116,6 +120,17 @@ describe('«История сжатия»', () => {
         job(),
         job({ id: 3, title: 'Вий', state: retried.includes('3') ? 'queued' : 'failed', reason: 'verify', sizeAfter: 0, canRevert: false, origUntil: null }),
         job({ id: 5, title: 'Морозко', state: 'failed', reason: 'ffmpeg', sizeAfter: 0, canRevert: false, origUntil: null }),
+        // a verdict on the file, not a breakage: in the history with its detail, never in the group nor «Повторить все»
+        job({
+          id: 6,
+          title: 'Боба',
+          state: 'skipped',
+          reason: 'scene_over_source',
+          sizeAfter: 0,
+          canRevert: false,
+          origUntil: null,
+          error: '1 stretches of 30 s are bigger than the source',
+        }),
       ],
       (path) => {
         const id = path.match(/jobs\/(\d+)\/retry/)?.[1]
@@ -129,6 +144,9 @@ describe('«История сжатия»', () => {
     expect(within(group).getByText('Морозко')).toBeInTheDocument()
     // a failed job is not listed twice
     expect(screen.getAllByText('Вий')).toHaveLength(1)
+    expect(within(group).queryByText('Боба')).toBeNull()
+    expect(screen.getByText(/Пропущено · Сцена результата больше исходной/)).toBeInTheDocument()
+    expect(screen.getByText('1 stretches of 30 s are bigger than the source')).toBeInTheDocument()
     // the group comes before the history
     const history = screen.getByText('Дюна').closest('section')!
     expect(group.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

@@ -209,7 +209,7 @@ func TestNotWorthAfterProbe(t *testing.T) {
 				}
 				return
 			}
-			if got.State != StateSkipped || got.Reason != "not_worth" || x.skipReason(fileID) != "not_worth" || x.encodes() != 0 {
+			if got.State != StateSkipped || got.Reason != reasonNotWorthProbed || x.skipReason(fileID) != reasonNotWorthProbed || x.encodes() != 0 {
 				t.Fatalf("job %+v, %d encodes; log %s", got, x.encodes(), x.log)
 			}
 			if got.EstAfter < filmSize*9/10 {

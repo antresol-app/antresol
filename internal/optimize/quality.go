@@ -26,7 +26,9 @@ import (
 type Floor struct{ SSIM, SSIMP5, Lift, LiftDelta float64 }
 
 // floors are the tiers of Params.Quality. A tier that is not here is judged
-// as balanced (floorFor).
+// as balanced (floorFor). The web hint of each tier repeats its SSIM figure
+// (optimize.quality.<tier>.hint in web/src/i18n/{ru,en}/optimize.ts): a
+// change here is made there too.
 var floors = map[string]Floor{
 	"high":     {.985, .975, .975, .010},
 	"balanced": {.980, .968, .965, .020},

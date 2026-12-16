@@ -222,6 +222,16 @@ func TestSuggestLeavesOutWhatWasRevertedOrCancelled(t *testing.T) {
 	if got := x.suggest(); got.Skipped["not_worth"] != 1 || got.Skipped["tried"] != 2 {
 		t.Errorf("skipped %v", got.Skipped)
 	}
+	// one the probes found not worth was tried: not offered again with the
+	// prior's estimate
+	probed, p4 := x.video("probed.mkv", 8*gib, 2*time.Hour)
+	fi, _ = os.Stat(p4)
+	if err := x.svc.Store.Skip(context.Background(), probed, Stamp(fi.Size(), fi.ModTime(), ParamsFor(st, "video")), reasonNotWorthProbed); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.suggest(); len(got.Files) != 1 || got.Skipped["tried"] != 3 || got.Skipped["not_worth"] != 1 {
+		t.Errorf("files %d, skipped %v", len(got.Files), got.Skipped)
+	}
 }
 
 func TestSuggestNamesEpisodesAfterTheirShow(t *testing.T) {

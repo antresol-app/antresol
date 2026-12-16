@@ -171,6 +171,7 @@ export default {
   'optimize.skip.quality': 'Результат хуже порога качества',
   'optimize.skip.scene_over_source': 'Сцена результата больше исходной',
   'optimize.skip.quality_unreachable': 'Не удержать качество без роста размера',
+  'optimize.skip.not_worth_probed': 'Не стоит: после проб экономия мала',
   'optimize.skip.swap': 'Не удалось подменить файл',
   'optimize.skip.reverted': 'Оригинал возвращён',
   'optimize.skip.ffmpeg': 'Кодировщик не справился',

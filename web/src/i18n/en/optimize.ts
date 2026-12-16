@@ -167,6 +167,7 @@ export default {
   'optimize.skip.quality': 'The result fell below the quality floor',
   'optimize.skip.scene_over_source': 'A scene came out bigger than the source',
   'optimize.skip.quality_unreachable': 'Can’t keep the quality without growing',
+  'optimize.skip.not_worth_probed': 'Not worth it: the probes found too little to save',
   'optimize.skip.swap': 'Couldn’t swap the file in',
   'optimize.skip.reverted': 'Original restored',
   'optimize.skip.ffmpeg': 'The encoder failed',
