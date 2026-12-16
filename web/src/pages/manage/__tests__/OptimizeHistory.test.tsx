@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import type { OptimizeJob, OptimizeSavings } from '../../../api/optimize'
-import { OptimizeHistory } from '../OptimizeHistory'
+import type { OptimizeJob, OptimizeJobQuality, OptimizeSavings } from '../../../api/optimize'
+import { t } from '../../../i18n'
+import { jobLine, OptimizeHistory } from '../OptimizeHistory'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch } from './optimizeFixtures'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -31,7 +32,39 @@ function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = (
   return calls
 }
 
+const measured = (patch: Partial<OptimizeJobQuality> = {}): OptimizeJobQuality => ({
+  tier: 'balanced', mode: 'icq', value: 24, ssim: 0.9913, worstSsim: 0.9858, worstAtMs: 1_750_000, worstP5: 0.97, worstLift: 0.96, xpsnr: 41.5, vmaf: 95.2, windows: 5, ...patch,
+})
+
+describe('jobLine', () => {
+  it('ends with how well the picture was kept, for a job that was measured', () => {
+    const line = jobLine(job({ quality: measured() }), t)
+    expect(line).toMatch(/^4,0 ГБ → 2,0 ГБ · −50 % · Готово · /)
+    expect(line).toMatch(/ · сходство 99,1 % · худшее 98,6 % на 29:10$/)
+  })
+
+  it('is as it was for a job without a measurement (an old one, music, audio only)', () => {
+    expect(jobLine(job(), t)).not.toMatch(/сходство/)
+    expect(jobLine(job({ quality: undefined }), t)).toBe(jobLine(job(), t))
+  })
+
+  it('shows the figures of a job that came out below the floor, with its reason', () => {
+    const line = jobLine(job({ state: 'skipped', reason: 'quality', sizeAfter: 0, canRevert: false, origUntil: null, quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) }), t)
+    expect(line).toMatch(/Пропущено · Результат хуже порога качества · .*сходство 97,5 % · худшее 96,1 % на 1:02:05$/)
+  })
+
+  it('leaves out the probes’ figures of a job that is not over', () => {
+    for (const state of ['queued', 'running', 'swapping'] as const) expect(jobLine(job({ state, sizeAfter: 0, canRevert: false, origUntil: null, finishedAt: null, quality: measured() }), t)).not.toMatch(/сходство/)
+  })
+})
+
 describe('«История сжатия»', () => {
+  it('shows the likeness in the row of a measured job, and nothing new in the others', async () => {
+    mount(() => [job({ quality: measured() }), job({ id: 2, title: 'Брат' })])
+    expect(await screen.findByText(/сходство 99,1 % · худшее 98,6 % на 29:10/)).toBeInTheDocument()
+    expect(screen.getAllByText(/сходство/)).toHaveLength(1)
+  })
+
   it('lists the jobs with sizes, state and reason, and the totals', async () => {
     mount(() => [
       job(),

@@ -929,3 +929,101 @@ func TestOptimizeSlimAudio(t *testing.T) {
 		t.Fatalf("jobs %+v", jobs)
 	}
 }
+
+// A finished job tells how well its picture was kept; the encoder the
+// measurement was made on (a device path) and the worker's own bookkeeping
+// stay on the server, and a job without a measurement has no "quality".
+func TestOptimizeJobsCarryTheirQuality(t *testing.T) {
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	for _, n := range []string{"measured.mkv", "plain.mkv"} {
+		x.video(n, optGiB)
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 2 {
+		t.Fatalf("queued %+v", q)
+	}
+	all, err := x.svc.Store.InState(ctx, optimize.StateQueued)
+	if err != nil || len(all) != 2 {
+		t.Fatal(all, err)
+	}
+	m := all[0]
+	m.State, m.SizeAfter = optimize.StateDone, optGiB/2
+	m.Quality = &optimize.QualityReport{Tier: "balanced", Mode: "icq", Value: 24, SSIM: .991, WorstSSIM: .986, WorstP5: .97,
+		WorstLift: .96, XPSNR: 41.5, VMAF: 95.2, WorstAtMs: 1_750_000, Windows: 5,
+		Encoder: "vaapi:/dev/dri/renderD128", CropRight: 2, MaxRate: 9_000_000, SrcVideoBytes: 800 << 20, RestAfter: 1 << 20}
+	if err := x.svc.Store.Set(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	// what the worker keeps for its own reuse is still stored, whole
+	if got, err := x.svc.Store.Get(ctx, m.ID); err != nil || got.Quality == nil || got.Quality.Encoder == "" || got.Quality.MaxRate == 0 {
+		t.Fatalf("stored report %+v %v", got.Quality, err)
+	}
+
+	for _, path := range []string{"/api/admin/optimize/jobs", "/api/admin/optimize/jobs?state=done", "/api/admin/optimize/jobs?state=active&limit=1"} {
+		w := x.call("GET", path, "")
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if body := w.Body.String(); strings.Contains(strings.ToLower(body), "encoder") || strings.Contains(body, "/dev/") {
+			t.Errorf("%s leaks the encoder: %s", path, body)
+		}
+	}
+
+	type quality struct {
+		Tier      string  `json:"tier"`
+		Mode      string  `json:"mode"`
+		Value     int     `json:"value"`
+		SSIM      float64 `json:"ssim"`
+		WorstSSIM float64 `json:"worstSsim"`
+		WorstP5   float64 `json:"worstP5"`
+		WorstLift float64 `json:"worstLift"`
+		XPSNR     float64 `json:"xpsnr"`
+		VMAF      float64 `json:"vmaf"`
+		WorstAtMs int64   `json:"worstAtMs"`
+		Windows   int     `json:"windows"`
+	}
+	type card struct {
+		ID      int64    `json:"id"`
+		Quality *quality `json:"quality"`
+	}
+	w := x.call("GET", "/api/admin/optimize/jobs", "")
+	jobs := optJSON[struct{ Jobs []card }](t, w, 200)
+	if len(jobs.Jobs) != 2 {
+		t.Fatalf("jobs %s", w.Body)
+	}
+	by := map[int64]card{}
+	for _, j := range jobs.Jobs {
+		by[j.ID] = j
+	}
+	want := quality{Tier: "balanced", Mode: "icq", Value: 24, SSIM: .991, WorstSSIM: .986, WorstP5: .97, WorstLift: .96,
+		XPSNR: 41.5, VMAF: 95.2, WorstAtMs: 1_750_000, Windows: 5}
+	if q := by[m.ID].Quality; q == nil || *q != want {
+		t.Errorf("measured job's quality %+v, want %+v", q, want)
+	}
+	if q := by[all[1].ID].Quality; q != nil {
+		t.Errorf("a job that was not measured has quality %+v", q)
+	}
+	// exactly the documented keys, no others (the report's bookkeeping does not leak)
+	var raw struct {
+		Jobs []map[string]json.RawMessage `json:"jobs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	withQuality := 0
+	for _, j := range raw.Jobs {
+		q, has := j["quality"]
+		if !has {
+			continue
+		}
+		withQuality++
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(q, &keys); err != nil || len(keys) != 11 {
+			t.Errorf("quality keys %s (%v)", q, err)
+		}
+	}
+	if withQuality != 1 {
+		t.Errorf("%d jobs carry a quality, want 1: %s", withQuality, w.Body)
+	}
+}

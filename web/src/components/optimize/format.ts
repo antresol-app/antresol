@@ -1,8 +1,9 @@
 // How the optimizer's numbers and codes read. The totals as one line: «Освобождено 12 ГБ · ещё 3 ГБ освободится 5 декабря».
 // Only the saving counts, never an original's whole size: while the original is kept the disk holds both files.
 import { ApiError, errorText } from '../../api/client'
-import { OPTIMIZE_CONFLICTS, type OptimizeDiskSavings, type OptimizeTotals } from '../../api/optimize'
+import { OPTIMIZE_CONFLICTS, type OptimizeDiskSavings, type OptimizeJobQuality, type OptimizeTotals } from '../../api/optimize'
 import { locale, type Key, type TFunction } from '../../i18n'
+import { formatDuration } from '../../pages/files/model'
 import { formatSize } from '../../state/format'
 
 export function totalsLine(totals: OptimizeTotals, t: TFunction): string {
@@ -64,6 +65,18 @@ export function pendingLine(pending: number, first: string, last: string | null 
 export function reasonText(code: string, t: TFunction): string {
   const words = t(`optimize.skip.${code}` as Key)
   return words === `optimize.skip.${code}` ? code : words
+}
+
+/**
+ * How well a job's picture was kept, in the app's words: «сходство 99,1 % · худшее 98,6 % на 29:10» ("likeness 99.1% · worst
+ * 98.6% at 29:10"): SSIM as a percent with one decimal, the worst window where it starts (m:ss, h:mm:ss from an hour in).
+ * '' when the job was not measured (an old one, music, audio only), or the report checked no window.
+ */
+export function qualityLine(q: OptimizeJobQuality | null | undefined, t: TFunction): string {
+  if (!q || !(q.ssim > 0) || !(q.worstSsim > 0)) return ''
+  const one = new Intl.NumberFormat(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const percent = (ssim: number) => t('optimize.percent', { n: one.format(ssim * 100) })
+  return t('optimize.history.likeness', { ssim: percent(q.ssim), worst: percent(q.worstSsim), at: formatDuration(Math.max(q.worstAtMs, 0) / 1000) })
 }
 
 /** What went wrong with an action on a job: the server's code in words, else its text. */

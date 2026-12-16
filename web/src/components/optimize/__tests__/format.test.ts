@@ -1,9 +1,11 @@
 // The totals line counts only space that is or will be free: a 10 GB file
 // squeezed to 5 GB, original still kept, has freed nothing yet.
-import { describe, expect, it } from 'vitest'
-import type { OptimizeDiskSavings, OptimizeTotals } from '../../../api/optimize'
-import { t } from '../../../i18n'
-import { bitrateText, codecName, diskFigures, skipGroups, totalsLine } from '../format'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { OptimizeDiskSavings, OptimizeJobQuality, OptimizeTotals } from '../../../api/optimize'
+import { setLanguagePref, t, translate } from '../../../i18n'
+import { ru } from '../../../i18n/ru'
+import { en } from '../../../i18n/en'
+import { bitrateText, codecName, diskFigures, qualityLine, skipGroups, totalsLine } from '../format'
 
 const GB = 2 ** 30
 const totals = (patch: Partial<OptimizeTotals>): OptimizeTotals => ({ freed: 0, pendingOriginals: 0, pendingSaving: 0, nextPurge: null, queued: 0, ...patch })
@@ -78,5 +80,42 @@ describe('diskFigures', () => {
     expect(diskFigures(disk({ saved: 0 })).capped).toBe(false)
     expect(diskFigures(disk({ total: 0, used: 0, saved: 5 }))).toEqual({ used: 0, free: 0, saved: 0, rest: 0, capped: true, now: 0, without: 0 })
     expect(diskFigures(disk({ used: 1500, saved: -5 }))).toEqual({ used: 1000, free: 0, saved: 0, rest: 0, capped: false, now: 100, without: 100 })
+  })
+})
+
+describe('qualityLine', () => {
+  const quality = (patch: Partial<OptimizeJobQuality> = {}): OptimizeJobQuality => ({
+    tier: 'balanced', mode: 'icq', value: 24, ssim: 0.9913, worstSsim: 0.9858, worstAtMs: 1_750_000, worstP5: 0.97, worstLift: 0.96, xpsnr: 41.5, vmaf: 95.2, windows: 5, ...patch,
+  })
+  afterEach(() => setLanguagePref('system'))
+
+  it('says the likeness and the worst scene in Russian: SSIM × 100, one decimal, the scene at m:ss', () => {
+    expect(qualityLine(quality(), t)).toBe('сходство 99,1 % · худшее 98,6 % на 29:10')
+  })
+
+  it('says it in English with a decimal point and no space before the percent sign', () => {
+    setLanguagePref('en')
+    expect(qualityLine(quality(), t)).toBe('likeness 99.1% · worst 98.6% at 29:10')
+  })
+
+  it('keeps one decimal where the value is round, and counts hours from an hour in', () => {
+    expect(qualityLine(quality({ ssim: 0.99, worstSsim: 0.985, worstAtMs: 3_725_000 }), t)).toBe('сходство 99,0 % · худшее 98,5 % на 1:02:05')
+    expect(qualityLine(quality({ worstAtMs: 0 }), t)).toBe('сходство 99,1 % · худшее 98,6 % на 0:00')
+    expect(qualityLine(quality({ worstAtMs: 3_599_000 }), t)).toMatch(/на 59:59$/)
+  })
+
+  it('says nothing for a job that was not measured', () => {
+    expect(qualityLine(undefined, t)).toBe('')
+    expect(qualityLine(null, t)).toBe('')
+    expect(qualityLine(quality({ ssim: 0, worstSsim: 0, windows: 0 }), t)).toBe('')
+  })
+
+  it('has its words and the quality hints in both languages', () => {
+    for (const key of ['optimize.history.likeness', 'optimize.quality.high.hint', 'optimize.quality.balanced.hint', 'optimize.quality.compact.hint'] as const) {
+      expect(ru[key], key).toBeTruthy()
+      expect(en[key], key).toBeTruthy()
+    }
+    expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником не ниже 98,5 % в каждой проверенной сцене')
+    expect(translate('en', 'optimize.quality.compact.hint')).toBe('Likeness to the source at least 97% in every checked scene')
   })
 })

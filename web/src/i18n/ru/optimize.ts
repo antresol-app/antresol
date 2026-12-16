@@ -20,6 +20,10 @@ export default {
   'optimize.quality.high': 'Высокое',
   'optimize.quality.balanced': 'Сбалансированное',
   'optimize.quality.compact': 'Компактное',
+  // the floor is the likeness every checked scene of the result has to reach (internal/optimize/quality.go: floors)
+  'optimize.quality.high.hint': 'Сходство с исходником не ниже 98,5 % в каждой проверенной сцене',
+  'optimize.quality.balanced.hint': 'Сходство с исходником не ниже 98 % в каждой проверенной сцене',
+  'optimize.quality.compact.hint': 'Сходство с исходником не ниже 97 % в каждой проверенной сцене',
   'optimize.lossless': 'Музыку без потерь — в MP3',
   'optimize.mp3': 'Битрейт MP3',
   'optimize.mp3.320': '320 кбит/с',
@@ -117,6 +121,7 @@ export default {
   'optimize.history.sizes': '{before} → {after}',
   'optimize.history.sizesEst': '{before} → ≈{after}',
   'optimize.history.saved': '−{percent}',
+  'optimize.history.likeness': 'сходство {ssim} · худшее {worst} на {at}',
   'optimize.history.keptUntil': 'оригинал хранится до {date}',
   'optimize.history.failedTitle': 'Не удалось · {count}',
   'optimize.history.retryAll': 'Повторить все',

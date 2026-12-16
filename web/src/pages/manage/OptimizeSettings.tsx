@@ -129,7 +129,7 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         <ListRow label={t('optimize.hevc')}>
           <Toggle label={t('optimize.hevc')} checked={s.video.hevc} onChange={(hevc) => change({ video: { ...s.video, hevc } })} />
         </ListRow>
-        <ListRow label={t('optimize.quality')}>
+        <ListRow label={t('optimize.quality')} hint={QUALITIES.includes(s.video.quality) ? t(`optimize.quality.${s.video.quality}.hint` as Key) : undefined}>
           <Select
             label={t('optimize.quality')}
             placement="bottom-end"

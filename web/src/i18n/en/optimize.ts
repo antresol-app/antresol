@@ -17,6 +17,10 @@ export default {
   'optimize.quality.high': 'High',
   'optimize.quality.balanced': 'Balanced',
   'optimize.quality.compact': 'Compact',
+  // the floor is the likeness every checked scene of the result has to reach (internal/optimize/quality.go: floors)
+  'optimize.quality.high.hint': 'Likeness to the source at least 98.5% in every checked scene',
+  'optimize.quality.balanced.hint': 'Likeness to the source at least 98% in every checked scene',
+  'optimize.quality.compact.hint': 'Likeness to the source at least 97% in every checked scene',
   'optimize.lossless': 'Lossless Music to MP3',
   'optimize.mp3': 'MP3 Bitrate',
   'optimize.mp3.320': '320 kbps',
@@ -113,6 +117,7 @@ export default {
   'optimize.history.sizes': '{before} → {after}',
   'optimize.history.sizesEst': '{before} → ≈{after}',
   'optimize.history.saved': '−{percent}',
+  'optimize.history.likeness': 'likeness {ssim} · worst {worst} at {at}',
   'optimize.history.keptUntil': 'original kept until {date}',
   'optimize.history.failedTitle': 'Failed · {count}',
   'optimize.history.retryAll': 'Retry All',

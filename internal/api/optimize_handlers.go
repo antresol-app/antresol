@@ -342,6 +342,36 @@ type optimizeJobView struct {
 	// File, for a job that is not over, is what its file is and what the job
 	// makes of it, as a suggestion says it.
 	File *optimize.Suggestion `json:"file,omitempty"`
+	// Quality is what the picture was measured at; absent for a job that was
+	// not measured (an old one, a music or audio-only one).
+	Quality *optimizeQualityView `json:"quality,omitempty"`
+}
+
+// optimizeQualityView is the part of a stored quality report the web app
+// shows. The rest of the report is the worker's own bookkeeping: the encoder
+// it was probed on (a device path), the crop and the rate it chose, what it
+// learns the prior from. None of it leaves the server.
+type optimizeQualityView struct {
+	Tier      string  `json:"tier"`
+	Mode      string  `json:"mode"`
+	Value     int     `json:"value"`
+	SSIM      float64 `json:"ssim"`
+	WorstSSIM float64 `json:"worstSsim"`
+	WorstP5   float64 `json:"worstP5"`
+	WorstLift float64 `json:"worstLift"`
+	XPSNR     float64 `json:"xpsnr"`
+	VMAF      float64 `json:"vmaf"`
+	WorstAtMs int64   `json:"worstAtMs"`
+	Windows   int     `json:"windows"`
+}
+
+// qualityView is a job's report as the API says it (nil: none).
+func qualityView(q *optimize.QualityReport) *optimizeQualityView {
+	if q == nil {
+		return nil
+	}
+	return &optimizeQualityView{Tier: q.Tier, Mode: q.Mode, Value: q.Value, SSIM: q.SSIM, WorstSSIM: q.WorstSSIM,
+		WorstP5: q.WorstP5, WorstLift: q.WorstLift, XPSNR: q.XPSNR, VMAF: q.VMAF, WorstAtMs: q.WorstAtMs, Windows: q.Windows}
 }
 
 // etaSeconds is how long an encode that is pct percent done since started
@@ -443,7 +473,7 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		v := optimizeJobView{ID: j.ID, FileID: j.FileID, Title: j.Title, Source: j.Source, State: j.State,
 			Reason: j.Reason, SizeBefore: j.SizeBefore, SizeAfter: j.SizeAfter, EstAfter: j.EstAfter,
 			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Error: j.Error,
-			StartedAt: j.StartedAt}
+			StartedAt: j.StartedAt, Quality: qualityView(j.Quality)}
 		if sg, ok := files[j.ID]; ok {
 			v.File = &sg
 		}

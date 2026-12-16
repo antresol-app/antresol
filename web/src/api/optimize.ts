@@ -200,6 +200,26 @@ export interface OptimizeSuggestions {
 
 export type OptimizeJobState = 'queued' | 'running' | 'swapping' | 'done' | 'failed' | 'skipped' | 'reverted' | 'cancelled'
 
+/** What a job's picture was measured at: likeness to the source (SSIM, 0–1) over the windows checked. */
+export interface OptimizeJobQuality {
+  /** the quality choice it was judged by: high, balanced or compact */
+  tier: string
+  /** the encoder's quality mode, and the value the search settled on */
+  mode: string
+  value: number
+  /** the mean over the windows, and the worst window with where it starts (ms into the file) */
+  ssim: number
+  worstSsim: number
+  worstAtMs: number
+  /** the worst 5th-percentile frame, the worst dark window with its shadows lifted, and the other measures */
+  worstP5: number
+  worstLift: number
+  xpsnr: number
+  vmaf: number
+  /** how many windows were checked */
+  windows: number
+}
+
 export interface OptimizeJob {
   id: number
   fileId: number
@@ -223,6 +243,8 @@ export interface OptimizeJob {
   eta: number
   /** a job that is not over: its file as a suggestion tells it, with the job's own choice */
   file?: OptimizeSuggestion
+  /** how well the picture was kept; absent for a job that was not measured (an old one, music, audio only) */
+  quality?: OptimizeJobQuality
 }
 
 export interface OptimizeJobs {

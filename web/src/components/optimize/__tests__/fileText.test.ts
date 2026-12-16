@@ -17,6 +17,9 @@ describe('suggestionLine', () => {
   it('adds the heavy audio slimmed in the same pass', () => {
     expect(suggestionLine(sg({ audioSaving: 14e9 }), t)).toBe('H.264 · 1080p · 25 Мбит/с → HEVC · Сбалансированное · 7 Мбит/с · и тяжёлый звук')
   })
+  it('leaves the bit rate out when the result’s is not known', () => {
+    expect(suggestionLine(sg({ outBitrate: 0 }), t)).toBe('H.264 · 1080p · 25 Мбит/с → HEVC · Сбалансированное')
+  })
   it('says «Тяжёлый звук» when only the audio changes', () => {
     expect(suggestionLine(sg({ codec: 'hevc', audioOnly: true, audioSaving: 14e9, outBitrate: 0, quality: '' }), t)).toBe('Тяжёлый звук · HEVC · 1080p · 25 Мбит/с')
   })

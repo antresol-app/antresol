@@ -53,6 +53,18 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(screen.getByText(/кадры для перемотки, очищенные озвучки и метки заставок/)).toBeInTheDocument()
   })
 
+  it('says under the quality what likeness it holds, and follows the choice', async () => {
+    mount()
+    expect(await screen.findByText('Сходство с исходником не ниже 98 % в каждой проверенной сцене')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Качество: Сбалансированное' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Высокое' }))
+    expect(await screen.findByText('Сходство с исходником не ниже 98,5 % в каждой проверенной сцене')).toBeInTheDocument()
+    expect(screen.queryByText(/не ниже 98 %/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Качество: Высокое' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Компактное' }))
+    expect(await screen.findByText('Сходство с исходником не ниже 97 % в каждой проверенной сцене')).toBeInTheDocument()
+  })
+
   it('names the CPU and the other GPU encoder', async () => {
     mount(defaults(), { encoder: 'software' })
     expect(await screen.findByText(/Кодировщик: Процессор \(медленно\)/)).toBeInTheDocument()
