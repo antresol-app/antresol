@@ -421,6 +421,53 @@ func TestSearchVBR(t *testing.T) {
 	}
 }
 
+// A size failure narrows the range from its good-quality end, so the last
+// round must not bet on that end: with a narrow window of passing bit rates
+// the middle is the better try. The window 309..324 kbit/s is found; a last
+// round that probed the top of the range left would have missed it.
+func TestSearchVBRNarrowWindow(t *testing.T) {
+	ws := qwindows()
+	f := floors["balanced"]
+	vbr := func(qMin, sMax int) func(int) (bool, bool) {
+		return func(v int) (bool, bool) { return v >= qMin, v <= sMax }
+	}
+	p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(309, 324)}
+	got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+	if err != nil || !got.OK || got.Value < 309 || got.Value > 324 || len(p.calls) != 6 {
+		t.Errorf("window 309..324: got %+v, %v, calls %v", got, err, p.calls)
+	}
+	if last := p.calls[len(p.calls)-1]; last == 20000 || last == 300 {
+		t.Errorf("window 309..324: the last round went to the end %d", last)
+	}
+
+	// Sweeping a window of a given width over the range: a window one tenth
+	// wide is missed at most twice, from a fifth wide up never.
+	missed := func(ratio float64) (n int) {
+		for q := 300.0; q*ratio <= 20000; q *= 1.03 {
+			qMin, sMax := int(math.Ceil(q)), int(q*ratio)
+			p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(qMin, sMax)}
+			got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.OK {
+				n++
+			} else if got.Value < qMin || got.Value > sMax {
+				t.Errorf("window %d..%d: chose %d, outside it", qMin, sMax, got.Value)
+			}
+		}
+		return n
+	}
+	if n := missed(1.10); n > 2 {
+		t.Errorf("a window 10%% wide was missed %d times", n)
+	}
+	for _, ratio := range []float64{1.2, 1.5, 2} {
+		if n := missed(ratio); n != 0 {
+			t.Errorf("a window %.0f%% wide was missed %d times", (ratio-1)*100, n)
+		}
+	}
+}
+
 func TestSearchErrors(t *testing.T) {
 	ws := qwindows()
 	boom := errors.New("encoder gone")
@@ -674,7 +721,7 @@ func TestReport(t *testing.T) {
 		{W: qwin(300_000, 2_000_000, "dark"), Bytes: 900_000,
 			Score: media.QScore{SSIM: 0.984, SSIMP5: 0.962, Lift: 0.968, XPSNR: 38, VMAF: 0, Frames: 100}},
 		{W: qwin(500_000, 4_000_000, "normal"), Bytes: 1_800_000,
-			Score: media.QScore{SSIM: 0.986, SSIMP5: 0.971, Lift: 0.80, XPSNR: 0, VMAF: 94, Frames: 100}},
+			Score: media.QScore{SSIM: 0.980, SSIMP5: 0.971, Lift: 0.80, XPSNR: 0, VMAF: 94, Frames: 100}},
 		{W: qwin(700_000, 2_500_000, "dark"), Bytes: 1_000_000,
 			Score: media.QScore{SSIM: 0.988, SSIMP5: 0.975, Lift: 0.971, XPSNR: 40, VMAF: 95, Frames: 100}},
 	}
@@ -688,18 +735,21 @@ func TestReport(t *testing.T) {
 	if got.Tier != "balanced" || got.Mode != "cqp" || got.Value != 27 || got.Windows != 4 {
 		t.Errorf("identity: %+v", got)
 	}
-	near("SSIM (weighted by frames)", got.SSIM, (0.990*300+0.984*100+0.986*100+0.988*100)/600)
-	near("WorstSSIM", got.WorstSSIM, 0.962)
-	if got.WorstAtMs != 300_000 {
-		t.Errorf("WorstAtMs = %d, want 300000", got.WorstAtMs)
+	near("SSIM (weighted by frames)", got.SSIM, (0.990*300+0.984*100+0.980*100+0.988*100)/600)
+	// The worst window by mean SSIM is the normal one at 500 s; the worst
+	// 5th-percentile frame is in the dark one at 300 s.
+	near("WorstSSIM (lowest mean of a window)", got.WorstSSIM, 0.980)
+	if got.WorstAtMs != 500_000 {
+		t.Errorf("WorstAtMs = %d, want 500000", got.WorstAtMs)
 	}
+	near("WorstP5 (lowest 5th percentile)", got.WorstP5, 0.962)
 	near("WorstLift (dark windows only)", got.WorstLift, 0.968)
 	near("XPSNR (non-zero mean)", got.XPSNR, (42+38+40)/3.0)
 	near("VMAF (non-zero mean)", got.VMAF, (96+94+95)/3.0)
 
 	// No dark window: no lift.
 	got = Report("high", media.RateICQ, 20, probes[:1:1])
-	if got.WorstLift != 0 || got.Windows != 1 || got.WorstAtMs != 100_000 {
+	if got.WorstLift != 0 || got.Windows != 1 || got.WorstAtMs != 100_000 || got.WorstSSIM != 0.990 || got.WorstP5 != 0.980 {
 		t.Errorf("no dark window: %+v", got)
 	}
 	// Nothing measured of XPSNR or VMAF.
@@ -715,11 +765,24 @@ func TestReport(t *testing.T) {
 	}
 	got = Report("compact", media.RateCRF, 30, nof)
 	near("SSIM without frames", got.SSIM, .97)
+	near("WorstSSIM without frames", got.WorstSSIM, .96)
+	near("WorstP5 without frames", got.WorstP5, .8)
 	if got.WorstAtMs != 1 {
 		t.Errorf("WorstAtMs = %d", got.WorstAtMs)
 	}
+	// A tier that is none of the three was judged as balanced and says so.
+	for _, tier := range []string{"ultra", ""} {
+		if got := Report(tier, media.RateCRF, 30, nof); got.Tier != "balanced" {
+			t.Errorf("Report(%q).Tier = %q, want balanced", tier, got.Tier)
+		}
+	}
+	for _, tier := range []string{"high", "balanced", "compact"} {
+		if got := Report(tier, media.RateCRF, 30, nof); got.Tier != tier {
+			t.Errorf("Report(%q).Tier = %q", tier, got.Tier)
+		}
+	}
 	// An empty set reports nothing but the identity.
-	if got := Report("high", media.RateCQP, 20, nil); got.Windows != 0 || got.SSIM != 0 || got.WorstAtMs != 0 {
+	if got := Report("high", media.RateCQP, 20, nil); got.Windows != 0 || got.SSIM != 0 || got.WorstSSIM != 0 || got.WorstP5 != 0 || got.WorstAtMs != 0 {
 		t.Errorf("empty: %+v", got)
 	}
 }
@@ -731,7 +794,7 @@ func TestReportJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"tier":"balanced","mode":"cqp","value":27,"ssim":0.5,"worstSsim":0.25,"worstLift":0.125,` +
+	want := `{"tier":"balanced","mode":"cqp","value":27,"ssim":0.5,"worstSsim":0.5,"worstP5":0.25,"worstLift":0.125,` +
 		`"xpsnr":40,"vmaf":90,"worstAtMs":7,"windows":1}`
 	if string(b) != want {
 		t.Errorf("json:\n got %s\nwant %s", b, want)

@@ -23,12 +23,16 @@ var floors = map[string]Floor{
 	"compact":  {.970, .955, .950},
 }
 
-func floorFor(tier string) Floor {
-	if f, ok := floors[tier]; ok {
-		return f
+// tierName is the tier a search judges tier as: itself, or balanced when it
+// is none of the three.
+func tierName(tier string) string {
+	if _, ok := floors[tier]; ok {
+		return tier
 	}
-	return floors["balanced"]
+	return "balanced"
 }
+
+func floorFor(tier string) Floor { return floors[tierName(tier)] }
 
 // The result of a probe may not be larger than the same window of the source
 // by more than sizeSlack bytes: an encode that grows the picture is no gain
@@ -140,9 +144,11 @@ func spaceFor(mode string) (searchSpace, error) {
 // go lossier, and one that fails on both ends the search: the quality wants
 // a value less lossy than this one and the size one lossier, so none fits.
 // The search spends at most 5 rounds (6 for vbr, whose range is wider); a
-// value is never probed twice. If it runs out of rounds with nothing
-// passing, the last round probes the least lossy value still open, and if
-// that does not pass either the result is not OK.
+// value is never probed twice. If the last round is reached with nothing
+// passing and no value has failed on size alone, that round probes the least
+// lossy value of the range left (the best quality end), the one the quality
+// floors are likeliest to pass; failing on quality there means nothing left
+// can pass. With nothing passing at the end the result is not OK.
 //
 // An error from probe, a cancelled ctx included, ends the search with it.
 func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error) {
@@ -190,12 +196,16 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 	}
 
 	var best, last Choice
+	// sizeNarrowed: a value failed on size alone, so the least lossy values
+	// left are the ones likeliest to be too big, not the ones to bet on.
+	sizeNarrowed := false
 	for lo <= hi && rounds < sp.rounds {
 		v := sp.mid(lo, hi)
-		if !best.OK && rounds == sp.rounds-1 {
-			// The last round and nothing has passed: take the least lossy
-			// value left, the likeliest to pass. If it fails, no other
-			// value left can pass.
+		if !best.OK && !sizeNarrowed && rounds == sp.rounds-1 {
+			// The last round, nothing has passed and only quality has
+			// narrowed the range: take its best quality end, the range's
+			// own. If it fails on quality, no other value left can pass; if
+			// it fails on size alone, the rounds are used up, no proof.
 			if sp.lossierUp {
 				v = lo
 			} else {
@@ -219,6 +229,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		case !qualityOK:
 			lessLossy(v)
 		default:
+			sizeNarrowed = true
 			lossier(v)
 		}
 	}
@@ -291,17 +302,20 @@ func fitShares(xs, ys []float64) (a, b float64, ok bool) {
 }
 
 // QualityReport is what an optimized file was measured at, kept with the job.
-// SSIM is the mean over the probe windows weighted by their frames, WorstSSIM
-// the lowest 5th-percentile SSIM of any window and WorstAtMs where that
-// window starts, WorstLift the lowest shadow-lift SSIM of a dark window (0
-// with no dark window), XPSNR and VMAF the means of the windows that have
-// them (they gate nothing). Windows is how many were measured.
+// Tier is the tier the search judged by (balanced for one that is none of the
+// three). SSIM is the mean over the probe windows weighted by their frames,
+// WorstSSIM the lowest mean SSIM of any one window and WorstAtMs where that
+// window starts, WorstP5 the lowest 5th-percentile frame SSIM of any window,
+// WorstLift the lowest shadow-lift SSIM of a dark window (0 with no dark
+// window), XPSNR and VMAF the means of the windows that have them (they gate
+// nothing). Windows is how many were measured.
 type QualityReport struct {
 	Tier      string  `json:"tier"`
 	Mode      string  `json:"mode"`
 	Value     int     `json:"value"`
 	SSIM      float64 `json:"ssim"`
 	WorstSSIM float64 `json:"worstSsim"`
+	WorstP5   float64 `json:"worstP5"`
 	WorstLift float64 `json:"worstLift"`
 	XPSNR     float64 `json:"xpsnr"`
 	VMAF      float64 `json:"vmaf"`
@@ -311,17 +325,20 @@ type QualityReport struct {
 
 // Report sums up the probes of the value an encode was made at.
 func Report(tier, mode string, value int, probes []ProbeResult) QualityReport {
-	r := QualityReport{Tier: tier, Mode: mode, Value: value, Windows: len(probes)}
+	r := QualityReport{Tier: tierName(tier), Mode: mode, Value: value, Windows: len(probes)}
 	var ssimSum, plainSum, xpsnrSum, vmafSum float64
 	var frames, xpsnrN, vmafN int
-	worstSet, liftSet := false, false
+	worstSet, p5Set, liftSet := false, false, false
 	for _, p := range probes {
 		s := p.Score
 		ssimSum += s.SSIM * float64(s.Frames)
 		plainSum += s.SSIM
 		frames += s.Frames
-		if !worstSet || s.SSIMP5 < r.WorstSSIM {
-			r.WorstSSIM, r.WorstAtMs, worstSet = s.SSIMP5, p.W.StartMs, true
+		if !worstSet || s.SSIM < r.WorstSSIM {
+			r.WorstSSIM, r.WorstAtMs, worstSet = s.SSIM, p.W.StartMs, true
+		}
+		if !p5Set || s.SSIMP5 < r.WorstP5 {
+			r.WorstP5, p5Set = s.SSIMP5, true
 		}
 		if p.W.Kind == media.QKindDark && (!liftSet || s.Lift < r.WorstLift) {
 			r.WorstLift, liftSet = s.Lift, true
