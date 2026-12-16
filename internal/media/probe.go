@@ -46,10 +46,26 @@ type VideoStream struct {
 	// FrameRate is the average frames a second (ffprobe's avg_frame_rate);
 	// 0 when unknown and in probe-cache rows made before it was recorded.
 	FrameRate float64 `json:",omitempty"`
-	// RFrameRate is ffprobe's r_frame_rate, the lowest rate that represents
-	// every timestamp: the frame rate to go by when the average is unknown;
-	// 0 when unknown and in probe-cache rows made before it was recorded.
-	RFrameRate float64 `json:",omitempty"`
+	// Rate is the frame rate as ffprobe gives it, exact (24000/1001): the
+	// average (avg_frame_rate), or r_frame_rate when that is unknown; zero
+	// when neither is known and in probe-cache rows made before it was
+	// recorded.
+	Rate Rational `json:",omitzero"`
+}
+
+// Rational is Num/Den, both positive when it is known.
+type Rational struct{ Num, Den int64 }
+
+// parseRational reads ffprobe's "num/den"; the zero Rational for one that is
+// not two positive numbers.
+func parseRational(s string) Rational {
+	num, den, ok := strings.Cut(s, "/")
+	n, err := strconv.ParseInt(num, 10, 32)
+	d, derr := strconv.ParseInt(den, 10, 32)
+	if !ok || err != nil || derr != nil || n <= 0 || d <= 0 {
+		return Rational{}
+	}
+	return Rational{n, d}
 }
 
 // Interlaced: the picture is stored as fields (top or bottom first). An
@@ -392,7 +408,9 @@ func parseProbe(js []byte, path string) (ProbeResult, error) {
 				HDR:     s.ColorTransfer == "smpte2084" || s.ColorTransfer == "arib-std-b67",
 				BitRate: br, PixFmt: s.PixFmt, BitDepth: bitDepth(s.RawBits, s.PixFmt), CodecTag: s.CodecTag,
 				ColorTransfer: s.ColorTransfer, FieldOrder: s.FieldOrder, FrameRate: frameRate(s.AvgFrameRate),
-				RFrameRate: frameRate(s.RFrameRate),
+			}
+			if r.Video.Rate = parseRational(s.AvgFrameRate); r.Video.Rate.Num == 0 {
+				r.Video.Rate = parseRational(s.RFrameRate)
 			}
 			for _, d := range s.SideData {
 				if d.Type == sideDolbyVision {

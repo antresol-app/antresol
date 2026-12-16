@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -163,23 +162,28 @@ func probeRate(mode string, value int, heaviest int64) media.RateControl {
 	return media.RateControl{Mode: media.RateVBR, Bitrate: b, MaxRate: max(ceil, b)}
 }
 
-// seekOffsetMs is half a frame of the picture v, in ms, by its average frame
-// rate (r_frame_rate when that is unknown); 0 when neither is known or the
-// rate is not a film's. A window is read from its start plus this much, on
-// both sides of every measurement: two files seeked to a point half a frame
-// from any frame land on the same frame whatever their containers round a
-// timestamp to (an MP4's 1/24000 against Matroska's milliseconds), and the
-// pairing by frame number holds. The probes read their windows from the same
-// point, so a probe and the check of the result measure the same frames.
-func seekOffsetMs(v media.VideoStream) int64 {
-	fps := v.FrameRate
-	if fps <= 0 {
-		fps = v.RFrameRate
+// seekMs is where a measurement reads the window that starts at startMs of
+// the picture v: halfway between the two frames around the start, by the
+// exact frame rate (v.Rate) on a grid of frames from the file's start (the
+// point -ss counts from), in whole ms. Two files seeked there land on the
+// same frame whatever their containers round a timestamp to (an MP4's
+// 1/24000 against Matroska's milliseconds), so the pairing by frame number
+// holds; a point on or next to a frame would be kept in one file and dropped
+// in the other. The arithmetic is in integers: no drift on a long file.
+// With no rate known, or one that is not a film's (under 1 or over 240 a
+// second: r_frame_rate's 1000/1 of a variable-rate Matroska), it is startMs.
+// The probes read their windows from the same point, so a probe and the
+// check of the result measure the same frames.
+func seekMs(v media.VideoStream, startMs int64) int64 {
+	num, den := v.Rate.Num, v.Rate.Den
+	if num <= 0 || den <= 0 || num < den || num > 240*den || startMs < 0 {
+		return startMs
 	}
-	if fps < 1 || fps > 240 {
-		return 0
-	}
-	return int64(math.Round(500 / fps))
+	// the frame at or before the start: k = floor(start * num / den) (s)
+	k := startMs * num / (1000 * den)
+	// (k + 1/2) * den / num s = (2k+1) * 1000 * den / (2 num) ms, rounded
+	x := (2*k + 1) * 1000 * den
+	return (x + num) / (2 * num)
 }
 
 // heaviestRate is the bit rate of the heaviest of the windows, 0 with none.
@@ -271,7 +275,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		for _, win := range q.Windows {
 			name := probeName(src, j.ID, n)
 			n++
-			r, err := w.probeWindow(ctx, hold, src, name, win, seekOffsetMs(v), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
+			r, err := w.probeWindow(ctx, hold, src, name, win, seekMs(v, win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
 				func() error {
 					if cropKnown {
 						return nil
@@ -352,14 +356,13 @@ func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path strin
 	return media.ParseVideoPackets(packets.Bytes(), dur), nil
 }
 
-// probeWindow encodes the window win of src, read from off ms past its start
-// (seekOffsetMs), into name as the encode would (ov, enc), then, once the
+// probeWindow encodes the window win of src, read from at ms (seekMs, by
+// its start), into name as the encode would (ov, enc), then, once the
 // encode is there, runs afterEncode (the crop is read from the first one),
 // counts its video bytes and measures it against the source from the same
 // point, cropped to outW x outH. The logs go to stats, removed after.
-func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, off int64, ov media.OptimizeVideo,
+func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, at int64, ov media.OptimizeVideo,
 	enc media.OptimizeEncoder, outW, outH, stream int, vmaf bool, stats string, afterEncode func() error) (ProbeResult, error) {
-	at := win.StartMs + off
 	args, err := media.OptimizeWindowArgs(src, name, at, win.DurMs, ov, enc)
 	if err != nil {
 		return ProbeResult{}, err

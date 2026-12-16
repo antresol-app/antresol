@@ -445,8 +445,14 @@ func TestParseProbeFrameRate(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if r.Video == nil || math.Abs(r.Video.FrameRate-want) > 1e-9 || r.Video.RFrameRate != 1000 {
+		if r.Video == nil || math.Abs(r.Video.FrameRate-want) > 1e-9 {
 			t.Errorf("%s: %+v, want %v", in, r.Video, want)
+		}
+		// the exact rate: the average's, r_frame_rate's when it is unknown
+		if wantQ := (Rational{24000, 1001}); in == `"24000/1001"` && r.Video.Rate != wantQ {
+			t.Errorf("%s: rate %+v", in, r.Video.Rate)
+		} else if want == 0 && r.Video.Rate != (Rational{1000, 1}) {
+			t.Errorf("%s: rate %+v, want r_frame_rate's", in, r.Video.Rate)
 		}
 	}
 }

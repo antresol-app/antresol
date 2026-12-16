@@ -182,9 +182,11 @@ func TestVerifyQualityFloor(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			x := newProbeFx(t)
 			x.vaapi()
-			// 23.976 fps: every window is read from 21 ms (half a frame)
-			// past its start, by the probes and by the check alike
+			// 23.976 fps: every window is read from between the two frames
+			// around its start (3000.018 s for the dark one), by the probes
+			// and by the check alike
 			x.probe.Video.FrameRate = 24000.0 / 1001
+			x.probe.Video.Rate = media.Rational{Num: 24000, Den: 1001}
 			// the probes pass up to 26; the encode's own scores beside theirs
 			m := map[string]map[string]float64{}
 			for v := 14; v <= 36; v++ {
@@ -214,11 +216,11 @@ func TestVerifyQualityFloor(t *testing.T) {
 			if len(ms) == 0 {
 				t.Fatalf("the encode was not measured; runs %q", x.runs())
 			}
-			// the dark window, half a frame past its start on both sides,
+			// the dark window, from between two frames on both sides,
 			// with its lift
 			dark := false
 			for _, m := range ms {
-				if strings.Count(m, "-ss 3000.021 ") == 2 && strings.Contains(m, "lift.log") {
+				if strings.Count(m, "-ss 3000.018 ") == 2 && strings.Contains(m, "lift.log") {
 					dark = true
 				}
 			}
@@ -230,14 +232,14 @@ func TestVerifyQualityFloor(t *testing.T) {
 			for _, r := range x.runs() {
 				switch {
 				case !strings.Contains(r, probeMarker):
-				case strings.Contains(r, "-filter_complex") && strings.Count(r, "-ss 3000.021 ") == 1 && strings.Contains(r, "-ss 0.000 "):
+				case strings.Contains(r, "-filter_complex") && strings.Count(r, "-ss 3000.018 ") == 1 && strings.Contains(r, "-ss 0.000 "):
 					ref = true
-				case strings.Contains(r, "-f matroska") && strings.Contains(r, "-ss 3000.021 "):
+				case strings.Contains(r, "-f matroska") && strings.Contains(r, "-ss 3000.018 "):
 					cut = true
 				}
 			}
 			if !cut || !ref {
-				t.Errorf("the dark window's probes not from 3000.021 s: cut %v, measured %v", cut, ref)
+				t.Errorf("the dark window's probes not from 3000.018 s: cut %v, measured %v", cut, ref)
 			}
 			if c.ok {
 				if got.State != StateDone || q.SSIM < .989 {
@@ -297,25 +299,41 @@ func TestVerifyReusedChoiceFindsWindows(t *testing.T) {
 	x.noProbeFiles()
 }
 
-// Half a frame by the average rate, r_frame_rate when that is unknown, none
-// when neither is a film's.
-func TestSeekOffset(t *testing.T) {
-	for _, c := range []struct {
-		avg, r float64
-		want   int64
-	}{{24000.0 / 1001, 0, 21}, {25, 50, 20}, {0, 30, 17}, {0, 0, 0}, {0, 1000, 0}, {60, 0, 8}} {
-		if got := seekOffsetMs(media.VideoStream{FrameRate: c.avg, RFrameRate: c.r}); got != c.want {
-			t.Errorf("%v/%v: %d, want %d", c.avg, c.r, got, c.want)
+// The seek point of every 10 s start of a three-hour film at the NTSC
+// rates lies strictly between two frames, at least 0.4 of a frame from
+// each; with no rate, or one that is not a film's, it is the start.
+func TestSeekMs(t *testing.T) {
+	for _, r := range []media.Rational{{Num: 24000, Den: 1001}, {Num: 30000, Den: 1001}, {Num: 60000, Den: 1001}, {Num: 24, Den: 1}, {Num: 25, Den: 1}} {
+		v := media.VideoStream{Rate: r}
+		for start := int64(0); start <= 3*3600_000; start += 10_000 {
+			at := seekMs(v, start)
+			// in units of 1/(1000 num) s a frame is 1000 den long and the
+			// seek point at*num; rem is how far past a frame it lies
+			frame, pos := 1000*r.Den, at*r.Num
+			rem := pos % frame
+			if 10*rem < 4*frame || 10*rem > 6*frame {
+				t.Fatalf("%d/%d at %d ms: seek %d ms is %.3f of a frame past one", r.Num, r.Den, start, at, float64(rem)/float64(frame))
+			}
+			// the frame before it is the one at or before the start
+			if k, k0 := pos/frame, start*r.Num/frame; k != k0 {
+				t.Fatalf("%d/%d at %d ms: seek %d ms after frame %d, the start's is %d", r.Num, r.Den, start, at, k, k0)
+			}
+		}
+	}
+	for _, r := range []media.Rational{{}, {Num: 1000, Den: 1}, {Num: 1, Den: 2}} {
+		if got := seekMs(media.VideoStream{Rate: r}, 250_000); got != 250_000 {
+			t.Errorf("%+v: %d", r, got)
 		}
 	}
 }
 
-// On a real ffmpeg: an MP4 source (1/24000 time base) and a Matroska copy of
-// its very frames (1 ms), measured at a window start a frame lies just
-// before. The MP4's frame at 5046.708 ms is before 5047 and the Matroska's,
-// rounded to 5047, is not: seeked to the start itself the two would pair
-// neighbour frames. From half a frame past it they pair the same ones and
-// the likeness is that of identical pictures.
+// On a real ffmpeg: a 23.976 fps MP4 source (1/24000 time base) and a
+// Matroska copy of its very frames (1 ms), measured at window starts on the
+// 10 s grid and off it. At 250 s and 730 s a frame lies within half a
+// millisecond before the start or the start plus half a frame: kept in one
+// file, dropped in the other, so read from either point the two pair
+// neighbour frames. From between the two frames around the start they pair
+// the same ones, and the likeness is that of identical pictures.
 func TestMeasureRemuxIdentical(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
@@ -328,8 +346,8 @@ func TestMeasureRemuxIdentical(t *testing.T) {
 	dir := t.TempDir()
 	src, res := filepath.Join(dir, "src.mp4"), filepath.Join(dir, "res.mkv")
 	for _, args := range [][]string{
-		{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24000/1001", "-t", "8", "-c:v", "libx264", "-g", "48",
-			"-pix_fmt", "yuv420p", "-video_track_timescale", "24000", src},
+		{"-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x120:rate=24000/1001", "-t", "745", "-c:v", "libx264", "-preset", "ultrafast",
+			"-g", "48", "-pix_fmt", "yuv420p", "-video_track_timescale", "24000", src},
 		{"-v", "error", "-i", src, "-c", "copy", res},
 	} {
 		if out, err := exec.Command(ffmpeg, append([]string{"-y", "-nostdin"}, args...)...).CombinedOutput(); err != nil {
@@ -343,23 +361,25 @@ func TestMeasureRemuxIdentical(t *testing.T) {
 	if err != nil || pr.Video == nil {
 		t.Fatalf("probe %+v %v", pr, err)
 	}
-	off := seekOffsetMs(*pr.Video)
-	if off != 21 {
-		t.Fatalf("offset %d ms, frame rate %v", off, pr.Video.FrameRate)
+	if pr.Video.Rate != (media.Rational{Num: 24000, Den: 1001}) {
+		t.Fatalf("rate %+v", pr.Video.Rate)
 	}
 	measure := func(at int64) media.QScore {
 		s, err := w.measure(context.Background(), func() bool { return false }, media.MeasureSpec{
 			Ref: src, RefStartMs: at, DurMs: 2000, RefStream: pr.Video.Index, Dist: res, DistStartMs: at, DistStream: 0,
-			OutW: 320, OutH: 240, StatsDir: filepath.Join(w.TmpDir, strconv.FormatInt(at, 10))})
+			OutW: 160, OutH: 120, StatsDir: filepath.Join(w.TmpDir, strconv.FormatInt(at, 10))})
 		if err != nil {
 			t.Fatalf("measure at %d ms: %v", at, err)
 		}
 		return s
 	}
-	const start = 5047
-	s := measure(start + off)
-	if s.SSIM <= .999 || s.Frames < 40 {
-		t.Errorf("from half a frame past %d ms: %+v, want the same frames", start, s)
+	for _, start := range []int64{250_000, 300_000, 500_000, 730_000, 5047} {
+		at := seekMs(*pr.Video, start)
+		s := measure(at)
+		if s.SSIM <= .999 || s.Frames < 40 {
+			t.Errorf("window at %d ms, read from %d ms: %+v, want the same frames", start, at, s)
+		}
+		t.Logf("window at %d ms: read from the start SSIM %.4f, from start + 21 ms %.4f, from %d ms %.4f",
+			start, measure(start).SSIM, measure(start+21).SSIM, at, s.SSIM)
 	}
-	t.Logf("seeked to the start itself: SSIM %.4f; half a frame past it: %.4f", measure(start).SSIM, s.SSIM)
 }

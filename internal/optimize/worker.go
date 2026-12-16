@@ -98,7 +98,7 @@ const (
 	reasonHDRLost         = "hdr_lost"          // the result lost the source's HDR
 	reasonVerify          = "verify"            // the result is not the source
 	reasonQuality         = "quality"           // a probe window of the result is under the tier's floor
-	reasonSceneOverSource = "scene_over_source" // a 10 s window of the result is bigger than the source's
+	reasonSceneOverSource = "scene_over_source" // a 30 s stretch of the result is bigger than the source's (scenesOver)
 	reasonFFmpeg          = "ffmpeg"            // the encode failed
 	reasonProbe           = "probe"             // the source could not be probed
 	reasonExists          = "exists"            // the result's or the original's name is taken
@@ -1616,8 +1616,8 @@ func scenesOver(src, got []media.QWindow) (over, first int, span, srcSpan int64)
 // verifyPicture holds the encoded picture tmp to the choice it was encoded
 // at (pc). No stretch of it may be bigger than the source's same stretch
 // (scenesOver: reasonSceneOverSource), and the probe windows, measured on it
-// at their own times against the source (from half a frame past their start,
-// seekOffsetMs, as the probes), must each meet the
+// at their own times against the source (from between the two frames around
+// their start, seekMs, as the probes), must each meet the
 // floors of the tier, the lift on the dark ones (reasonQuality). The
 // measurement's report goes to pc.result, the probes' encoder, crop and
 // sizes kept in it. The measurement logs go to a folder of the job in the
@@ -1656,12 +1656,12 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	defer os.RemoveAll(stats)
 	outW, outH := intendedSize(pr, d)
 	vmaf := w.hasVMAF(ctx)
-	off := seekOffsetMs(v)
 	var probes []ProbeResult
 	for n, win := range windows {
-		// both files from half a frame past the window's start, as the probes
-		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: win.StartMs + off, DurMs: win.DurMs, RefStream: v.Index,
-			Dist: tmp, DistStartMs: win.StartMs + off, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
+		// both files from between two frames, as the probes
+		at := seekMs(v, win.StartMs)
+		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: at, DurMs: win.DurMs, RefStream: v.Index,
+			Dist: tmp, DistStartMs: at, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
 			Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
 		if err != nil {
 			return failed("measure the result at %d ms: %v", win.StartMs, err)
