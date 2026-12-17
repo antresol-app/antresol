@@ -910,6 +910,7 @@ func (h *lib) trackedShelf(ctx context.Context, u auth.User) ([]Card, error) {
 			// off the library (ID 0): the TMDB title and the episode
 			c = Card{Kind: it.Title.Kind, Title: it.Title.Name, Poster: tracking.PosterURL(it.Title.Poster),
 				TmdbKind: it.Title.Kind, TmdbID: int(it.Title.TMDBID)}
+			h.offLibraryText(ctx, &c)
 			if it.Title.Kind == "series" {
 				c.Season, c.Episode = it.Season, it.Episode
 			}

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
@@ -146,4 +147,90 @@ func (h *lib) pageTranslation(ctx context.Context, it library.Item, seasons []li
 		return nil
 	}
 	return h.translation(ctx, root, nums)
+}
+
+// offLibraryText puts TMDB's title and logo in the viewer's language (the
+// cached text, fetched for the next view when missing) on a card of a title
+// outside the library that names it by its TMDB id: an addon's
+// «Продолжить», a tracked title. The title the card came with is in
+// whatever language its source keeps; the logo is TMDB's in the viewer's
+// language or textless, never another (viewerLogo). Without a cached text
+// the card keeps its title and shows no logo; a poster is added only to a
+// card without one.
+func (h *lib) offLibraryText(ctx context.Context, c *Card) {
+	if h.Translations == nil || c.TmdbID <= 0 {
+		return
+	}
+	var kind string
+	switch c.TmdbKind {
+	case library.KindMovie:
+		kind = "movie"
+	case library.KindSeries:
+		kind = "tv"
+	default:
+		return
+	}
+	t, ok := h.Translations.Peek(ctx, kind, c.TmdbID, i18n.TMDB(i18n.FromContext(ctx)))
+	if !ok {
+		return
+	}
+	if t.Title != "" {
+		c.Title = t.Title
+	}
+	if h.Artwork == nil || !t.Art {
+		return
+	}
+	if u := h.artURL(t.Logo); u != "" {
+		c.Logo = u
+	}
+	if c.Poster == "" {
+		c.Poster = h.artURL(t.Poster)
+	}
+}
+
+// translationWarmEvery: how often the library's text is looked over for
+// the warmer (tmdb.Translations.SetWarm); a title's text lives 30 days.
+const translationWarmEvery = 6 * time.Hour
+
+// translationWarmer is a Translator that can fetch ahead (tmdb.Translations).
+type translationWarmer interface {
+	SetWarm(list func(ctx context.Context) []tmdb.WarmTitle, period time.Duration)
+}
+
+// warmTitles are the library's movies and series (newest first) in every
+// interface language (a profile without a choice of its own may read either,
+// by its device), the stored language too: that text brings the logo in it
+// (viewerLogo). The warmer skips what is cached already. Locked movies keep
+// their own text.
+func (h *lib) warmTitles(ctx context.Context) []tmdb.WarmTitle {
+	if h.DB == nil {
+		return nil
+	}
+	langs := i18n.Languages
+	rows, err := h.DB.QueryContext(ctx, `SELECT kind, tmdb_id, meta_json FROM items
+		WHERE kind IN ('movie','series') AND tmdb_id > 0 ORDER BY added_at DESC`)
+	if err != nil {
+		logReq(ctx, "api: translation warmer: %v", err)
+		return nil
+	}
+	defer rows.Close()
+	var out []tmdb.WarmTitle
+	for rows.Next() {
+		var it library.Item
+		if err := rows.Scan(&it.Kind, &it.TmdbID, &it.MetaJSON); err != nil {
+			logReq(ctx, "api: translation warmer: %v", err)
+			return nil
+		}
+		kind, ok := tmdbKind(it)
+		if !ok {
+			continue
+		}
+		for _, l := range langs {
+			out = append(out, tmdb.WarmTitle{Kind: kind, ID: int(it.TmdbID), Tag: i18n.TMDB(l)})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		logReq(ctx, "api: translation warmer: %v", err)
+	}
+	return out
 }

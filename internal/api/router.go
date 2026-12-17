@@ -574,6 +574,10 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 		if deps.DB != nil && deps.Users != nil {
 			mountSendto(r, h) // «Продолжить на TV»: sessions only (API keys: keyForbidden)
 		}
+		if w, ok := deps.Translations.(translationWarmer); ok && deps.DB != nil {
+			// cards' text and logos in the profiles' languages, fetched ahead
+			w.SetWarm(h.warmTitles, translationWarmEvery)
+		}
 		if deps.Channels != nil && deps.DB != nil {
 			ca = newChannelsAPI(deps, h)
 			if deps.Translations != nil {

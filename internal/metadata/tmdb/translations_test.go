@@ -350,3 +350,38 @@ func TestTranslationsHas(t *testing.T) {
 		t.Fatal("stale entry counts")
 	}
 }
+
+// The warmer fetches ahead the titles its list names that have no fresh
+// text (so a card finds it on the first view), skips the cached ones, and
+// stops with Close.
+func TestTranslationWarmer(t *testing.T) {
+	first := warmFirst
+	warmFirst = 10 * time.Millisecond
+	t.Cleanup(func() { warmFirst = first })
+	f := newFakeTranslations(t)
+	s := newTranslations(t, &Client{Key: "k", BaseURL: f.srv.URL + "/3"}, translationsDB(t))
+	ctx := context.Background()
+	if _, err := s.fetch(ctx, "tv", 1, "en-US", nil); err != nil {
+		t.Fatal(err)
+	}
+	s.SetWarm(func(context.Context) []WarmTitle {
+		return []WarmTitle{{"movie", 157336, "en-US"}, {"tv", 1, "en-US"}}
+	}, time.Hour)
+	deadline := time.Now().Add(5 * time.Second)
+	for !s.Has(ctx, "movie", 157336, "en-US", nil) {
+		if time.Now().After(deadline) {
+			t.Fatal("not warmed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if f.count() != 2 {
+		t.Fatalf("hits %v", f.requests())
+	}
+	done := make(chan struct{})
+	go func() { s.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not stop the warmer")
+	}
+}

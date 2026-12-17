@@ -144,12 +144,14 @@ type Details struct {
 	Overview      string
 	Genres        []string
 	// GenreIDs: TMDB's genre ids, named in any language by GenreNames.
-	GenreIDs  []int
-	Runtime   int
-	Rating    string // RU certification, else US mapped to the RU scale
-	Poster    string // TMDB paths
-	Backdrop  string
-	Logo      string
+	GenreIDs []int
+	Runtime  int
+	Rating   string // RU certification, else US mapped to the RU scale
+	Poster   string // TMDB paths
+	Backdrop string
+	Logo     string
+	// LogoLang: the ISO 639-1 language of Logo's text ("" = textless).
+	LogoLang  string
 	AltTitles []string
 	Cast      []Person
 	Seasons   []SeasonCount // TV: seasons with their episode counts (specials are season 0)
@@ -554,30 +556,26 @@ func (c *Client) details(ctx context.Context, kind string, id int) (Details, err
 		}
 		d.Cast = append(d.Cast, Person{Name: p.Name, Character: p.Character, Profile: p.Profile})
 	}
-	d.Logo = pickLogo(r, lng)
+	d.Logo, d.LogoLang = pickLogo(r, lng)
 	d.Rating = pickRating(r)
 	d.Adult = r.Adult
 	return d, nil
 }
 
-// pickLogo prefers a logo in the lookup language, then the other one,
-// then a textless one.
-func pickLogo(r rawDetails, tag string) string {
-	order := []string{"ru", "en", ""}
-	if strings.HasPrefix(tag, "en") {
-		order = []string{"en", "ru", ""}
-	}
-	for _, want := range order {
-		for _, l := range r.Images.Logos {
-			if l.Lang == want {
-				return l.Path
+// pickLogo is the logo with text in the lookup language, else a textless
+// one, and its language ("" = textless); none when TMDB has neither: a logo
+// is drawn as the title, and a title in another language is not this
+// one's (the card draws the title as text instead).
+func pickLogo(r rawDetails, tag string) (path, lang string) {
+	want := isoLang(tag)
+	for _, l := range []string{want, ""} {
+		for _, im := range r.Images.Logos {
+			if im.Lang == l && im.Path != "" {
+				return im.Path, l
 			}
 		}
 	}
-	if len(r.Images.Logos) > 0 {
-		return r.Images.Logos[0].Path
-	}
-	return ""
+	return "", ""
 }
 
 // pickIn is the first image in the language (an ISO 639-1 code), else the

@@ -72,8 +72,9 @@ const (
 	// translationMem bounds the decoded entries kept in memory.
 	translationMem = 2048
 	// prefetchQueue bounds the titles waiting for a background fetch;
-	// more are dropped (asked again on a later view).
-	prefetchQueue = 64
+	// more are dropped (asked again on a later view). Room for a home
+	// screen's cards and their art at once.
+	prefetchQueue = 512
 	// maxAppend: TMDB answers at most 20 append_to_response parts.
 	maxAppend = 20
 )
@@ -105,6 +106,91 @@ type Translations struct {
 	once   sync.Once
 	closed bool
 	done   chan struct{} // the prefetcher ended (after Close)
+
+	warmStop chan struct{} // SetWarm's warmer: closed by Close
+	warmDone chan struct{} // the warmer ended
+}
+
+// WarmTitle is a title whose text SetWarm's warmer keeps cached in one
+// language: Kind "movie" | "tv", ID TMDB's, Tag a TMDB language tag.
+type WarmTitle struct {
+	Kind string
+	ID   int
+	Tag  string
+}
+
+// Warmer pacing (vars: tests).
+var (
+	// warmFirst: the first pass, after the server's start.
+	warmFirst = 2 * time.Minute
+	// warmPoll: how often a pass looks for room in the queue.
+	warmPoll = 2 * time.Second
+)
+
+// SetWarm starts the warmer (once; nil list: none): every period (the
+// first after warmFirst) list gives the titles cards may show (the
+// library's movies and series in its profiles' languages) and each one
+// without a fresh cached text is fetched in the background, through the
+// queue Peek uses and never filling more than half of it, so the cards of
+// a home screen find their text and logo in the viewer's language on the
+// first view, not the next one. Close stops it.
+func (s *Translations) SetWarm(list func(ctx context.Context) []WarmTitle, period time.Duration) {
+	if list == nil || period <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.warmStop != nil {
+		return
+	}
+	s.warmStop, s.warmDone = make(chan struct{}), make(chan struct{})
+	go s.warmer(list, period, s.warmStop, s.warmDone)
+}
+
+func (s *Translations) warmer(list func(ctx context.Context) []WarmTitle, period time.Duration, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	wait := warmFirst
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = period
+		for _, w := range list(ctx) {
+			if ctx.Err() != nil {
+				return
+			}
+			if c, ok := s.cached(ctx, w.Kind, w.ID, w.Tag); ok && s.fresh(c) {
+				continue
+			}
+			for !s.roomForWarm() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(warmPoll):
+				}
+			}
+			s.prefetch(w.Kind, w.ID, w.Tag)
+		}
+	}
+}
+
+// roomForWarm: the queue is less than half full (the rest stays for the
+// views' own Peeks and the art they bring).
+func (s *Translations) roomForWarm() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.queue == nil || len(s.queue) < prefetchQueue/2
 }
 
 type cachedTranslation struct {
@@ -347,6 +433,13 @@ func (s *Translations) Close() {
 		return
 	}
 	s.closed = true
+	if s.warmStop != nil {
+		close(s.warmStop)
+		wd := s.warmDone
+		s.mu.Unlock()
+		<-wd // it may be reading the table
+		s.mu.Lock()
+	}
 	q, done := s.queue, s.done
 	if q != nil {
 		close(q)

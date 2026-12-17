@@ -19,6 +19,8 @@ import (
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/metadata"
+	"github.com/antresol-app/antresol/internal/metadata/tmdb"
 )
 
 // contEnv is a library with fake addons answering home.continue.
@@ -385,5 +387,58 @@ func TestHomeContinue_RemoteCapInHeader(t *testing.T) {
 	cs := e.callsOf("capped")
 	if len(cs) != 2 || strings.Contains(cs[0].user, "maxHeight") || !strings.Contains(cs[1].user, `"maxHeight":1080`) {
 		t.Fatalf("calls %+v", cs)
+	}
+}
+
+// An addon's card names its title by TMDB id: the core shows TMDB's title
+// and logo in the viewer's language (the cached text; the art once
+// downloaded) over the addon's own title, which is in whatever language the
+// addon kept. Uncached: the addon's title, no logo.
+func TestHomeContinue_TitleAndLogoInTheViewersLanguage(t *testing.T) {
+	f := &artTranslator{}
+	var art *tmdb.Photos
+	e := &contEnv{calls: map[string][]pendingCall{},
+		fake: &fakeAddons{installed: map[string]addons.Installed{}, status: map[string]addons.Status{},
+			sock: map[string]string{}, tokens: map[string]string{}, webRoot: t.TempDir()}}
+	e.libEnv = newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
+		d.AddonHooks = &addons.Hooks{T: e.fake, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		d.Translations = f
+		art = &tmdb.Photos{Client: &tmdb.Client{}, Images: &metadata.Images{Dir: filepath.Join(d.DataDir, "images")}, Size: tmdb.ArtSize}
+		d.Artwork = art
+	})
+	got := addonkit.ContinueCard{Key: "got", Kind: "series", TMDBID: 1, Title: "Игра Престолов", Season: 1, Episode: 2,
+		Progress: 0.3, Href: "/addons/seed/watch/got", UpdatedAt: time.Now()}
+	e.addon("seed", "", contCards(got))
+	logoOf := func(lang string) (string, string) {
+		t.Helper()
+		w := e.do("GET", "/api/home?addons=1", "", e.admin, "Accept-Language", lang)
+		var out struct {
+			Shelves []struct {
+				Cards []struct {
+					Title string `json:"title"`
+					Logo  string `json:"logo"`
+				} `json:"cards"`
+			} `json:"shelves"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 || len(out.Shelves[0].Cards) != 1 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		c := out.Shelves[0].Cards[0]
+		return c.Title, c.Logo
+	}
+	if title, logo := logoOf("en"); title != "Игра Престолов" || logo != "" {
+		t.Fatalf("uncached: %q %q", title, logo)
+	}
+	f.Get(context.Background(), "tv", 1, "en-US", nil) // cached now (the fake's Peek answers what Get handed out)
+	if title, logo := logoOf("en"); title != "Shogun" || logo != "" {
+		t.Fatalf("text cached, art not on the disk: %q %q", title, logo)
+	}
+	name, _ := art.Cached("/en.svg")
+	os.MkdirAll(art.Images.Dir, 0o755)
+	if err := os.WriteFile(filepath.Join(art.Images.Dir, name), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if title, logo := logoOf("en"); title != "Shogun" || logo != "/api/images/art/en.svg" {
+		t.Fatalf("cached: %q %q", title, logo)
 	}
 }

@@ -348,6 +348,9 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 	if metaStr(meta, "logo") == "" {
 		if l := fetch(sizeLogo, d.Logo); l != "" {
 			meta["logo"] = l
+			// the logo's language: a viewer reading another one gets the
+			// title as text, not this logo (api: viewerLogo)
+			meta["logo_lang"] = d.LogoLang
 		}
 	}
 	if _, ok := meta["genres"]; !ok && len(d.Genres) > 0 {

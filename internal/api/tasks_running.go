@@ -485,10 +485,32 @@ type libNamer struct {
 	items map[int64]itemName
 	files map[int64]int64
 	names map[int64]string
+	// tr: movies' and series' titles and episodes' names in the viewer's
+	// language (the cached TMDB text, as the cards show them); nil: stored
+	tr *lib
 }
 
 func newLibNamer(lib *library.Repo, users *auth.Store) *libNamer {
 	return &libNamer{lib: lib, users: users, items: map[int64]itemName{}, files: map[int64]int64{}, names: map[int64]string{}}
+}
+
+// translated is n's name of it in the viewer's language: a movie's or a
+// series' title, an episode's series and name (top: its series).
+func (n *libNamer) translated(ctx context.Context, it, top library.Item, out itemName) itemName {
+	if n.tr == nil || n.tr.Translations == nil {
+		return out
+	}
+	switch it.Kind {
+	case library.KindMovie, library.KindSeries:
+		out.title = translatedTitle(n.tr.cachedTranslation(ctx, it, metaOf(it)), out.title)
+	case library.KindEpisode:
+		if top.Kind == library.KindSeries {
+			t := n.tr.cachedTranslation(ctx, top, metaOf(top))
+			out.title = translatedTitle(t, out.title)
+			out.subtitle, _ = translatedEpisode(t, it)
+		}
+	}
+	return out
 }
 
 func (n *libNamer) user(ctx context.Context, uid int64) string {
@@ -526,10 +548,15 @@ func (n *libNamer) item(ctx context.Context, id int64) (itemName, bool) {
 	var out itemName
 	if n.lib != nil {
 		if it, err := n.lib.Item(ctx, id); err == nil {
+			top := it
 			out = nameOf(it, func(pid int64) (library.Item, bool) {
 				p, err := n.lib.Item(ctx, pid)
+				if err == nil {
+					top = p
+				}
 				return p, err == nil
 			})
+			out = n.translated(ctx, it, top, out)
 		} else if !errors.Is(err, library.ErrNotFound) {
 			log.Printf("api: tasks: item %d: %v", id, err)
 		}
@@ -603,7 +630,9 @@ func addonPending(hooks *addons.Hooks, admin auth.User, lang string) func(ctx co
 
 // runningOf is «Сейчас» for an admin's request, from the server's managers.
 func runningOf(ctx context.Context, deps Deps, admin auth.User) []RunningJob {
-	s := &runningSources{now: time.Now, names: newLibNamer(deps.Library, deps.Users), live: deps.Live, workers: deps.Background,
+	names := newLibNamer(deps.Library, deps.Users)
+	names.tr = &lib{Deps: deps}
+	s := &runningSources{now: time.Now, names: names, live: deps.Live, workers: deps.Background,
 		pending: addonPending(deps.AddonHooks, admin, i18n.FromContext(ctx))}
 	if l, ok := deps.HLS.(hlsLister); ok && deps.HLS != nil {
 		s.hls = l

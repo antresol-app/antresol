@@ -251,3 +251,30 @@ func TestSearchCarriesGenresAndLanguage(t *testing.T) {
 		t.Fatalf("%+v %v", rs, err)
 	}
 }
+
+// The stored logo is one with text in the lookup language, else a textless
+// one, never another language's (a card would show it as the title).
+func TestPickLogoInTheLanguageOrTextless(t *testing.T) {
+	logos := func(langs ...string) rawDetails {
+		var r rawDetails
+		for _, l := range langs {
+			r.Images.Logos = append(r.Images.Logos, rawImage{Path: "/" + l + ".png", Lang: l})
+		}
+		return r
+	}
+	for _, c := range []struct {
+		r         rawDetails
+		tag, path string
+		lang      string
+	}{
+		{logos("en", "ru", ""), "ru-RU", "/ru.png", "ru"},
+		{logos("en", "ru", ""), "en-US", "/en.png", "en"},
+		{logos("en", ""), "ru-RU", "/.png", ""},
+		{logos("en", "de"), "ru-RU", "", ""},
+		{logos("ja"), "en-US", "", ""},
+	} {
+		if p, l := pickLogo(c.r, c.tag); p != c.path || l != c.lang {
+			t.Errorf("%v in %s: %q %q, want %q %q", c.r.Images.Logos, c.tag, p, l, c.path, c.lang)
+		}
+	}
+}

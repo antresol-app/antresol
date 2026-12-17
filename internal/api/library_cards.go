@@ -93,8 +93,11 @@ var cacheName = library.ImageCacheName
 func imageURL(itemID int64, slot, v string) string { return library.ImageURL(itemID, slot, v) }
 
 type itemMeta struct {
-	Logo   string   `json:"logo"`
-	Genres []string `json:"genres"`
+	Logo string `json:"logo"`
+	// LogoLang: the ISO 639-1 language of Logo's text ("" textless; nil:
+	// not known, an item enriched before it was kept).
+	LogoLang *string  `json:"logo_lang"`
+	Genres   []string `json:"genres"`
 	// GenreIDs: TMDB's ids of Genres (Deps.Genres names them in the viewer's language).
 	GenreIDs []int `json:"genreIds"`
 	Runtime  int   `json:"runtime"`
@@ -411,13 +414,15 @@ func (h *lib) card(ctx context.Context, uid int64, it library.Item) Card {
 	case library.KindMovie:
 		tr := h.cachedTranslation(ctx, it, m)
 		c.Title = translatedTitle(tr, it.Title)
-		h.translatedArt(&c, tr, it.Poster, m.Logo)
+		h.translatedArt(&c, tr, it.Poster)
+		c.Logo = h.viewerLogo(ctx, it, m, tr)
 		c.Subtitle = strings.Join(firstN(h.genreNames(ctx, it.Kind, m), 2), " · ")
 		c.Progress, c.Watched = h.progressDone(ctx, uid, it.ID)
 	case library.KindSeries:
 		tr := h.cachedTranslation(ctx, it, m)
 		c.Title = translatedTitle(tr, it.Title)
-		h.translatedArt(&c, tr, it.Poster, m.Logo)
+		h.translatedArt(&c, tr, it.Poster)
+		c.Logo = h.viewerLogo(ctx, it, m, tr)
 		c.Subtitle = strings.Join(firstN(h.genreNames(ctx, it.Kind, m), 2), " · ")
 		c.Watched = h.showWatched(ctx, uid, it)
 	case library.KindSeason, library.KindEpisode:
@@ -441,8 +446,9 @@ func (h *lib) card(ctx context.Context, uid int64, it library.Item) Card {
 		c.Year = s.Year
 		// the series' art (in the viewer's language) where the item has none
 		var art Card
-		art.Poster, art.Logo = imageURL(s.ID, "poster", s.Poster), imageURL(s.ID, "logo", sm.Logo)
-		h.translatedArt(&art, st, s.Poster, sm.Logo)
+		art.Poster = imageURL(s.ID, "poster", s.Poster)
+		h.translatedArt(&art, st, s.Poster)
+		art.Logo = h.viewerLogo(ctx, s, sm, st)
 		if c.Poster == "" {
 			c.Poster = art.Poster
 		}
@@ -467,22 +473,70 @@ func (h *lib) card(ctx context.Context, uid int64, it library.Item) Card {
 	return c
 }
 
-// translatedArt puts t's poster and logo (TMDB's, in the viewer's
-// language) over c's, the stored poster and logo, once they are in the
-// image cache (tmdb.Translations.Art downloads them in the background:
-// a card never waits for the image host, nor shows a picture it may not
-// reach). Local artwork ("file:") stays, someone chose it. Without
-// Artwork (no TMDB) nothing changes.
-func (h *lib) translatedArt(c *Card, t *tmdb.Translation, poster, logo string) {
+// translatedArt puts t's poster (TMDB's, in the viewer's language) over
+// c's, the stored one, once it is in the image cache
+// (tmdb.Translations.Art downloads it in the background: a card never waits
+// for the image host, nor shows a picture it may not reach). A local poster
+// ("file:") stays, someone chose it. Without Artwork (no TMDB) nothing
+// changes. The logo is viewerLogo's.
+func (h *lib) translatedArt(c *Card, t *tmdb.Translation, poster string) {
 	if t == nil || h.Artwork == nil {
 		return
 	}
 	if u := h.artURL(t.Poster); u != "" && !strings.HasPrefix(poster, "file:") {
 		c.Poster = u
 	}
-	if u := h.artURL(t.Logo); u != "" && !strings.HasPrefix(logo, "file:") {
-		c.Logo = u
+}
+
+// viewerLogo is the address of the logo a card of it shows to the viewer
+// (ctx's language), "" for none. A logo stands for the title, so it is
+// shown only when its text is in the viewer's language or it has none
+// (textless); otherwise the apps draw the title as text, in the viewer's
+// language. t: TMDB's text in the viewer's language from the cache (nil:
+// none, or the stored text is in that language). TMDB's logo in t once
+// downloaded, else the stored one when its language fits. Local artwork
+// ("file:"), a locked movie and a server without TMDB keep the stored one.
+func (h *lib) viewerLogo(ctx context.Context, it library.Item, m itemMeta, t *tmdb.Translation) string {
+	stored := imageURL(it.ID, "logo", m.Logo)
+	if m.Logo == "" {
+		stored = ""
 	}
+	kind, ok := tmdbKind(it)
+	if strings.HasPrefix(m.Logo, "file:") || !ok || h.Translations == nil || h.Artwork == nil {
+		return stored
+	}
+	view := i18n.FromContext(ctx)
+	if t == nil && m.LogoLang == nil {
+		// a logo kept before its language was: TMDB's art in the viewer's
+		// language says which one fits (fetched for the next view if need be)
+		if tr, ok := h.Translations.Peek(ctx, kind, int(it.TmdbID), i18n.TMDB(view)); ok {
+			t = &tr
+		}
+	}
+	if t != nil && t.Art {
+		if u := h.artURL(t.Logo); u != "" {
+			return u
+		}
+	}
+	if stored == "" {
+		return ""
+	}
+	if m.LogoLang != nil {
+		if *m.LogoLang == "" || *m.LogoLang == view {
+			return stored
+		}
+		return ""
+	}
+	// not known: the stored text's language, unless TMDB has no logo in
+	// the viewer's language at all (then the stored one is another's)
+	lang := m.TmdbLang
+	if lang == "" {
+		lang = h.Translations.Language()
+	}
+	if primaryLang(lang) != view || t != nil && t.Art && t.Logo == "" {
+		return ""
+	}
+	return stored
 }
 
 // artURL is the address of a TMDB poster or logo path ("/abc.png") in the

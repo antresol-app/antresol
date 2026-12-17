@@ -200,9 +200,10 @@ const (
 
 // The poster and logo follow the viewer's language as the title does
 // (the stored ones are the metadata language's): TMDB's art in it, served
-// by /api/images/art once downloaded; the stored art in the stored
-// language, with no text cached yet, and with the art not on the disk
-// yet. Episodes borrow the series' art in the language.
+// by /api/images/art once downloaded. With no text cached yet, or the art
+// not on the disk yet, the stored poster, but no logo: the stored one has
+// Russian text and a logo stands for the title (the apps draw the title as
+// text). Episodes borrow the series' art in the language.
 func TestCardArtInTheViewersLanguage(t *testing.T) {
 	f := &artTranslator{}
 	var art *tmdb.Photos
@@ -226,14 +227,14 @@ func TestCardArtInTheViewersLanguage(t *testing.T) {
 	if d := detailOf(t, e, seriesID, "ru"); d.Logo != "/api/images/"+ruLogo || d.Poster != "/api/images/"+ruPoster {
 		t.Fatalf("ru: %+v", d.Card)
 	}
-	// nothing cached: a card never waits, the stored art
+	// nothing cached: a card never waits, the stored poster, no logo
 	w := e.do("GET", "/api/items?kind=series", "", e.admin, "Accept-Language", "en")
-	if !strings.Contains(w.Body.String(), `"logo":"/api/images/`+ruLogo) {
+	if !strings.Contains(w.Body.String(), `"logo":""`) || !strings.Contains(w.Body.String(), `"poster":"/api/images/`+ruPoster) {
 		t.Fatalf("uncached: %s", w.Body)
 	}
 	// the text is cached, the art not downloaded yet (the image host may
-	// be down): the stored art, no picture that may not load
-	if d := detailOf(t, e, seriesID, "en"); d.Title != "Shogun" || d.Logo != "/api/images/"+ruLogo || d.Poster != "/api/images/"+ruPoster {
+	// be down): the stored poster, no picture that may not load, no logo
+	if d := detailOf(t, e, seriesID, "en"); d.Title != "Shogun" || d.Logo != "" || d.Poster != "/api/images/"+ruPoster {
 		t.Fatalf("en, art not cached: %+v", d.Card)
 	}
 	// as Translations.Art does in the background
@@ -300,5 +301,39 @@ func TestArtImageServedFromCache(t *testing.T) {
 	}
 	if w := e.do("GET", "/api/images/art/logo.svg", "", nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("no session: %d", w.Code)
+	}
+}
+
+// A logo stands for the title: a card shows one only when its text is in
+// the viewer's language or it has none (logo_lang, kept by the enricher);
+// otherwise none, and the apps draw the title as text.
+func TestLogoOnlyInTheViewersLanguage(t *testing.T) {
+	f := &fakeTranslator{}
+	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
+		d.Translations = f
+		d.Artwork = &tmdb.Photos{Client: &tmdb.Client{}, Images: &metadata.Images{Dir: filepath.Join(d.DataDir, "images")}, Size: tmdb.ArtSize}
+	})
+	id, _ := e.movie("Один дома", "6+", "x")
+	logo := func(meta, lang string) string {
+		t.Helper()
+		if _, err := e.db.Exec(`UPDATE items SET tmdb_id=771, meta_json=? WHERE id=?`, meta, id); err != nil {
+			t.Fatal(err)
+		}
+		return detailOf(t, e, id, lang).Logo
+	}
+	stored := "/api/images/" + ruLogo
+	for _, c := range []struct{ meta, lang, want string }{
+		{`{"logo":"` + ruLogo + `","logo_lang":"ru"}`, "ru", stored},
+		{`{"logo":"` + ruLogo + `","logo_lang":"ru"}`, "en", ""},
+		{`{"logo":"` + ruLogo + `","logo_lang":"en"}`, "ru", ""},
+		{`{"logo":"` + ruLogo + `","logo_lang":"en","tmdb_lang":"en-US"}`, "en", stored},
+		{`{"logo":"` + ruLogo + `","logo_lang":""}`, "en", stored}, // textless
+		{`{"logo":"` + ruLogo + `","logo_lang":""}`, "ru", stored},
+		{`{"logo":"` + ruLogo + `"}`, "ru", stored}, // kept before its language was: the stored text's
+		{`{"logo":"` + ruLogo + `"}`, "en", ""},
+	} {
+		if got := logo(c.meta, c.lang); got != c.want {
+			t.Errorf("%s in %s: logo %q, want %q", c.meta, c.lang, got, c.want)
+		}
 	}
 }

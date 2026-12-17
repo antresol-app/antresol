@@ -143,6 +143,7 @@ func (h *lib) gateAddonCards(ctx context.Context, u auth.User, cards []addonSent
 		if library.ImageCacheName.MatchString(c.Poster) {
 			card.Poster = imageURL(0, "poster", c.Poster)
 		}
+		h.offLibraryText(ctx, &card)
 		out = append(out, gatedCard{s, datedCard{c.UpdatedAt, card}})
 	}
 	return out
