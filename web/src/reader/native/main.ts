@@ -27,6 +27,7 @@ import {
   relocateMessage,
   roundRect,
   searchMessage,
+  setNativeLanguage,
   tapZone,
   tocMessage,
   type SearchResultMessage,
@@ -113,6 +114,7 @@ async function open(raw: unknown) {
   try {
     const req = parseOpen(raw)
     prefs = req.prefs
+    setNativeLanguage(req.lang ?? null)
     applyPrefs()
     const res = await fetch(req.url)
     if (!res.ok) throw new Error(`book: HTTP ${res.status}`)

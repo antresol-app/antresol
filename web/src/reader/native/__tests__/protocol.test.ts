@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS } from '../../prefs'
-import { marksOnPage, pageTurn, parseBookmarks, parseHighlights, parseOpen, relocateMessage, roundRect, searchMessage, tapZone, tocMessage } from '../protocol'
+import { marksOnPage, pageTurn, parseBookmarks, parseHighlights, parseOpen, relocateMessage, roundRect, searchMessage, setNativeLanguage, tapZone, tocMessage } from '../protocol'
 
 describe('native reader protocol', () => {
   it('relocate carries the CFI, the fraction and the chapter', () => {
@@ -63,6 +63,27 @@ describe('native reader protocol', () => {
       ],
     })
     expect(tocMessage(undefined)).toEqual({ type: 'toc', items: [] })
+  })
+
+  it('an untitled chapter is named in the app’s language when the app says it, else in the web view’s', () => {
+    const untitled = () => (tocMessage([{ label: ' ', href: 'c.xhtml' }]) as { items: { label: string }[] }).items[0]!.label
+    try {
+      setNativeLanguage('en')
+      expect(untitled()).toBe('Untitled')
+      setNativeLanguage('ru')
+      expect(untitled()).toBe('Без названия')
+    } finally {
+      setNativeLanguage(null)
+    }
+    // the suites’ browser prefers Russian
+    expect(untitled()).toBe('Без названия')
+  })
+
+  it('parseOpen takes the app’s language, ignoring anything else', () => {
+    expect(parseOpen({ url: 'u', lang: 'en' }).lang).toBe('en')
+    expect(parseOpen({ url: 'u', lang: 'ru' }).lang).toBe('ru')
+    expect(parseOpen({ url: 'u', lang: 'de' })).not.toHaveProperty('lang')
+    expect(parseOpen({ url: 'u' })).not.toHaveProperty('lang')
   })
 
   it('search results carry the CFI and the excerpt', () => {

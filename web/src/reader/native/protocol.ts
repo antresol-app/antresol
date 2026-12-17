@@ -16,11 +16,23 @@ import type { AnnotationColor, Highlight, ScreenRect } from '../highlights'
 import type { ScreenPage } from './screenPages'
 
 // The native reader bundle stays small (no React, no catalogs): the one word
-// it shows follows the web view's languages by the shared rule (first ru/en wins, else en).
+// it shows is in the app's interface language when `vault.open` names it
+// (`lang`: the app's language need not be the device's), else it follows the
+// web view's languages by the shared rule (first ru/en wins, else en).
+export type NativeLang = 'ru' | 'en'
+let appLang: NativeLang | null = null
+
+/** The app's interface language for the words this bundle shows (null: follow the web view's languages). */
+export function setNativeLanguage(lang: NativeLang | null) {
+  appLang = lang
+}
+
 function untitled(): string {
-  const first = (typeof navigator === 'undefined' ? [] : (navigator.languages ?? [navigator.language]))
-    .map((l) => (l ?? '').toLowerCase().split(/[-_]/)[0])
-    .find((l) => l === 'ru' || l === 'en')
+  const first =
+    appLang ??
+    (typeof navigator === 'undefined' ? [] : (navigator.languages ?? [navigator.language]))
+      .map((l) => (l ?? '').toLowerCase().split(/[-_]/)[0])
+      .find((l) => l === 'ru' || l === 'en')
   return first === 'ru' ? 'Без названия' : 'Untitled'
 }
 
@@ -58,6 +70,8 @@ export interface OpenRequest {
   format: string
   locator: string | null
   prefs: ReaderPrefs
+  /** The app's interface language, for the bundle's own words; absent: the web view's. */
+  lang?: NativeLang
 }
 
 /**
@@ -150,6 +164,7 @@ export function parseOpen(raw: unknown): OpenRequest {
     format: typeof v.format === 'string' && v.format ? v.format.toUpperCase() : 'EPUB',
     locator: typeof v.locator === 'string' && v.locator ? v.locator : null,
     prefs: normalizePrefs(v.prefs),
+    ...(v.lang === 'ru' || v.lang === 'en' ? { lang: v.lang } : {}),
   }
 }
 
