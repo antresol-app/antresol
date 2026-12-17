@@ -31,8 +31,8 @@ function captionText(t: ReturnType<typeof useT>, c: Caption) {
 
 export function TogetherOverlay({ view, people, chromeShown, onStartWithout }: TogetherOverlayProps) {
   const t = useT()
-  const speaker = !chromeShown ? view.speaking[0] : undefined
-  const who = speaker ? people.find((m) => m.name === speaker) : undefined
+  const speakerId = !chromeShown ? view.speaking[0] : undefined
+  const who = speakerId !== undefined ? people.find((m) => m.id === speakerId) : undefined
   return (
     <>
       {view.waiting && (
@@ -41,7 +41,7 @@ export function TogetherOverlay({ view, people, chromeShown, onStartWithout }: T
             <p className={styles.title}>{t('wt.wait', { names: view.waiting.names.join(', ') })}</p>
             {view.waiting.canStartWithout && (
               <Button size="small" variant="secondary" onClick={onStartWithout}>
-                {t('wt.startWithout', { count: view.waiting.names.length })}
+                {t('wt.startWithout')}
               </Button>
             )}
           </div>
@@ -53,10 +53,10 @@ export function TogetherOverlay({ view, people, chromeShown, onStartWithout }: T
             {captionText(t, view.caption)}
           </p>
         )}
-        {speaker && (
+        {who && (
           <p className={`${styles.note} glass-clear`}>
-            {who && <Avatar name={who.name} avatar={who.avatar} photo={who.photo} size={24} />}
-            {t('wt.speaking', { name: speaker })}
+            <Avatar name={who.name} avatar={who.avatar} photo={who.photo} size={24} />
+            {t('wt.speaking', { name: who.name })}
           </p>
         )}
       </div>

@@ -72,12 +72,16 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
         return portRef.current.itemId
       },
       position: () => portRef.current.position(),
+      duration: () => portRef.current.duration(),
       paused: () => portRef.current.paused(),
+      loading: () => portRef.current.loading(),
       buffering: () => portRef.current.buffering(),
+      ended: () => portRef.current.ended(),
       blocked: () => portRef.current.blocked(),
       play: () => portRef.current.play(),
       pause: () => portRef.current.pause(),
       seek: (to) => portRef.current.seek(to),
+      rate: () => portRef.current.rate(),
       setRate: (r) => portRef.current.setRate(r),
       setGain: (g) => portRef.current.setGain(g),
       goToItem: (i) => portRef.current.goToItem(i),
@@ -87,18 +91,23 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
     setView(engine.view)
     const off = engine.subscribe(() => setView(engine.view))
     void engine.start(join.rtc)
-    // a closed tab leaves too (the session would stand with a member who is gone)
-    const hide = () => void leaveTogether(id, true).catch(() => undefined)
+    // a closed tab leaves too (the session would stand with a member who is gone); a page that goes into the
+    // back-forward cache (persisted) may come back, and then it is still in the session
+    const hide = (e: Event) => {
+      if (!(e as PageTransitionEvent).persisted) void leaveTogether(id, true).catch(() => undefined)
+    }
     window.addEventListener('pagehide', hide)
     // the network is back, the tab is back: the place may have moved on
     const back = () => {
       if (document.visibilityState === 'visible') void engine.resync()
     }
     window.addEventListener('online', back)
+    window.addEventListener('pageshow', back)
     document.addEventListener('visibilitychange', back)
     return () => {
       window.removeEventListener('pagehide', hide)
       window.removeEventListener('online', back)
+      window.removeEventListener('pageshow', back)
       document.removeEventListener('visibilitychange', back)
       off()
       engine.stop()

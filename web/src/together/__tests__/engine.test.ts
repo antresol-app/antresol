@@ -13,6 +13,19 @@ const ME = { id: 1, name: 'Мама' }
 const member = (id: number, name: string, status: TogetherMember['status'] = 'joined'): TogetherMember => ({ id, name, avatar: 'grad-1', status })
 const state = (over: Partial<TogetherState> = {}): TogetherState => ({ itemId: 7, position: 100, rate: 1, playing: true, atMs: Date.now(), by: 2, seq: 3, ...over })
 
+interface RigOptions {
+  session?: Partial<TogetherSession>
+  members?: TogetherMember[]
+  /** The microphone: allowed (default), refused, or a prompt nobody has answered. */
+  mic?: boolean | 'pending'
+  /** The player has not shown its first frame yet. */
+  loading?: boolean
+  /** How the room connects: at once (default), when the test opens it, or not at all until `ctl.room` is set to 'now'. */
+  room?: 'now' | 'late' | 'down'
+  /** Keep what went out while the rig started (the default drops it). */
+  keepSent?: boolean
+}
+
 interface Rig {
   engine: TogetherEngine
   video: FakeVideo
@@ -21,16 +34,25 @@ interface Rig {
   handlers: RoomHandlers
   setMic: ReturnType<typeof vi.fn>
   put: { next: (s: TogetherState) => Promise<{ state: TogetherState; stale: boolean }> }
-  hear: (m: TogetherMessage, name?: string) => void
+  mic: { allowed: boolean | 'pending'; answer: ((ok: boolean) => void) | null }
+  /** The room and the server as the test controls them. */
+  ctl: { room: 'now' | 'late' | 'down'; open: () => void; sendOk: boolean; session: TogetherSession; gets: number; joins: number; getFails: boolean }
+  hear: (m: TogetherMessage, name?: string, identity?: string) => void
 }
 
-async function rig(over: { session?: Partial<TogetherSession>; members?: TogetherMember[]; micOn?: boolean } = {}): Promise<Rig> {
+async function rig(over: RigOptions = {}): Promise<Rig> {
   const video = new FakeVideo()
+  video.loading = over.loading ?? false
   const sent: TogetherMessage[] = []
   const puts: TogetherState[] = []
   const put = { next: async (s: TogetherState) => ({ state: s, stale: false }) }
+  const mic: Rig['mic'] = { allowed: over.mic ?? true, answer: null }
   let handlers!: RoomHandlers
-  const setMic = vi.fn(async (on: boolean) => on)
+  const setMic = vi.fn((on: boolean): Promise<boolean> => {
+    if (!on) return Promise.resolve(true)
+    if (mic.allowed === 'pending') return new Promise<boolean>((res) => (mic.answer = res))
+    return Promise.resolve(mic.allowed)
+  })
   const session: TogetherSession = {
     id: 5,
     item: { id: 7, title: 'Дюна', poster: '' },
@@ -41,14 +63,22 @@ async function rig(over: { session?: Partial<TogetherSession>; members?: Togethe
     ...over.session,
   }
   const join: TogetherJoin = { session, rtc: { url: 'https://x/api/together/rtc', token: 't' } }
+  const ctl: Rig['ctl'] = { room: over.room ?? 'now', open: () => undefined, sendOk: true, session, gets: 0, joins: 0, getFails: false }
   const api: TogetherApi = {
     putState: async (_id, s) => {
       puts.push(s)
       return put.next(s)
     },
-    getSession: async () => session,
+    getSession: async () => {
+      ctl.gets++
+      if (ctl.getFails) throw new ApiError(0, 'offline')
+      return ctl.session
+    },
     clock: async () => ({ serverMs: Date.now() }),
-    join: async () => join,
+    join: async () => {
+      ctl.joins++
+      return join
+    },
   }
   const engine = new TogetherEngine({
     join,
@@ -57,14 +87,24 @@ async function rig(over: { session?: Partial<TogetherSession>; members?: Togethe
     api,
     connect: async (_url, _token, h) => {
       handlers = h
-      return { micOn: over.micOn ?? true, setMic, disconnect: vi.fn(), send: (m) => sent.push(m) }
+      if (ctl.room === 'down') throw new Error('the voice service is out of reach')
+      if (ctl.room === 'late') await new Promise<void>((res) => (ctl.open = res))
+      return {
+        setMic,
+        disconnect: vi.fn(),
+        send: (m) => {
+          if (!ctl.sendOk) return false
+          sent.push(m)
+          return true
+        },
+      }
     },
   })
-  await engine.start(join.rtc)
+  void engine.start(join.rtc)
   // the clock pings (5 of them, 150 ms apart) are in
   await vi.advanceTimersByTimeAsync(800)
-  sent.length = 0
-  return { engine, video, sent, puts, handlers, setMic, put, hear: (m, name = 'Саша') => handlers.onMessage(m, { identity: 'u' + name, name }) }
+  if (!over.keepSent) sent.length = 0
+  return { engine, video, sent, puts, handlers, setMic, put, mic, ctl, hear: (m, name = 'Саша', identity = 'u' + name) => handlers.onMessage(m, { identity, name }) }
 }
 
 beforeEach(() => {
@@ -221,10 +261,11 @@ describe('what this device does', () => {
     }
     const got = await r.engine.announceItem(8)
     expect(got).toEqual({ go: false, reason: 'Эту серию нельзя включить: «Лиза» — не подходит по возрасту' })
-    // nothing went to the room and the place held is the old one
-    expect(r.sent).toEqual([])
+    // nobody is sent to the refused title: the place held stays on the old one (and stops, see «the end of the title»)
+    expect(r.sent.every((m) => m.t !== 'state' || m.s.itemId === 7)).toBe(true)
+    r.sent.length = 0
     r.hear({ t: 'hello' })
-    expect(r.sent[0]).toMatchObject({ s: { itemId: 7, seq: 3 } })
+    expect(r.sent[0]).toMatchObject({ s: { itemId: 7 } })
     r.engine.stop()
   })
 
@@ -359,6 +400,8 @@ describe('waiting', () => {
     expect(r.puts[0]).toMatchObject({ seq: 1, playing: false, by: 1 })
     expect(r.video.paused).toBe(true)
     r.engine.refresh({ id: 5, item: { id: 7, title: '', poster: '' }, host: { id: 1, name: 'Мама', avatar: '' }, members: [host, member(2, 'Саша')], state: r.puts[0]!, serverMs: Date.now() })
+    // he has come, but has not shown a picture yet: the host waits (see «arriving in a session that has not started»)
+    r.hear({ t: 'wait', by: 2, waiting: false })
     await vi.advanceTimersByTimeAsync(200)
     expect(r.sent.at(-1)).toMatchObject({ t: 'state', s: { seq: 2, playing: true, by: 1 } })
     r.engine.stop()
@@ -368,14 +411,15 @@ describe('waiting', () => {
 describe('voices', () => {
   it('anotherMembersSpeechDucksTheFilmAndLightsTheirName', async () => {
     const r = await rig()
+    r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
     for (let i = 0; i < 4; i++) {
-      r.handlers.onLevels(0, { Саша: 0.3 })
+      r.handlers.onLevels(0, { uСаша: 0.3 })
       await vi.advanceTimersByTimeAsync(50)
     }
     expect(r.video.gain).toBeLessThan(0.7)
     await vi.advanceTimersByTimeAsync(100)
     expect(r.video.gain).toBeCloseTo(0.251, 2)
-    expect(r.engine.view.speaking).toEqual(['Саша'])
+    expect(r.engine.view.speaking).toEqual([2])
     // silence: the film comes back
     await vi.advanceTimersByTimeAsync(2_000)
     expect(r.video.gain).toBe(1)
@@ -386,18 +430,18 @@ describe('voices', () => {
   it('ownVoiceTurnsOwnFilmDownByHalfWhileTheMicrophoneIsOn', async () => {
     const r = await rig()
     r.handlers.onLevels(0.2, {})
-    expect(r.engine.view.speaking).toEqual(['Мама'])
+    expect(r.engine.view.speaking).toEqual([1])
     await vi.advanceTimersByTimeAsync(250)
     expect(r.video.gain).toBeCloseTo(0.5, 1)
     r.engine.stop()
   })
 
   it('aMicrophoneThatIsNotAllowedIsToldAndTheFilmGoesOn', async () => {
-    const r = await rig({ micOn: false })
+    const r = await rig({ mic: false })
     expect(r.engine.view).toMatchObject({ micOn: false, micDenied: true, micHint: 1 })
-    r.setMic.mockResolvedValueOnce(false)
     await r.engine.toggleMic()
     expect(r.engine.view.micHint).toBe(2)
+    r.mic.allowed = true
     await r.engine.toggleMic()
     expect(r.engine.view).toMatchObject({ micOn: true, micDenied: false })
     r.engine.stop()
@@ -405,7 +449,7 @@ describe('voices', () => {
 
   it('stoppingGivesTheFilmItsVolumeAndSpeedBack', async () => {
     const r = await rig()
-    r.handlers.onLevels(0, { Саша: 0.3 })
+    r.handlers.onLevels(0, { uСаша: 0.3 })
     await vi.advanceTimersByTimeAsync(300)
     r.engine.stop()
     expect(r.video.gain).toBe(1)
@@ -440,6 +484,537 @@ describe('reactions and captions', () => {
     const r = await rig()
     r.hear({ t: 'state', s: state({ seq: 4, position: 900, atMs: Date.now(), by: 3 }) })
     expect(r.engine.view.caption).toMatchObject({ kind: 'seek', name: 'Папа' })
+    r.engine.stop()
+  })
+})
+
+// ---------- the review's findings ----------
+
+const states = (r: Rig) => r.sent.filter((m): m is Extract<TogetherMessage, { t: 'state' }> => m.t === 'state')
+const waits = (r: Rig) => r.sent.filter((m) => m.t === 'wait')
+
+describe('the end of the title', () => {
+  it('aTitleThatEndedIsNotPlayedAgainOrSoughtBackWhileTheRoomsPlaceRunsOnPastTheEnd', async () => {
+    const r = await rig()
+    r.video.dur = 600
+    r.video.finish()
+    // the room's place: at 598.5 s and playing, so it is past the end a few seconds on
+    r.hear({ t: 'state', s: state({ seq: 4, position: 598.5, atMs: Date.now() }) })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(r.video.plays).toBe(0)
+    expect(r.video.seeks).toEqual([])
+    r.engine.stop()
+  })
+
+  it('aTitleThatEndedGoesBackWhenTheRoomSeeksBack', async () => {
+    const r = await rig()
+    r.video.dur = 600
+    r.video.finish()
+    r.hear({ t: 'state', s: state({ seq: 4, position: 100, atMs: Date.now() }) })
+    expect(r.video.seeks).toEqual([100])
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(r.video.ended).toBe(false)
+    expect(r.video.paused).toBe(false)
+    r.engine.stop()
+  })
+
+  it('aRefusedNextEpisodePutsTheRoomsPlaceAtTheEndPausedAndNothingLoops', async () => {
+    const r = await rig()
+    r.video.dur = 600
+    r.video.finish()
+    r.put.next = async (s) => {
+      if (s.itemId === 8) throw new ApiError(403, 'Эту серию нельзя включить')
+      return { state: s, stale: false }
+    }
+    await expect(r.engine.announceItem(8)).resolves.toEqual({ go: false, reason: 'Эту серию нельзя включить' })
+    const last = states(r).at(-1)!
+    expect(last.s).toMatchObject({ itemId: 7, playing: false, by: 1 })
+    expect(last.s.position).toBeGreaterThan(599)
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(r.video.plays).toBe(0)
+    expect(r.video.seeks).toEqual([])
+    r.engine.stop()
+  })
+
+  it('theSharedPlaceIsHeldToTheTitlesLengthSoASeekNeverGoesPastIt', async () => {
+    const r = await rig()
+    r.video.dur = 600
+    r.video.base = 590
+    r.video.at = Date.now()
+    r.hear({ t: 'state', s: state({ seq: 4, position: 595, atMs: Date.now() - 30_000 }) })
+    // 30 s on, the place would be 625: the title ends at 600, and the player holds a seek to its last half second
+    expect(r.video.seeks).toEqual([599.5])
+    r.engine.stop()
+  })
+})
+
+describe('the first load', () => {
+  it('isNotBufferingSoNoWaitGoesOutWhileTheFirstFrameIsOnItsWay', async () => {
+    const r = await rig({ loading: true })
+    r.video.setBuffering(true)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(waits(r)).toEqual([])
+    r.engine.stop()
+  })
+
+  it('aNewcomerFollowsTheServersPlaceAndNeverPutsItsOwnStartPosition', async () => {
+    const r = await rig({ loading: true })
+    r.video.setBuffering(true)
+    await vi.advanceTimersByTimeAsync(4_000)
+    // the first frame is up: it is at the place it was started at, four seconds behind the room
+    r.video.loading = false
+    r.video.setBuffering(false)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(r.video.seeks).toHaveLength(1)
+    expect(r.video.seeks[0]).toBeGreaterThan(104)
+    expect(r.puts).toEqual([])
+    expect(states(r)).toEqual([])
+    expect(waits(r)).toEqual([])
+    r.engine.stop()
+  })
+
+  it('bufferingBeforeTheRoomIsConnectedTellsNobodyAndDoesNotPutAPlaceWhenItEnds', async () => {
+    const r = await rig({ room: 'late' })
+    r.video.setBuffering(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    r.video.setBuffering(false)
+    await vi.advanceTimersByTimeAsync(500)
+    r.ctl.open()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(waits(r)).toEqual([])
+    expect(r.puts).toEqual([])
+    r.engine.stop()
+  })
+
+  it('aWaitIsOnlyCountedOnceTheRoomTookIt', async () => {
+    const r = await rig({ room: 'late' })
+    r.video.setBuffering(true)
+    await vi.advanceTimersByTimeAsync(3_000)
+    r.ctl.open()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(waits(r)).toEqual([{ t: 'wait', by: 1, waiting: true }])
+    r.sent.length = 0
+    r.video.setBuffering(false)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.sent.map((m) => m.t)).toEqual(['state', 'wait'])
+    r.engine.stop()
+  })
+
+  it('theServersPlaceIsAskedForAtTheStartNotOnlyTheJoinsOlderOne', async () => {
+    const r = await rig()
+    expect(r.ctl.gets).toBeGreaterThanOrEqual(1)
+    r.engine.stop()
+  })
+})
+
+describe('arriving in a session that has not started', () => {
+  const opening = { state: state({ seq: 1, playing: false, position: 0, by: 2 }) }
+
+  it('aGuestSaysItIsLoadingWhenConnectedAndReadyAtTheFirstFrame', async () => {
+    const r = await rig({ loading: true, keepSent: true, session: opening })
+    expect(waits(r)).toEqual([{ t: 'wait', by: 1, waiting: true }])
+    r.sent.length = 0
+    r.video.loading = false
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.sent).toEqual([{ t: 'wait', by: 1, waiting: false }])
+    // and says so again to a newcomer who asks
+    r.sent.length = 0
+    r.hear({ t: 'hello' })
+    expect(waits(r)).toEqual([{ t: 'wait', by: 1, waiting: false }])
+    r.engine.stop()
+  })
+
+  it('aGuestWhoseFirstFrameCameBeforeTheRoomDidSaysReadyAtOnce', async () => {
+    const r = await rig({ room: 'late', keepSent: true, session: opening })
+    r.ctl.open()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(waits(r)).toEqual([{ t: 'wait', by: 1, waiting: false }])
+    r.engine.stop()
+  })
+
+  it('aGuestWhoJoinsAFilmUnderWaySaysNothingAboutItsLoading', async () => {
+    const r = await rig({ loading: true, keepSent: true })
+    r.video.loading = false
+    await vi.advanceTimersByTimeAsync(500)
+    expect(waits(r)).toEqual([])
+    r.engine.stop()
+  })
+
+  it('theHostWaitsForAGuestWhoHasJoinedButShownNoPictureAndStartsWhenReady', async () => {
+    const r = await rig({
+      members: [member(1, 'Мама'), member(2, 'Саша')],
+      session: { host: { id: 1, name: 'Мама', avatar: '' }, state: state({ seq: 0, playing: false, position: 0, by: 1 }) },
+    })
+    // joined on the server a moment ago: the host has heard nothing of his picture yet
+    expect(r.engine.view.waiting?.names).toEqual(['Саша'])
+    r.hear({ t: 'wait', by: 2, waiting: true })
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(states(r)).toEqual([])
+    expect(r.video.paused).toBe(true)
+    r.hear({ t: 'wait', by: 2, waiting: false })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(states(r).at(-1)).toMatchObject({ s: { playing: true, by: 1 } })
+    expect(r.engine.view.waiting).toBeNull()
+    r.engine.stop()
+  })
+
+  it('theHostCarriesOnWithoutAGuestWhoNeverReportsAfterTwentySeconds', async () => {
+    const r = await rig({
+      members: [member(1, 'Мама'), member(2, 'Саша')],
+      session: { host: { id: 1, name: 'Мама', avatar: '' }, state: state({ seq: 0, playing: false, position: 0, by: 1 }) },
+    })
+    await vi.advanceTimersByTimeAsync(19_000)
+    expect(r.engine.view.waiting?.canStartWithout).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(r.engine.view.waiting?.canStartWithout).toBe(true)
+    r.engine.startWithout()
+    expect(states(r).at(-1)).toMatchObject({ s: { playing: true, by: 1 } })
+    r.engine.stop()
+  })
+
+  it('aHostWhoseOwnPlayerHasNoPictureYetStartsOnlyWhenItHas', async () => {
+    const r = await rig({
+      loading: true,
+      members: [member(1, 'Мама'), member(2, 'Саша')],
+      session: { host: { id: 1, name: 'Мама', avatar: '' }, state: state({ seq: 0, playing: false, position: 0, by: 1 }) },
+    })
+    r.hear({ t: 'wait', by: 2, waiting: false })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(states(r)).toEqual([])
+    r.video.loading = false
+    await vi.advanceTimersByTimeAsync(300)
+    expect(states(r).at(-1)).toMatchObject({ s: { playing: true, by: 1 } })
+    r.engine.stop()
+  })
+})
+
+describe('the room before the microphone', () => {
+  it('worksWhileTheMicrophonePromptIsStillOpen', async () => {
+    const r = await rig({ mic: 'pending', keepSent: true })
+    expect(r.engine.view.link).toBe('connected')
+    expect(r.sent).toContainEqual({ t: 'hello' })
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    expect(states(r)).toHaveLength(1)
+    expect(r.engine.view.micOn).toBe(false)
+    expect(r.engine.view.micDenied).toBe(false)
+    // the answer comes, long after
+    r.mic.answer?.(true)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.engine.view.micOn).toBe(true)
+    r.engine.stop()
+  })
+
+  it('aRefusalThatComesLateIsToldThen', async () => {
+    const r = await rig({ mic: 'pending' })
+    r.mic.answer?.(false)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.engine.view).toMatchObject({ micOn: false, micDenied: true, micHint: 1 })
+    r.engine.stop()
+  })
+})
+
+describe('a room that is not there', () => {
+  it('aFirstJoinThatFailsIsTriedAgainAndAgainWithoutEnd', async () => {
+    const r = await rig({ room: 'down' })
+    expect(r.engine.view.link).toBe('lost')
+    const first = r.ctl.joins
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(r.ctl.joins - first).toBeGreaterThanOrEqual(6)
+    r.ctl.room = 'now'
+    await vi.advanceTimersByTimeAsync(31_000)
+    expect(r.engine.view.link).toBe('connected')
+    r.engine.stop()
+  })
+
+  it('whileTheLinkIsLostTheServersPlaceIsAskedForEveryFiveSecondsAndFollowed', async () => {
+    const r = await rig({ room: 'down' })
+    const before = r.ctl.gets
+    // the others paused at 300 s: only the server knows
+    r.ctl.session.state = state({ seq: 4, playing: false, position: 300, by: 3 })
+    await vi.advanceTimersByTimeAsync(5_500)
+    expect(r.ctl.gets).toBeGreaterThan(before)
+    expect(r.video.paused).toBe(true)
+    expect(r.video.seeks).toEqual([300])
+    const mid = r.ctl.gets
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(r.ctl.gets - mid).toBeGreaterThanOrEqual(2)
+    r.engine.stop()
+  })
+
+  it('aLinkThatIsUpDoesNotPollTheServer', async () => {
+    const r = await rig()
+    const before = r.ctl.gets
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(r.ctl.gets).toBe(before)
+    r.engine.stop()
+  })
+
+  it('aRoomThatReconnectsOnItsOwnTakesTheServersPlaceAgain', async () => {
+    const r = await rig()
+    r.handlers.onLink('reconnecting')
+    expect(r.engine.view.link).toBe('reconnecting')
+    r.ctl.session.state = state({ seq: 4, playing: false, position: 300, by: 3 })
+    await vi.advanceTimersByTimeAsync(5_500)
+    expect(r.video.paused).toBe(true)
+    r.handlers.onLink('connected')
+    expect(r.engine.view.link).toBe('connected')
+    r.engine.stop()
+  })
+})
+
+describe('two places at the same seq', () => {
+  it('aStateTheServerSaysIsItsOwnWinsOverTheOneHeldAtTheSameSeq', async () => {
+    const r = await rig()
+    // B's, which the server turned down
+    r.hear({ t: 'state', s: state({ seq: 4, playing: false, position: 200, by: 3 }) })
+    expect(r.video.paused).toBe(true)
+    // A's, the same seq, as it was sent: not the server's word
+    r.hear({ t: 'state', s: state({ seq: 4, playing: true, position: 150, atMs: Date.now(), by: 2 }) })
+    expect(r.video.paused).toBe(true)
+    // A's again, as the server holds it, passed on by the one who lost
+    r.hear({ t: 'state', s: state({ seq: 4, playing: true, position: 150, atMs: Date.now(), by: 2 }), server: true })
+    expect(r.video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.video.seeks.some((to) => Math.abs(to - 150) < 1)).toBe(true)
+    r.engine.stop()
+  })
+
+  it('theLoserOfAPutPassesTheServersStateOnToTheRoom', async () => {
+    const r = await rig()
+    const theirs = state({ seq: 4, playing: false, position: 250, by: 3 })
+    r.put.next = async () => ({ state: theirs, stale: true })
+    r.engine.transport({ kind: 'seek', to: 500 })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.sent.at(-1)).toEqual({ t: 'state', s: theirs, server: true })
+    r.engine.stop()
+  })
+
+  it('aSnapshotFromTheServerAtTheSameSeqWinsToo', async () => {
+    const r = await rig()
+    r.hear({ t: 'state', s: state({ seq: 4, playing: false, position: 200, by: 3 }) })
+    r.ctl.session.state = state({ seq: 4, playing: true, position: 150, atMs: Date.now(), by: 2 })
+    await r.engine.resync()
+    expect(r.video.paused).toBe(false)
+    r.engine.stop()
+  })
+})
+
+describe('after the network was out', () => {
+  const offline = (r: Rig) => {
+    r.put.next = async () => {
+      throw new ApiError(0, 'offline')
+    }
+  }
+
+  it('anActionWhileOfflineDoesNotUseUpASeqSoTheServersNewerPlaceIsTaken', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(10)
+    // meanwhile somebody else moved the room on, later than the pause
+    r.ctl.session.state = state({ seq: 4, playing: true, position: 900, atMs: Date.now() + 2_000, by: 3 })
+    await r.engine.resync()
+    expect(r.video.paused).toBe(false)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.video.seeks).toEqual([900])
+    r.engine.stop()
+  })
+
+  it('theLastActionOfAnOutageIsPutAgainOnTheNextSyncWhenItIsLaterThanTheServers', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.puts.map((p) => p.seq)).toEqual([4])
+    // the network is back; the server is where it was
+    r.put.next = async (s) => ({ state: s, stale: false })
+    await vi.advanceTimersByTimeAsync(6_000)
+    // not bumped by the outage: the same seq, accepted now
+    expect(r.puts.map((p) => p.seq)).toEqual([4, 4])
+    expect(r.puts.at(-1)).toMatchObject({ playing: false })
+    expect(r.video.paused).toBe(true)
+    r.engine.stop()
+  })
+
+  it('aLaterPlaceOfAPeerTakenFromTheRoomMeanwhileDropsTheActionWaitingToBePutAgain', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.puts.map((p) => p.seq)).toEqual([4])
+    // the put failed but the room worked: a peer acted later, it came over the room, and the server holds it
+    const theirs = state({ seq: 4, playing: true, position: 900, atMs: Date.now() + 2_000, by: 3 })
+    r.hear({ t: 'state', s: theirs })
+    r.ctl.session.state = theirs
+    r.put.next = async (s) => ({ state: s, stale: false })
+    await r.engine.resync()
+    await vi.advanceTimersByTimeAsync(6_000)
+    // the old pause is not put over the peer's later action, now or on a later poll
+    expect(r.puts.map((p) => p.seq)).toEqual([4])
+    expect(r.video.paused).toBe(false)
+    expect(r.video.seeks).toEqual([900])
+    r.engine.stop()
+  })
+
+  it('aPlaceOfAPeerOlderThanTheWaitingActionDoesNotDropIt', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(10)
+    // the peer's put got through before the pause was made, with a seq above what this device held
+    const theirs = state({ seq: 4, playing: true, position: 900, atMs: Date.now() - 5_000, by: 3 })
+    r.hear({ t: 'state', s: theirs })
+    r.ctl.session.state = theirs
+    r.put.next = async (s) => ({ state: s, stale: false })
+    await r.engine.resync()
+    // the pause is the later action: put again, above the peer's seq
+    expect(r.puts.map((p) => p.seq)).toEqual([4, 5])
+    expect(r.puts.at(-1)).toMatchObject({ playing: false })
+    r.engine.stop()
+  })
+
+  it('anActionWhileOfflineIsNotFoughtByTheEngine', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(r.video.plays).toBe(0)
+    r.engine.stop()
+  })
+
+  it('aPlaceTheServerHoldsThatIsLaterThanTheOutagesActionWins', async () => {
+    const r = await rig()
+    offline(r)
+    r.video.paused = true
+    r.engine.transport({ kind: 'pause' })
+    await vi.advanceTimersByTimeAsync(10)
+    r.put.next = async (s) => ({ state: s, stale: false })
+    r.ctl.session.state = state({ seq: 4, playing: true, position: 900, atMs: Date.now() + 60_000, by: 3 })
+    await vi.advanceTimersByTimeAsync(6_000)
+    // the pause is not put over it
+    expect(r.puts.map((p) => p.seq)).toEqual([4])
+    expect(r.video.seeks).toEqual([900])
+    r.engine.stop()
+  })
+})
+
+describe("the viewer's own play and pause", () => {
+  it('aPauseThatIsNotTheEnginesIsTheViewersAndGoesOutAndStays', async () => {
+    const r = await rig()
+    r.video.onEvent = (kind) => r.engine.transport({ kind })
+    // a media key, a headset, the picture-in-picture window: the element pauses by itself
+    r.video.port().pause()
+    expect(states(r)).toHaveLength(1)
+    expect(states(r)[0]!.s).toMatchObject({ playing: false, by: 1, seq: 4 })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(r.video.plays).toBe(0)
+    // and the viewer plays again
+    r.video.port().play()
+    expect(states(r).at(-1)!.s).toMatchObject({ playing: true, seq: 5 })
+    r.engine.stop()
+  })
+
+  it("theEnginesOwnPauseAndPlayAreNotTheViewersAndAreNotPut", async () => {
+    const r = await rig()
+    r.video.onEvent = (kind) => r.engine.transport({ kind })
+    r.hear({ t: 'wait', by: 2, waiting: true })
+    expect(r.video.paused).toBe(true)
+    r.hear({ t: 'wait', by: 2, waiting: false })
+    expect(r.video.paused).toBe(false)
+    r.hear({ t: 'state', s: state({ seq: 4, playing: false, position: 300, by: 2 }) })
+    expect(r.video.paused).toBe(true)
+    expect(states(r)).toEqual([])
+    expect(r.puts).toEqual([])
+    r.engine.stop()
+  })
+
+  it('aPauseOfAPlayerThatIsStoppedByItsOwnIsNotPut', async () => {
+    const r = await rig()
+    r.video.onEvent = (kind) => r.engine.transport({ kind })
+    r.video.blocked = true
+    r.video.port().pause()
+    expect(states(r)).toEqual([])
+    r.engine.stop()
+  })
+})
+
+describe('the speed nudge', () => {
+  it('isAppliedAgainAfterTheSourceWasAttachedAgain', async () => {
+    const r = await rig()
+    r.hear({ t: 'state', s: state({ seq: 4, position: r.video.position() + 0.5, atMs: Date.now() }) })
+    expect(r.video.rate).toBe(1.05)
+    // a part switch or a restarted transcode: the element is back at 1
+    r.video.reload()
+    expect(r.video.rate).toBe(1)
+    await vi.advanceTimersByTimeAsync(300)
+    expect(r.video.rate).toBe(1.05)
+    r.engine.stop()
+  })
+})
+
+describe('profiles told apart by identity', () => {
+  const twins = [member(1, 'Мама'), member(2, 'Саша'), member(4, 'Саша')]
+
+  it('aWaiterWhoLeavesTheRoomIsNotWaitedForEvenWhenAnotherProfileHasTheSameName', async () => {
+    const r = await rig({ members: twins })
+    r.hear({ t: 'wait', by: 2, waiting: true }, 'Саша', 'uA')
+    r.hear({ t: 'wait', by: 4, waiting: true }, 'Саша', 'uB')
+    expect(r.engine.view.waiting?.names).toEqual(['Саша', 'Саша'])
+    // the first one is gone from the room, the second is not
+    r.handlers.onParticipants([{ identity: 'uB', name: 'Саша' }])
+    expect(r.engine.view.waiting?.names).toEqual(['Саша'])
+    expect(r.video.paused).toBe(true)
+    r.engine.stop()
+  })
+
+  it('theOneSpeakingIsFoundByIdentityWhenTwoProfilesShareAName', async () => {
+    const r = await rig({ members: twins })
+    r.handlers.onParticipants([
+      { identity: 'uA', name: 'Саша' },
+      { identity: 'uB', name: 'Саша' },
+    ])
+    // uB has said which profile it is (a reaction carries it)
+    r.hear({ t: 'react', e: '👏', by: 4 }, 'Саша', 'uB')
+    r.handlers.onLevels(0, { uB: 0.3 })
+    expect(r.engine.view.speaking).toEqual([4])
+    r.engine.stop()
+  })
+})
+
+describe('a room that is not listed yet', () => {
+  it('aMessageFromSomebodyTheRoomHasNotListedYetIsHeardAndTheirWaitStandsUntilTheyLeave', async () => {
+    const r = await rig()
+    // the data came before the room knew who sent it: no identity, the profile is in `by`
+    r.handlers.onMessage({ t: 'wait', by: 2, waiting: true }, { identity: '', name: '' })
+    expect(r.video.paused).toBe(true)
+    expect(r.engine.view.waiting?.names).toEqual(['Саша'])
+    // the room lists them a moment later: still waited for
+    r.handlers.onParticipants([{ identity: 'uA', name: 'Саша' }])
+    expect(r.engine.view.waiting?.names).toEqual(['Саша'])
+    // and gone when they leave
+    r.handlers.onParticipants([])
+    expect(r.engine.view.waiting).toBeNull()
+    r.engine.stop()
+  })
+
+  it('aNewcomerWhoAppearsInTheRoomIsToldThePlaceAndWhetherThisDeviceIsReady', async () => {
+    const opening = { state: state({ seq: 1, playing: false, position: 0, by: 2 }) }
+    const r = await rig({ keepSent: true, session: opening })
+    r.sent.length = 0
+    // their own hello may be lost: the data of a device that has just joined can come before the room lists it
+    r.handlers.onParticipants([{ identity: 'uПапа', name: 'Папа' }])
+    expect(r.sent).toContainEqual({ t: 'state', s: expect.objectContaining({ seq: 1 }) })
+    expect(r.sent).toContainEqual({ t: 'wait', by: 1, waiting: false })
+    // the same device listed again is not told twice
+    r.sent.length = 0
+    r.handlers.onParticipants([{ identity: 'uПапа', name: 'Папа' }])
+    expect(r.sent).toEqual([])
     r.engine.stop()
   })
 })

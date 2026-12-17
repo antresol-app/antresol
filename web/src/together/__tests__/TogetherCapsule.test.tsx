@@ -8,14 +8,14 @@ const m = (id: number, name: string): TogetherMember => ({ id, name, avatar: `gr
 const people = [m(1, 'Мама'), m(2, 'Саша'), m(3, 'Папа')]
 
 function capsule(over: Partial<TogetherCapsuleProps> = {}) {
-  const props: TogetherCapsuleProps = { people, speaking: [], micOn: true, micDenied: false, hidden: false, onMic: vi.fn(), onReact: vi.fn(), onLeave: vi.fn(), onOpenChange: vi.fn(), ...over }
+  const props: TogetherCapsuleProps = { people, speaking: [], link: 'connected', micOn: true, micDenied: false, hidden: false, onMic: vi.fn(), onReact: vi.fn(), onLeave: vi.fn(), onOpenChange: vi.fn(), ...over }
   const view = render(<TogetherCapsule {...props} />)
   return { props, ...view }
 }
 
 describe('TogetherCapsule', () => {
   it('showsEveryoneInTheSessionAndRingsTheOneSpeaking', () => {
-    capsule({ speaking: ['Саша'] })
+    capsule({ speaking: [2] })
     const group = screen.getByTestId('together-capsule')
     const items = group.querySelectorAll('li')
     expect(items).toHaveLength(3)
@@ -41,6 +41,30 @@ describe('TogetherCapsule', () => {
     expect(screen.getByRole('button', { name: 'Включить микрофон' })).toBeInTheDocument()
     rerender(<TogetherCapsule {...props} micOn={false} micDenied />)
     expect(screen.getByRole('button', { name: 'Микрофон не разрешён' })).toBeInTheDocument()
+  })
+
+  it('theMicrophoneButtonIsNotAToggleSoNothingSaysItIsPressedWhileTheMicrophoneIsOff', () => {
+    const { rerender, props } = capsule({ micOn: false })
+    const mic = screen.getByRole('button', { name: 'Включить микрофон' })
+    expect(mic).not.toHaveAttribute('aria-pressed', 'true')
+    rerender(<TogetherCapsule {...props} micOn />)
+    expect(screen.getByRole('button', { name: 'Выключить микрофон' })).not.toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('aLinkThatIsLostShowsAQuietNoConnectionAndTheMicrophoneWaits', async () => {
+    const { rerender, props } = capsule()
+    expect(screen.queryByText('Нет связи')).toBeNull()
+    rerender(<TogetherCapsule {...props} link="reconnecting" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Нет связи')
+    expect(screen.getByRole('button', { name: 'Выключить микрофон' })).toBeDisabled()
+    rerender(<TogetherCapsule {...props} link="lost" />)
+    expect(screen.getByRole('status')).toHaveTextContent('Нет связи')
+    // joining: nothing is said of a link yet, and the microphone waits for the room all the same
+    rerender(<TogetherCapsule {...props} link="connecting" />)
+    expect(screen.queryByText('Нет связи')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Выключить микрофон' })).toBeDisabled()
+    rerender(<TogetherCapsule {...props} link="connected" />)
+    expect(screen.getByRole('button', { name: 'Выключить микрофон' })).toBeEnabled()
   })
 
   it('reactionsOpenAsARowAndSendOneThenClose', async () => {

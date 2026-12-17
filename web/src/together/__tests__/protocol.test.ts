@@ -30,6 +30,16 @@ describe('protocol', () => {
     expect(json({ t: 'hello' })).toEqual({ t: 'hello' })
   })
 
+  it('aStateTheServerHoldsIsMarkedAndReadsBackMarked', () => {
+    const marked: TogetherMessage = { t: 'state', s: state, server: true }
+    expect(json(marked)).toEqual({ t: 'state', s: state, server: true })
+    expect(decodeMessage(encodeMessage(marked))).toEqual(marked)
+    // an unmarked state stays unmarked; the field is only ever the literal true
+    expect(keys(json({ t: 'state', s: state }))).toEqual(['s', 't'])
+    expect(decodeMessage(JSON.stringify({ t: 'state', s: state, server: false }))).toEqual({ t: 'state', s: state })
+    expect(decodeMessage(JSON.stringify({ t: 'state', s: state, server: 'yes' }))).toEqual({ t: 'state', s: state })
+  })
+
   it('everyMessageReadsBackAsItWasWritten', () => {
     const messages: TogetherMessage[] = [
       { t: 'state', s: state },

@@ -1,11 +1,13 @@
 // The room's data channel: one JSON object per message, its kind in `t`. The same format on the web, on iPhone and
-// on Android (docs/together.md lists it for the other clients):
+// on Android (docs/together.md lists it, with the rules of seq, ready and ordering, for the other clients):
 //
-//   t        fields                meaning
-//   state    s: TogetherState      the position changed (play, pause, seek, speed, another title)
+//   t        fields                     meaning
+//   state    s: TogetherState,          the position changed (play, pause, seek, speed, another title); `server` marks
+//            server?: true              the server's own state, passed on by a client whose put it turned down
 //   react    e (one of REACTIONS), by   a reaction; it floats up at the left edge for 2 s on every screen
-//   wait     by, waiting           `by` is buffering (or no longer): everyone pauses, «Ждём <имя>…»
-//   hello                          a newcomer asks for the state; the answer is a `state`
+//   wait     by, waiting                `by` cannot show a picture (buffering, or loading before a film starts):
+//                                       everyone pauses, «Ждём <имя>…»; waiting false: it is ready
+//   hello                               a newcomer asks for the state; the answer is a `state`
 import type { TogetherState } from '../api/types'
 
 /** The five reactions, in the order the apps offer them. */
@@ -16,7 +18,7 @@ export type Reaction = (typeof REACTIONS)[number]
 export const REACTION_MS = 2_000
 
 export type TogetherMessage =
-  | { t: 'state'; s: TogetherState }
+  | { t: 'state'; s: TogetherState; server?: true }
   | { t: 'react'; e: Reaction; by: number }
   | { t: 'wait'; by: number; waiting: boolean }
   | { t: 'hello' }
@@ -65,7 +67,8 @@ export function decodeMessage(data: string | Uint8Array): TogetherMessage | null
   switch (o.t) {
     case 'state': {
       const s = readState(o.s)
-      return s ? { t: 'state', s } : null
+      // `server` is only ever the literal true; anything else reads as a state of the sender's own
+      return s ? (o.server === true ? { t: 'state', s, server: true } : { t: 'state', s }) : null
     }
     case 'react':
       return (REACTIONS as readonly unknown[]).includes(o.e) && isNumber(o.by) ? { t: 'react', e: o.e as Reaction, by: o.by } : null

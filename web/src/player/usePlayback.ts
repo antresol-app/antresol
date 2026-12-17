@@ -627,10 +627,11 @@ export function usePlayback({
   /** Seeks to t seconds into the current part (a segment's end). */
   const seekPart = useCallback((t: number) => seek((startsRef.current[session.current.part] ?? 0) + t), [seek])
 
+  // «Смотреть вместе» hears of a play or pause from the element's own events (onPlay, onPause), so a media key, a
+  // headset and the picture-in-picture window count like this button does
   const toggle = useCallback(() => {
     const v = videoRef.current
     if (!v || error) return
-    transportRef.current?.({ kind: v.paused ? 'play' : 'pause' })
     if (v.paused) void v.play().then(() => setNeedsTap(false), () => {})
     else v.pause()
   }, [error, videoRef])
@@ -775,6 +776,8 @@ export function usePlayback({
       rec.current.restarts = 0
     },
     onPlay: () => {
+      // after a first picture only: the load's own play() is not the viewer's
+      if (hasPlayed.current) transportRef.current?.({ kind: 'play' })
       setPlaying(true)
       if (restartIfGone()) return
       const s = session.current
@@ -784,6 +787,9 @@ export function usePlayback({
       }
     },
     onPause: () => {
+      // the viewer's, a media key's, a headset's or the picture-in-picture window's; not the end of the title (its own
+      // pause), not a load's, not a refused autoplay
+      if (hasPlayed.current && !videoRef.current?.ended) transportRef.current?.({ kind: 'pause' })
       // A refused autoplay is not a pause: a late tap must play this
       // session, not reload it (the reload's play() comes after an await,
       // so iOS refuses it again and «Смотреть» seems to do nothing).
@@ -850,6 +856,8 @@ export function usePlayback({
     skip,
     toggle,
     position,
+    /** This player has shown a first frame (the first load is over; waiting after that is a stall). */
+    framed: () => played.current,
     chooseAudio,
     chooseQuality,
     chooseStreamQuality,

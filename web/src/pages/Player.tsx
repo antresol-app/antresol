@@ -34,7 +34,7 @@ interface OwnChoice {
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; item: ItemDetail; series?: ItemDetail; tracks?: TrackPrefs; choice?: OwnChoice; together?: JoinedSession }
+  | { status: 'ready'; item: ItemDetail; series?: ItemDetail; tracks?: TrackPrefs; choice?: OwnChoice; together?: JoinedSession; togetherNotice?: string }
 
 /**
  * A session the page came into («Смотреть вместе», `?together=<id>`): the join's answer, and where the shared place
@@ -127,19 +127,28 @@ export function Player() {
       // Last, so the voice token is fresh and nothing sits between joining and the player: the session says where
       // it is (and, when it has moved on to another title since the invitation, which one is on)
       let together: JoinedSession | undefined
+      let togetherNotice: string | undefined
       if (togetherId > 0) {
-        const join = await joinTogether(togetherId, ac.signal)
-        const joinedAt = Date.now()
-        const on = join.session.state.itemId || join.session.item.id
-        if (on !== item.id) {
-          navigate(`/watch/${on}${location.search}`, { replace: true, state: location.state })
-          return
+        try {
+          const join = await joinTogether(togetherId, ac.signal)
+          const joinedAt = Date.now()
+          const on = join.session.state.itemId || join.session.item.id
+          if (on !== item.id) {
+            navigate(`/watch/${on}${location.search}`, { replace: true, state: location.state })
+            return
+          }
+          // a session nobody has put a place in yet (seq 0) starts where this profile would
+          together = { join, joinedAt, startSec: join.session.state.seq > 0 ? expectedPosition(join.session.state, join.session.serverMs) : -1 }
+        } catch (e) {
+          if (ac.signal.aborted) return
+          // an invitation that expired, a full session, a title this profile may not watch: the title is still this
+          // profile's to play (or its own player says it cannot), alone, and the next episode is not in the session
+          togetherNotice = errorText(e, t('wt.joinFailed'))
+          setOwn({ key: location.key, id: 0 })
         }
-        // a session nobody has put a place in yet (seq 0) starts where this profile would
-        together = { join, joinedAt, startSec: join.session.state.seq > 0 ? expectedPosition(join.session.state, join.session.serverMs) : -1 }
       }
       if (ac.signal.aborted) return
-      setState({ status: 'ready', item, series, tracks, choice, together })
+      setState({ status: 'ready', item, series, tracks, choice, together, togetherNotice })
     })().catch((e: unknown) => {
       if (ac.signal.aborted) return
       setState({ status: 'error', message: errorText(e, t('player.page.openFailedDot')) })
@@ -177,7 +186,7 @@ export function Player() {
     )
   }
 
-  const { item, series, tracks, choice, together } = state
+  const { item, series, tracks, choice, together, togetherNotice } = state
   const fileParam = Number(params.get('file')) || undefined
   const parts = playbackParts(item.files, fileParam)
   const total = parts.reduce((a, f) => a + durationSec(f), 0)
@@ -260,7 +269,7 @@ export function Player() {
       // «Продолжить на TV»: this movie or episode, from where it is now
       sendTo={{ item: { id: item.id } }}
       // «Смотреть вместе»: this movie or episode, in the session the address names (if it does)
-      together={{ join: together?.join, joinedAt: together?.joinedAt, onSession: (sid) => setOwn({ key: location.key, id: sid }), goToItem: (to) => navigate(`/watch/${to}${sessionQs}`, { replace: true, state: chosen(location.state) }) }}
+      together={{ notice: togetherNotice, join: together?.join, joinedAt: together?.joinedAt, onSession: (sid) => setOwn({ key: location.key, id: sid }), goToItem: (to) => navigate(`/watch/${to}${sessionQs}`, { replace: true, state: chosen(location.state) }) }}
     />
   )
 }

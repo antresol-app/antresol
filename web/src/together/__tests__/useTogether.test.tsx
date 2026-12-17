@@ -22,7 +22,14 @@ function setup() {
   const disconnect = vi.fn()
   const connect: RoomConnector = vi.fn(async (_url, _token, h) => {
     handlers = h
-    return { micOn: true, setMic: async (on: boolean) => on, disconnect, send: (m: TogetherMessage) => void sent.push(m) }
+    return {
+      setMic: async () => true,
+      disconnect,
+      send: (m: TogetherMessage) => {
+        sent.push(m)
+        return true
+      },
+    }
   })
   const video = new FakeVideo()
   const port = video.port()
@@ -66,7 +73,7 @@ describe('useTogether', () => {
 
   it('joinsTheRoomWithTheJoinsAddressAndTokenAndIsActive', async () => {
     const s = await mount()
-    expect(s.connect).toHaveBeenCalledWith('https://home.example/api/together/rtc', 'tok', expect.anything(), true)
+    expect(s.connect).toHaveBeenCalledWith('https://home.example/api/together/rtc', 'tok', expect.anything())
     expect(s.hook.result.current.active).toBe(true)
     expect(s.hook.result.current.view?.link).toBe('connected')
     expect(s.sent).toEqual([{ t: 'hello' }])
@@ -110,7 +117,7 @@ describe('useTogether', () => {
     const view = s.hook.result.current.view!
     const onStart = vi.fn()
     render(<TogetherOverlay view={view} people={members} chromeShown onStartWithout={onStart} />)
-    const btn = screen.getByRole('button', { name: 'Начать без него' })
+    const btn = screen.getByRole('button', { name: 'Начать без них' })
     btn.click()
     expect(onStart).toHaveBeenCalled()
     act(() => s.hook.result.current.startWithout())
@@ -158,6 +165,29 @@ describe('useTogether', () => {
     expect(s.disconnect).toHaveBeenCalled()
     const urls = fetchMock.mock.calls.map((c) => String((c as unknown[])[0]))
     expect(urls.some((u) => u.endsWith('/api/me/together/5/leave'))).toBe(true)
+    s.hook.unmount()
+  })
+
+  const leaves = () => fetchMock.mock.calls.filter((c) => String((c as unknown[])[0]).endsWith('/leave'))
+  const pagehide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }))
+
+  it('aPageThatGoesIntoTheBackForwardCacheDoesNotLeaveTheSession', async () => {
+    const s = await mount()
+    fetchMock.mockClear()
+    pagehide(true)
+    expect(leaves()).toHaveLength(0)
+    // and the place is asked for again when it comes back
+    const asked = vi.spyOn(s.server, 'getSession')
+    window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(asked).toHaveBeenCalled()
+    s.hook.unmount()
+  })
+
+  it('aPageThatIsClosedLeavesTheSession', async () => {
+    const s = await mount()
+    fetchMock.mockClear()
+    pagehide(false)
+    expect(leaves()).toHaveLength(1)
     s.hook.unmount()
   })
 

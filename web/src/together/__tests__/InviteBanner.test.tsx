@@ -73,14 +73,16 @@ describe('InviteBanner', () => {
     expect(screen.queryByTestId('together-invite')).toBeNull()
   })
 
-  it('laterDeclinesOnTheServerAndTakesTheBannerAway', async () => {
+  it('laterOnlyHidesTheBannerTheInvitationStandsOnTheServer', async () => {
+    sessions = [invited(5, 'Дюна')]
     await invite(5)
     await userEvent.click(screen.getByRole('button', { name: 'Позже' }))
     expect(screen.queryByTestId('together-invite')).toBeNull()
-    await waitFor(() => {
-      const posted = fetchMock.mock.calls.filter((c) => String((c as unknown[])[0]).endsWith('/api/me/together/5/decline'))
-      expect(posted).toHaveLength(1)
-    })
+    // nothing is declined, and a refresh of what stands does not bring the banner back to this page
+    act(() => source().onopen?.())
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => String((c as unknown[])[0]).endsWith('/api/me/together')).length).toBeGreaterThan(0))
+    expect(screen.queryByTestId('together-invite')).toBeNull()
+    expect(fetchMock.mock.calls.some((c) => String((c as unknown[])[0]).endsWith('/decline'))).toBe(false)
   })
 
   it('whenTheStreamOpensTheInvitationsStillStandingAreAskedFor', async () => {

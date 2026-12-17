@@ -10,7 +10,7 @@ import { session } from '../../state/session'
 interface Seen {
   itemId: number
   startSec: number
-  together?: { join?: TogetherJoin; joinedAt?: number; onSession?: (id: number) => void }
+  together?: { join?: TogetherJoin; joinedAt?: number; notice?: string; onSession?: (id: number) => void }
   next?: UpNext
 }
 const seen: Seen[] = []
@@ -158,9 +158,22 @@ describe('the player page in a session', () => {
     expect(seen.at(-1)!.together?.join).toBeUndefined()
   })
 
-  it('aSessionThatCannotBeJoinedSaysWhy', async () => {
+  it('aSessionThatCannotBeJoinedPlaysAloneAndSaysWhy', async () => {
     await open('/watch/7?together=5', json({ error: 'Приглашение устарело' }, 410))
-    expect(await screen.findByText(/Приглашение устарело/)).toBeInTheDocument()
-    expect(seen).toHaveLength(0)
+    await waitFor(() => expect(seen.length).toBeGreaterThan(0))
+    const last = seen.at(-1)!
+    expect(last.itemId).toBe(7)
+    // no session on the player, a note saying why, and the title starts where this profile would
+    expect(last.together?.join).toBeUndefined()
+    expect(last.together?.notice).toMatch(/Приглашение устарело/)
+    expect(last.startSec).toBeGreaterThan(0)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('aSessionThatCannotBeJoinedIsNotOnTheNextEpisodesAddress', async () => {
+    await open('/watch/51?together=5', json({ error: 'Сеанс заполнен' }, 409))
+    await waitFor(() => expect(seen.at(-1)?.next).toBeTruthy())
+    act(() => seen.at(-1)!.next!.play())
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(/^\/watch\/52$/))
   })
 })

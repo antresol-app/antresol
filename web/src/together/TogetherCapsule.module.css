@@ -60,6 +60,13 @@
   margin-block: var(--s-1);
   background: var(--separator);
 }
+/* the voice room is not there: a quiet word, not an alarm (the film goes on) */
+.offline {
+  padding-inline: var(--s-2);
+  color: var(--label-2);
+  font: var(--t-caption);
+  white-space: nowrap;
+}
 /* the way out is red, as the end of a call is */
 .capsule .leave,
 .capsule .leave:hover:not(:disabled) {

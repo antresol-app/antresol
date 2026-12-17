@@ -1,19 +1,23 @@
 // The capsule over the picture, top centre (the owner's variant A): the avatars of those in the session (the one
 // speaking has a soft ring), the microphone, the reactions and the way out. It hides with the player's other
-// controls. A microphone that is not allowed shows crossed out, and pressing it says how to allow it.
+// controls. A microphone that is not allowed shows crossed out, and pressing it says how to allow it. While the voice
+// room is not there it says «Нет связи», quietly, and the microphone waits.
 import { useEffect, useState } from 'react'
 import type { TogetherMember } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { useT } from '../i18n'
 import { IconButton } from '../ui/IconButton'
+import type { TogetherView } from './engine'
 import { REACTIONS, type Reaction } from './protocol'
 import styles from './TogetherCapsule.module.css'
 
 export interface TogetherCapsuleProps {
   /** Those in the session now, this profile first. */
   people: TogetherMember[]
-  /** Profile names of those speaking now. */
-  speaking: string[]
+  /** Profile ids of those speaking now. */
+  speaking: number[]
+  /** The voice room's link: not connected (reconnecting, lost) shows «Нет связи». */
+  link: TogetherView['link']
   micOn: boolean
   /** The microphone is not allowed (or there is none): crossed out. */
   micDenied: boolean
@@ -28,7 +32,7 @@ export interface TogetherCapsuleProps {
 
 const AVATAR = 32
 
-export function TogetherCapsule({ people, speaking, micOn, micDenied, hidden, onMic, onReact, onLeave, onOpenChange }: TogetherCapsuleProps) {
+export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidden, onMic, onReact, onLeave, onOpenChange }: TogetherCapsuleProps) {
   const t = useT()
   const [picking, setPicking] = useState(false)
   useEffect(() => {
@@ -39,23 +43,31 @@ export function TogetherCapsule({ people, speaking, micOn, micDenied, hidden, on
     return () => onOpenChange?.(false)
   }, [picking, onOpenChange])
   const crossed = !micOn
+  const offline = link === 'reconnecting' || link === 'lost'
   return (
     <div className={styles.wrap} data-hidden={hidden || undefined}>
       <div className={`${styles.capsule} glass-clear`} role="group" aria-label={t('wt.capsule.aria')} data-testid="together-capsule">
         <ul className={styles.people}>
           {people.map((m) => (
-            <li key={m.id} className={styles.person} data-speaking={speaking.includes(m.name) || undefined} aria-label={speaking.includes(m.name) ? t('wt.speaking', { name: m.name }) : m.name}>
+            <li key={m.id} className={styles.person} data-speaking={speaking.includes(m.id) || undefined} aria-label={speaking.includes(m.id) ? t('wt.speaking', { name: m.name }) : m.name}>
               <Avatar name={m.name} avatar={m.avatar} photo={m.photo} size={AVATAR} />
             </li>
           ))}
         </ul>
+        {offline && (
+          <span className={styles.offline} role="status">
+            {t('wt.offline')}
+          </span>
+        )}
         <span className={styles.sep} aria-hidden />
+        {/* its label says what a press does, so it is no toggle (aria-pressed would say it twice, the other way round) */}
         <IconButton
           icon={crossed ? 'micSlash' : 'mic'}
           label={micDenied ? t('wt.mic.denied') : micOn ? t('wt.mic.off') : t('wt.mic.on')}
           size="sm"
           variant="plain"
-          toggled={crossed}
+          // no room to turn it on in (yet, or just now): a press would do nothing
+          disabled={link !== 'connected'}
           onClick={onMic}
         />
         <IconButton icon="smile" label={t('wt.react')} size="sm" variant="plain" toggled={picking} aria-expanded={picking} onClick={() => setPicking((p) => !p)} />

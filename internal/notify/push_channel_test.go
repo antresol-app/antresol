@@ -169,7 +169,7 @@ func TestSetPrefsPushTopics(t *testing.T) {
 		t.Fatalf("on_at %d, want %d", n, f.clock.Unix())
 	}
 	// the answer lists the profile's topics, in order, titled
-	want := map[string]bool{Episodes: false, Available: true, Together: true, dlNews: true, helloGreet: false}
+	want := map[string]bool{Episodes: false, Available: true, dlNews: true, helloGreet: false}
 	if len(p.Push.Topics) != len(want) {
 		t.Fatalf("topics %+v", p.Push.Topics)
 	}

@@ -39,7 +39,12 @@ export class FakeVideo {
   base = 100
   at = Date.now()
   paused = false
+  /** The first frame has not been shown yet (the first load). */
+  loading = false
   buffering = false
+  /** Played to its end (a real element is then paused; a play() on it starts from the beginning). */
+  ended = false
+  dur = 3600
   rate = 1
   blocked = false
   gain = 1
@@ -48,8 +53,10 @@ export class FakeVideo {
   plays = 0
   pauses = 0
   itemChanges: number[] = []
+  /** What the element's events tell the player: a play or pause that really changed the element. */
+  onEvent: ((kind: 'play' | 'pause') => void) | null = null
   position = () => {
-    if (this.paused || this.buffering) return this.base
+    if (this.paused || this.buffering || this.ended) return this.base
     return this.base + ((Date.now() - this.at) / 1000) * this.rate
   }
   /** Freezes the position now (before a change of what moves it). */
@@ -61,24 +68,39 @@ export class FakeVideo {
     return {
       itemId: 7,
       position: () => this.position(),
+      duration: () => this.dur,
       paused: () => this.paused,
+      loading: () => this.loading,
       buffering: () => this.buffering,
+      ended: () => this.ended,
       blocked: () => this.blocked,
       play: () => {
+        const was = this.paused
+        if (this.ended) {
+          this.ended = false
+          this.base = 0
+          this.at = Date.now()
+        }
         this.sync()
         this.paused = false
         this.plays++
+        if (was) this.onEvent?.('play')
       },
       pause: () => {
+        const was = this.paused
         this.sync()
         this.paused = true
         this.pauses++
+        if (!was) this.onEvent?.('pause')
       },
       seek: (to) => {
         this.seeks.push(to)
-        this.base = to
+        // the player holds a seek to the title's last half second
+        this.base = Math.min(to, Math.max(0, this.dur - 0.5))
         this.at = Date.now()
+        this.ended = false
       },
+      rate: () => this.rate,
       setRate: (r) => {
         this.sync()
         this.rate = r
@@ -93,5 +115,16 @@ export class FakeVideo {
   setBuffering(b: boolean) {
     this.sync()
     this.buffering = b
+  }
+  /** A new source is attached (a part, a restarted transcode): the element's speed is back to 1 whatever was set. */
+  reload() {
+    this.sync()
+    this.rate = 1
+  }
+  /** The title plays to its end: the element pauses itself and says so. */
+  finish() {
+    this.base = this.dur
+    this.ended = true
+    this.paused = true
   }
 }

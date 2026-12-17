@@ -113,3 +113,117 @@ Proxy Manager and Traefik pass it as it is; for nginx add to the `location /` bl
 If your internet provider gives the computer no public address of its own (CGNAT) or you cannot
 forward ports, only people on the home network can use voice; a VPN into the home network (see
 [Public address and remote access](public-address.md)) puts the others on it.
+
+## For app developers: the data channel
+
+The apps keep one shared place in step over the data channel of the voice room (reliable, in order per
+sender); the server is the authority. A message is one JSON object in UTF-8 with its kind in `t`. A
+message of an unknown `t`, and fields a client does not know, are ignored. The web client
+(`web/src/together/`) is the reference: `protocol.ts` (messages), `sync.ts` (the numbers),
+`engine.ts` (the rules below), `ducking.ts`.
+
+### Messages
+
+| `t` | Other fields | Sent by | Meaning |
+| --- | --- | --- | --- |
+| `state` | `s`: a state (below); `server`: `true`, optional | whoever plays, pauses, seeks or moves to another title; and a client whose put the server turned down (`server: true`) | The shared place changed. `server: true` marks the server's own state, passed on by the loser of a tie. |
+| `react` | `e`: one of ❤️ 😂 😮 😢 👏; `by`: profile id | whoever reacts | A reaction. It floats up at the left edge on every screen for 2 s, the sender's own too. |
+| `wait` | `by`: profile id; `waiting`: boolean | a client that cannot show a picture | `waiting: true`: everyone else pauses and shows "Waiting for <name>…". `waiting: false`: it is ready; everyone goes on. |
+| `hello` | none | a client that has just joined the room | The newcomer asks for the place. Every client answers with the `state` it holds (without `server`). |
+
+A **state** has these fields; a field left out reads as its default (`0`, `false`, rate `1`):
+
+| Field | Meaning |
+| --- | --- |
+| `itemId` | The title (library item id). `0`: the session's own. A different one moves everybody to it (the next episode). |
+| `position` | Seconds on the whole title, all parts together (not the part's own clock). |
+| `rate` | Playback speed, `1` (the server accepts 0.25 to 4). |
+| `playing` | Whether it plays. |
+| `atMs` | The server's clock (ms) at which `position` was reached. |
+| `by` | Profile id of the one who made the change (the server sets it from the caller). |
+| `seq` | Integer that orders changes. |
+
+Where the title is now: `position` when it is paused; else `position + max(0, now − atMs) / 1000 × rate`,
+with `now` the server's clock as this device estimates it (`GET /api/me/together/clock`: the median of
+`serverMs − (sent + received) / 2` over five round trips; the join's own `serverMs` until then). It is
+held to the title's length minus half a second.
+
+### Seq and ordering
+
+1. **Seq held.** A device keeps the highest `seq` that the server or a peer is known to hold, and numbers
+   its own changes above it and above the ones it has put and not yet had answered, so several in a
+   row (a scrub) take one seq each.
+2. **Taking a state.** A state is taken when its `seq` is above the one held; one below is ignored. At
+   the **same** `seq` a state is taken only when it is the server's: a `state` marked `server: true`, or
+   the answer of `GET /api/me/together/{id}` (its `state`) when it differs from the one held. A state of
+   the same `seq` from a peer that is not marked is ignored: two devices that put the same `seq` at once
+   are decided by the server, in the same way for everyone.
+3. **Telling.** A change is held on this device, sent on the channel at once and put to the server
+   (`PUT /api/me/together/{id}/state`) in parallel; the room does not wait for the server. The server
+   keeps the first of two with the same `seq`.
+4. **Turned down.** The answer `409` carries the server's state. The loser takes it (the tie rule
+   above) and sends it on the channel as `{"t": "state", "s": <that state>, "server": true}`, so the third
+   device that took the loser's state first ends on the same one.
+5. **Another title** (the next episode) is put to the server first and sent on the channel after the
+   server took it. `403` means a profile in the session may not watch it (or it is no neighbour of the
+   title): nobody goes. The title is over on every screen, so the room's place is put as `playing: false`
+   at the end (`position` at the end of the title), and the device that was refused says why once.
+6. **The server cannot be reached** (no answer, or a `5xx`). The change is still followed here, but it uses
+   up no `seq` (the next one takes the same number), and the last such change is kept. After the next
+   successful sync the server's place is looked at: if the server has a higher `seq` and a later `atMs`
+   than the kept change, the server's is taken and the kept change is dropped; else the kept change is put
+   again (its position moved on to now if it plays).
+7. **The room is lost.** Join again with `POST /api/me/together/{id}/join` for a fresh token, waiting 2, 5,
+   10, 20 and then 30 s between tries, for as long as the session lives (stop on `403`, `404`, `410`).
+   Meanwhile ask for the session (`GET /api/me/together/{id}`) every 5 s and follow its `state` (rule 2:
+   at the same `seq` it wins). Show a quiet "No connection". When the room is back: `GET` once more and
+   send `hello`.
+8. **Joining.** Take the session's state with `GET` (not only the join's older answer), start the picture
+   at the place it gives, and send `hello` when the room is joined. A newcomer **never puts a place of its
+   own** because it came in: it only follows (below). The microphone is asked for after the room is
+   joined; the room works while the prompt is open.
+
+### Staying in step
+
+A device that has a picture follows the place it holds:
+
+- under 150 ms of drift: nothing;
+- 150 ms to 2 s: playback speed 0.95 when ahead, 1.05 when behind, back to 1.0 under 50 ms (set the
+  speed again after every new source: a part, a restarted transcode: the player resets it);
+- over 2 s: seek to where the title should be, at most once every 3 s;
+- not while the picture is loading or buffering, and never in a player that is stopped by something of its
+  own (an error, a kid's screen time, a tap awaited).
+
+A title that has ended stays at its end: it is not played again and not sought, unless the room's place goes
+back (then it seeks and plays).
+
+### Ready and wait
+
+- **A stall.** A device that waits for data for more than a second after its first picture, and has the
+  room, sends `wait` with `waiting: true`; everyone pauses and shows "Waiting for <name>…". When the data
+  is there it **first** puts a new state (its own position, the shared `playing`) and then sends `wait`
+  with `waiting: false`, so nobody has to seek over the time the wait took. A `wait` that could not be
+  sent (no room) is not counted as sent.
+- **A film not started yet.** When the session's place is still the host's opening state (paused, at most
+  seq 1), each device says `waiting: true` as soon as it is in the room and has no picture yet, and
+  `waiting: false` at its first picture (a device that already has one says just `waiting: false`). The host
+  starts the film (puts `playing: true`) only when everyone who has joined has said `waiting: false`.
+  A newcomer's `hello` is answered with this status too.
+- **A film under way.** The first load (joining late, the next episode) is **not** a stall: nothing is sent
+  about it. The device follows once it has its first picture.
+- After 20 s of waiting a device offers "Start without them": it stops waiting for those named and puts a new
+  state (its own position, playing). Somebody who has left the room is no longer waited for.
+- Profiles are told apart by the **room identity** (what the token carries); the names may repeat. `by`
+  in `react` and `wait` is the profile id.
+
+### Play, pause and the system controls
+
+A play or pause of the player that the app did not cause itself (a button, a headset, a media key, the lock
+screen, the picture-in-picture window) is the viewer's: put it as a new state. What the app itself does to
+follow the room (a pause for a wait, a seek, a play) is not.
+
+### Ducking
+
+The film is turned down by 12 dB (a gain of 0.251) within 150 ms while another voice is louder than 0.04 (RMS
+of the incoming track, 0 to 1, held 200 ms), and back within 600 ms after 0.8 s of quiet. Your own voice
+turns your own film down by 6 dB (0.5). Nothing pauses while people talk.

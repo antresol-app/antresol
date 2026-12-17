@@ -132,6 +132,8 @@ export interface VideoPlayerProps {
    * another title (the next episode).
    */
   together?: {
+    /** Why the session of the address could not be joined: the title plays alone and says so. */
+    notice?: string
     join?: TogetherJoin
     joinedAt?: number
     goToItem: (itemId: number) => void
@@ -259,6 +261,8 @@ export function VideoPlayer({
   // hands, which the player gives to the engine once it has them (usePlayback is called first)
   const gainRef = useRef(1)
   const advancing = useRef(false)
+  /** The player pauses itself on its way out or to the next episode: the session is not told that is a pause of the viewer's. */
+  const leavingRef = useRef(false)
   const togetherRef = useRef<{ transport: (e: PlaybackTransport) => void } | null>(null)
 
   const p = usePlayback({
@@ -307,6 +311,7 @@ export function VideoPlayer({
   const close = useCallback(async () => {
     if (closing.current) return
     closing.current = true
+    leavingRef.current = true
     videoRef.current?.pause()
     await Promise.race([save({ final: true }), new Promise((r) => setTimeout(r, 1500))])
     p.stop()
@@ -331,6 +336,8 @@ export function VideoPlayer({
       if (next.id) {
         const r = await tg.announceItem(next.id)
         if (!r.go) {
+          // the room stops at the end of this title (the engine put it); this player stays and says why, once
+          leavingRef.current = false
           setUpNextDismissed(true)
           say(r.reason)
           return
@@ -429,15 +436,25 @@ export function VideoPlayer({
     port: {
       itemId,
       position: p.position,
+      duration: () => p.durRef.current.reduce((a, b) => a + b, 0),
       paused: () => videoRef.current?.paused ?? true,
+      // the first load (a join, the next episode's mount) is not a stall: the engine tells the two apart
+      loading: () => !p.framed(),
       buffering: () => waitingNow,
-      // stopped by something of the player's own: an error, a kid's time up, a tap awaited
-      blocked: () => Boolean(p.error) || p.needsTap || Boolean(screenGuard.over),
+      // the title played to its end (the last part's)
+      ended: () => Boolean(videoRef.current?.ended) && p.part >= parts.length - 1,
+      // stopped by something of the player's own: an error, a kid's time up, a tap awaited, the way out
+      blocked: () => Boolean(p.error) || p.needsTap || Boolean(screenGuard.over) || leavingRef.current,
       play: () => void videoRef.current?.play().catch(() => undefined),
       pause: () => videoRef.current?.pause(),
       seek: (to) => p.seek(to, { quiet: true }),
+      rate: () => videoRef.current?.playbackRate ?? 1,
+      // the default speed too: a new source (a part, a restarted transcode) starts at it, not at 1
       setRate: (rate) => {
-        if (videoRef.current) videoRef.current.playbackRate = rate
+        const v = videoRef.current
+        if (!v) return
+        v.defaultPlaybackRate = rate
+        v.playbackRate = rate
       },
       setGain: (g) => {
         gainRef.current = g
@@ -454,6 +471,13 @@ export function VideoPlayer({
     // only a new refusal speaks
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [micHint])
+  // a session of the address that could not be joined: the title plays alone, and says why (once)
+  const joinNotice = together?.notice
+  useEffect(() => {
+    if (joinNotice) say(joinNotice)
+    // only the notice that comes with the page speaks
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [joinNotice])
   const showTogether = Boolean(together) && !stream && itemId > 0 && togetherConfig !== null && (togetherConfig.available || Boolean(togetherConfig.admin))
   const inviteMore = async (ids: number[]) => {
     if (joinNow) await inviteTogether(joinNow.session.id, ids)
@@ -637,6 +661,7 @@ export function VideoPlayer({
   const [autoSkip, changeAutoSkip] = useAutoSkip(prefs, setPrefs)
   const playNext = () => {
     if (!next) return
+    leavingRef.current = true
     videoRef.current?.pause()
     void save({ finished: true }).then(() => playNextEpisode())
   }
@@ -660,7 +685,7 @@ export function VideoPlayer({
   })
 
   // System media controls (lock screen, keyboard media keys).
-  const { skip } = p
+  const { skip, toggle } = p
   useEffect(() => {
     // Music hands the system controls over first, so its clean-up can never
     // run after (and wipe) the video's registration below.
@@ -671,6 +696,14 @@ export function VideoPlayer({
       navigator.mediaSession.metadata = new MediaMetadata({ title, artist: subtitle ?? '', artwork: art ? [{ src: art }] : [] })
       navigator.mediaSession.setActionHandler('seekbackward', () => skip(-SKIP))
       navigator.mediaSession.setActionHandler('seekforward', () => skip(SKIP))
+      // media keys, a headset, the lock screen: through the player's own play and pause (the browser's default acts on the
+      // element alone, and a watched-together session would fight it)
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (videoRef.current?.paused) toggle()
+      })
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (videoRef.current && !videoRef.current.paused) toggle()
+      })
     } catch {
       /* unsupported action */
     }
@@ -679,11 +712,13 @@ export function VideoPlayer({
         navigator.mediaSession.metadata = null
         navigator.mediaSession.setActionHandler('seekbackward', null)
         navigator.mediaSession.setActionHandler('seekforward', null)
+        navigator.mediaSession.setActionHandler('play', null)
+        navigator.mediaSession.setActionHandler('pause', null)
       } catch {
         /* ignore */
       }
     }
-  }, [artwork, skip, subtitle, title])
+  }, [artwork, skip, subtitle, title, toggle])
 
   const remaining = p.total - p.time
   // the card waits while «Следующая серия» shows at the credits; after
@@ -767,6 +802,7 @@ export function VideoPlayer({
           <TogetherCapsule
             people={tg.view.members.filter((m) => m.status === 'joined').sort((a, b) => Number(b.id === user?.id) - Number(a.id === user?.id))}
             speaking={tg.view.speaking}
+            link={tg.view.link}
             micOn={tg.view.micOn}
             micDenied={tg.view.micDenied}
             hidden={!shown}

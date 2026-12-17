@@ -3,7 +3,7 @@
 // (an invitation stands 30 minutes). It stands above the player too: somebody who is watching alone is asked there.
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { declineTogether, getTogetherSessions } from '../api/client'
+import { getTogetherSessions } from '../api/client'
 import { onEvents } from '../api/events'
 import type { TogetherEventData, TogetherSession } from '../api/types'
 import { useT } from '../i18n'
@@ -32,6 +32,8 @@ export function InviteBanner() {
   const { user } = useSession()
   const me = user?.id ?? 0
   const [asked, setAsked] = useState<Invitation[]>([])
+  // «Позже»: not asked about again on this page. Nothing is declined: the invitation stands on the server until it expires.
+  const [later, setLater] = useState<ReadonlySet<number>>(new Set())
 
   // what stands now: the invitations the server holds for this profile (an older server has none: 404, nothing)
   const refresh = useCallback(() => {
@@ -60,7 +62,7 @@ export function InviteBanner() {
     )
   }, [me, refresh])
 
-  const first = asked[0]
+  const first = asked.find((x) => !later.has(x.sessionId))
   if (!first) return null
   const drop = () => setAsked((a) => a.filter((x) => x.sessionId !== first.sessionId))
   return (
@@ -83,10 +85,7 @@ export function InviteBanner() {
             <Button
               variant="plain"
               size="small"
-              onClick={() => {
-                drop()
-                void declineTogether(first.sessionId).catch(() => undefined)
-              }}
+              onClick={() => setLater((l) => new Set(l).add(first.sessionId))}
             >
               {t('wt.banner.later')}
             </Button>

@@ -1,9 +1,10 @@
 // The voice room of a session: the one module that imports the voice client library, and only the player loads it
 // (a dynamic import from useTogether; scripts/lazy-player.mjs keeps the player out of the first load).
 //
-// It joins the room, carries the data channel's messages (protocol.ts), turns this device's microphone on and off,
-// plays the others' voices and reads their level (RMS of the incoming track, not the server's active-speaker
-// news: that lags by ~300 ms) for the film's ducking.
+// It joins the room, carries the data channel's messages (protocol.ts), turns this device's microphone on and off
+// (only when asked: the room is usable before the microphone's prompt is answered), plays the others' voices and
+// reads their level (RMS of the incoming track, not the server's active-speaker news: that lags by ~300 ms) for the
+// film's ducking.
 import { ConnectionState, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrack } from 'livekit-client'
 import { decodeMessage, encodeMessage, type TogetherMessage } from './protocol'
 
@@ -13,9 +14,9 @@ const LEVEL_EVERY_MS = 50
 export type RoomLink = 'connected' | 'reconnecting' | 'disconnected'
 
 export interface RoomHandlers {
-  /** A message of the data channel; `name` is the sender's profile name (the token carries it), `identity` its room identity. */
+  /** A message of the data channel; `name` is the sender's profile name (the token carries it), `identity` its room identity (both empty while the room does not list the sender yet). */
   onMessage: (m: TogetherMessage, from: { identity: string; name: string }) => void
-  /** Levels (RMS, 0..1) of this device's microphone and of each other voice by profile name; every LEVEL_EVERY_MS. */
+  /** Levels (RMS, 0..1) of this device's microphone and of each other voice by room identity; every LEVEL_EVERY_MS. */
   onLevels: (self: number, others: Record<string, number>) => void
   /** Who else is in the room now (profile names, identities). */
   onParticipants: (others: { identity: string; name: string }[]) => void
@@ -23,7 +24,8 @@ export interface RoomHandlers {
 }
 
 export interface RoomHandle {
-  send: (m: TogetherMessage) => void
+  /** Sends a message; false when it did not go (the room is not connected). */
+  send: (m: TogetherMessage) => boolean
   /** Turns the microphone on or off; false when it could not be turned on (not allowed, none). */
   setMic: (on: boolean) => Promise<boolean>
   disconnect: () => void
@@ -56,11 +58,11 @@ class Meter {
 }
 
 /**
- * Joins the room at `url` (the address under this server) with the token a join gave, and turns the microphone on
- * unless `mic` is false. Resolves once connected; `micOn` says whether the microphone is on (false when it was
- * refused: the session goes on without it).
+ * Joins the room at `url` (the address under this server) with the token a join gave. Resolves as soon as the room is
+ * joined, with the microphone still off: the caller asks for it (`setMic`) and the browser's prompt may stay open
+ * for as long as it likes without holding the data channel back.
  */
-export async function connectRoom(url: string, token: string, h: RoomHandlers, mic = true): Promise<RoomHandle & { micOn: boolean }> {
+export async function connectRoom(url: string, token: string, h: RoomHandlers): Promise<RoomHandle> {
   const room = new Room({
     adaptiveStream: false,
     dynacast: false,
@@ -72,7 +74,7 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers, m
   speakers.hidden = true
   document.body.appendChild(speakers)
   const meters = new Map<string, Meter>() // by track sid
-  const owner = new Map<string, string>() // track sid → profile name
+  const owner = new Map<string, string>() // track sid → room identity
   let selfMeter: Meter | undefined
 
   const others = (): RemoteParticipant[] => [...room.remoteParticipants.values()]
@@ -89,7 +91,7 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers, m
       // an element in the page: the browser plays the voice (and, in Chrome, only then feeds it to the meter)
       speakers.appendChild(track.attach())
       meters.set(track.sid ?? p.identity, new Meter(ctx, track.mediaStreamTrack))
-      owner.set(track.sid ?? p.identity, p.name ?? '')
+      owner.set(track.sid ?? p.identity, p.identity)
     })
     .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
       track.detach().forEach((el) => el.remove())
@@ -98,8 +100,9 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers, m
     .on(RoomEvent.ParticipantConnected, announce)
     .on(RoomEvent.ParticipantDisconnected, announce)
     .on(RoomEvent.DataReceived, (payload, p) => {
+      // data of a device that has only just joined can come before the room lists it (no `p`): heard all the same
       const m = decodeMessage(payload)
-      if (m && p) h.onMessage(m, { identity: p.identity, name: p.name ?? '' })
+      if (m) h.onMessage(m, { identity: p?.identity ?? '', name: p?.name ?? '' })
     })
     .on(RoomEvent.Reconnecting, () => h.onLink('reconnecting'))
     .on(RoomEvent.Reconnected, () => h.onLink('connected'))
@@ -114,15 +117,17 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers, m
   document.addEventListener('keydown', wake)
 
   const timer = window.setInterval(() => {
-    const byName: Record<string, number> = {}
+    const byIdentity: Record<string, number> = {}
     for (const [sid, m] of meters) {
-      const name = owner.get(sid) ?? ''
-      byName[name] = Math.max(byName[name] ?? 0, m.read())
+      const who = owner.get(sid) ?? ''
+      byIdentity[who] = Math.max(byIdentity[who] ?? 0, m.read())
     }
-    h.onLevels(selfMeter?.read() ?? 0, byName)
+    h.onLevels(selfMeter?.read() ?? 0, byIdentity)
   }, LEVEL_EVERY_MS)
 
   const setMic = async (on: boolean): Promise<boolean> => {
+    // a press is a tap: the page's audio may start now (Safari keeps it suspended until one)
+    void ctx.resume().catch(() => undefined)
     if (room.state !== ConnectionState.Connected) return false
     try {
       const pub = await room.localParticipant.setMicrophoneEnabled(on)
@@ -159,14 +164,13 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers, m
   }
   h.onLink('connected')
   announce()
-  const micOn = mic ? await setMic(true) : false
   return {
-    micOn,
     setMic,
     disconnect,
     send: (m) => {
-      if (closed || room.state !== ConnectionState.Connected) return
+      if (closed || room.state !== ConnectionState.Connected) return false
       void room.localParticipant.publishData(new TextEncoder().encode(encodeMessage(m)), { reliable: true }).catch(() => undefined)
+      return true
     },
   }
 }
