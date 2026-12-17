@@ -310,7 +310,7 @@ func (s *runningSources) optimizeJobs(ctx context.Context) []RunningJob {
 		}
 		p := r.Percent
 		j := RunningJob{ID: "optimize:" + strconv.FormatInt(oj.ID, 10), Kind: RunOptimize, Title: oj.Title, Percent: pct(float64(p)),
-			BytesTotal: oj.SizeBefore, Link: "/manage/optimize"}
+			BytesTotal: oj.SizeBefore, Link: "/manage/processing/compression"}
 		if oj.StartedAt != nil {
 			j.StartedAt = *oj.StartedAt
 			j.EtaSec = etaSeconds(p, *oj.StartedAt, s.now())

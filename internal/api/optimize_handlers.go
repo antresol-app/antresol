@@ -454,7 +454,7 @@ var optimizeStates = []string{optimize.StateQueued, optimize.StateRunning, optim
 func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	state := q.Get("state")
-	if state != "" && state != optimizeActive && !slices.Contains(optimizeStates, state) {
+	if state != "" && state != optimizeActive && state != optimize.StateOver && !slices.Contains(optimizeStates, state) {
 		writeErr(w, r, http.StatusBadRequest, "Неизвестное состояние задачи")
 		return
 	}
@@ -555,6 +555,15 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 				Left: run.Left, Bytes: run.Bytes, LeftBytes: run.LeftBytes}
 		}
 		body["run"] = rv
+	}
+	// the history's segments say how many each holds
+	if state == optimize.StateOver {
+		counts, err := o.svc.Store.OverCounts(r.Context())
+		if err != nil {
+			internalErr(w, r, "optimize counts", err)
+			return
+		}
+		body["counts"] = counts
 	}
 	writeJSON(w, http.StatusOK, body)
 }

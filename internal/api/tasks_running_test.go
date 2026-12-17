@@ -321,7 +321,7 @@ func TestRunningOptimize(t *testing.T) {
 	s.optimize = fakeOptimize{id: 2, pct: 40, jobs: []optimize.Job{{ID: 1, Title: "Другой"}, {ID: 2, Title: "Дюна", SizeBefore: 5 << 30, StartedAt: &started}}}
 	got := s.optimizeJobs(context.Background())
 	if len(got) != 1 || got[0].Title != "Дюна" || *got[0].Percent != 40 || got[0].EtaSec != 900 || got[0].BytesTotal != 5<<30 ||
-		got[0].Link != "/manage/optimize" || !got[0].StartedAt.Equal(started) {
+		got[0].Link != "/manage/processing/compression" || !got[0].StartedAt.Equal(started) {
 		t.Fatalf("%+v", got)
 	}
 	if got[0].Phase != "" {

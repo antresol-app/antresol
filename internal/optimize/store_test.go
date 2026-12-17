@@ -172,6 +172,68 @@ func TestInStateAndList(t *testing.T) {
 	}
 }
 
+// The history (StateOver) lists the jobs that ended, whatever way, in the
+// order they ended; OverCounts counts them by state as List lists them.
+func TestListOverAndCounts(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	var ids []int64
+	for i := 0; i < 6; i++ {
+		ids = append(ids, addFile(t, s.DB, "/m/"+string(rune('a'+i))+".mkv"))
+		s.Enqueue(ctx, []Job{job(ids[i], "auto")})
+	}
+	end := func(id int64, state string, mins int) {
+		j, _ := s.Get(ctx, id)
+		at := t0.Add(time.Duration(mins) * time.Minute)
+		j.State, j.FinishedAt = state, &at
+		s.Set(ctx, j)
+	}
+	// job 1 ended last though it was queued first; job 6 stays queued
+	end(1, "done", 50)
+	end(2, "skipped", 10)
+	end(3, "failed", 20)
+	end(4, "failed", 30)
+	end(5, "cancelled", 40)
+	// file 4 was queued again: its failure is history, not counted or listed as failed
+	s.Enqueue(ctx, []Job{job(ids[3], "manual")})
+	got, err := s.List(ctx, StateOver, nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []int64
+	for _, j := range got {
+		order = append(order, j.ID)
+	}
+	if !slices.Equal(order, []int64{1, 5, 4, 3, 2}) {
+		t.Errorf("List over: %v, want the order they ended", order)
+	}
+	if page, _ := s.List(ctx, StateOver, nil, 1, 2); len(page) != 2 || page[0].ID != 5 || page[1].ID != 4 {
+		t.Errorf("List over, a page: %+v", page)
+	}
+	counts, err := s.OverCounts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts["done"] != 1 || counts["skipped"] != 1 || counts["failed"] != 1 || counts["cancelled"] != 1 || counts["reverted"] != 0 {
+		t.Errorf("OverCounts: %v", counts)
+	}
+}
+
+// LibraryBytes sums the library's files that are on the disk.
+func TestLibraryBytes(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	addFile(t, s.DB, "/m/a.mkv")
+	b := addFile(t, s.DB, "/m/b.mkv")
+	addFile(t, s.DB, "/m/c.mkv")
+	if _, err := s.DB.Exec(`UPDATE files SET missing_since=1 WHERE id=?`, b); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.LibraryBytes(ctx); err != nil || n != 2000 {
+		t.Errorf("LibraryBytes: %d, %v", n, err)
+	}
+}
+
 func TestLatestDoneAndDueOriginals(t *testing.T) {
 	ctx := context.Background()
 	s := newStore(t)

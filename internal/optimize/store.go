@@ -342,14 +342,33 @@ func (s Store) InState(ctx context.Context, states ...string) ([]Job, error) {
 	return s.query(ctx, `WHERE state IN (`+placeholders(len(states))+`) ORDER BY id`, args...)
 }
 
+// StateOver asks List for the jobs that are over, whatever way they ended
+// (done, failed, skipped, reverted, cancelled): the history.
+const StateOver = "over"
+
+// overStates are the states StateOver stands for.
+var overStates = []string{StateDone, StateFailed, StateSkipped, StateReverted, StateCancelled}
+
 // List returns jobs newest first, a page of them. state "" is any state;
-// fileIDs nil is any file (an empty, non-nil list matches none); limit 0 is
-// no limit. The failed state lists only the newest job of a file: a
-// failure followed by another job of the same file is left out.
+// StateOver every job that is over, the one that ended last first; fileIDs
+// nil is any file (an empty, non-nil list matches none); limit 0 is no
+// limit. The failed state lists only the newest job of a file: a failure
+// followed by another job of the same file is left out.
 func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, limit int) ([]Job, error) {
 	var conds []string
 	var args []any
-	if state != "" {
+	order := "id DESC"
+	switch state {
+	case "":
+	case StateOver:
+		conds = append(conds, "state IN ("+placeholders(len(overStates))+")")
+		for _, st := range overStates {
+			args = append(args, st)
+		}
+		// the history is in the order the jobs ended: a job queued long ago
+		// that finished a minute ago is the newest line
+		order = "COALESCE(finished_at, created_at) DESC, id DESC"
+	default:
 		conds = append(conds, "state=?")
 		args = append(args, state)
 	}
@@ -376,7 +395,37 @@ func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, 
 		limit = -1
 	}
 	args = append(args, limit, max(offset, 0))
-	return s.query(ctx, where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
+	return s.query(ctx, where+` ORDER BY `+order+` LIMIT ? OFFSET ?`, args...)
+}
+
+// OverCounts counts the jobs that are over by the way they ended, as List
+// would list each state: a failure the file has moved on from is not counted.
+func (s Store) OverCounts(ctx context.Context) (map[string]int, error) {
+	args := make([]any, len(overStates))
+	for i, st := range overStates {
+		args[i] = st
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT state, COUNT(*) FROM optimize_jobs
+		WHERE state IN (`+placeholders(len(overStates))+`)
+		AND NOT (state='failed' AND EXISTS(SELECT 1 FROM optimize_jobs n WHERE n.file_id = optimize_jobs.file_id AND n.id > optimize_jobs.id))
+		GROUP BY state`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for _, st := range overStates {
+		out[st] = 0
+	}
+	for rows.Next() {
+		var st string
+		var n int
+		if err := rows.Scan(&st, &n); err != nil {
+			return nil, err
+		}
+		out[st] = n
+	}
+	return out, rows.Err()
 }
 
 // NewestJob returns the id of the newest job of each of the files, whatever
@@ -554,6 +603,15 @@ func freedJobs(ctx context.Context, q queryer) ([]Freed, error) {
 		out = append(out, f)
 	}
 	return out, rows.Err()
+}
+
+// LibraryBytes is the size of every file of the library that is on the
+// disk now (the compressed ones at their new size; a kept original is no
+// file of the library).
+func (s Store) LibraryBytes(ctx context.Context) (int64, error) {
+	var n int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(SUM(size), 0) FROM files WHERE missing_since IS NULL`).Scan(&n)
+	return n, err
 }
 
 // Snapshot is Totals and FreedJobs read in one read transaction: the two see

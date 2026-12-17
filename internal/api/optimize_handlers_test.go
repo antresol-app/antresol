@@ -698,6 +698,17 @@ func TestOptimizeJobsListAndActions(t *testing.T) {
 	if f := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?state=done", ""), 200); len(f.Jobs) != 2 {
 		t.Errorf("state filter %+v", f.Jobs)
 	}
+	// the history: the jobs that are over (not the queued one), with how many ended each way
+	over := optJSON[struct {
+		Jobs   []optJob       `json:"jobs"`
+		Counts map[string]int `json:"counts"`
+	}](t, x.call("GET", "/api/admin/optimize/jobs?state=over", ""), 200)
+	if len(over.Jobs) != 2 || over.Counts["done"] != 2 || over.Counts["failed"] != 0 {
+		t.Errorf("over: %+v", over)
+	}
+	if raw := x.call("GET", "/api/admin/optimize/jobs?state=done", "").Body.String(); strings.Contains(raw, `"counts"`) {
+		t.Errorf("only the history says the counts: %s", raw)
+	}
 	if f := optJSON[optJobs](t, x.call("GET", "/api/admin/optimize/jobs?limit=1&offset=1", ""), 200); len(f.Jobs) != 1 || f.Jobs[0].ID != all[1].ID {
 		t.Errorf("paging %+v", f.Jobs)
 	}
@@ -837,6 +848,11 @@ type optSavings struct {
 	PendingLastDate *time.Time `json:"pendingLastDate"`
 	Files           int        `json:"files"`
 	SavedLast30Days int64      `json:"savedLast30Days"`
+	Library         struct {
+		Bytes  int64 `json:"bytes"`
+		Kept   int64 `json:"kept"`
+		Before int64 `json:"before"`
+	} `json:"library"`
 }
 
 // finished stores a finished job of a new file at path: the original of
@@ -975,6 +991,11 @@ func TestOptimizeSavingsPending(t *testing.T) {
 	}
 	if raw := x.call("GET", "/api/admin/optimize/savings", "").Body.String(); !strings.Contains(raw, `"pendingDate":"`) {
 		t.Errorf("the date is a time: %s", raw)
+	}
+	// the library: its files now (4+6+5), the two kept originals beside them (10+10), and before compression the
+	// files now with every saving (6 freed, 9 still to come)
+	if l := sv.Library; l.Bytes != 15*optGiB || l.Kept != 20*optGiB || l.Before != 30*optGiB {
+		t.Errorf("library: %+v", l)
 	}
 }
 

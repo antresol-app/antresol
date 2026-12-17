@@ -41,6 +41,20 @@ type Savings struct {
 	Files           int           `json:"files"`
 	SavedLast30Days int64         `json:"savedLast30Days"`
 	Days            []DaySaving   `json:"days"`
+	// Library is the whole library's size: now, before compression and
+	// after the kept originals go.
+	Library LibrarySize `json:"library"`
+}
+
+// LibrarySize is the library's size as compression changed it. Bytes is
+// what its files take now; Kept the originals still kept beside them (the
+// disk holds both until the purge); Before what the files took before they
+// were compressed (Bytes and the saving of every finished job whose file is
+// still in the library). After the purge the library takes Bytes.
+type LibrarySize struct {
+	Bytes  int64 `json:"bytes"`
+	Kept   int64 `json:"kept"`
+	Before int64 `json:"before"`
 }
 
 // optimizedKinds are the library folders the optimizer re-encodes in: videos
@@ -96,6 +110,17 @@ func (s *Service) Savings(ctx context.Context) (Savings, error) {
 	if out.Days, err = s.Store.DaySavings(ctx, s.now()); err != nil {
 		return Savings{}, err
 	}
+	lib, err := s.Store.LibraryBytes(ctx)
+	if err != nil {
+		return Savings{}, err
+	}
+	var present int64
+	for _, f := range freed {
+		if f.Present {
+			present += f.Bytes
+		}
+	}
+	out.Library = LibrarySize{Bytes: lib, Kept: max(tot.PendingOriginals, 0), Before: lib + max(present, 0) + max(tot.PendingSaving, 0)}
 	out.Saved = max(out.Saved, 0)
 	out.SavedLast30Days = max(out.SavedLast30Days, 0)
 	for i := range out.Disks {
