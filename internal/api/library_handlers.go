@@ -25,6 +25,9 @@ import (
 
 const shelfSize = 20
 
+// heroSize is how many titles Главная's hero carousel holds (the TV app's: 8 pages).
+const heroSize = 8
+
 // continueFetch is how many places «Продолжить» reads to fill shelfSize
 // with the ones the viewer may see.
 const continueFetch = 3 * shelfSize
@@ -243,7 +246,7 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 	// what the hero, «Продолжить» and the two shelves show, fetched at once
 	var heroItems, batch []library.Item
 	for _, it := range recent {
-		if it.Backdrop != "" && len(heroItems) < 5 {
+		if it.Backdrop != "" && len(heroItems) < heroSize {
 			heroItems = append(heroItems, it)
 		}
 	}
