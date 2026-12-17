@@ -416,7 +416,9 @@ func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src strin
 		tail := luma.Bytes()
 		return nil, nil, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
 	}
-	windows = media.PickWindows(all, media.ParseKeyframeLuma(luma.Bytes()), dur)
+	lumas := media.ParseKeyframeLuma(luma.Bytes())
+	windows = media.PickWindows(all, lumas, dur)
+	media.MarkDark(all, lumas) // after the pick, which takes all unmarked
 	if len(windows) == 0 {
 		return nil, nil, &jobFailure{reasonProbe, "no window of the picture to probe"}
 	}

@@ -455,39 +455,68 @@ func (f Floor) worst(probes []ProbeResult, refs LiftRefs) ProbeResult {
 //
 // The heavy probes and the others are fitted apart: a window at least as
 // heavy as the lightest heavy probe takes the heavy probes' fit, a lighter
-// one the fit of the dark and normal probes. On the AMD box (2026-12-16) one
-// fit over all the probes overshot two full anime episodes by 15 and 17 %:
-// three of the five probes are the heaviest windows, whose share there was
-// well above the rest (.47 against .37), and the line through them carried
-// their share over the light part of the file. With no heavy probe or none
-// other, the one fit over all of them serves.
+// one the fit of the others. On the AMD box (2026-12-16) one fit over all
+// the probes overshot two full anime episodes by 15 and 17 %: three of the
+// five probes are the heaviest windows, whose share there was well above the
+// rest (.47 against .37), and the line through them carried their share over
+// the light part of the file. With no heavy probe or none other, the one fit
+// over all of them serves.
+//
+// Among the lighter ones the dark probes are fitted apart too: a dark window
+// of all (Kind dark, media.MarkDark) takes the dark probes' fit, any other
+// the normal probes' fit; with no dark probe, or no normal one, the fit of
+// the lighter probes together serves. The dark probes are the darkest
+// windows of the film, picked for their quality, not for being typical: on
+// QSV (2026-12-16) they kept 38-62 % of their bytes where the film as a
+// whole kept 82 and 99 %, and fitted with the one normal probe they pulled
+// the estimate of Moscow Does Not Believe in Tears to 67 and 79 %. A film
+// whose windows carry no Kind has its lighter windows all taken as normal.
 //
 // A share is never above 1: an encode is not taken to grow a window. With no
 // usable probe nothing is saved.
 func EstimateBytes(all []media.QWindow, probes []ProbeResult, restBytes int64) int64 {
-	var xs, ys, hxs, hys, lxs, lys []float64
+	type points struct{ xs, ys []float64 }
+	var heavy, dark, normal, light, every points
+	add := func(p *points, x, y float64) { p.xs, p.ys = append(p.xs, x), append(p.ys, y) }
 	var cut int64 = -1 // the lightest heavy probe's window bytes
 	for _, p := range probes {
 		if p.W.Bytes <= 0 || p.Bytes <= 0 {
 			continue
 		}
 		x, y := math.Log(float64(p.W.Bytes)), math.Log(float64(p.Bytes)/float64(p.W.Bytes))
-		xs, ys = append(xs, x), append(ys, y)
-		if p.W.Kind == media.QKindHeavy {
-			hxs, hys = append(hxs, x), append(hys, y)
+		add(&every, x, y)
+		switch p.W.Kind {
+		case media.QKindHeavy:
+			add(&heavy, x, y)
 			if cut < 0 || p.W.Bytes < cut {
 				cut = p.W.Bytes
 			}
-		} else {
-			lxs, lys = append(lxs, x), append(lys, y)
+		case media.QKindDark:
+			add(&dark, x, y)
+			add(&light, x, y)
+		default:
+			add(&normal, x, y)
+			add(&light, x, y)
 		}
 	}
-	a, b, fitted := fitShares(xs, ys)
-	ha, hb, la, lb := a, b, a, b
-	split := len(hxs) > 0 && len(lxs) > 0
+	type line struct {
+		a, b float64
+		ok   bool
+	}
+	fit := func(p points) line {
+		a, b, ok := fitShares(p.xs, p.ys)
+		return line{a, b, ok}
+	}
+	all1 := fit(every)
+	hl, dl, nl := all1, all1, all1
+	split := len(heavy.xs) > 0 && len(light.xs) > 0
 	if split {
-		ha, hb, _ = fitShares(hxs, hys)
-		la, lb, _ = fitShares(lxs, lys)
+		hl, dl, nl = fit(heavy), fit(light), fit(light)
+		if len(dark.xs) > 0 && len(normal.xs) > 0 {
+			dl, nl = fit(dark), fit(normal)
+		}
+	} else if len(dark.xs) > 0 && len(normal.xs) > 0 {
+		dl, nl = fit(dark), fit(normal)
 	}
 
 	var total float64
@@ -496,12 +525,15 @@ func EstimateBytes(all []media.QWindow, probes []ProbeResult, restBytes int64) i
 			continue
 		}
 		share := 1.0
-		if fitted {
-			a, b := la, lb
-			if !split || w.Bytes >= cut {
-				a, b = ha, hb
+		if all1.ok {
+			l := nl
+			switch {
+			case split && w.Bytes >= cut:
+				l = hl
+			case w.Kind == media.QKindDark:
+				l = dl
 			}
-			share = math.Min(math.Exp(a+b*math.Log(float64(w.Bytes))), 1)
+			share = math.Min(math.Exp(l.a+l.b*math.Log(float64(w.Bytes))), 1)
 		}
 		total += share * float64(w.Bytes)
 	}

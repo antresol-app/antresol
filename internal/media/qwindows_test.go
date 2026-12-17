@@ -361,3 +361,21 @@ func TestLumaArgs(t *testing.T) {
 		t.Errorf("a name that looks like a protocol: %q", g)
 	}
 }
+
+// MarkDark marks the windows PickWindows would judge dark, and no other.
+func TestMarkDark(t *testing.T) {
+	all := []QWindow{{StartMs: 0}, {StartMs: 10_000}, {StartMs: 20_000}, {StartMs: 30_000, Kind: QKindHeavy}, {StartMs: 40_000}}
+	luma := map[int64]LumaStat{
+		0: {Mean: 30, Min: 25}, // dark
+		1: {Mean: 30, Min: 10}, // a black frame in it: not dark
+		2: {Mean: 80, Min: 60}, // bright
+		3: {Mean: 20, Min: 19}, // dark, whatever it was
+	}
+	MarkDark(all, luma)
+	want := []string{QKindDark, "", "", QKindDark, ""}
+	for i, w := range all {
+		if w.Kind != want[i] {
+			t.Errorf("window %d: kind %q, want %q", i, w.Kind, want[i])
+		}
+	}
+}

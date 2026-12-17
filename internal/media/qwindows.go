@@ -42,7 +42,7 @@ const (
 
 // QWindow is one stretch of a video: StartMs and DurMs place it, Bytes is
 // the sum of the sizes of the video packets in it. Kind says why PickWindows
-// chose it (empty before) and Luma is the mean luma of its keyframes on the
+// chose it (empty before; MarkDark marks the dark ones of all) and Luma is the mean luma of its keyframes on the
 // 8-bit scale, 0 when none was measured. Frames is the number of its video
 // packets, the frames a probe encode of it must hold (0: not counted, a
 // window of a report written before). The optimizer keeps the windows its
@@ -327,6 +327,18 @@ func PickWindows(all []QWindow, luma map[int64]LumaStat, durMs int64) []QWindow 
 	}
 	slices.SortFunc(picked, func(a, b QWindow) int { return cmp.Compare(a.StartMs, b.StartMs) })
 	return picked
+}
+
+// MarkDark gives every window of all whose keyframes luma (ParseKeyframeLuma's)
+// finds dark, as PickWindows judges a dark window, the Kind QKindDark; the
+// others keep theirs. It says how much of a film is dark picture, which the
+// dark probes speak for (optimize.EstimateBytes).
+func MarkDark(all []QWindow, luma map[int64]LumaStat) {
+	for i := range all {
+		if s, ok := luma[all[i].StartMs/qWindowMs]; ok && s.Mean < qDarkMeanBelow && s.Min > qDarkMinAbove {
+			all[i].Kind = QKindDark
+		}
+	}
 }
 
 // qCandidates are the windows PickWindows may choose from: those with

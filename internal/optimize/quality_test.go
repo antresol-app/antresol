@@ -810,13 +810,12 @@ func TestEstimateConstantShare(t *testing.T) {
 	if got := EstimateBytes(all, one, rest); got != want {
 		t.Errorf("one window size: EstimateBytes = %d, want %d", got, want)
 	}
-	// All windows of one size: the same.
+	// All windows of one size, a normal and a dark one: each takes the
+	// share of its kind's probe.
 	eq := []media.QWindow{qwin(0, 5_000_000, "normal"), qwin(1, 5_000_000, "dark")}
 	eqp := []ProbeResult{{W: eq[0], Bytes: 1_000_000}, {W: eq[1], Bytes: 4_000_000}}
-	share = math.Sqrt(0.2 * 0.8)
-	want = int64(math.Round(share*10_000_000)) + 7
-	if got := EstimateBytes(eq, eqp, 7); got != want {
-		t.Errorf("equal sizes: EstimateBytes = %d, want %d", got, want)
+	if got := EstimateBytes(eq, eqp, 7); got != 5_000_007 {
+		t.Errorf("equal sizes: EstimateBytes = %d, want 5000007", got)
 	}
 	// One of them heavy: a window as heavy as it takes the heavy probes'
 	// share.
@@ -934,8 +933,45 @@ func TestEstimateHeavyFitApart(t *testing.T) {
 	if EstimateBytes(all, probes[:3], rest) != EstimateBytes(all, heavies, rest) {
 		t.Error("heavy probes alone are not fitted as one")
 	}
-	if EstimateBytes(all, probes[3:], rest) != EstimateBytes(all, one[3:], rest) {
-		t.Error("dark and normal probes alone are not fitted as one")
+	// Dark and normal probes alone: the windows not known to be dark take
+	// the normal probe's share.
+	if EstimateBytes(all, probes[3:], rest) != EstimateBytes(all, probes[4:], rest) {
+		t.Error("the dark probe shaped the share of windows not known to be dark")
+	}
+}
+
+// The dark probes speak for the dark windows of the film only (Moscow Does
+// Not Believe in Tears cd2 at QP 14 on QSV, 2026-12-16: the dark probes kept
+// 59 and 62 %, the normal one 104 %, the film 98.6 %). Fitted with the
+// normal probe they pulled the estimate to 79 %; now a film whose windows
+// are not known to be dark takes the normal probe's share, and the dark
+// windows it knows of take the dark probes' share.
+func TestEstimateDarkProbesApart(t *testing.T) {
+	var all []media.QWindow
+	for i := range 100 {
+		all = append(all, qwin(int64(i)*10_000, 9_000_000, ""))
+	}
+	n := qwin(0, 9_408_400, media.QKindNormal)
+	d1, d2 := qwin(0, 7_304_639, media.QKindDark), qwin(0, 8_713_320, media.QKindDark)
+	probes := []ProbeResult{
+		{W: n, Bytes: 9_749_365},  // 104 %
+		{W: d1, Bytes: 4_307_609}, // 59 %
+		{W: d2, Bytes: 5_434_698}, // 62 %
+	}
+	// no window known to be dark: the normal share, capped at 1
+	if got := EstimateBytes(all, probes, 0); got != 900_000_000 {
+		t.Errorf("no dark window known: %d, want the source's 900000000", got)
+	}
+	// a tenth of the film dark: those take the dark probes' share
+	for i := range 10 {
+		all[i].Kind = media.QKindDark
+	}
+	got := EstimateBytes(all, probes, 0)
+	a, b, _ := fitShares([]float64{math.Log(7_304_639), math.Log(8_713_320)},
+		[]float64{math.Log(4_307_609. / 7_304_639), math.Log(5_434_698. / 8_713_320)})
+	want := int64(math.Round(810_000_000 + 10*9_000_000*math.Exp(a+b*math.Log(9_000_000))))
+	if got != want {
+		t.Errorf("a tenth dark: %d, want %d", got, want)
 	}
 }
 
@@ -1197,23 +1233,21 @@ func mq(kb int, ssim, p5, lift float64) media.QScore {
 }
 
 // The two Moscow Does Not Believe in Tears files, measured window by window
-// at QP 14, 15 and 16 on QSV (job 85 cd1, job 86 cd2), searched with the
-// whole file's estimate the replay of the job's windows gave (estPct: the
-// file's size at that QP, in percent of the source; EstimateBytes over all
-// 428 and 462 windows).
+// at QP 14, 15 and 16 on QSV (job 85 cd1, job 86 cd2, 2026-12-16), searched
+// with the whole file's estimate (estPct: EstimateBytes over all their 428
+// and 461 windows, dark ones marked, in percent of the source file). Both
+// were skipped as quality_unreachable by the old rule, which held every
+// window to its source's size; both are skipped still, as not worth it,
+// which is what their full encodes showed.
 //
-// cd2: QP 14 meets every floor; three windows grow (by 3.6, 1.6 and .2 %),
-// which the old rule held against it, and QP 15 misses the floors at 4300 s:
-// 14 now, quality_unreachable before. (The estimate is the search's to
-// trust, not this test's: the full encode at QP 14 came to 98.6 % of the
-// source's picture against the 80 % of the file expected, which verify
-// refuses as not worth it.)
+// cd2: QP 14 meets every floor, three windows grow by 3.6, 1.6 and .2 % (no
+// matter now), but the file is expected at 97 %: the full encode at QP 14
+// came to 98.6 % of the source's picture. QP 15 misses the floors at 4300 s.
 //
 // cd1: QP 15 meets the floors (16 misses SSIM at 220 s by .0007), but the
 // heavy window at 970 s grows by 19.5 % at 15 and 49 % at 14, past the room
 // verify leaves a stretch: the full encode at QP 15 had 15 stretches over
-// it (worst +32 %) and saved 17 % of the picture, so it would have been
-// thrown away after its encode. Not worth it, as before (by another name).
+// it (worst +32 %) and saved 17 % of the picture.
 func TestSearchMoscowMeasured(t *testing.T) {
 	type file struct {
 		name   string
@@ -1224,7 +1258,7 @@ func TestSearchMoscowMeasured(t *testing.T) {
 		why    string
 	}
 	cd1 := file{name: "cd1", ok: false, value: 15, why: reasonNotWorthProbed,
-		estPct: map[int]int64{14: 91, 15: 69, 16: 57},
+		estPct: map[int]int64{14: 98, 15: 74, 16: 61},
 		ws: []measured{
 			{qwin(130_000, 4_849_097, media.QKindDark), map[int]media.QScore{14: mq(2565, .99542, .99449, .99025), 15: mq(1831, .99511, .99424, .98965), 16: mq(1475, .99494, .9941, .98937)}},
 			{qwin(220_000, 18_467_136, media.QKindHeavy), map[int]media.QScore{14: mq(20405, .9849, .97912, 0), 15: mq(15315, .98138, .97388, 0), 16: mq(12842, .9793, .971, 0)}},
@@ -1233,8 +1267,8 @@ func TestSearchMoscowMeasured(t *testing.T) {
 			{qwin(1_040_000, 18_888_817, media.QKindHeavy), map[int]media.QScore{14: mq(27788, .98836, .98459, 0), 15: mq(21936, .9856, .98098, 0), 16: mq(18837, .98382, .97881, 0)}},
 			{qwin(3_910_000, 4_833_271, media.QKindDark), map[int]media.QScore{14: mq(2998, .99374, .99254, .98317), 15: mq(2224, .9933, .99215, .98221), 16: mq(1809, .993, .99181, .98159)}},
 		}}
-	cd2 := file{name: "cd2", ok: true, value: 14,
-		estPct: map[int]int64{14: 80, 15: 60, 16: 50},
+	cd2 := file{name: "cd2", ok: false, value: 15, why: reasonNotWorthProbed,
+		estPct: map[int]int64{14: 97, 15: 76, 16: 62},
 		ws: []measured{
 			{qwin(950_000, 15_222_725, media.QKindHeavy), map[int]media.QScore{14: mq(13269, .98319, .97724, 0), 15: mq(9556, .98004, .97249, 0), 16: mq(7721, .97823, .96992, 0)}},
 			{qwin(3_080_000, 9_408_400, media.QKindNormal), map[int]media.QScore{14: mq(9749, .98731, .98259, 0), 15: mq(7247, .98542, .98027, 0), 16: mq(5841, .98425, .97904, 0)}},
