@@ -160,7 +160,7 @@ export function LibrarySizeMeter({ savings }: { savings: OptimizeSavings }) {
     { id: 'pending', label: t('optimize.library.pending'), bytes: pending, color: PENDING },
   ].filter((x) => x.bytes > 0)
   return (
-    <div data-testid="optimize-library">
+    <div className={styles.library} data-testid="optimize-library">
       <DiskMeter
         title={t('optimize.library.title')}
         total={lib.before}

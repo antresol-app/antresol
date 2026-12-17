@@ -182,7 +182,7 @@ describe('«Предложения для сжатия»', () => {
     expect(left('unprobed')).toHaveTextContent('4')
     expect(left('other')).toHaveTextContent('6')
     // each group says what it means and whether anything can be done
-    expect(screen.getByText(/^Файл связан с загрузкой расширения или у него есть жёсткая ссылка.*отпустить и сжать\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Сжатая копия не освободила бы место.*откройте список\.$/)).toBeInTheDocument()
     expect(screen.getByText(/^Результат не подошёл или задачу отменили.*сжать принудительно\.$/)).toBeInTheDocument()
     expect(screen.getByText('Сжатие сэкономило бы меньше 15 % размера. Порог меняется в настройках сжатия; откройте список, чтобы сжать принудительно.')).toBeInTheDocument()
     expect(screen.getByText(/Сведений о файле пока нет.*Делать ничего не нужно\.$/)).toBeInTheDocument()
@@ -252,8 +252,7 @@ describe('«Предложения для сжатия»', () => {
       // a queued one waits: no bar; what it is and what it becomes, its size alone (the prior is no figure), a ✕
       const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(wait).queryByRole('progressbar')).toBeNull()
-      expect(within(wait).getByText('4,0 ГБ')).toBeInTheDocument()
-      expect(within(wait).getByText(/^H\.264 · 1080p · .* → HEVC · /)).toBeInTheDocument()
+      expect(within(wait).getByText('4,0 ГБ · H.264 · 1080p → HEVC')).toBeInTheDocument()
       expect(within(wait).queryByText(/экономия/)).toBeNull()
       expect(within(wait).getByRole('button', { name: 'Отменить сжатие: Брат' })).toBeInTheDocument()
       // above the suggestions

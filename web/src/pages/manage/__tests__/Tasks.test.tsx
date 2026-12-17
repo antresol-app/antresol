@@ -183,8 +183,10 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
     expect(item('Выравнивание громкости музыки').getAllByRole('button')).toHaveLength(1)
     expect(item('Подгонка озвучки').getAllByRole('button')).toHaveLength(1)
     expect(item('Сжатие медиатеки').getByRole('button')).toHaveTextContent('Сжатие медиатеки')
-    // the percent stays at the end of a row with a button
-    expect(item('Кадры для перемотки').getByText('25 %')).toBeInTheDocument()
+    // how much is done is the row's bar, a row with a button or without; the button is a round one on the row's first line
+    expect(item('Кадры для перемотки').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
+    expect(item('Сжатие медиатеки').getByRole('progressbar')).toBeInTheDocument()
+    expect(item('Кадры для перемотки').getByRole('button', { name: 'Запустить сейчас' })).toHaveAttribute('data-row-compact')
   })
 
   it('«Запустить сейчас» posts, and the row is read again at once', async () => {

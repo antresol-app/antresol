@@ -4,11 +4,12 @@
 // music, the audiobooks' transcripts, the compression, the fit of found
 // voice-overs — each with how much is done, whether it runs now (or what it
 // waits for) and when it last ran. Updated while the page is open. Every row
-// is one line of text and two of detail with its percent and chevron at the
-// trailing edge, as iOS Settings lists them; a heavy task waiting in the
-// queue has a round ▶ «Запустить сейчас» before its percent, one hurried that
-// way a round «Вернуть в расписание» — on the row's first line, never on a
-// line of its own. The compression row opens the compression's own page
+// is one line of name and two of detail with a thin bar of how much is done
+// under them (as «Сейчас» draws its work) and the chevron at the trailing
+// edge, as iOS Settings lists them; a heavy task waiting in the queue has a
+// round ▶ «Запустить сейчас» before the chevron, one hurried that way a round
+// «Вернуть в расписание» — on the row's first line, never on a line of its
+// own. The compression row opens the compression's own page
 // (suggestions, queue, history: /manage/processing/compression); the others
 // open their settings where they belong («Медиатека», «Обработка»), and
 // «Настройки обработки» under the list. Progress comes from /api/admin/tasks.
@@ -172,7 +173,8 @@ function runningBar(j: RunningJob, title: string, t: T): RowProgress | undefined
   }
 }
 
-const percent = (done: number, total: number) => (total > 0 ? formatPercent(Math.floor((done / total) * 100)) : '')
+/** How much of a task is done, 0–1; null when it has nothing to count. */
+const share = (done: number, total: number): number | null => (total > 0 ? Math.min(1, Math.max(0, done / total)) : null)
 
 /** What a heavy task does in the queue («ждёт окна, начнёт в 01:00»); '' when it has no job there. */
 function queueText(q: TaskQueue | undefined, t: T): string {
@@ -325,8 +327,10 @@ export function Tasks() {
 
   // every row alike: the tile, the name on one line and its detail on two at most, the percent and the chevron at the
   // trailing edge; a waiting heavy task's round button stands before the percent, on the same line
-  const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, value: string, to: string, queue?: TaskQueue) => {
+  const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, share: number | null, to: string, queue?: TaskQueue) => {
     const action = queueAction(queue)
+    // how much is done is the row's bar, as «Сейчас» draws its work: the trailing edge keeps the button and the chevron
+    const bar: RowProgress | undefined = share === null ? undefined : { value: share, label: t('tasks.now.progressOf', { name: label }), tone: 'label' }
     if (action) {
       const labelId = `${ids}-${key}`
       return (
@@ -337,7 +341,7 @@ export function Tasks() {
           label={label}
           hint={line}
           clamp
-          value={value}
+          progress={bar}
           disclosure={to ? { label: t('tasks.open', { name: label }), onOpen: () => navigate(to) } : null}
         >
           <IconButton
@@ -354,9 +358,9 @@ export function Tasks() {
       )
     }
     return to ? (
-      <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} clamp value={value} onOpen={() => navigate(to)} />
+      <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} clamp progress={bar} onOpen={() => navigate(to)} />
     ) : (
-      <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line} clamp value={value} disclosure={null} />
+      <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line} clamp progress={bar} disclosure={null} />
     )
   }
 
@@ -377,7 +381,7 @@ export function Tasks() {
       {view && <RunningGroup running={view.running ?? []} />}
       {view && (
         <GroupedSection title={t('manage.section.tasks')} footer={t('tasks.footer')}>
-          {view.scan && row('scan', t('tasks.scan'), 'stack', 'indigo', scanLine(view.scan, t), '', '/manage/settings/library')}
+          {view.scan && row('scan', t('tasks.scan'), 'stack', 'indigo', scanLine(view.scan, t), null, '/manage/settings/library')}
           {view.voclean &&
             row(
               'voclean',
@@ -385,13 +389,13 @@ export function Tasks() {
               'speaker',
               'purple',
               vocleanLine(view.voclean, t, view.vocleanQueue),
-              percent(view.voclean.done, view.voclean.done + view.voclean.queued),
+              share(view.voclean.done, view.voclean.done + view.voclean.queued),
               '/manage/settings/processing',
               view.vocleanQueue,
             )}
           {view.workers.map((w) => {
             const known = WORKERS[w.id]
-            return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), percent(w.done, w.total), known?.to ?? '', w.queue)
+            return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), share(w.done, w.total), known?.to ?? '', w.queue)
           })}
           {/* a server that does not report the compression's worker still has its page */}
           {!view.workers.some((w) => w.id === 'optimize') && <ListLinkRow icon="collapse" tint="green" label={t('tasks.optimize')} to={COMPRESSION_PATH} />}

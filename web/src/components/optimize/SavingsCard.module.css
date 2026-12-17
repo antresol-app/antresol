@@ -40,6 +40,12 @@
   color: var(--label-3);
   overflow-wrap: anywhere;
 }
+/* «Медиатека» (the storage meter of «Файлы»): its bar as thick as the disks' bars under it */
+.library {
+  --usage-h: var(--s-4);
+  --usage-radius: var(--r-sm);
+  --usage-bg: var(--fill-2);
+}
 /* the UsageBar's size */
 .bar {
   --usage-h: var(--s-4);

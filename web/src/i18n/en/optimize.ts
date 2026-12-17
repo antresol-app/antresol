@@ -223,7 +223,7 @@ export default {
   'optimize.suggest.group.unprobed.hint': 'There’s no information about the file yet: it comes with the next library scan. Nothing to do.',
   'optimize.suggest.group.other': 'Other',
   'optimize.skip.queued': 'Already queued',
-  'optimize.suggest.group.held.hint': 'The file belongs to an extension’s download or has a hard link, so a compressed copy would free nothing. Open the list to let download files go and compress them.',
+  'optimize.suggest.group.held.hint': 'A compressed copy would free nothing: the file is tied to a download or a hard link. Download files can be let go and compressed — open the list.',
   'optimize.suggest.group.tried': 'Tried Before',
   'optimize.suggest.group.tried.hint': 'The result didn’t pass or the job was cancelled, and neither the file nor the settings have changed since. Open the list to compress anyway.',
   'optimize.suggest.group.queued': 'Already Queued',

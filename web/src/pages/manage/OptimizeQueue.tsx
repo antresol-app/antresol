@@ -11,7 +11,7 @@
 // the queue was last empty), how far the run is: «Готово 18 из 235» with a
 // bar, what is skipped and what is left («6 пропущено», «осталось ≈520 ГБ»).
 // What the file is and
-// what it becomes (codec, bitrate, tier) is the suggestions' and the job's
+// what it becomes in full (bitrate, tier) is the suggestions' and the job's
 // screen's, not the queue's. The grey ✕ centred on the row asks first
 // («Остановить сжатие?»), then drops a queued job or stops the running one.
 // Read again while the page is open (the queue moves), as the history is: a
@@ -25,9 +25,9 @@
 // time, and «Свернуть».
 import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
-import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase, type OptimizeRun } from '../../api/optimize'
+import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase, type OptimizeRun, type OptimizeSuggestion } from '../../api/optimize'
 import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
-import { actionError, phaseName, sizesShort } from '../../components/optimize/format'
+import { actionError, codecName, phaseName, sizesShort } from '../../components/optimize/format'
 import { formatSize } from '../../state/format'
 import { formatPercent, useT } from '../../i18n'
 import { humanMinutes } from '../../player/timeline'
@@ -76,6 +76,15 @@ export function runLine(r: OptimizeRun, t: T): { title: string; value: number; a
     aside: aside.filter(Boolean).join(' · '),
     left: r.leftBytes > 0 ? t('optimize.run.left', { size: formatSize(r.leftBytes) }) : '',
   }
+}
+
+/** What a queued file is and what it becomes, short enough for a phone's line beside its size: «H.264 · 1080p → HEVC · 720p»;
+ * music and a heavy audio track as the suggestions say them. */
+export function queuedLine(f: OptimizeSuggestion, t: T): string {
+  if (f.kind === 'audio' || f.audioOnly) return suggestionLine(f, t)
+  const from = [codecName(f.codec), f.height > 0 ? `${f.height}p` : ''].filter(Boolean).join(' · ')
+  const to = ['HEVC', f.outHeight > 0 && f.outHeight !== f.height ? `${f.outHeight}p` : ''].filter(Boolean).join(' · ')
+  return from ? t('optimize.suggest.change', { from, to }) : to
 }
 
 /** The stage line: the time left in a part a phone leaves out, so the stage and the sizes keep one line there. */
@@ -192,7 +201,9 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
             const waits = j.state === 'queued' && !stopping
             // a queued one: what it is and what it becomes, then its sizes (and the saving once its probes measured it)
             const saving = j.estProbed && j.sizeBefore > 0 && j.estAfter > 0 && j.estAfter < j.sizeBefore ? Math.round((1 - j.estAfter / j.sizeBefore) * 100) : 0
-            const what = j.file ? suggestionLine(j.file, t) : ''
+            // a queued one is two lines: its name, then its size and what it becomes; once its probes measured it, a third
+            // with the saving and the sizes
+            const what = [saving > 0 ? '' : sizes, j.file ? queuedLine(j.file, t) : ''].filter(Boolean).join(' · ')
             return (
               <ListRow
                 key={j.id}
@@ -204,8 +215,8 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
                     ? { value: (phase ? phase.percent : j.progress) / 100, label: phase ? t('optimize.queue.phaseProgress', { phase: phase.name, percent: formatPercent(phase.percent) }) : t('optimize.queue.progress', { title: label }) }
                     : undefined
                 }
-                status={waits ? (saving > 0 ? t('optimize.queue.saving', { percent: saving }) : '') : stopping ? t('optimize.queue.cancelling') : <StatusText {...jobStatus(j, t)} />}
-                statusEnd={sizes}
+                status={waits ? (saving > 0 ? t('optimize.queue.saving', { percent: saving }) : undefined) : stopping ? t('optimize.queue.cancelling') : <StatusText {...jobStatus(j, t)} />}
+                statusEnd={waits && saving === 0 ? undefined : sizes}
                 accessory={
                   (j.state === 'queued' || j.state === 'running') && (
                     <IconButton icon="close" size="xs" tone="secondary" label={t('optimize.queue.cancel', { title: label })} loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => setAsk(j.id)} />
