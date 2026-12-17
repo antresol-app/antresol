@@ -478,6 +478,7 @@ func (w *Worker) cycle(ctx context.Context) {
 		if _, ok := w.room(ctx, j); !ok {
 			return
 		}
+		bid.Uses = w.uses(j)
 		began = true
 		w.Progress.Begin(done, done+w.queued(ctx))
 		bid.Changed = changed
@@ -528,11 +529,13 @@ const joinEvery = 30 * time.Second
 // its last job, and the caller releases the turn. ended hears of each job's
 // outcome, in this goroutine.
 //
-// The heavy queue has one slot for the tasks that are not the viewer's: the
-// group holds it as one job would, so another task's job waits at most for
-// the group (one lead's span), as it waits for one job at the background
-// pace; work of a better class holds every job of the group, the turn's end
-// or a set-aside stops them all, and the window's end each one's encode.
+// The heavy queue has a slot for the CPU and one for the GPU, for the tasks
+// that are not the viewer's: the group holds the turn's own (the GPU's with
+// a GPU encoder) as one job would, and the CPU's while any of its jobs works
+// there, so another task's job waits at most for the group (one lead's
+// span), as it waits for one job at the background pace; work of a better
+// class holds every job of the group, the turn's end or a set-aside stops
+// them all, and the window's end each one's encode.
 func (w *Worker) group(ctx context.Context, q heavy.Gate, turn heavy.Turn, lead Job, st Settings,
 	later map[int64]bool, ended func(Job, outcome)) {
 	type result struct {
@@ -608,6 +611,42 @@ func (w *Worker) joiner(ctx context.Context, q heavy.Gate, turn heavy.Turn, skip
 		return Job{}, Settings{}, false
 	}
 	return j, st, true
+}
+
+// uses is the queue's slot the job bids for: the GPU's when its picture
+// would be encoded on a GPU now, else the CPU's. A GPU job takes the CPU's
+// beside it for its work there (onCPU); a job that turns out to need no
+// encode of the picture encodes on the CPU in that way too.
+func (w *Worker) uses(j Job) heavy.Resource {
+	if j.Params.Kind != "audio" && gpuEncoder(w.optimizeEncoder()) {
+		return heavy.GPU
+	}
+	return heavy.CPU
+}
+
+// gpuEncoder: enc encodes on a GPU (OptimizeEncoder).
+func gpuEncoder(enc media.OptimizeEncoder) bool {
+	return enc.Mode == media.HWQSV || enc.Mode == media.HWVAAPI
+}
+
+// onCPU is work of the job on the CPU (Turn.CPU): hold is what its commands
+// stand still by, done ends it. It waits, before it returns, until hold lets
+// the work go on or ctx ends.
+func (w *Worker) onCPU(ctx context.Context, turn heavy.Turn) (hold func() bool, done func()) {
+	hold, done = turn.CPU()
+	w.waitGo(ctx, hold)
+	return hold, done
+}
+
+// waitGo waits until hold lets the work go on or ctx ends: a command started
+// before would take the slot's machine for a poll before it is stopped.
+func (w *Worker) waitGo(ctx context.Context, hold func() bool) {
+	for ctx.Err() == nil && hold() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(w.poll):
+		}
+	}
 }
 
 // room reads the settings and reports whether the encode of j may start: not
@@ -1125,9 +1164,12 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	w.setPhase(j.ID, PhaseVerify)
 	steps := w.verifySteps(j.ID, j.Params.Kind, d, pc)
+	// the checks of the result are work on the CPU
+	cpuHold, cpuDone := w.onCPU(jobCtx, turn)
+	defer cpuDone()
 	if j.Params.Kind != "audio" && !d.AudioOnly {
 		wantW, wantH := intendedSize(pr, d)
-		err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d), wantW, wantH)
+		err := w.fixHeaders(jobCtx, cpuHold, j, tmp, encodedIndex(pr, d), wantW, wantH)
 		steps.step()
 		if err != nil {
 			w.removeTemp(tmp)
@@ -1144,7 +1186,8 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 	}
 
-	state, reason, detail := w.verify(jobCtx, turn.Hold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual, pc, steps)
+	state, reason, detail := w.verify(jobCtx, cpuHold, src, tmp, cand.Size, pr, d, j.Params.Kind, st.MinSavingPct, manual, pc, steps)
+	cpuDone()
 	if out, ok := stopped(tmp); ok {
 		return out
 	}
@@ -1283,12 +1326,20 @@ func (w *Worker) killed(ctx context.Context, j Job, st Settings, what string) {
 // stopped while the turn says so, killed (errWindowClosed) once the turn's
 // window is closed, held or not, and killed (errStalled) once it ran for
 // w.stall without getting any further (progressWriter.moves). The progress
-// goes to the tracker.
+// goes to the tracker. A picture encoded on a GPU stands by the turn's own
+// slot alone; any other encode is work on the CPU (onCPU), which it waits
+// for before it starts.
 func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp string, pr media.ProbeResult, d Decision,
 	enc media.OptimizeEncoder) (encodeRun, error) {
 	var args []string
 	var err error
 	var frameRate float64 // of the video encoded, 0 for music
+	hold := turn.Hold
+	if j.Params.Kind == "audio" || d.AudioOnly || !gpuEncoder(enc) {
+		var done func()
+		hold, done = turn.CPU()
+		defer done()
+	}
 	if j.Params.Kind == "audio" {
 		a := pr.Audio[0]
 		args, err = media.OptimizeAudioArgs(src, tmp, a.SampleRate, a.Channels, j.Params.MP3)
@@ -1343,8 +1394,12 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		} else if run.ran-movedAt >= w.stall {
 			stop(errStalled)
 		}
-		last, paused = now, turn.Hold()
+		last, paused = now, hold()
 		return paused
+	}
+	w.waitGo(ctx, held)
+	if err := context.Cause(ctx); ctx.Err() != nil {
+		return run, err
 	}
 	// not heavy.Run: a job that yields never runs beside a viewer, so it is
 	// never cut to one thread

@@ -223,7 +223,11 @@ const maxPad = 64
 // and is killed when the turn's window closes (errWindowClosed) or ctx
 // ends (its cause). The probe files go after each window and on every way
 // out; the measurement logs go to a folder of the job in the worker's temp
-// folder, removed at the end.
+// folder, removed at the end. The probes are work on the CPU (onCPU) but
+// for their encodes on a GPU, which stand by the turn's own slot: the CPU's
+// is held for all of them, the encodes and the measurements interleaved
+// too tightly to give it back between (another task's job would then run
+// between every two windows).
 func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src string, size int64, pr media.ProbeResult,
 	d Decision, enc media.OptimizeEncoder, minSavingPct int, manual bool) (q qualityProbe, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
@@ -235,20 +239,30 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	var held time.Duration
 	paused := false
 	var holdMu sync.Mutex
-	hold := func() bool {
-		holdMu.Lock()
-		defer holdMu.Unlock()
-		now := time.Now()
-		if paused {
-			held += now.Sub(last)
+	holdBy := func(base func() bool) func() bool {
+		return func() bool {
+			holdMu.Lock()
+			defer holdMu.Unlock()
+			now := time.Now()
+			if paused {
+				held += now.Sub(last)
+			}
+			last = now
+			if turn.Expired() {
+				stop(errWindowClosed)
+			}
+			paused = base()
+			return paused
 		}
-		last = now
-		if turn.Expired() {
-			stop(errWindowClosed)
-		}
-		paused = turn.Hold()
-		return paused
 	}
+	cpuBase, cpuDone := turn.CPU()
+	defer cpuDone()
+	// hold for the work on the CPU, encHold for the probe encodes
+	hold, encHold := holdBy(cpuBase), holdBy(turn.Hold)
+	if !gpuEncoder(enc) {
+		encHold = hold
+	}
+	w.waitGo(ctx, hold)
 	defer func() {
 		holdMu.Lock()
 		defer holdMu.Unlock()
@@ -322,7 +336,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		n    int
 	}
 	runOne := func(ctx context.Context, t task, ov media.OptimizeVideo, afterEncode func() error) (ProbeResult, error) {
-		r, err := w.probeWindow(ctx, hold, src, t.name, t.win, seekMs(v, t.win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(t.n)), afterEncode)
+		r, err := w.probeWindow(ctx, encHold, hold, src, t.name, t.win, seekMs(v, t.win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(t.n)), afterEncode)
 		w.removeProbe(t.name)
 		return r, err
 	}
@@ -613,8 +627,9 @@ func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path strin
 // its start), into name as the encode would (ov, enc), then, once the
 // encode is there, runs afterEncode (the crop is read from the first one),
 // counts its video bytes and measures it against the source from the same
-// point, cropped to outW x outH. The logs go to stats, removed after.
-func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name string, win media.QWindow, at int64, ov media.OptimizeVideo,
+// point, cropped to outW x outH. The logs go to stats, removed after. The
+// encode stands still while encHold says so, the rest while hold does.
+func (w *Worker) probeWindow(ctx context.Context, encHold, hold func() bool, src, name string, win media.QWindow, at int64, ov media.OptimizeVideo,
 	enc media.OptimizeEncoder, outW, outH, stream int, vmaf bool, stats string, afterEncode func() error) (ProbeResult, error) {
 	args, err := media.OptimizeWindowArgs(src, name, at, win.DurMs, ov, enc)
 	if err != nil {
@@ -625,7 +640,7 @@ func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name st
 	if err != nil {
 		return ProbeResult{}, err
 	}
-	err = w.runQ(ctx, hold, w.FFmpeg, args, nil, &stderr, w.stall)
+	err = w.runQ(ctx, encHold, w.FFmpeg, args, nil, &stderr, w.stall)
 	release()
 	if err != nil {
 		return ProbeResult{}, fmt.Errorf("probe encode at %d ms: %v: %s", at, err, stderr.String())

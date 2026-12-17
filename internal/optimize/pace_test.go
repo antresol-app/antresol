@@ -141,11 +141,15 @@ func TestEachWindow(t *testing.T) {
 
 // paceRun probes and encodes one film with several probe windows at the
 // pace and returns the job, its probe rounds as logged (the time left out)
-// and how many probe encodes ran at once at most.
-func paceRun(t *testing.T, pace string) (Job, []string, int) {
+// and how many probe encodes ran at once at most. setup, when given, readies
+// the worker before.
+func paceRun(t *testing.T, pace string, setup ...func(*wfx)) (Job, []string, int) {
 	x := newProbeFx(t)
 	x.vaapi()
 	x.settings(func(s *Settings) { s.Pace = pace })
+	for _, f := range setup {
+		f(x)
+	}
 	x.scores(26, valueRange(14, 36)...)
 	// seven heavy stretches of the two-hour film: the probes pick four
 	var src, part strings.Builder
