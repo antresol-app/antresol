@@ -5,7 +5,9 @@
 import { useEffect, useState } from 'react'
 import type { TogetherMember } from '../api/types'
 import { Avatar } from '../components/Avatar'
+import { Icon, type IconName } from '../components/Icon'
 import { useT } from '../i18n'
+import { GLYPH_STROKE } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import type { TogetherView } from './engine'
 import { REACTIONS, type Reaction } from './protocol'
@@ -30,7 +32,11 @@ export interface TogetherCapsuleProps {
   onOpenChange?: (open: boolean) => void
 }
 
-const AVATAR = 32
+const AVATAR = 34
+/** The capsule's glyphs: a size up from the kit's small button's 18, as the owner's mock draws them. */
+const GLYPH = 22
+
+const glyph = (name: IconName) => <Icon name={name} size={GLYPH} strokeWidth={GLYPH_STROKE} />
 
 export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidden, onMic, onReact, onLeave, onOpenChange }: TogetherCapsuleProps) {
   const t = useT()
@@ -46,7 +52,7 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
   const offline = link === 'reconnecting' || link === 'lost'
   return (
     <div className={styles.wrap} data-hidden={hidden || undefined}>
-      <div className={`${styles.capsule} glass-clear`} role="group" aria-label={t('wt.capsule.aria')} data-testid="together-capsule">
+      <div className={`${styles.capsule} glass`} role="group" aria-label={t('wt.capsule.aria')} data-testid="together-capsule">
         <ul className={styles.people}>
           {people.map((m) => (
             <li key={m.id} className={styles.person} data-speaking={speaking.includes(m.id) || undefined} aria-label={speaking.includes(m.id) ? t('wt.speaking', { name: m.name }) : m.name}>
@@ -62,19 +68,20 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
         <span className={styles.sep} aria-hidden />
         {/* its label says what a press does, so it is no toggle (aria-pressed would say it twice, the other way round) */}
         <IconButton
-          icon={crossed ? 'micSlash' : 'mic'}
+          icon={glyph(crossed ? 'micSlash' : 'mic')}
           label={micDenied ? t('wt.mic.denied') : micOn ? t('wt.mic.off') : t('wt.mic.on')}
           size="sm"
           variant="plain"
+          className={styles.btn}
           // no room to turn it on in (yet, or just now): a press would do nothing
           disabled={link !== 'connected'}
           onClick={onMic}
         />
-        <IconButton icon="smile" label={t('wt.react')} size="sm" variant="plain" toggled={picking} aria-expanded={picking} onClick={() => setPicking((p) => !p)} />
-        <IconButton icon="leave" label={t('wt.leave')} size="sm" variant="plain" className={styles.leave} onClick={onLeave} />
+        <IconButton icon={glyph('smile')} label={t('wt.react')} size="sm" variant="plain" className={styles.btn} toggled={picking} aria-expanded={picking} onClick={() => setPicking((p) => !p)} />
+        <IconButton icon={glyph('leave')} label={t('wt.leave')} size="sm" variant="plain" className={`${styles.btn} ${styles.leave}`} onClick={onLeave} />
       </div>
       {picking && (
-        <div className={`${styles.reactions} glass-clear`} role="group" aria-label={t('wt.react')}>
+        <div className={`${styles.reactions} glass`} role="group" aria-label={t('wt.react')}>
           {REACTIONS.map((e) => (
             <IconButton
               key={e}
@@ -82,6 +89,7 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
               label={t('wt.react.send', { emoji: e })}
               size="sm"
               variant="plain"
+              className={styles.btn}
               onClick={() => {
                 onReact(e)
                 setPicking(false)

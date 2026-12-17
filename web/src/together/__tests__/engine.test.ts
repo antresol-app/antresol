@@ -303,7 +303,7 @@ describe('waiting', () => {
     const r = await rig()
     r.hear({ t: 'wait', by: 2, waiting: true })
     expect(r.video.paused).toBe(true)
-    expect(r.engine.view.waiting).toEqual({ names: ['Саша'], canStartWithout: false })
+    expect(r.engine.view.waiting).toEqual({ names: ['Саша'], ids: [2], canStartWithout: false })
     r.hear({ t: 'wait', by: 2, waiting: false })
     expect(r.video.paused).toBe(false)
     await vi.advanceTimersByTimeAsync(200)
@@ -471,7 +471,7 @@ describe('reactions and captions', () => {
   it('whatAnotherProfileDidIsSaidForTwoSeconds', async () => {
     const r = await rig()
     r.hear({ t: 'state', s: state({ seq: 4, playing: false, by: 2 }) })
-    expect(r.engine.view.caption).toMatchObject({ kind: 'pause', name: 'Саша' })
+    expect(r.engine.view.caption).toMatchObject({ kind: 'pause', name: 'Саша', by: 2 })
     await vi.advanceTimersByTimeAsync(2_300)
     expect(r.engine.view.caption).toBeNull()
     // paused → paused at another place is a seek, and says so

@@ -109,6 +109,10 @@ test('asks from the title page, the other joins from the banner, a pause reaches
     await page.getByRole('button', { name: 'Позвать (1)' }).click()
     await expect(page).toHaveURL(new RegExp(`/watch/${movie}\\?together=\\d+$`))
     await expect(page.getByTestId('together-capsule')).toBeVisible()
+    // the film waits for Мама: the card says so, and the player's centre buttons give way to it
+    const wait = page.getByTestId('together-wait')
+    await expect(wait).toContainText('Ждём Мама')
+    await expect(page.getByRole('button', { name: 'Назад на 10 секунд' })).toBeHidden()
 
     // Мама: the banner, then the player in the same session
     const banner = momPage.getByTestId('together-invite')
@@ -123,10 +127,21 @@ test('asks from the title page, the other joins from the banner, a pause reaches
       await expect.poll(() => currentTime(p), { timeout: 20_000 }).toBeGreaterThan(1)
     }
 
+    // nobody is waited for any more: the card is gone and the centre buttons are back
+    await expect(wait).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Назад на 10 секунд' })).toBeVisible()
+
     // Александр pauses: Мама's film stops within a second, and says who did it
     await page.getByRole('button', { name: 'Пауза' }).click()
     await expect.poll(() => paused(momPage), { timeout: 1_000, intervals: [50] }).toBe(true)
-    await expect(momPage.getByText('Александр ставит паузу')).toBeVisible()
+    await expect(momPage.getByText('Александр: пауза')).toBeVisible()
+
+    // Александр asks for more from inside the player: Мама is already here, so she is not offered again
+    await page.mouse.move(400, 300)
+    await page.getByRole('button', { name: 'Смотреть вместе' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Позвать: Мама' })).toHaveCount(0)
+    await expect(page.getByText('Все, кого можно позвать, уже здесь')).toBeVisible()
   } finally {
     for (const c of contexts.slice(1)) await c.close()
     await stopVoice()

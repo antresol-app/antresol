@@ -113,7 +113,7 @@ export function Gallery() {
   const [gb, setGb] = useState(10)
   const [wl, setWl] = useState(false)
   const [tool, setTool] = useState(false)
-  const [sheet, setSheet] = useState<'' | 'alert' | 'wide' | 'large' | 'three' | 'busy'>('')
+  const [sheet, setSheet] = useState<'' | 'alert' | 'wide' | 'large' | 'picker' | 'three' | 'busy'>('')
   const [toast, setToast] = useState('')
   const [following, setFollowing] = useState(false)
   const [volume, setVolume] = useState(0.6)
@@ -769,7 +769,7 @@ export function Gallery() {
         </ul>
 
         <h3 className={styles.h3}>Sheet · Toast</h3>
-        <p className={styles.note}>A centred alert or panel on a wide screen; a bottom sheet across the width on a phone, its buttons at the thumb (three or more stacked). A toast stays clear of the tab bar and the player bar.</p>
+        <p className={styles.note}>A centred alert or panel on a wide screen; a bottom sheet across the width on a phone, its buttons at the thumb (three or more stacked). A picker (a list of faces to choose from): a 440 pt panel with the title at the start, «Отмена» opposite it and one capsule across the width. A toast stays clear of the tab bar and the player bar.</p>
         <div className={styles.row}>
           <Button size="small" variant="secondary" onClick={() => setSheet('alert')}>
             Alert
@@ -785,6 +785,9 @@ export function Gallery() {
           </Button>
           <Button size="small" variant="secondary" onClick={() => setSheet('large')}>
             Large
+          </Button>
+          <Button size="small" variant="secondary" onClick={() => setSheet('picker')}>
+            Picker (faces, «Отмена» in the corner)
           </Button>
           <Button size="small" variant="secondary" onClick={() => setToast('Добавлено в очередь')}>
             Toast
@@ -841,6 +844,23 @@ export function Gallery() {
             ]}
           >
             <TextField label="Название" placeholder="Мой плейлист" />
+          </Sheet>
+        )}
+        {sheet === 'picker' && (
+          <Sheet
+            title="Смотреть вместе"
+            role="dialog"
+            size="picker"
+            dismissOnOutside
+            onCancel={() => setSheet('')}
+            cornerAction={{ label: 'Отмена', run: () => setSheet('') }}
+            actions={[{ label: 'Позвать (2)', kind: 'primary', run: () => setSheet('') }]}
+          >
+            <div className={styles.row}>
+              {['Саша', 'Папа', 'Лиза'].map((n, i) => (
+                <Avatar key={n} name={n} avatar={`grad-${i + 2}`} size={64} />
+              ))}
+            </div>
           </Sheet>
         )}
         {sheet === 'large' && (

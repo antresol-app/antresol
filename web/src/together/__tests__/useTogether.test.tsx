@@ -99,7 +99,9 @@ describe('useTogether', () => {
     expect(s.video.paused).toBe(true)
     const view = s.hook.result.current.view!
     render(<TogetherOverlay view={view} people={members} chromeShown onStartWithout={() => {}} />)
-    expect(screen.getByTestId('together-wait')).toHaveTextContent('Ждём: Саша…')
+    expect(screen.getByTestId('together-wait')).toHaveTextContent('Ждём Саша…')
+    // Саша has a face with «загружает» under it, the one waiting with him «на месте»
+    expect(screen.getByLabelText('Саша, загружает')).toBeInTheDocument()
     // not for twenty seconds: no «Начать без него» yet
     expect(screen.queryByRole('button', { name: /Начать без/ })).toBeNull()
     await hear(s.handlers(), { t: 'wait', by: 2, waiting: false })

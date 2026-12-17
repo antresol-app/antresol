@@ -81,6 +81,17 @@
   min-width: 0;
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
 }
+/* with a session the capsule hangs at the top centre (up to four faces: 320 wide, half of it is 160): the title ends
+   in an ellipsis before it, not under it. The percentage is of the bar's width inside its padding, and the close
+   button and the gap before the title are what stand to its left. On a phone the capsule goes under the bar. */
+.root[data-together] .heading {
+  max-width: calc(50% - var(--s-10) * 4 - var(--s-4) - var(--control-h-md) - var(--s-4));
+}
+@media (max-width: 599px) {
+  .root[data-together] .heading {
+    max-width: none;
+  }
+}
 .topActions {
   flex: none;
   margin-left: auto;

@@ -81,6 +81,9 @@
   font: var(--t-hero);
   letter-spacing: var(--track-tight);
   text-wrap: balance;
+  /* a long word (or a title with no spaces) breaks at the column's edge instead of widening the page */
+  overflow-wrap: anywhere;
+  hyphens: auto;
   text-shadow: var(--text-shadow-title-art);
 }
 .logoTitle {

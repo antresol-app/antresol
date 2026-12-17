@@ -77,6 +77,8 @@ export interface Caption {
   key: number
   kind: 'pause' | 'play' | 'seek' | 'next'
   name: string
+  /** The profile that did it (its face is drawn beside the words). */
+  by: number
 }
 
 export interface FloatingReaction {
@@ -96,8 +98,8 @@ export interface TogetherView {
   /** The last try to turn the microphone on was refused; micHint counts the refusals (each one shows the hint again). */
   micDenied: boolean
   micHint: number
-  /** The names the film waits for (buffering, or not come yet), and whether «Начать без него» may be offered. */
-  waiting: { names: string[]; canStartWithout: boolean } | null
+  /** The names the film waits for (buffering, or not come yet) and their profile ids, and whether «Начать без него» may be offered. */
+  waiting: { names: string[]; ids: number[]; canStartWithout: boolean } | null
   caption: Caption | null
   reactions: FloatingReaction[]
   /** The server closed the session. */
@@ -840,15 +842,16 @@ export class TogetherEngine {
       caption !== v.caption ||
       speaking.join('\n') !== v.speaking.join('\n') ||
       waiting?.canStartWithout !== v.waiting?.canStartWithout ||
-      waiting?.names.join('\n') !== v.waiting?.names.join('\n')
+      waiting?.names.join('\n') !== v.waiting?.names.join('\n') ||
+      waiting?.ids.join('\n') !== v.waiting?.ids.join('\n')
     ) {
       this.patch({ reactions, caption, speaking, waiting })
     }
   }
 
-  private waitingView(now: number, holders: { name: string }[]): TogetherView['waiting'] {
+  private waitingView(now: number, holders: { id: number; name: string }[]): TogetherView['waiting'] {
     if (holders.length === 0) return null
-    return { names: holders.map((h) => h.name), canStartWithout: this.holdSince !== 0 && now - this.holdSince >= SYNC_START_WITHOUT_MS }
+    return { names: holders.map((h) => h.name), ids: holders.map((h) => h.id), canStartWithout: this.holdSince !== 0 && now - this.holdSince >= SYNC_START_WITHOUT_MS }
   }
 
   // ---------- voices ----------
@@ -920,7 +923,7 @@ export class TogetherEngine {
     else if (Math.abs(expectedPosition(s, s.atMs) - expectedPosition(prev, s.atMs)) > 2) kind = 'seek'
     if (!kind) return
     this.captionUntil = this.now() + CAPTION_MS
-    this.patch({ caption: { key: this.nextKey++, kind, name } })
+    this.patch({ caption: { key: this.nextKey++, kind, name, by: s.by } })
   }
 
   // ---------- the view ----------

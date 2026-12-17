@@ -1,10 +1,11 @@
-/* The wait stands in the middle of the picture, over the dimmed film, under the controls. */
+/* The wait stands over the dimmed film, in the middle, under the controls (the centre buttons hide while it stands). */
 .wait {
   position: absolute;
   inset: 0;
   z-index: var(--z-raised);
   display: grid;
   place-items: center;
+  background: var(--scrim);
   pointer-events: none;
 }
 .box {
@@ -15,46 +16,123 @@
   max-width: calc(100% - 2 * var(--gutter));
   padding: var(--s-4) var(--s-6);
   border-radius: var(--r-sheet);
+  --glass-lift: var(--shadow-pop);
   text-align: center;
   pointer-events: auto;
 }
 .title {
   margin: 0;
-  font: var(--t-headline);
+  font: var(--t-callout);
   overflow-wrap: anywhere;
 }
+/* a face and a word under it: green for who is there, a faded face for who is still loading */
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-1);
+  font: var(--t-footnote);
+}
+.person[data-state='ready'] .state {
+  color: var(--success);
+}
+.person:not([data-state='ready']) .face {
+  opacity: 0.5;
+}
 
-/* The captions hang under the capsule's line, and stay there when it is hidden. */
+/* What is said hangs under the capsule's line, and stays there when the capsule is hidden. */
 .notes {
+  --notes-top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-3));
   position: absolute;
   z-index: var(--z-sticky);
-  top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-3));
-  left: 50%;
+  top: var(--notes-top);
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--s-2);
-  transform: translateX(-50%);
+  padding-inline: var(--gutter);
   pointer-events: none;
+}
+/* the row of reactions is open under the capsule: below it */
+.notes[data-picker] {
+  top: calc(var(--notes-top) + var(--s-12) + var(--s-1) + var(--s-2));
 }
 .note {
   display: flex;
   align-items: center;
   gap: var(--s-2);
+  max-width: 100%;
   margin: 0;
-  padding: var(--s-1h) var(--s-3h);
+  padding: var(--s-1h) var(--s-3h) var(--s-1h) var(--s-1h);
   border-radius: var(--r-pill);
-  font: var(--t-toast);
-  white-space: nowrap;
+  font: var(--t-subhead);
   animation: rise var(--d-base) var(--ease-out);
+}
+/* a long name gives way (an ellipsis), the words around it and the face stay */
+.text {
+  display: flex;
+  min-width: 0;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rest {
+  flex: none;
+  white-space: pre;
+}
+.level {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-0);
+  height: var(--icon-xs);
+}
+.level i {
+  width: var(--s-0);
+  height: 100%;
+  border-radius: var(--r-xs);
+  background: var(--success);
+  transform-origin: center;
+  animation: beat 900ms var(--ease-out) infinite alternate; /* ds-allow: the level's own beat */
+}
+.level i:nth-child(1) {
+  transform: scaleY(0.4);
+  animation-delay: -300ms; /* ds-allow: the bars are out of step */
+}
+.level i:nth-child(2) {
+  transform: scaleY(0.9);
+  animation-delay: -650ms; /* ds-allow: the bars are out of step */
+}
+.level i:nth-child(3) {
+  transform: scaleY(0.6);
+  animation-delay: -100ms; /* ds-allow: the bars are out of step */
+}
+.level i:nth-child(4) {
+  transform: scaleY(0.8);
+  animation-delay: -500ms; /* ds-allow: the bars are out of step */
 }
 @media (max-width: 599px) {
   .notes {
-    top: calc(env(safe-area-inset-top) + var(--s-6) + 2 * var(--control-h-md) + var(--s-4));
+    --notes-top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-2) + var(--s-12) + var(--s-1) + var(--s-2));
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .note {
+  .note,
+  .level i {
     animation: none;
   }
 }
@@ -62,5 +140,13 @@
   from {
     opacity: 0;
     transform: translateY(var(--s-2));
+  }
+}
+@keyframes beat {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
   }
 }

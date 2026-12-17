@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TogetherPerson } from '../../api/types'
 import { InviteSheet } from '../InviteSheet'
@@ -44,15 +44,53 @@ describe('InviteSheet', () => {
     expect(screen.getByRole('button', { name: 'Позвать (1)' })).toBeInTheDocument()
   })
 
-  it('aGreyFaceSaysWhyInAToastAndIsNotCounted', async () => {
+  it('aGreyFaceSaysWhyInALineInsideTheSheetAndIsNotCounted', async () => {
     stub()
     render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
     await screen.findByText('Лиза')
     const grey = screen.getByRole('button', { name: /Лиза.*нельзя/ })
     expect(grey).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(grey)
-    expect(await screen.findByText('Позвать «Лиза» нельзя: фильм старше её возрастного ограничения')).toBeInTheDocument()
+    // the reason is a line of the sheet itself (a toast over its foot would cover the faces or the button)
+    const dialog = screen.getByRole('dialog')
+    const reason = await within(dialog).findByText('Позвать «Лиза» нельзя: фильм старше её возрастного ограничения')
+    expect(reason).toHaveAttribute('role', 'status')
+    expect(dialog).toContainElement(reason)
+    expect(screen.queryByTestId('toast-region')).toBeNull()
     expect(screen.getByRole('button', { name: 'Позвать' })).toBeDisabled()
+    // marking somebody who may take the line away
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать: Саша' }))
+    expect(within(dialog).queryByText(/нельзя/)).toBeNull()
+  })
+
+  it('theMarkedFaceWearsATickAndTheFacesAreInThreeColumns', async () => {
+    stub()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    const list = screen.getByRole('list', { name: 'Смотреть вместе' })
+    expect(list.querySelectorAll('li')).toHaveLength(3)
+    const cell = screen.getByRole('button', { name: 'Позвать: Саша' }).closest('li')!
+    expect(cell.querySelector('[class*="tick"]')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать: Саша' }))
+    expect(cell.querySelector('[class*="tick"]')).not.toBeNull()
+    expect(cell).toHaveAttribute('data-selected')
+  })
+
+  it('peopleAlreadyInTheSessionAreNotOffered', async () => {
+    stub()
+    render(<InviteSheet itemId={7} exclude={[3]} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    expect(screen.queryByText('Папа')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Позвать: Папа' })).toBeNull()
+    expect(screen.getByText('Лиза')).toBeInTheDocument()
+  })
+
+  it('whenEveryoneIsAlreadyHereItSaysSoInsteadOfNobodyToAsk', async () => {
+    stub()
+    render(<InviteSheet itemId={7} exclude={[2, 3, 4]} onInvite={async () => {}} onClose={() => {}} />)
+    expect(await screen.findByText('Все, кого можно позвать, уже здесь')).toBeInTheDocument()
+    expect(screen.queryByText(/Звать некого/)).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Смотреть вместе' })).toBeNull()
   })
 
   it('invitesTheMarkedAndSaysWhenItFails', async () => {
@@ -82,12 +120,19 @@ describe('InviteSheet', () => {
     expect(await screen.findByText(/Звать некого/)).toBeInTheDocument()
   })
 
-  it('cancelClosesIt', async () => {
+  it('cancelIsTheLinkInTheTopCornerAndClosesIt', async () => {
     stub()
     const onClose = vi.fn()
     render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={onClose} />)
     await screen.findByText('Саша')
-    await userEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    // one «Отмена», beside the title: the foot holds the invitation alone
+    const cancel = screen.getAllByRole('button', { name: 'Отмена' })
+    expect(cancel).toHaveLength(1)
+    const dialog = screen.getByRole('dialog')
+    const foot = within(dialog).getByRole('button', { name: 'Позвать' }).parentElement!
+    expect(foot).not.toContainElement(cancel[0]!)
+    expect(foot.querySelectorAll('button')).toHaveLength(1)
+    await userEvent.click(cancel[0]!)
     expect(onClose).toHaveBeenCalled()
   })
 })

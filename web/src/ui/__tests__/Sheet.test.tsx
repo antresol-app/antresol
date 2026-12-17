@@ -84,4 +84,31 @@ describe('Sheet', () => {
     expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull()
     alert.unmount()
   })
+
+  it('a picker has «Отмена» in its corner: it closes like a Cancel, and no ✕ comes with it', () => {
+    const onCancel = vi.fn()
+    const run = vi.fn()
+    const { unmount } = render(
+      <Sheet title="Смотреть вместе" role="dialog" size="picker" onCancel={onCancel} cornerAction={{ label: 'Отмена', run }} actions={[{ label: 'Позвать', kind: 'primary', run: () => {} }]}>
+        <p>лица</p>
+      </Sheet>,
+    )
+    const dialog = document.querySelector('[role="dialog"]')!
+    // the corner button, the one capsule in the foot; the round ✕ is not drawn
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Закрыть' })).toBeNull()
+    expect(dialog.querySelectorAll('[data-sheet-body] ~ div button')).toHaveLength(1)
+    // the content scrolls in the body, between the title and the foot (a panel's structure)
+    expect(dialog.querySelector('[data-sheet-body]')).toHaveTextContent('лица')
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    expect(run).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it('the corner button is dead while a request is out', () => {
+    const run = vi.fn()
+    const { unmount } = render(<Sheet title="Смотреть вместе" role="dialog" size="picker" busy onCancel={() => {}} cornerAction={{ label: 'Отмена', run }} />)
+    expect(screen.getByRole('button', { name: 'Отмена' })).toBeDisabled()
+    unmount()
+  })
 })

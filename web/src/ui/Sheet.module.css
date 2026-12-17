@@ -169,12 +169,16 @@
 .large {
   width: min(var(--sheet-large-w), 100%);
   max-height: min(var(--sheet-large-h), calc(100dvh - 2 * var(--s-6)));
+}
+.large,
+.picker {
   align-items: stretch;
   padding: var(--s-5) var(--s-6) var(--s-4);
   text-align: left;
   overflow: hidden;
 }
-.large .title {
+.large .title,
+.picker .title {
   font: var(--t-title-3);
   letter-spacing: var(--track-display);
 }
@@ -185,9 +189,62 @@
   top: var(--s-5);
   right: var(--s-5);
 }
-.large .message {
+.large .message,
+.picker .message {
   font: var(--t-subhead);
   margin-top: var(--s-1);
+}
+
+/* A picker (a list of faces to choose from): the width of a wide sheet, the
+   title at the start and «Отмена» opposite it, the buttons capsules across the
+   width at every size, as on a phone. */
+.picker {
+  width: min(var(--sheet-wide-w), 100%);
+}
+.picker.cornered .title {
+  padding-inline: 0 var(--s-16);
+}
+.cornerAction {
+  position: absolute;
+  /* centred on the title's line */
+  top: calc(var(--s-5) - var(--s-0));
+  right: var(--s-6);
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-h-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: var(--t-callout);
+  cursor: pointer;
+}
+.cornerAction:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+.cornerAction:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cornerAction:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+.picker .buttons {
+  gap: var(--s-2h);
+  margin-top: var(--s-4);
+}
+.picker .button {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-h-lg);
+  font: var(--t-control);
+  font-weight: var(--w-semibold);
+  border-radius: var(--r-pill);
+}
+.picker .button:not(.primary):not(.destructive) {
+  background: var(--fill-2);
 }
 .body {
   flex: 1;
@@ -218,15 +275,21 @@
     padding-block: max(var(--s-2), env(safe-area-inset-top)) max(var(--s-2), env(safe-area-inset-bottom));
   }
   .sheet,
-  .large {
+  .large,
+  .picker {
     max-height: calc(100dvh - 2 * var(--s-2) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
-  .large {
+  .large,
+  .picker {
     padding: var(--s-4) var(--s-5) var(--s-3);
   }
   .large .close {
     top: var(--s-3h);
     right: var(--s-4);
+  }
+  .cornerAction {
+    top: calc(var(--s-4) - var(--s-0));
+    right: var(--s-5);
   }
 }
 
@@ -262,7 +325,8 @@
   }
   .sheet,
   .wide,
-  .large {
+  .large,
+  .picker {
     width: 100%;
     /* below the status bar with a gap, above the home indicator or the keyboard */
     max-height: calc(
@@ -296,16 +360,28 @@
     margin-top: var(--s-2);
     font: var(--t-subhead);
   }
-  .large {
+  .large,
+  .picker {
     padding: var(--s-5) var(--s-4) var(--s-4);
   }
-  .large .title {
+  .large .title,
+  .picker .title {
     font: var(--t-title-3);
   }
   .close,
   .large .close {
     top: var(--s-4);
     right: var(--s-4);
+  }
+  .cornerAction {
+    top: calc(var(--s-5) - var(--s-0));
+    right: var(--s-4);
+  }
+  /* a 44 pt target for a finger: the hit area reaches past the word, the look does not */
+  .cornerAction::before {
+    content: '';
+    position: absolute;
+    inset: calc((var(--control-h-xs) - var(--touch-target)) / 2 - var(--hairline-w)) calc(var(--s-2) * -1);
   }
   /* a 44pt target for a finger around the 30pt circle: the ring reaches
      into the corner and the title's reserved room, never its text */
@@ -318,6 +394,9 @@
   .body {
     margin: var(--s-3) calc(-1 * var(--s-4)) 0;
     padding: 0 var(--s-4) var(--s-1);
+  }
+  .picker .buttons {
+    margin-top: var(--s-4);
   }
   /* the buttons at the thumb, capsules across the width: two side by side,
      three or more stacked with the main one on top and Cancel at the

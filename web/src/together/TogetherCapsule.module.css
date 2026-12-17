@@ -1,24 +1,29 @@
 /* The capsule hangs from the top edge at the centre, level with the player's top bar. The bar's close button is
-   44 and the capsule is 36 + 2 * 4 + 0 = 44 tall, so they share a line; on a narrow window it goes under the bar,
-   where the title would run into it. */
+   44 and the capsule is 40 + 2 * 6 = 52 tall, centred on the same line; on a narrow window it goes under the bar,
+   where the title would run into it. The wrapper spans the window (the capsule centres in it, and gives way to a
+   narrow one), and only the capsule takes a press. */
 .wrap {
   position: absolute;
   z-index: var(--z-sticky);
-  top: calc(env(safe-area-inset-top) + var(--s-6));
-  left: 50%;
+  top: calc(env(safe-area-inset-top) + var(--s-6) - var(--s-1));
+  left: 0;
+  right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--s-2);
-  transform: translateX(-50%);
+  padding-inline: var(--gutter);
+  pointer-events: none;
   transition:
     opacity var(--d-base) var(--ease-out),
     transform var(--d-base) var(--ease-out);
 }
 .wrap[data-hidden] {
   opacity: 0;
+  transform: translateY(calc(var(--s-1) * -1));
+}
+.wrap[data-hidden] > * {
   pointer-events: none;
-  transform: translate(-50%, calc(var(--s-1) * -1));
 }
 @media (max-width: 599px) {
   .wrap {
@@ -30,35 +35,41 @@
 .reactions {
   display: flex;
   align-items: center;
-  gap: var(--s-1);
-  padding: var(--s-1);
+  gap: var(--s-2);
+  max-width: 100%;
+  padding: var(--s-1h);
   border-radius: var(--r-pill);
+  pointer-events: auto;
 }
 .people {
   display: flex;
   align-items: center;
   gap: var(--s-1);
+  min-width: 0;
   margin: 0;
   padding: 0 var(--s-1) 0 var(--s-1h);
   list-style: none;
 }
 .person {
+  flex: none;
   display: grid;
   border-radius: 50%;
   transition: box-shadow var(--d-base) var(--ease-out);
 }
 /* the one speaking: a soft ring (a white one with a glow, as FaceTime lights a tile) */
 .person[data-speaking] {
+  position: relative;
+  z-index: var(--z-raised);
   box-shadow:
     0 0 0 var(--s-0) var(--bg),
-    0 0 0 var(--s-1) var(--label),
-    0 0 var(--s-3) var(--s-0) color-mix(in srgb, var(--label) 55%, transparent);
+    0 0 0 var(--s-1) var(--white),
+    0 0 var(--s-3) var(--s-0) color-mix(in srgb, var(--white) 55%, transparent);
 }
 .sep {
-  align-self: stretch;
+  align-self: center;
   width: var(--hairline-w);
-  margin-block: var(--s-1);
-  background: var(--separator);
+  height: var(--s-6);
+  background: var(--label-4);
 }
 /* the voice room is not there: a quiet word, not an alarm (the film goes on) */
 .offline {
@@ -66,6 +77,15 @@
   color: var(--label-2);
   font: var(--t-caption);
   white-space: nowrap;
+}
+/* the round buttons: 40, the glyph pure white (the mock's); the kit's plain button is grey until it is pressed */
+.capsule .btn,
+.reactions .btn {
+  --h: var(--control-h-tool);
+}
+.capsule .btn:not([aria-pressed='true']),
+.reactions .btn {
+  color: var(--white);
 }
 /* the way out is red, as the end of a call is */
 .capsule .leave,
@@ -76,4 +96,11 @@
 .emoji {
   font-size: var(--icon-lg);
   line-height: 1;
+}
+
+/* 320 pt: four faces and three buttons do not fit side by side, the faces overlap a little */
+@media (max-width: 359px) {
+  .person + .person {
+    margin-left: calc(var(--s-2h) * -1);
+  }
 }

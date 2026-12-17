@@ -1,7 +1,10 @@
 // System-style sheets. `alert` (default): a macOS alert — icon, bold title,
 // short text, buttons side by side. `wide`: the same with room for a form.
 // `large`: a panel with a left-aligned title, scrollable content and the
-// buttons at the bottom (release table, add-source form). A dialog with no
+// buttons at the bottom (release table, add-source form). `picker`: the same
+// at the width of `wide`, its buttons capsules across the width at every
+// size, and «Отмена» as a text button in the top-right corner (`cornerAction`,
+// as an iOS sheet has it: a list of faces to choose from). A dialog with no
 // Cancel button of its own (a picker, a read-only panel) gets the round ✕ in
 // its top-right corner instead of a «Закрыть» button. Esc cancels (a
 // read-only picker with dismissOnOutside also on a click outside it; a form
@@ -56,18 +59,20 @@ export interface SheetProps {
   busy?: boolean
   /** Same as size="wide". */
   wide?: boolean
-  size?: 'alert' | 'wide' | 'large'
+  size?: 'alert' | 'wide' | 'large' | 'picker'
   /** Hides the button row (the content has its own controls). */
   noButtons?: boolean
   /** Where to mount it (default SheetContainer's, else document.body); the video player passes its own root so the sheet shows in full screen. */
   container?: Element | null
   /** A click on the dimmed area closes it: only for read-only pickers (release table, contents, devices), never for forms or confirmations. */
   dismissOnOutside?: boolean
-  /** The round ✕ in the corner: by default on a dialog whose footer has no Cancel button. */
+  /** The round ✕ in the corner: by default on a dialog whose footer has no Cancel button (or a `cornerAction`). */
   closeButton?: boolean
+  /** A text button opposite the title («Отмена»): it slides the sheet away as Cancel does, then runs. For `picker`. */
+  cornerAction?: { label: string; run: () => void }
 }
 
-export function Sheet({ title, message, icon, actions = [], onCancel, children, role = 'alertdialog', busy, wide, size, noButtons, container, dismissOnOutside, closeButton }: SheetProps) {
+export function Sheet({ title, message, icon, actions = [], onCancel, children, role = 'alertdialog', busy, wide, size, noButtons, container, dismissOnOutside, closeButton, cornerAction }: SheetProps) {
   const inherited = useContext(SheetContainer)
   const t = useT()
   const kind = size ?? (wide ? 'wide' : 'alert')
@@ -76,7 +81,7 @@ export function Sheet({ title, message, icon, actions = [], onCancel, children, 
   const latest = useRef({ actions, onCancel, busy })
   latest.current = { actions, onCancel, busy }
   const downOutside = useRef(false)
-  const close = closeButton ?? (role === 'dialog' && !actions.some((a) => a.kind === 'cancel'))
+  const close = closeButton ?? (role === 'dialog' && !cornerAction && !actions.some((a) => a.kind === 'cancel'))
   const buttons = !noButtons && actions.length > 0
   const bottom = useIsCompact()
   const still = useReducedMotion()
@@ -245,7 +250,7 @@ export function Sheet({ title, message, icon, actions = [], onCancel, children, 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`${styles.sheet} ${styles[kind]} ${close ? styles.closable : ''} glass-strong`}
+        className={`${styles.sheet} ${styles[kind]} ${close ? styles.closable : ''} ${cornerAction ? styles.cornered : ''} glass-strong`}
         data-placement={bottom ? 'bottom' : 'center'}
         data-closing={closing || undefined}
         data-dragging={dragging || undefined}
@@ -267,7 +272,7 @@ export function Sheet({ title, message, icon, actions = [], onCancel, children, 
         <h2 id={titleId} className={styles.title}>
           {title}
         </h2>
-        {kind === 'large' ? (
+        {kind === 'large' || kind === 'picker' ? (
           <>
             {message && <div className={styles.message}>{message}</div>}
             <div className={styles.body} data-sheet-body>
@@ -303,6 +308,11 @@ export function Sheet({ title, message, icon, actions = [], onCancel, children, 
           ))}
         </div>}
         {/* last in the DOM: focus on open still goes to the content first */}
+        {cornerAction && (
+          <button type="button" className={styles.cornerAction} disabled={busy} onClick={() => dismiss(cornerAction.run)}>
+            {cornerAction.label}
+          </button>
+        )}
         {close && (
           <IconButton size="xs" icon="close" className={styles.close} label={t('common.close')} onClick={() => dismiss()} />
         )}

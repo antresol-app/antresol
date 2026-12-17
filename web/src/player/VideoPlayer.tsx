@@ -415,6 +415,12 @@ export function VideoPlayer({
   const [started, setStarted] = useState<TogetherJoin | null>(null)
   const [leftSession, setLeftSession] = useState(false)
   const joinNow = leftSession ? null : (started ?? together?.join ?? null)
+  // the capsule's row of reactions is open (what the session says moves below it, and the controls stay)
+  const [reacting, setReacting] = useState(false)
+  const onReacting = useCallback((open: boolean) => {
+    setReacting(open)
+    setMenuOpen(open)
+  }, [])
   const [note, setNote] = useState<{ key: number; text: string } | null>(null)
   const noteSeq = useRef(0)
   const say = (text: string) => setNote({ key: ++noteSeq.current, text })
@@ -478,6 +484,8 @@ export function VideoPlayer({
     // only the notice that comes with the page speaks
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [joinNotice])
+  // those already in the session (here, or asked and not answered yet) are not offered again
+  const inSession = useMemo(() => tg.view?.members.filter((m) => m.status === 'joined' || m.status === 'invited').map((m) => m.id), [tg.view?.members])
   const showTogether = Boolean(together) && !stream && itemId > 0 && togetherConfig !== null && (togetherConfig.available || Boolean(togetherConfig.admin))
   const inviteMore = async (ids: number[]) => {
     if (joinNow) await inviteTogether(joinNow.session.id, ids)
@@ -735,6 +743,8 @@ export function VideoPlayer({
       data-portal-host
       data-mode={p.mode || undefined}
       data-part={p.part + 1}
+      // the capsule hangs at the top centre: the title ends before it (VideoPlayer.module.css)
+      data-together={tg.active || undefined}
       onPointerMove={(e) => e.pointerType === 'mouse' && poke()}
       onPointerDown={poke}
       role="region"
@@ -809,15 +819,16 @@ export function VideoPlayer({
             onMic={tg.toggleMic}
             onReact={tg.react}
             onLeave={tg.leave}
-            onOpenChange={setMenuOpen}
+            onOpenChange={onReacting}
           />
-          <TogetherOverlay view={tg.view} people={tg.view.members} chromeShown={shown} onStartWithout={tg.startWithout} />
+          <TogetherOverlay view={tg.view} people={tg.view.members} chromeShown={shown} pickerOpen={reacting} onStartWithout={tg.startWithout} />
           <Reactions reactions={tg.view.reactions} />
         </>
       )}
 
-      {/* waiting for a tap to start: «Смотреть» below is the only control, not a second play button */}
-      <div className={styles.center} hidden={p.needsTap && !p.error}>
+      {/* waiting for a tap to start: «Смотреть» below is the only control, not a second play button; waiting for the
+          others to come: the wait's card stands there instead (the film is held, a play button would do nothing) */}
+      <div className={styles.center} hidden={(p.needsTap && !p.error) || Boolean(tg.active && tg.view?.waiting)}>
         <button type="button" className={`${styles.skip} glass-clear`} onClick={() => skipBy(-SKIP)} aria-label={t('player.video.back10')} title={t('player.video.back10Hint')}>
           <Icon name="back10" size={36} strokeWidth={1.9} />
         </button>
@@ -1081,7 +1092,7 @@ export function VideoPlayer({
         />
       )}
       {togetherSheet === 'invite' && (
-        <InviteSheet itemId={itemId} container={rootRef.current} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
+        <InviteSheet itemId={itemId} container={rootRef.current} exclude={inSession} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
       )}
       {togetherSheet === 'setup' && togetherConfig?.admin && (
         <VoiceSetupSheet admin={togetherConfig.admin} container={rootRef.current} onClose={() => setTogetherSheet(null)} />

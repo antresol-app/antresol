@@ -1,27 +1,28 @@
-/* A row of faces, three or four to a line, the name under each; a tick on the marked, a faded face for who may not. */
+/* The faces three to a row, the name under each; a blue tick on the marked, a faded face for who may not. */
 .row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(calc(var(--s-16) + var(--s-2)), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s-4) var(--s-2);
   width: 100%;
-  margin: var(--s-3) 0 var(--s-2);
+  margin: var(--s-1) 0 var(--s-2);
   padding: 0;
   list-style: none;
 }
 .cell {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--s-1h);
   min-width: 0;
 }
-.face {
-  border-radius: 50%;
+.faceWrap {
+  position: relative;
+  display: inline-flex;
 }
-/* the marked face: a ring in the accent, as the face is chosen */
-.cell[data-selected] .face {
-  box-shadow: 0 0 0 var(--s-0) var(--bg-elevated), 0 0 0 var(--s-1) var(--accent);
+/* the face is the button: 64, as the sheet's row of people is drawn */
+.cell .face {
+  --h: var(--s-16);
+  border-radius: 50%;
 }
 .cell[data-unavailable] .face,
 .cell[data-unavailable] .name {
@@ -30,12 +31,12 @@
 /* the blue tick on the face's lower right edge */
 .tick {
   position: absolute;
-  top: calc(var(--control-h-lg) - var(--s-5));
-  left: calc(50% + var(--s-3));
+  right: calc(var(--s-0) * -1);
+  bottom: calc(var(--s-0) * -1);
   display: grid;
   place-items: center;
-  width: var(--s-5);
-  height: var(--s-5);
+  width: var(--s-4);
+  height: var(--s-4);
   border-radius: 50%;
   background: var(--accent);
   color: var(--label-on-tint);
@@ -45,8 +46,8 @@
 .name {
   max-width: 100%;
   overflow: hidden;
-  font: var(--t-footnote);
-  color: var(--label-2);
+  font: var(--t-subhead);
+  color: var(--label);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -54,6 +55,17 @@
   margin: var(--s-3) 0;
   font: var(--t-footnote);
   color: var(--label-2);
+}
+/* why a face is grey: under the faces, inside the sheet */
+.reason {
+  margin: 0;
+  font: var(--t-footnote);
+  color: var(--label-2);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.reason:not(:empty) {
+  margin-top: var(--s-1);
 }
 .error {
   margin-top: var(--s-2);
