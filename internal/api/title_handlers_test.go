@@ -44,6 +44,7 @@ func newTitleTMDB(t *testing.T, rating string, adult bool) *titleTMDB {
 		case "/3/movie/7":
 			w.Write([]byte(`{"id":7,"adult":` + adultJSON + `,"title":"Дюна","original_title":"Dune","release_date":"2024-02-27",
 				"overview":"Пустыня.","runtime":166,"poster_path":"/p.jpg","backdrop_path":"/b.jpg",
+				"images":{"logos":[{"file_path":"/en.png","iso_639_1":"en"},{"file_path":"/ru.png","iso_639_1":"ru"}]},
 				"genres":[{"id":878,"name":"фантастика"}],"external_ids":{"imdb_id":"tt15239678"},
 				"credits":{"cast":[{"name":"Тимоти Шаламе","character":"Пол","profile_path":"/t.jpg"}]},
 				"release_dates":{"results":[{"iso_3166_1":"RU","release_dates":[{"certification":"` + rating + `"}]}]}}`))
@@ -88,6 +89,7 @@ type titleAnswer struct {
 	Title         string   `json:"title"`
 	OriginalTitle string   `json:"originalTitle"`
 	Year          int      `json:"year"`
+	Logo          string   `json:"logo"`
 	Overview      string   `json:"overview"`
 	Poster        string   `json:"poster"`
 	Backdrop      string   `json:"backdrop"`
@@ -130,7 +132,7 @@ func TestTitle_Movie(t *testing.T) {
 	if got.TMDBID != 7 || got.Kind != "movie" || got.Title != "Дюна" || got.OriginalTitle != "Dune" || got.Year != 2024 ||
 		got.Overview != "Пустыня." || got.Runtime != 166 || got.Rating != "12+" || got.IMDbID != "tt15239678" ||
 		!strings.HasSuffix(got.Poster, "/w342/p.jpg") || !strings.HasSuffix(got.Backdrop, "/w1280/b.jpg") ||
-		!slices.Equal(got.Genres, []string{"фантастика"}) || len(got.Cast) != 1 || got.Cast[0].Name != "Тимоти Шаламе" ||
+		!strings.HasSuffix(got.Logo, "/w500/ru.png") || !slices.Equal(got.Genres, []string{"фантастика"}) || len(got.Cast) != 1 || got.Cast[0].Name != "Тимоти Шаламе" ||
 		got.Cast[0].Character != "Пол" || !strings.HasSuffix(got.Cast[0].Photo, "/w185/t.jpg") ||
 		got.Seasons == nil || len(got.Seasons) != 0 || got.InLibrary || got.LibraryItemID != nil || got.KidRequest != nil {
 		t.Fatalf("%+v", got)
@@ -167,7 +169,7 @@ func TestTitle_Keys(t *testing.T) {
 		slices.Sort(ks)
 		return ks
 	}
-	legacy := []string{"backdrop", "cast", "extId", "genres", "imdbId", "inLibrary", "kind", "libraryItemId", "originalTitle",
+	legacy := []string{"backdrop", "cast", "extId", "genres", "imdbId", "inLibrary", "kind", "libraryItemId", "logo", "originalTitle",
 		"overview", "poster", "rating", "runtime", "seasons", "subtitle", "title", "tmdbId", "year"}
 	if got := keys(e.admin); !slices.Equal(got, legacy) {
 		t.Errorf("adult keys %v, want %v", got, legacy)

@@ -38,6 +38,9 @@ type TitleInfo struct {
 	Subtitle string `json:"subtitle"` // always ""
 	Year     int    `json:"year"`
 	Poster   string `json:"poster"`
+	// Logo: TMDB's logo with text in the viewer's language, else a textless
+	// one ("": none, the apps draw the title as text).
+	Logo     string `json:"logo,omitempty"`
 	Overview string `json:"overview"`
 	// InLibrary and LibraryItemID: the library's copy of the title (null:
 	// none).
@@ -204,6 +207,9 @@ func (h *lib) title(ctx context.Context, kind string, id int) (TitleInfo, error)
 	}
 	if d.Backdrop != "" {
 		t.Backdrop = h.Titles.ImageURL("w1280", d.Backdrop)
+	}
+	if d.Logo != "" {
+		t.Logo = h.Titles.ImageURL("w500", d.Logo)
 	}
 	if it, err := h.Library.ItemByTMDB(ctx, kind, int64(id)); err == nil {
 		iid := it.ID
