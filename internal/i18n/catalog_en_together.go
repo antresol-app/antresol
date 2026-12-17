@@ -15,6 +15,8 @@ func init() {
 		"Сеанс заполнен":                                  "The session is full",
 		"Приглашение устарело":                            "The invitation is out of date",
 		"Это нельзя смотреть вместе":                      "This can’t be watched together",
+		"Можно перейти только к соседней серии":           "Only the next or the previous episode can be started",
+		"Эту серию нельзя включить: «%s» — %s":            "This episode can’t be started: “%s” — %s",
 		"Вы уже в сеансе":                                 "You are already in the session",
 		"Вы не в сеансе":                                  "You are not in the session",
 		"Неверное состояние просмотра":                    "Invalid playback state",

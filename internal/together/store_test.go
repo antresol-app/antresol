@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -78,18 +79,18 @@ func TestCreateLimitsToFour(t *testing.T) {
 	if _, err := e.s.Create(ctx, u[0], 77, []int64{u[1], u[2], u[3], u[4]}); !errors.Is(err, ErrFull) {
 		t.Fatalf("create with five: %v", err)
 	}
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); !errors.Is(err, ErrFull) {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); !errors.Is(err, ErrFull) {
 		t.Fatalf("invite a fifth: %v", err)
 	}
 	// A seat that frees up is taken again.
 	if err := e.s.SetStatus(ctx, s.ID, u[1], StatusDeclined); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); err != nil {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); err != nil {
 		t.Fatal(err)
 	}
 	// The declined one cannot come back into a full session.
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[1]}); !errors.Is(err, ErrFull) {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[1]}); !errors.Is(err, ErrFull) {
 		t.Fatalf("invite again into a full one: %v", err)
 	}
 	if _, err := e.s.Get(ctx, 9999); !errors.Is(err, ErrNotFound) {
@@ -176,7 +177,7 @@ func TestActiveHidesOldInvites(t *testing.T) {
 		t.Fatalf("join on an old invite: %v", err)
 	}
 	// A fresh invitation brings it back.
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[1]}); err != nil {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[1]}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := e.s.Active(ctx, u[1]); len(got) != 1 {
@@ -248,10 +249,10 @@ func TestSweepDropsOldInvitesAndForgottenSessions(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// The expired seat is free again.
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[3], u[1]}); err != nil {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[3], u[1]}); err != nil {
 		t.Fatalf("seat of the expired invite: %v", err)
 	}
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); !errors.Is(err, ErrFull) {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); !errors.Is(err, ErrFull) {
 		t.Fatalf("a fifth: %v", err)
 	}
 	// Nobody touched it for half a day (a browser closed without leaving).
@@ -283,7 +284,7 @@ func TestJoinNeedsASeat(t *testing.T) {
 	if err := e.s.SetStatus(ctx, s.ID, u[3], StatusLeft); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); err != nil {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[4]}); err != nil {
 		t.Fatal(err)
 	}
 	// u[3] left and the seat went to someone else.
@@ -298,7 +299,7 @@ func TestJoinNeedsASeat(t *testing.T) {
 	if err := e.s.SetStatus(ctx, s.ID, u[5], StatusJoined); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("%v", err)
 	}
-	if err := e.s.Invite(ctx, s.ID, u[3], []int64{u[5]}); !errors.Is(err, ErrNotMember) {
+	if _, err := e.s.Invite(ctx, s.ID, u[3], []int64{u[5]}); !errors.Is(err, ErrNotMember) {
 		t.Fatalf("a member who left invites: %v", err)
 	}
 	if err := e.s.SetStatus(ctx, s.ID, u[1], "gone"); !errors.Is(err, ErrInvalid) {
@@ -311,7 +312,7 @@ func TestCascadeOnUserDelete(t *testing.T) {
 	ctx := context.Background()
 	u := e.users
 	s, _ := e.s.Create(ctx, u[0], 5, []int64{u[1], u[2]})
-	if err := e.s.Invite(ctx, s.ID, u[0], []int64{u[3]}); err != nil {
+	if _, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[3]}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.d.Exec(`DELETE FROM users WHERE id=?`, u[1]); err != nil {
@@ -341,5 +342,113 @@ func TestCascadeOnUserDelete(t *testing.T) {
 	var n int
 	if err := e.d.QueryRow(`SELECT COUNT(*) FROM together_members`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d members left, %v", n, err)
+	}
+}
+
+// Whoever never came in and «leaves» has declined: the 30 minutes of an
+// invitation are not a way round by saying «left», which can come back any
+// time while the session lives.
+func TestLeaveBeforeJoiningDeclines(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.users
+	s, err := e.s.Create(ctx, u[0], 5, []int64{u[1], u[2], u[3]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range u[1:3] {
+		if err := e.s.SetStatus(ctx, s.ID, x, StatusLeft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the one that said «Позже» and then «leaves» has still declined
+	if err := e.s.SetStatus(ctx, s.ID, u[3], StatusDeclined); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SetStatus(ctx, s.ID, u[3], StatusLeft); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := e.s.Get(ctx, s.ID)
+	for _, x := range u[1:4] {
+		if statusOf(got, x) != StatusDeclined {
+			t.Errorf("%d is %s", x, statusOf(got, x))
+		}
+	}
+	// the invitation was fresh a moment ago, and now is not: no late way in
+	e.advance(InviteTTL + time.Minute)
+	for _, x := range u[1:4] {
+		if err := e.s.SetStatus(ctx, s.ID, x, StatusJoined); !errors.Is(err, ErrExpired) {
+			t.Errorf("%d joins late: %v", x, err)
+		}
+	}
+	// one who was in and left comes back as before
+	if err := e.s.SetStatus(ctx, s.ID, u[0], StatusLeft); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = e.s.Get(ctx, s.ID); statusOf(got, u[0]) != StatusLeft {
+		t.Fatalf("a joined member leaves: %s", statusOf(got, u[0]))
+	}
+	if err := e.s.SetStatus(ctx, s.ID, u[0], StatusJoined); err != nil {
+		t.Errorf("back after leaving: %v", err)
+	}
+}
+
+// A seq far above the held one would make every later put 409 for the life
+// of the session: it is refused, one a step away still goes.
+func TestStateSeqJumpIsBounded(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.users
+	s, _ := e.s.Create(ctx, u[0], 5, nil)
+	if _, err := e.s.PutState(ctx, s.ID, u[0], State{Rate: 1, Seq: 2}); err != nil {
+		t.Fatal(err)
+	}
+	for _, seq := range []int64{2 + maxSeqJump + 1, 1_700_000_000_000, math.MaxInt64} {
+		if _, err := e.s.PutState(ctx, s.ID, u[0], State{Rate: 1, Seq: seq}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("seq %d: %v", seq, err)
+		}
+	}
+	if got, _ := e.s.Get(ctx, s.ID); got.State.Seq != 2 {
+		t.Fatalf("a refused put changed the state: %+v", got.State)
+	}
+	if _, err := e.s.PutState(ctx, s.ID, u[0], State{Rate: 1, Seq: 2 + maxSeqJump}); err != nil {
+		t.Errorf("the farthest seq allowed: %v", err)
+	}
+	if _, err := e.s.PutState(ctx, s.ID, u[0], State{Rate: 1, Seq: 2 + maxSeqJump + 1}); err != nil {
+		t.Errorf("the one after it: %v", err)
+	}
+}
+
+// Invite says who it really added: not a member in already, not one whose
+// invitation still stands, but one who declined, left or let an invitation
+// go out of date.
+func TestInviteReturnsWhoWasAdded(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.users
+	s, _ := e.s.Create(ctx, u[0], 5, []int64{u[1], u[2]})
+	if err := e.s.SetStatus(ctx, s.ID, u[1], StatusJoined); err != nil {
+		t.Fatal(err)
+	}
+	added, err := e.s.Invite(ctx, s.ID, u[0], []int64{u[0], u[1], u[2], u[3], u[3]})
+	if err != nil || !slices.Equal(added, []int64{u[3]}) {
+		t.Fatalf("added %v, %v", added, err)
+	}
+	if added, err = e.s.Invite(ctx, s.ID, u[0], []int64{u[1], u[2], u[3]}); err != nil || len(added) != 0 {
+		t.Fatalf("nobody new: %v, %v", added, err)
+	}
+	if err := e.s.SetStatus(ctx, s.ID, u[2], StatusDeclined); err != nil {
+		t.Fatal(err)
+	}
+	if added, err = e.s.Invite(ctx, s.ID, u[0], []int64{u[2], u[3]}); err != nil || !slices.Equal(added, []int64{u[2]}) {
+		t.Fatalf("one who declined: %v, %v", added, err)
+	}
+	e.advance(InviteTTL + time.Minute)
+	if added, err = e.s.Invite(ctx, s.ID, u[0], []int64{u[2], u[3]}); err != nil || !slices.Equal(added, []int64{u[2], u[3]}) {
+		t.Fatalf("invitations out of date: %v, %v", added, err)
+	}
+	// nobody is added to a full session
+	if added, err = e.s.Invite(ctx, s.ID, u[0], []int64{u[4], u[5]}); !errors.Is(err, ErrFull) || len(added) != 0 {
+		t.Fatalf("a full session: %v, %v", added, err)
 	}
 }

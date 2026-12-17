@@ -7,10 +7,16 @@ import (
 	"time"
 )
 
+// firstAsk is when the invitations of the tests are made, unless a test says otherwise.
+var firstAsk = time.Date(2026, 11, 2, 12, 0, 0, 123_000_000, time.UTC)
+
 // invite asks uid to session id for «Дюна» from «Мама».
-func (f *fixture) invite(t *testing.T, id, uid int64) {
+func (f *fixture) invite(t *testing.T, id, uid int64) { f.inviteAt(t, id, uid, firstAsk) }
+
+// inviteAt is invite, the invitation made at the time at.
+func (f *fixture) inviteAt(t *testing.T, id, uid int64, at time.Time) {
 	t.Helper()
-	if err := f.svc.TogetherInvited(f.ctx, Invitation{SessionID: id, UserID: uid, From: "Мама", Title: "Дюна"}); err != nil {
+	if err := f.svc.TogetherInvited(f.ctx, Invitation{SessionID: id, UserID: uid, From: "Мама", Title: "Дюна", InvitedAt: at}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -110,7 +116,7 @@ func TestTogetherPushExpires(t *testing.T) {
 	if f.pushWaiting(t, c.ID) != 0 {
 		t.Error("it still waits")
 	}
-	if ok, err := f.svc.Enqueue(f.ctx, Event{UserID: c.ID, Topic: Together, Key: TogetherKey(2, c.ID), Data: Data{Title: "x"}}); ok || err != nil {
+	if ok, err := f.svc.Enqueue(f.ctx, Event{UserID: c.ID, Topic: Together, Key: TogetherKey(2, c.ID, firstAsk), Data: Data{Title: "x"}}); ok || err != nil {
 		t.Errorf("the same invitation queued again: %v %v", ok, err)
 	}
 }
@@ -147,7 +153,7 @@ func TestKidGetsTogetherTopic(t *testing.T) {
 		t.Fatalf("the kid's push topic: %+v", found)
 	}
 	f.invite(t, 7, kid.ID)
-	if m, ok := f.eventMarks(t, kid.ID, TogetherKey(7, kid.ID)); !ok || m != (marks{push: true}) {
+	if m, ok := f.eventMarks(t, kid.ID, TogetherKey(7, kid.ID, firstAsk)); !ok || m != (marks{push: true}) {
 		t.Fatalf("marks %+v (%v), want push alone", m, ok)
 	}
 	f.flushPush(t)
@@ -157,17 +163,59 @@ func TestKidGetsTogetherTopic(t *testing.T) {
 	// a kid who turned it off is not asked
 	f.setPush(t, kid, PushTopic{Topic: Together, On: false})
 	f.invite(t, 8, kid.ID)
-	if _, ok := f.eventMarks(t, kid.ID, TogetherKey(8, kid.ID)); ok {
+	if _, ok := f.eventMarks(t, kid.ID, TogetherKey(8, kid.ID, firstAsk)); ok {
 		t.Error("queued for a kid who turned the topic off")
 	}
 	// an answer given before the message went keeps it from going
 	f.invite(t, 9, adult.ID)
-	if err := f.svc.TogetherAnswered(f.ctx, 9, adult.ID); err != nil {
+	if err := f.svc.TogetherAnswered(f.ctx, 9, adult.ID, firstAsk); err != nil {
 		t.Fatal(err)
 	}
 	r.reset()
 	f.flushPush(t)
 	if len(r.visible()) != 0 {
 		t.Errorf("an answered invitation went: %+v", r.visible())
+	}
+}
+
+// Asking the same profile to the same session again is a new invitation, told
+// again; the answer to one invitation concerns that one alone.
+func TestTogetherReinvitationIsNew(t *testing.T) {
+	f, r := pushFixture(t)
+	u := f.user(t, "Аня", false, false)
+	f.pushDevice(t, u, "a", PushAPNs, "ru")
+	later := firstAsk.Add(40 * time.Minute)
+	if TogetherKey(5, u.ID, firstAsk) == TogetherKey(5, u.ID, later) {
+		t.Fatal("two invitations of one profile to one session share a key")
+	}
+	f.inviteAt(t, 5, u.ID, firstAsk)
+	f.flushPush(t)
+	if v := r.visible(); len(v) != 1 {
+		t.Fatalf("the first invitation: %+v", v)
+	}
+	// «Позже», and asked again: the first is answered, the second waits
+	if err := f.svc.TogetherAnswered(f.ctx, 5, u.ID, firstAsk); err != nil {
+		t.Fatal(err)
+	}
+	f.inviteAt(t, 5, u.ID, later)
+	if m, ok := f.eventMarks(t, u.ID, TogetherKey(5, u.ID, later)); !ok || m != (marks{push: true}) {
+		t.Fatalf("the second invitation: marks %+v (%v), want it waiting for push", m, ok)
+	}
+	// answering the first again leaves the second alone
+	if err := f.svc.TogetherAnswered(f.ctx, 5, u.ID, firstAsk); err != nil {
+		t.Fatal(err)
+	}
+	f.flushPush(t)
+	if v := r.visible(); len(v) != 2 {
+		t.Fatalf("the second invitation did not go: %+v", v)
+	}
+	// and one answered before it goes does not
+	f.inviteAt(t, 5, u.ID, later.Add(40*time.Minute))
+	if err := f.svc.TogetherAnswered(f.ctx, 5, u.ID, later.Add(40*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	f.flushPush(t)
+	if v := r.visible(); len(v) != 2 {
+		t.Fatalf("an answered invitation went: %+v", v)
 	}
 }

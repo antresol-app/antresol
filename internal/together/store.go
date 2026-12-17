@@ -28,6 +28,10 @@ const (
 	// endedKeep is how long an ended session stays readable (the events
 	// that tell its members are built from it).
 	endedKeep = 24 * time.Hour
+	// maxSeqJump is how far above the held one a State's Seq may be: the
+	// clients count their changes one by one, and a Seq of a clock would
+	// shut every later change out for the life of the session.
+	maxSeqJump = 1_000_000
 )
 
 // The statuses of a member.
@@ -223,6 +227,19 @@ func fresh(m Member, now time.Time) bool {
 	return m.Status == StatusJoined || (m.Status == StatusInvited && m.InvitedAt.After(now.Add(-InviteTTL)))
 }
 
+// Seated are the members of sess who hold a seat now: joined, or asked and
+// not yet out of date.
+func (s *Store) Seated(sess Session) []Member {
+	now := s.now()
+	var out []Member
+	for _, m := range sess.Members {
+		if fresh(m, now) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func find(s Session, user int64) (Member, bool) {
 	for _, m := range s.Members {
 		if m.UserID == user {
@@ -232,22 +249,23 @@ func find(s Session, user int64) (Member, bool) {
 	return Member{}, false
 }
 
-// Invite adds users to session id, invited by one of its joined members.
-// Whoever left or declined is invited again; whoever holds a seat already is
-// left alone. Over MaxMembers in all: ErrFull, and nobody is added.
-func (s *Store) Invite(ctx context.Context, id, by int64, users []int64) error {
+// Invite adds users to session id, invited by one of its joined members, and
+// returns the ones it really added. Whoever left or declined is invited
+// again; whoever holds a seat already is left alone (and is not returned).
+// Over MaxMembers in all: ErrFull, and nobody is added.
+func (s *Store) Invite(ctx context.Context, id, by int64, users []int64) ([]int64, error) {
 	now := s.now()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	cur, err := open(ctx, tx, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if m, ok := find(cur, by); !ok || m.Status != StatusJoined {
-		return ErrNotMember
+		return nil, ErrNotMember
 	}
 	var add []int64
 	for _, u := range distinct(users, by) {
@@ -257,34 +275,37 @@ func (s *Store) Invite(ctx context.Context, id, by int64, users []int64) error {
 		add = append(add, u)
 	}
 	if len(add) == 0 {
-		return nil
+		return nil, nil
 	}
 	held, err := s.seats(ctx, tx, id, 0, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// A member to be invited again holds no seat now (left, declined or an
 	// old invitation), so the seats taken and the new ones just add up.
 	if held+len(add) > MaxMembers {
-		return ErrFull
+		return nil, ErrFull
 	}
 	for _, u := range add {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO together_members(session_id,user_id,status,invited_by,invited_at) VALUES(?,?,?,?,?)
 			ON CONFLICT(session_id,user_id) DO UPDATE SET status=excluded.status, invited_by=excluded.invited_by, invited_at=excluded.invited_at, joined_at=NULL`,
 			id, u, StatusInvited, by, ms(now)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := s.touch(ctx, tx, id, now); err != nil {
-		return err
+		return nil, err
 	}
-	return tx.Commit()
+	return add, tx.Commit()
 }
 
 // SetStatus moves userID to joined, left or declined. Joining needs a seat
 // (a member who holds one, as a reconnect does, always has it; one who left
 // finds it taken: ErrFull) and a valid invitation (an old or declined one:
-// ErrExpired). Not a member: ErrNotMember.
+// ErrExpired). Not a member: ErrNotMember. Only a member who was in can be
+// «left» (and come back as long as the session lives and has a seat): one
+// who never came in, or has declined, has declined however it says it, so
+// that the time of an invitation cannot be got round.
 func (s *Store) SetStatus(ctx context.Context, id, userID int64, status string) error {
 	switch status {
 	case StatusJoined, StatusLeft, StatusDeclined:
@@ -304,6 +325,9 @@ func (s *Store) SetStatus(ctx context.Context, id, userID int64, status string) 
 	m, ok := find(cur, userID)
 	if !ok {
 		return ErrNotMember
+	}
+	if status == StatusLeft && m.Status != StatusJoined && m.Status != StatusLeft {
+		status = StatusDeclined
 	}
 	if status == StatusJoined && !fresh(m, now) {
 		if m.Status != StatusLeft {
@@ -330,8 +354,9 @@ func (s *Store) SetStatus(ctx context.Context, id, userID int64, status string) 
 // PutState stores st as the session's state when its Seq is above the
 // stored one, and returns what is stored (By is userID whatever st says; a
 // zero Rate is 1, a zero ItemID the session's). A Seq not above: the stored
-// state and ErrStale. Only a joined member puts a state. A different ItemID
-// moves the session to that title (the next episode).
+// state and ErrStale; a Seq more than maxSeqJump above it: ErrInvalid. Only a
+// joined member puts a state. A different ItemID moves the session to that
+// title (the next episode: whether it may is for the caller to decide).
 func (s *Store) PutState(ctx context.Context, id, userID int64, st State) (State, error) {
 	if st.Rate == 0 {
 		st.Rate = 1
@@ -355,6 +380,9 @@ func (s *Store) PutState(ctx context.Context, id, userID int64, st State) (State
 	}
 	if st.Seq <= cur.State.Seq {
 		return cur.State, ErrStale
+	}
+	if st.Seq-cur.State.Seq > maxSeqJump {
+		return State{}, ErrInvalid
 	}
 	st.By = userID
 	if st.ItemID == 0 {

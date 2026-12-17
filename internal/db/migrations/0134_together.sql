@@ -20,3 +20,8 @@ CREATE TABLE together_members (
   PRIMARY KEY (session_id, user_id)
 );
 CREATE INDEX together_members_user ON together_members(user_id, status);
+-- the sweep looks at the invitations by their age, at the live sessions by
+-- when they were last touched and at the ended ones by when they ended
+CREATE INDEX together_members_invited ON together_members(invited_at) WHERE status='invited';
+CREATE INDEX together_sessions_live ON together_sessions(updated_at) WHERE ended_at IS NULL;
+CREATE INDEX together_sessions_ended ON together_sessions(ended_at) WHERE ended_at IS NOT NULL;

@@ -36,11 +36,13 @@ type togetherEnv struct {
 
 	mu   sync.Mutex
 	seen []seenRequest
-	up   bool // the stand-in answers GET /
+	up   bool          // the stand-in answers GET /
+	hold chan struct{} // not nil: GET / waits until it is closed
 }
 
 type seenRequest struct {
 	URI, Cookie, Authorization, XFF string
+	Header                          http.Header
 }
 
 func (e *togetherEnv) requests() []seenRequest {
@@ -60,17 +62,28 @@ func newTogetherEnv(t *testing.T) *togetherEnv {
 	e := &togetherEnv{bus: &events.Bus{}, up: true}
 	e.rtc = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
-		e.seen = append(e.seen, seenRequest{r.URL.RequestURI(), r.Header.Get("Cookie"), r.Header.Get("Authorization"), r.Header.Get("X-Forwarded-For")})
-		up := e.up
+		e.seen = append(e.seen, seenRequest{r.URL.RequestURI(), r.Header.Get("Cookie"), r.Header.Get("Authorization"), r.Header.Get("X-Forwarded-For"), r.Header.Clone()})
+		up, hold := e.up, e.hold
 		e.mu.Unlock()
 		switch {
 		case r.URL.Path == "/":
+			if hold != nil {
+				select {
+				case <-hold:
+				case <-r.Context().Done():
+				}
+			}
 			if !up {
 				http.Error(w, "down", http.StatusServiceUnavailable)
 				return
 			}
 			io.WriteString(w, "OK")
 		case r.URL.Path == "/rtc/validate":
+			// what a voice service has no business setting on the core's origin
+			w.Header().Set("Set-Cookie", "lk=1; Path=/")
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			w.Header().Set("Clear-Site-Data", `"*"`)
+			w.Header().Set("Service-Worker-Allowed", "/")
 			io.WriteString(w, "valid")
 		case r.URL.Path == "/rtc" && strings.EqualFold(r.Header.Get("Upgrade"), "websocket"):
 			conn, buf, err := w.(http.Hijacker).Hijack()
@@ -481,8 +494,8 @@ func TestTogetherJoinFull(t *testing.T) {
 
 func TestTogetherStateStale(t *testing.T) {
 	e := newTogetherEnv(t)
-	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
-	episode, _ := e.movie("Шрек 2", "6+", "0123456789abcdef")
+	_, eps := e.series("Шрек", "6+", 2)
+	film, episode := eps[0], eps[1]
 	mama, mamaC := e.adult("Мама")
 	papa, papaC := e.adult("Дядя")
 	_, strangerC := e.adult("Чужой")
@@ -524,6 +537,85 @@ func TestTogetherStateStale(t *testing.T) {
 	// ...but to a title the caller may not see, not
 	if w := put(mamaC, `{"itemId":99999,"position":0,"rate":1,"seq":4}`); w.Code != 404 {
 		t.Fatalf("a missing title: %d %s", w.Code, w.Body)
+	}
+	// a seq far above the held one (a clock, not a counter) would shut every
+	// later put out for good: refused
+	if w := put(mamaC, `{"position":1,"rate":1,"seq":1700000000000}`); w.Code != 400 {
+		t.Fatalf("a huge seq: %d %s", w.Code, w.Body)
+	}
+	if w := put(mamaC, `{"position":1,"rate":1,"seq":4}`); w.Code != 200 {
+		t.Fatalf("the next seq after a refused one: %d %s", w.Code, w.Body)
+	}
+}
+
+// The title moves only to the next or the previous episode of the series
+// playing, and only when every profile in the session (joined, or asked and
+// not yet out of date) may watch it; the same title is no move at all.
+func TestTogetherStateItemChange(t *testing.T) {
+	e := newTogetherEnv(t)
+	_, eps := e.series("Сериал", "12+", 3)
+	_, other := e.series("Другой", "12+", 2)
+	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+	_, mamaC := e.adult("Мама")
+	papa, papaC := e.adult("Дядя")
+	kid, kidC := e.person(auth.NewUser{Name: "Вася", IsKid: true, MaxRating: "12+"})
+	s, _ := e.create(mamaC, eps[0], idsOf(papa, kid), 201)
+	e.join(papaC, s.ID, 200) // the kid is asked, not in
+	seq := int64(0)
+	put := func(c *http.Cookie, item int64, want int) string {
+		t.Helper()
+		w := e.do("PUT", "/api/me/together/"+itoa(s.ID)+"/state",
+			`{"itemId":`+itoa(item)+`,"position":0,"rate":1,"playing":true,"atMs":1,"seq":`+itoa(seq+1)+`}`, c)
+		if w.Code != want {
+			t.Fatalf("put item %d: %d %s (want %d)", item, w.Code, w.Body, want)
+		}
+		if w.Code == 200 {
+			seq++
+		}
+		return w.Body.String()
+	}
+	itemNow := func() int64 {
+		t.Helper()
+		return decodeJSON[sessionJSON](t, e.do("GET", "/api/me/together/"+itoa(s.ID), "", mamaC).Body.Bytes()).Item.ID
+	}
+	// not the next one, another series, a movie: 403, and nothing moves
+	put(papaC, eps[2], 403)
+	put(papaC, other[0], 403)
+	put(papaC, film, 403)
+	if got := itemNow(); got != eps[0] {
+		t.Fatalf("a refused move moved the session to %d", got)
+	}
+	// a title that is not there or that the caller may not see is not found
+	put(papaC, 99999, 404)
+	// the same title: no move, no check (the seq still has to be new)
+	put(papaC, eps[0], 200)
+	// next, and back to the previous one, by any joined member
+	put(papaC, eps[1], 200)
+	if got := itemNow(); got != eps[1] {
+		t.Fatalf("the next episode: %d", got)
+	}
+	put(papaC, eps[0], 200)
+	put(papaC, eps[1], 200)
+	// the asked kid may no longer watch it (its limit went down): nobody is moved on
+	if _, err := e.db.Exec(`UPDATE users SET max_rating='6+' WHERE id=?`, kid.ID); err != nil {
+		t.Fatal(err)
+	}
+	body := put(papaC, eps[2], 403)
+	if !strings.Contains(body, "Вася") || !strings.Contains(body, "не подходит по возрасту") {
+		t.Errorf("the refusal does not say who and why: %s", body)
+	}
+	if got := itemNow(); got != eps[1] {
+		t.Fatalf("a refused move moved the session to %d", got)
+	}
+	// the same title still goes
+	put(papaC, eps[1], 200)
+	// a kid that said «Позже» is no longer in the session
+	if w := e.do("POST", "/api/me/together/"+itoa(s.ID)+"/decline", "", kidC); w.Code != 204 {
+		t.Fatalf("decline: %d %s", w.Code, w.Body)
+	}
+	put(papaC, eps[2], 200)
+	if got := itemNow(); got != eps[2] {
+		t.Fatalf("the next episode after the kid left: %d", got)
 	}
 }
 
@@ -797,7 +889,7 @@ func rtcUpgrade(t *testing.T, addr, uri string, hdr ...string) (*http.Response, 
 	}
 	t.Cleanup(func() { conn.Close() })
 	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"+
-		"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nAccept-Encoding: gzip\r\nOrigin: http://%s\r\n", uri, addr, addr)
+		"Sec-WebSocket-Key: "+wsSampleKey+"\r\nAccept-Encoding: gzip\r\nOrigin: http://%s\r\n", uri, addr, addr)
 	for i := 0; i+1 < len(hdr); i += 2 {
 		req += hdr[i] + ": " + hdr[i+1] + "\r\n"
 	}
@@ -823,7 +915,9 @@ func TestTogetherRTCProxyUpgrade(t *testing.T) {
 	addr := strings.TrimPrefix(srv.URL, "http://")
 
 	resp, conn, br := rtcUpgrade(t, addr, "/api/together/rtc/rtc?access_token=abc.def&protocol=15&sdk=js",
-		"Cookie", "vault_session=secret-cookie", "Authorization", "Bearer lk-token")
+		"Cookie", "vault_session=secret-cookie", "Authorization", "Bearer core-session-token",
+		"Proxy-Authorization", "Basic c2VjcmV0", "X-Api-Key", "k", "Referer", "http://"+addr+"/together/7",
+		"X-Forwarded-Host", "evil.example", "User-Agent", "livekit-test/1")
 	if resp.StatusCode != http.StatusSwitchingProtocols {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("%d %s %v", resp.StatusCode, b, resp.Header)
@@ -844,11 +938,25 @@ func TestTogetherRTCProxyUpgrade(t *testing.T) {
 	if upgrade.URI != "/rtc?access_token=abc.def&protocol=15&sdk=js" {
 		t.Errorf("the service saw %q", upgrade.URI)
 	}
-	if upgrade.Cookie != "" {
-		t.Errorf("the core's session cookie went to the voice service: %q", upgrade.Cookie)
+	// the core's credentials and everything else the client's HTTP stack
+	// adds go no further: the service's token travels in the query
+	for _, h := range []string{"Cookie", "Authorization", "Proxy-Authorization", "X-Api-Key", "Referer", "X-Forwarded-Host"} {
+		if v := upgrade.Header.Get(h); v != "" {
+			t.Errorf("%s reached the voice service: %q", h, v)
+		}
 	}
-	if upgrade.Authorization != "Bearer lk-token" {
-		t.Errorf("the service's own token was dropped: %q", upgrade.Authorization)
+	// what the upgrade and the client library need does
+	for h, want := range map[string]string{"Upgrade": "websocket", "Sec-Websocket-Version": "13", "Sec-Websocket-Key": wsSampleKey,
+		"Origin": "http://" + addr, "User-Agent": "livekit-test/1"} {
+		if got := upgrade.Header.Get(h); got != want {
+			t.Errorf("%s: the service saw %q, want %q", h, got, want)
+		}
+	}
+	if !strings.Contains(strings.ToLower(upgrade.Header.Get("Connection")), "upgrade") {
+		t.Errorf("Connection: %q", upgrade.Header.Get("Connection"))
+	}
+	if upgrade.XFF != "127.0.0.1" {
+		t.Errorf("X-Forwarded-For %q", upgrade.XFF)
 	}
 
 	// the validation a client makes after a failed connect, a plain GET
@@ -862,9 +970,17 @@ func TestTogetherRTCProxyUpgrade(t *testing.T) {
 	if b, _ := io.ReadAll(r2.Body); r2.StatusCode != 200 || string(b) != "valid" {
 		t.Errorf("validate %d %q", r2.StatusCode, b)
 	}
-	// a session of the core is not needed, and not asked for
-	if r2.Header.Get("Set-Cookie") != "" {
-		t.Errorf("%v", r2.Header)
+	// a session of the core is not needed, and not asked for; the service
+	// sets no cookie on the core's origin, wipes none of its data, opens it
+	// to no other origin and widens no service worker, and what it sends is
+	// no page of the origin
+	for _, h := range []string{"Set-Cookie", "Clear-Site-Data", "Service-Worker-Allowed", "Access-Control-Allow-Origin"} {
+		if v := r2.Header.Values(h); len(v) != 0 {
+			t.Errorf("%s from the voice service reached the client: %q", h, v)
+		}
+	}
+	if !slices.Contains(r2.Header.Values("Content-Security-Policy"), "sandbox") {
+		t.Errorf("a page of the voice service runs as the core's: %v", r2.Header.Values("Content-Security-Policy"))
 	}
 }
 
@@ -931,11 +1047,10 @@ func TestTogetherInvitationPush(t *testing.T) {
 	}
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	s, _ := e.create(mamaC, film, idsOf(papa, mara), 201)
-	key := func(u auth.User) string { return notify.TogetherKey(s.ID, u.ID) }
-	waits := func(u auth.User) int {
+	waits := func(u auth.User) int { // the invitations of u to this session that wait for their push
 		var n int
-		if err := e.db.QueryRow(`SELECT COUNT(*) FROM notify_events WHERE user_id=? AND key=? AND topic=? AND push_on=1 AND push_sent_at IS NULL`,
-			u.ID, key(u), notify.Together).Scan(&n); err != nil {
+		if err := e.db.QueryRow(`SELECT COUNT(*) FROM notify_events WHERE user_id=? AND key LIKE ? AND topic=? AND push_on=1 AND push_sent_at IS NULL`,
+			u.ID, "together:"+itoa(s.ID)+":"+itoa(u.ID)+":%", notify.Together).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -969,3 +1084,207 @@ func TestTogetherInvitationPush(t *testing.T) {
 		t.Errorf("papa was pushed %v", got)
 	}
 }
+
+// Asking somebody again (after «Позже», or after an invitation went out of
+// date) is a new invitation and goes by push again; answering it keeps its
+// message from going, as it did the first.
+func TestTogetherReinvitePushes(t *testing.T) {
+	e := newTogetherEnv(t)
+	_, mamaC := e.adult("Мама")
+	papa, papaC := e.adult("Дядя")
+	e.app(papa.ID)
+	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+	s, _ := e.create(mamaC, film, idsOf(papa), 201)
+	base := "/api/me/together/" + itoa(s.ID)
+	flush := func() {
+		t.Helper()
+		if err := e.ntf.FlushPush(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reinvite := func() {
+		t.Helper()
+		if w := e.do("POST", base+"/decline", "", papaC); w.Code != 204 {
+			t.Fatalf("decline: %d %s", w.Code, w.Body)
+		}
+		time.Sleep(5 * time.Millisecond) // the invitations are told apart by their time
+		if w := e.do("POST", base+"/invite", `{"users":`+idsJSON(idsOf(papa))+`}`, mamaC); w.Code != 204 {
+			t.Fatalf("invite again: %d %s", w.Code, w.Body)
+		}
+	}
+	flush()
+	if got := e.pushed(papa.ID); len(got) != 1 {
+		t.Fatalf("the first invitation: %v", got)
+	}
+	reinvite()
+	flush()
+	if got := e.pushed(papa.ID); len(got) != 2 {
+		t.Fatalf("the second invitation was not pushed: %v", got)
+	}
+	// asked once more, and he comes in before the message goes
+	reinvite()
+	e.join(papaC, s.ID, 200)
+	flush()
+	if got := e.pushed(papa.ID); len(got) != 2 {
+		t.Fatalf("an answered invitation was pushed: %v", got)
+	}
+}
+
+// Only the profiles an invitation really adds are told of it: one that is
+// in the session already is not asked to join it.
+func TestTogetherInvitedOnlyNewlyAsked(t *testing.T) {
+	e := newTogetherEnv(t)
+	_, mamaC := e.adult("Мама")
+	papa, papaC := e.adult("Дядя")
+	ira, _ := e.adult("Ира")
+	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+	s, _ := e.create(mamaC, film, idsOf(papa), 201)
+	e.join(papaC, s.ID, 200)
+	ch, cancel := e.bus.Subscribe(func(typ string) bool { return typ == events.TogetherInvited })
+	defer cancel()
+	invite := func(ids ...auth.User) {
+		t.Helper()
+		if w := e.do("POST", "/api/me/together/"+itoa(s.ID)+"/invite", `{"users":`+idsJSON(idsOf(ids...))+`}`, mamaC); w.Code != 204 {
+			t.Fatalf("invite: %d %s", w.Code, w.Body)
+		}
+	}
+	// nobody new: no banner at all
+	invite(papa)
+	select {
+	case ev := <-ch:
+		t.Fatalf("a banner for a member already in: %+v", ev.Data)
+	case <-time.After(150 * time.Millisecond):
+	}
+	// one new among those in: a banner for the new one alone
+	invite(papa, ira)
+	select {
+	case ev := <-ch:
+		if d, _ := ev.Data.(events.Together); !slices.Equal(d.UserIDs, []int64{ira.ID}) {
+			t.Fatalf("the banner went to %v, want %d alone", d.UserIDs, ira.ID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no banner for the new one")
+	}
+	select {
+	case ev := <-ch:
+		t.Fatalf("a second banner: %+v", ev.Data)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+// The voice probe never holds a lock while it waits for the service: a
+// request that gives up goes at once, and requests that come together cost
+// the service one probe.
+func TestTogetherProbeSingleFlight(t *testing.T) {
+	e := newTogetherEnv(t)
+	hold := make(chan struct{})
+	e.mu.Lock()
+	e.hold = hold
+	e.mu.Unlock()
+	probes := func() int {
+		n := 0
+		for _, r := range e.requests() {
+			if r.URI == "/" {
+				n++
+			}
+		}
+		return n
+	}
+	type answer struct {
+		code      int
+		available bool
+	}
+	config := func(ctx context.Context) answer {
+		r := httptest.NewRequest("GET", "/api/me/together/config", nil).WithContext(ctx)
+		r.RemoteAddr = "192.168.1.20:50000"
+		r.AddCookie(e.admin)
+		w := httptest.NewRecorder()
+		e.h.ServeHTTP(w, r)
+		var out struct {
+			Available bool `json:"available"`
+		}
+		json.Unmarshal(w.Body.Bytes(), &out)
+		return answer{w.Code, out.Available}
+	}
+	var wg sync.WaitGroup
+	results := make(chan answer, 3)
+	run := func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- config(context.Background())
+		}()
+	}
+	run() // the one that asks the service, and waits for it
+	deadline := time.Now().Add(5 * time.Second)
+	for probes() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if probes() != 1 {
+		t.Fatal("the probe did not start")
+	}
+	// one that gives up is let go while the service is still silent
+	ctx, cancel := context.WithCancel(context.Background())
+	gone := make(chan answer, 1)
+	go func() { gone <- config(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case a := <-gone:
+		if a.code != 200 {
+			t.Errorf("a request that gave up: %d", a.code)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a request that gave up waits for the probe of another")
+	}
+	// the others join the probe on its way
+	run()
+	run()
+	time.Sleep(50 * time.Millisecond)
+	close(hold)
+	wg.Wait()
+	close(results)
+	for a := range results {
+		if a != (answer{200, true}) {
+			t.Errorf("%+v", a)
+		}
+	}
+	if n := probes(); n != 1 {
+		t.Errorf("%d probes for requests that came together", n)
+	}
+}
+
+// A sweep that takes the invitation (or the whole session) between the
+// moment a request reads it and the moment it answers it is a not-found
+// answer, not a server error.
+func TestTogetherAnswerRacesSweep(t *testing.T) {
+	for _, c := range []struct{ name, action, sweep string }{
+		{"leave, invitation swept", "leave", `DELETE FROM together_members WHERE session_id=? AND user_id=?`},
+		{"decline, invitation swept", "decline", `DELETE FROM together_members WHERE session_id=? AND user_id=?`},
+		{"leave, session ended", "leave", `UPDATE together_sessions SET ended_at=1 WHERE id=? AND ?>0`},
+		{"decline, session ended", "decline", `UPDATE together_sessions SET ended_at=1 WHERE id=? AND ?>0`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newTogetherEnv(t)
+			_, mamaC := e.adult("Мама")
+			papa, papaC := e.adult("Дядя")
+			film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+			s, _ := e.create(mamaC, film, idsOf(papa), 201)
+			var once sync.Once
+			e.st.Now = func() time.Time { // the store is first asked the time when the answer is being written
+				once.Do(func() {
+					if _, err := e.db.Exec(c.sweep, s.ID, papa.ID); err != nil {
+						t.Error(err)
+					}
+				})
+				return time.Now()
+			}
+			if w := e.do("POST", "/api/me/together/"+itoa(s.ID)+"/"+c.action, "", papaC); w.Code != 404 {
+				t.Errorf("%d %s", w.Code, w.Body)
+			}
+		})
+	}
+}
+
+// wsSampleKey is the sample nonce of RFC 6455 section 1.3, as a client sends it.
+var wsSampleKey = base64.StdEncoding.EncodeToString([]byte("the sample nonce"))

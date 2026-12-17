@@ -53,14 +53,22 @@ type togetherAPI struct {
 	key, secret string   // the voice service's API key and secret (settings)
 	rtc         *url.URL // the voice service as the core reaches it; nil: off
 
-	mu      sync.Mutex // the voice probe below
+	mu      sync.Mutex // the voice probe below; never held while it waits for the service
 	probeAt time.Time
 	probeOK bool
+	flight  *probeFlight // the probe on its way, nil when there is none
+}
+
+// probeFlight is a probe of the voice service that is under way: the ones
+// that need its answer wait on done (the answer is ok), none asks again.
+type probeFlight struct {
+	done chan struct{}
+	ok   bool
 }
 
 // newTogether is the routes' state; nil when the feature is not wired.
 func newTogether(h *lib) *togetherAPI {
-	if h.Together == nil || h.DB == nil || h.Users == nil {
+	if h.Together == nil || h.DB == nil || h.Users == nil || h.Progress == nil {
 		return nil
 	}
 	ctx := context.Background()
@@ -110,16 +118,43 @@ func mountTogether(r chi.Router, h *lib) {
 
 // available says whether the voice service answered GET / lately (asked
 // again every togetherProbeEvery, by the request that finds the answer old).
+// Requests that come while it is being asked wait for that one answer, none
+// holds a lock for it, and one that gives up (its client went away) is let
+// go at once with the last answer there was.
 func (t *togetherAPI) available(ctx context.Context) bool {
 	if t.rtc == nil {
 		return false
 	}
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if now := togetherNow(); t.probeAt.IsZero() || now.Sub(t.probeAt) >= togetherProbeEvery {
-		t.probeOK, t.probeAt = t.ping(ctx), now
+	if !t.probeAt.IsZero() && togetherNow().Sub(t.probeAt) < togetherProbeEvery {
+		ok := t.probeOK
+		t.mu.Unlock()
+		return ok
 	}
-	return t.probeOK
+	f, last := t.flight, t.probeOK
+	if f == nil {
+		f = &probeFlight{done: make(chan struct{})}
+		t.flight = f
+		go t.probe(f)
+	}
+	t.mu.Unlock()
+	select {
+	case <-f.done:
+		return f.ok
+	case <-ctx.Done():
+		return last
+	}
+}
+
+// probe asks the voice service once, for everybody waiting on f, and keeps
+// the answer (a request's own context is not its: the others wait for it).
+func (t *togetherAPI) probe(f *probeFlight) {
+	ok := t.ping(context.Background())
+	t.mu.Lock()
+	t.probeOK, t.probeAt, t.flight = ok, togetherNow(), nil
+	t.mu.Unlock()
+	f.ok = ok
+	close(f.done)
 }
 
 func (t *togetherAPI) ping(ctx context.Context) bool {
@@ -470,7 +505,7 @@ func (t *togetherAPI) create(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "together create", err)
 		return
 	}
-	t.announceInvited(ctx, s, u, in.Invite)
+	t.announceInvited(ctx, s, u, asked(s))
 	writeJSON(w, http.StatusCreated, t.view(ctx, u, s))
 }
 
@@ -497,23 +532,51 @@ func (t *togetherAPI) mayAsk(w http.ResponseWriter, r *http.Request, u auth.User
 	return true
 }
 
-// announceInvited tells ids that u asked them to session s.
+// asked are the profiles of s whose invitation stands (those a new session
+// asks, once each).
+func asked(s together.Session) []int64 {
+	var ids []int64
+	for _, m := range s.Members {
+		if m.Status == together.StatusInvited {
+			ids = append(ids, m.UserID)
+		}
+	}
+	return ids
+}
+
+// invitedAt is when uid was asked to s (the zero time: it is not a member).
+func invitedAt(s together.Session, uid int64) time.Time {
+	for _, m := range s.Members {
+		if m.UserID == uid {
+			return m.InvitedAt
+		}
+	}
+	return time.Time{}
+}
+
+// announceInvited tells ids, the profiles that u has just asked to session
+// s (and nobody else: not those in it already), of it.
 func (t *togetherAPI) announceInvited(ctx context.Context, s together.Session, u auth.User, ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
 	it := t.itemView(ctx, u, s.ItemID)
 	from := events.TogetherPerson{ID: u.ID, Name: u.Name, Avatar: u.Avatar, Photo: u.Photo}
 	t.publish(events.TogetherInvited, s, slices.Clone(ids), &from, &events.TogetherItem{ID: it.ID, Title: it.Title, Poster: it.Poster})
 	// and by push, at once, for the ones with an app (the open ones have the banner)
 	for _, id := range ids {
-		if err := t.h.Notify.TogetherInvited(ctx, notify.Invitation{SessionID: s.ID, UserID: id, From: u.Name, Title: it.Title}); err != nil {
+		if err := t.h.Notify.TogetherInvited(ctx, notify.Invitation{SessionID: s.ID, UserID: id, From: u.Name, Title: it.Title,
+			InvitedAt: invitedAt(s, id)}); err != nil {
 			log.Printf("api: together push to %d: %v", id, err)
 		}
 	}
 }
 
-// answered keeps the push of an invitation that has not gone yet from going
-// when its profile has answered in the app.
-func (t *togetherAPI) answered(ctx context.Context, sessionID, uid int64) {
-	if err := t.h.Notify.TogetherAnswered(ctx, sessionID, uid); err != nil {
+// answered keeps the push of an invitation (the profile's, made at
+// invitedAt) that has not gone yet from going when its profile has answered
+// in the app.
+func (t *togetherAPI) answered(ctx context.Context, sessionID, uid int64, invitedAt time.Time) {
+	if err := t.h.Notify.TogetherAnswered(ctx, sessionID, uid, invitedAt); err != nil {
 		log.Printf("api: together push of %d: %v", uid, err)
 	}
 }
@@ -549,7 +612,7 @@ func (t *togetherAPI) get(w http.ResponseWriter, r *http.Request) {
 // the title; rtc is where and with what to join the voice room. 409: the
 // session is full; 410: the invitation is out of date.
 func (t *togetherAPI) join(w http.ResponseWriter, r *http.Request) {
-	s, _, ok := t.session(w, r)
+	s, m, ok := t.session(w, r)
 	if !ok || !t.on(w, r) {
 		return
 	}
@@ -586,7 +649,7 @@ func (t *togetherAPI) join(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "together join", err)
 		return
 	}
-	t.answered(ctx, s.ID, u.ID)
+	t.answered(ctx, s.ID, u.ID, m.InvitedAt)
 	if s, err = t.st.Get(ctx, s.ID); err != nil {
 		internalErr(w, r, "together join", err)
 		return
@@ -630,11 +693,16 @@ func (t *togetherAPI) setStatus(w http.ResponseWriter, r *http.Request, status s
 		return
 	}
 	if m.Status != status {
-		if err := t.st.SetStatus(ctx, s.ID, u.ID, status); err != nil && !errors.Is(err, together.ErrNotFound) {
+		switch err := t.st.SetStatus(ctx, s.ID, u.ID, status); {
+		case errors.Is(err, together.ErrNotFound), errors.Is(err, together.ErrNotMember):
+			// a sweep took the invitation, or ended the session, since it was read
+			writeErr(w, r, http.StatusNotFound, "Не найдено")
+			return
+		case err != nil:
 			internalErr(w, r, "together "+status, err)
 			return
 		}
-		t.answered(ctx, s.ID, u.ID)
+		t.answered(ctx, s.ID, u.ID, m.InvitedAt)
 		if after, err := t.st.Get(ctx, s.ID); err == nil {
 			t.announceChange(after, u)
 		}
@@ -672,7 +740,8 @@ func (t *togetherAPI) invite(w http.ResponseWriter, r *http.Request) {
 	if !t.mayAsk(w, r, u, &it, in.Users) {
 		return
 	}
-	switch err := t.st.Invite(ctx, s.ID, u.ID, in.Users); {
+	added, err := t.st.Invite(ctx, s.ID, u.ID, in.Users)
+	switch {
 	case errors.Is(err, together.ErrFull):
 		writeErr(w, r, http.StatusConflict, "В сеансе не больше четырёх участников")
 		return
@@ -688,8 +757,11 @@ func (t *togetherAPI) invite(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "together invite", err)
 		return
 	}
-	t.announceInvited(ctx, after, u, in.Users)
-	t.publish(events.TogetherChanged, after, slices.DeleteFunc(audience(after, u.ID), func(id int64) bool { return slices.Contains(in.Users, id) }), nil, nil)
+	if len(added) > 0 {
+		// the ones asked now get the invitation, the others in the session the news of it
+		t.announceInvited(ctx, after, u, added)
+		t.publish(events.TogetherChanged, after, slices.DeleteFunc(audience(after, u.ID), func(id int64) bool { return slices.Contains(added, id) }), nil, nil)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -697,7 +769,9 @@ func (t *togetherAPI) invite(w http.ResponseWriter, r *http.Request) {
 // seq} → 200 state, or 409 with the state held when seq is not above it:
 // the picture's place as the caller last put it, for a late comer or a
 // client that comes back. Only a joined member puts it. A new itemId moves
-// everyone on to that title (the next episode); the caller must be allowed it.
+// everyone on to that title: only to the next or the previous episode of
+// the series playing, and only when every profile in the session may watch
+// it (403 and why otherwise); a seq far above the held one is 400.
 func (t *togetherAPI) putState(w http.ResponseWriter, r *http.Request) {
 	s, _, ok := t.session(w, r)
 	if !ok {
@@ -708,10 +782,8 @@ func (t *togetherAPI) putState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, u := r.Context(), userOf(r)
-	if st.ItemID != 0 && st.ItemID != s.ItemID {
-		if _, ok := t.watchable(w, r, st.ItemID); !ok {
-			return
-		}
+	if st.ItemID != 0 && st.ItemID != s.ItemID && !t.mayMove(w, r, s, st.ItemID) {
+		return
 	}
 	got, err := t.st.PutState(ctx, s.ID, u.ID, st)
 	switch {
@@ -728,6 +800,66 @@ func (t *togetherAPI) putState(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, got)
 	}
+}
+
+// mayMove says whether session s may move on to title id, as the caller's
+// put asks, and writes the refusal when it may not: the title is the next or
+// the previous episode of the one playing (the caller may not drag everyone
+// to any title it can see), and every profile in the session (joined, or
+// asked and not yet out of date) is allowed it.
+func (t *togetherAPI) mayMove(w http.ResponseWriter, r *http.Request, s together.Session, id int64) bool {
+	to, ok := t.watchable(w, r, id)
+	if !ok {
+		return false
+	}
+	ctx := r.Context()
+	near, err := t.neighbours(ctx, s.ItemID, to.ID)
+	if err != nil {
+		internalErr(w, r, "together state", err)
+		return false
+	}
+	if !near {
+		writeErr(w, r, http.StatusForbidden, "Можно перейти только к соседней серии")
+		return false
+	}
+	for _, m := range t.st.Seated(s) {
+		p, err := t.h.Users.Get(ctx, m.UserID)
+		if errors.Is(err, auth.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			internalErr(w, r, "together state", err)
+			return false
+		}
+		allowed, reason, err := t.h.allowedFor(ctx, p, to)
+		if err != nil {
+			internalErr(w, r, "together state access", err)
+			return false
+		}
+		if !allowed {
+			if reason == "детский профиль" {
+				reason = "не подходит по возрасту" // as peopleFor says it
+			}
+			writeErr(w, r, http.StatusForbidden, i18n.T(ctx, "Эту серию нельзя включить: «%s» — %s", p.Name, i18n.T(ctx, reason)))
+			return false
+		}
+	}
+	return true
+}
+
+// neighbours says whether a and b are episodes of one series, one right
+// after the other.
+func (t *togetherAPI) neighbours(ctx context.Context, a, b int64) (bool, error) {
+	for _, p := range [][2]int64{{a, b}, {b, a}} {
+		next, ok, err := t.h.Progress.EpisodeAfter(ctx, p[0])
+		if err != nil {
+			return false, err
+		}
+		if ok && next == p[1] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // RunTogetherSweep ends the sessions nobody is in any more and forgets the
