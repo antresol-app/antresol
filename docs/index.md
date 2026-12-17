@@ -18,6 +18,7 @@ title: Antresol
   <a href="apps.html"><strong>Apps</strong><span>Phones, tablets, TVs</span></a>
   <a href="public-address.html"><strong>Remote access</strong><span>Public address and reverse proxy</span></a>
   <a href="tv.html"><strong>TV channels</strong><span>Channels from your library, and IPTV</span></a>
+  <a href="together.html"><strong>Watch Together</strong><span>One film, up to four profiles, with voice</span></a>
   <a href="addons.html"><strong>Extensions</strong><span>Online, trailers and more</span></a>
   <a href="migrate.html"><strong>Moving in</strong><span>From Jellyfin, Kavita, Audiobookshelf</span></a>
   <a href="troubleshooting.html"><strong>Troubleshooting</strong><span>When something does not work</span></a>
@@ -26,6 +27,7 @@ title: Antresol
 ## What it does
 
 - **Films and series** with posters, descriptions, cast and seasons; audio tracks, subtitles, skipping recaps, intros and credits; hardware transcoding when the host has a GPU.
+- **Watch Together**: up to four profiles of the household watch one film in step, each on their own device, with voice.
 - **TV channels** made from your own library, plus your IPTV playlists, with a programme guide.
 - **Music** with playlists, synced lyrics and a Subsonic API for music apps.
 - **Books, audiobooks, manga and comics** with readers, chapters, a sleep timer and an OPDS catalogue.

@@ -15,6 +15,7 @@ ru:
       - { url: "apps.html", title: "Приложения и вход на ТВ" }
       - { url: "hardware-transcoding.html", title: "Перекодирование на видеокарте" }
       - { url: "tv.html", title: "ТВ-каналы и IPTV" }
+      - { url: "together.html", title: "Смотреть вместе" }
   - title: "Расширения"
     pages:
       - { url: "addons.html", title: "Установка расширений" }
@@ -44,6 +45,7 @@ en:
       - { url: "apps.html", title: "Apps and TV sign-in" }
       - { url: "hardware-transcoding.html", title: "Hardware transcoding" }
       - { url: "tv.html", title: "TV channels and IPTV" }
+      - { url: "together.html", title: "Watch Together" }
   - title: "Extensions"
     pages:
       - { url: "addons.html", title: "Installing extensions" }
