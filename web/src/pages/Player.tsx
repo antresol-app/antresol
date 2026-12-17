@@ -51,15 +51,14 @@ async function ownChoice(item: ItemDetail, series: ItemDetail | undefined, signa
   return undefined
 }
 
-/** Episode after `id`: the series' «next» when it lies ahead, else the next one in order. */
-function nextEpisode(series: ItemDetail, id: number): Episode | undefined {
+/** Episode after `id`: strictly the next one in order (seasons by number, specials last). The series' «next» (where it
+ * resumes) is not looked at: an episode with progress further on is no reason to skip the ones in between. */
+export function nextEpisode(series: ItemDetail, id: number): Episode | undefined {
   const order = [...series.seasons]
     .sort((a, b) => (a.number === 0 ? 1 : b.number === 0 ? -1 : a.number - b.number))
     .flatMap((s) => [...s.episodes].sort((a, b) => a.episodeNo - b.episodeNo))
   const i = order.findIndex((e) => e.id === id)
   if (i < 0) return undefined
-  const n = series.next
-  if (n && n.id !== id && order.findIndex((e) => e.id === n.id) > i) return n
   return order[i + 1]
 }
 

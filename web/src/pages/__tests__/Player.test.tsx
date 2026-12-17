@@ -21,7 +21,7 @@ vi.mock('../../player/VideoPlayer', () => ({
   },
 }))
 
-import { Player } from '../Player'
+import { nextEpisode, Player } from '../Player'
 
 const adult = { id: 2, name: 'Мама', avatar: 'grad-1', hasPassword: false, isAdmin: false, isKid: false, maxRating: null }
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -188,5 +188,39 @@ describe('the player offers the member’s own mark', () => {
     await waitFor(() => expect(starts).toEqual([20]))
     expect(posts).toEqual(['/api/progress/50/own'])
     expect(seen.at(-1)).toEqual({ id: 50, title: 'Шоу', kind: 'series' })
+  })
+})
+
+// «Следующая серия» is the next one in order, whatever episode the show resumes at: S1E4 → S1E5, never a later
+// season's episode that has progress (series.next).
+describe('the next episode', () => {
+  const ep = (id: number, seasonNo: number, episodeNo: number) => ({ ...base, id, kind: 'episode', title: `E${id}`, seasonNo, episodeNo, watched: false })
+  const show = {
+    ...base,
+    id: 90,
+    kind: 'series',
+    title: 'Шоу',
+    files: [],
+    seasons: [
+      { id: 93, number: 3, title: '', episodes: [ep(301, 3, 1), ep(302, 3, 2)] },
+      { id: 91, number: 1, title: '', episodes: [ep(105, 1, 5), ep(104, 1, 4)] },
+      { id: 90, number: 0, title: '', episodes: [ep(1, 0, 1)] },
+      { id: 92, number: 2, title: '', episodes: [ep(201, 2, 1)] },
+    ],
+    next: ep(302, 3, 2),
+  } as unknown as Parameters<typeof nextEpisode>[0]
+
+  it('is strictly the next in order, not where the show resumes further on', () => {
+    expect(nextEpisode(show, 104)?.id).toBe(105)
+  })
+
+  it('crosses into the next season, and the specials come last', () => {
+    expect(nextEpisode(show, 105)?.id).toBe(201)
+    expect(nextEpisode(show, 302)?.id).toBe(1)
+    expect(nextEpisode(show, 1)).toBeUndefined()
+  })
+
+  it('an episode the show does not list has none', () => {
+    expect(nextEpisode(show, 999)).toBeUndefined()
   })
 })
