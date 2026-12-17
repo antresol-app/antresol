@@ -10,6 +10,7 @@ import { itemHref } from '../../components/Card'
 import { DiskMeter, segmentsOf, type DiskSegment } from '../../components/DiskMeter'
 import { Card } from '../../ui/Card'
 import { DiskBreakdownSheet } from './DiskBreakdown'
+import { USAGE_POLL_MS } from '../files/StorageBar'
 import { Icon } from '../../components/Icon'
 import { useSession } from '../../state/session'
 import { AddonBoundary, useAddonSlot } from '../../addons/slots'
@@ -39,6 +40,16 @@ export function Stats() {
     getStats(ac.signal).then(setData, (e: unknown) => !ac.signal.aborted && setError(errorText(e, t('common.loadFailed'))))
     return () => ac.abort()
   }, [t])
+  // the disk's categories are still being counted: ask again until they are (as «Файлы» does)
+  useEffect(() => {
+    if (!data?.disk.pending) return
+    const ac = new AbortController()
+    const id = window.setTimeout(() => getStats(ac.signal).then(setData, () => {}), USAGE_POLL_MS)
+    return () => {
+      window.clearTimeout(id)
+      ac.abort()
+    }
+  }, [data])
 
   const maxHours = Math.max(0.01, ...(data?.watchedByUser.map((u) => u.hours30d) ?? [0]))
   return (
@@ -96,6 +107,7 @@ export function Stats() {
                 total={data.disk.total}
                 free={data.disk.free}
                 segments={segmentsOf(data.disk.categories)}
+                pending={data.disk.pending}
                 // a category opens into what it is made of (not on a library-only server)
                 onPick={user?.libraryOnly ? undefined : setPicked}
                 pickHint={user?.libraryOnly ? undefined : t('stats.disk.details')}

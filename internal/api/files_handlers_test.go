@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -162,6 +163,49 @@ func TestFilesAdminFlow(t *testing.T) {
 	w = e.do("GET", "/api/files/usage", "", e.admin)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"categories"`) {
 		t.Fatalf("usage: %d %s", w.Code, w.Body)
+	}
+}
+
+// The disk's figures and «Другое» are the admins': a member's usage report
+// has the library's categories alone, as before the meter came back.
+func TestUsageDiskAdminOnly(t *testing.T) {
+	e := newFilesEnv(t)
+	member := e.login(`{"name":"Мама"}`)
+	read := func(c *http.Cookie) files.UsageReport {
+		t.Helper()
+		var rep files.UsageReport
+		// the walk of a fresh server may still be counting: the second answer is the count
+		for range 100 {
+			w := e.do("GET", "/api/files/usage", "", c)
+			if w.Code != 200 {
+				t.Fatalf("usage: %d %s", w.Code, w.Body)
+			}
+			rep = files.UsageReport{}
+			if err := json.Unmarshal(w.Body.Bytes(), &rep); err != nil {
+				t.Fatal(err)
+			}
+			if !rep.Pending {
+				return rep
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("still counting: %+v", rep)
+		return rep
+	}
+	ids := func(r files.UsageReport) []string {
+		var out []string
+		for _, c := range r.Categories {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+	admin := read(e.admin)
+	if admin.Total <= 0 || admin.Free <= 0 || !slices.Contains(ids(admin), "other") || !slices.Contains(ids(admin), "movies") {
+		t.Fatalf("admin: %+v", admin)
+	}
+	got := read(member)
+	if got.Total != 0 || got.Used != 0 || got.Free != 0 || slices.Contains(ids(got), "other") || !slices.Contains(ids(got), "movies") {
+		t.Fatalf("member: %+v", got)
 	}
 }
 

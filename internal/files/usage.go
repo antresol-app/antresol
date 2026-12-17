@@ -73,6 +73,16 @@ func (r UsageReport) Localized(lang string) UsageReport {
 	return r
 }
 
+// WithoutDisk is the report as a member who is not an admin gets it: the
+// library's categories, without the disk figures (total, used and free are
+// 0, so no meter is drawn) and without «other», the rest of the disk. How
+// full the server's disk is is the admins' business.
+func (r UsageReport) WithoutDisk() UsageReport {
+	r.Total, r.Used, r.Free = 0, 0, 0
+	r.Categories = slices.DeleteFunc(slices.Clone(r.Categories), func(c Category) bool { return c.ID == "other" })
+	return r
+}
+
 type UsageReport struct {
 	Total      int64      `json:"total"`
 	Used       int64      `json:"used"`
@@ -90,7 +100,8 @@ type Usage struct {
 	// LibraryOnly (a library-only server): the report lists only the
 	// categories whose roots exist, and no category opens into what it is
 	// made of (Breakdown). The disk figures and «other» (the rest of the
-	// used space, by arithmetic: no walk) are reported as on any server.
+	// used space, by arithmetic: no walk) are reported as on any server;
+	// the API gives them to admins alone (UsageReport.WithoutDisk).
 	LibraryOnly bool
 
 	mu      sync.Mutex // guards snap and the «other» fields

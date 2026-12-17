@@ -321,8 +321,9 @@ func run() error {
 	cfg.PublicURL = publicAddr.Get()
 
 	// File browser.
-	// a library-only server: no disk fill level (the demo's disk is
-	// nobody's business)
+	// a library-only server browses only the library's folders. The disk's
+	// figures (size, free, «Другое») are reported on every server, but to
+	// admins alone: /api/files/usage gives a member only the categories
 	fileRoots := append(files.DefaultRoots(cfg), files.MoreLibraryRoots(cfg)...)
 	if cfg.LibraryOnly {
 		fileRoots = files.LibraryOnlyRoots(fileRoots)

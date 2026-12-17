@@ -133,3 +133,31 @@ describe('disk breakdown', () => {
     expect(screen.queryByRole('button', { name: /^Фильмы/ })).toBeNull()
   })
 })
+
+describe('a disk still being counted', () => {
+  it('shows the disk at once and reads the stats again until the categories are counted, as «Файлы» does', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let pending = true
+      const answer = vi.fn(() =>
+        pending ? { ...stats, disk: { total: 1800 * GB, used: 1000 * GB, free: 800 * GB, categories: [], pending: true } } : stats,
+      )
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => (String(input).endsWith('/api/stats') ? json(answer()) : json({ error: 'нет' }, 404))),
+      )
+      show()
+      expect(await screen.findByText('Считаем…')).toBeInTheDocument()
+      pending = false
+      await act(() => vi.advanceTimersByTimeAsync(3500))
+      expect(await screen.findByText('Фильмы')).toBeInTheDocument()
+      expect(screen.queryByText('Считаем…')).not.toBeInTheDocument()
+      expect(answer).toHaveBeenCalledTimes(2)
+      // counted: nothing more is asked
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(answer).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

@@ -28,10 +28,13 @@ function useUsage(refresh: number) {
     let timer = 0
     getUsage(ac.signal).then(
       (u) => {
+        // an answer that lands after the unmount (or a newer ask) starts no timer: nothing would clear it
+        if (ac.signal.aborted) return
         cached = u.pending ? null : { at: Date.now(), usage: u }
         setUsage(u)
         setFailed(false)
-        if (u.pending) timer = window.setTimeout(() => setAgain((n) => n + 1), USAGE_POLL_MS)
+        // a report without the disk (a member's) draws no bar: nothing to ask again for
+        if (u.pending && u.total > 0) timer = window.setTimeout(() => setAgain((n) => n + 1), USAGE_POLL_MS)
       },
       () => {
         if (!ac.signal.aborted) setFailed(true)

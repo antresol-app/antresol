@@ -1232,7 +1232,8 @@ export interface MailSettings {
 
 /** GET /api/stats (admin). */
 export interface Stats {
-  disk: { total: number; used: number; free: number; categories: { id: string; bytes: number; label?: string }[] }
+  /** pending: the categories are still being counted (as FileUsage's); ask again */
+  disk: { total: number; used: number; free: number; categories: { id: string; bytes: number; label?: string }[]; pending?: boolean }
   counts: { movies: number; series: number; episodes: number; albums: number; tracks: number; books: number; audiobooks: number; comics: number }
   watchedByUser: { user: string; avatar: string; photo?: string; hours30d: number }[]
   topItems30d: { id: number; kind: CardKind; title: string; year?: number; poster: string; viewers: number; hours: number }[]

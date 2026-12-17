@@ -52,6 +52,9 @@ type statsDisk struct {
 	Used       int64            `json:"used"`
 	Free       int64            `json:"free"`
 	Categories []files.Category `json:"categories"`
+	// Pending: the categories are still being counted (files.Usage.ReportSoon);
+	// the page asks again.
+	Pending bool `json:"pending,omitempty"`
 }
 
 type statsCounts struct {
@@ -119,10 +122,11 @@ const topOf = `COALESCE(g.id, par.id, i.id)`
 func (s *stats) disk(ctx context.Context) statsDisk {
 	d := statsDisk{Categories: []files.Category{}}
 	if s.files != nil {
-		u, err := s.files.Usage.Report(ctx)
+		// at once, as «Файлы» does: the walk takes minutes on a busy array
+		u, err := s.files.Usage.ReportSoon(ctx)
 		if err == nil {
 			u = u.Localized(i18n.FromContext(ctx)) // addon segments' names
-			return statsDisk{Total: u.Total, Used: u.Used, Free: u.Free, Categories: u.Categories}
+			return statsDisk{Total: u.Total, Used: u.Used, Free: u.Free, Categories: u.Categories, Pending: u.Pending}
 		}
 		if ctx.Err() == nil {
 			log.Printf("api: stats disk usage: %v", err)

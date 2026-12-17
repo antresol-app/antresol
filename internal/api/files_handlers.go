@@ -397,7 +397,12 @@ func (h *filesAPI) usage(w http.ResponseWriter, r *http.Request) {
 		filesErr(w, r, "usage", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, rep.Localized(i18n.FromContext(r.Context()))) // addon segments' names
+	rep = rep.Localized(i18n.FromContext(r.Context())) // addon segments' names
+	if !userOf(r).IsAdmin {
+		// the disk's size, fill level and «Другое» are the admins' (Settings → Files, «Статистика»)
+		rep = rep.WithoutDisk()
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 // entryAt replies with the entry at root/rel after a change.

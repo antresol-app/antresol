@@ -1,7 +1,7 @@
 // The sidebar's «Хранилище» reads the usage report like «Диск» in the settings
 // does: the same names and colours, an addon's segment by the server's label.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { StorageBar, resetUsageCache } from '../StorageBar'
 
 const usage = {
@@ -36,5 +36,37 @@ describe('StorageBar', () => {
     render(<StorageBar large />)
     const bar = await screen.findByRole('img', { name: /Занято/ })
     expect([...bar.children].map((s) => (s as HTMLElement).style.width)).toEqual(['30%', '20%', '10%'])
+  })
+
+  it('an answer that lands after the bar is gone asks nothing again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let land: (r: Response) => void = () => {}
+      const f = vi.fn(() => new Promise<Response>((res) => (land = res)))
+      vi.stubGlobal('fetch', f)
+      const { unmount } = render(<StorageBar large />)
+      await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1))
+      unmount()
+      land(new Response(JSON.stringify({ ...usage, pending: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(f).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a member’s report (no disk figures) draws no bar and is not asked again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const f = vi.fn(async () => new Response(JSON.stringify({ total: 0, used: 0, free: 0, categories: [{ id: 'movies', bytes: 300 }], pending: true }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+      vi.stubGlobal('fetch', f)
+      const { container } = render(<StorageBar large />)
+      await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1))
+      await act(() => vi.advanceTimersByTimeAsync(10_000))
+      expect(f).toHaveBeenCalledTimes(1)
+      expect(container).toBeEmptyDOMElement()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
