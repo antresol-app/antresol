@@ -1285,6 +1285,42 @@ func TestWorkerWindowKillOfUnknownProgress(t *testing.T) {
 	}
 }
 
+// An encode the window's end killed while another job ran beside it (the
+// fast pace) ran at a shared machine's speed: nothing is learned of the file
+// and no kill counted, so it is not given up for a speed that is not its own.
+func TestWorkerWindowKillOfASharedRun(t *testing.T) {
+	x, q, s, j, stop, done := nightKillShared(t)
+	x.waitState(s, "window")
+	got := x.requeued(j.ID)
+	if got.Kills != maxWindowKills-1 || got.EncodeMs != 0 {
+		t.Fatalf("kills %d, encode %d ms; log %s", got.Kills, got.EncodeMs, x.log)
+	}
+	stop()
+	ended(t, done)
+	released(t, q)
+}
+
+// nightKillShared is nightKill (frames say how far it came) with another run
+// registered beside the job's before the window closes.
+func nightKillShared(t *testing.T) (*wfx, *watched, *heavy.Scheduler, Job, context.CancelFunc, <-chan struct{}) {
+	x := newWfx(t)
+	x.settings(nil)
+	s, q := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
+	x.probe.DurationMs = 8000
+	x.probe.Video.FrameRate = 25
+	b, _ := json.Marshal(map[string]any{"size": gib, "sleepMs": 6000, "moves": []string{"frame", "total_size"}, "stillTime": "60"})
+	x.fakeFile("encode.json", string(b))
+	_, _, j := x.film("pass")
+	x.chosen(j.ID)
+	x.exec(`UPDATE optimize_jobs SET kills=? WHERE id=?`, maxWindowKills-1, j.ID)
+	stop, done := x.start()
+	x.encoding(1, 12)
+	x.w.startRun(-1, nil, 1)
+	t.Cleanup(func() { x.w.endRun(-1) })
+	x.setNow(at(4, 0).Add(time.Second))
+	return x, q, s, j, stop, done
+}
+
 // The probe of the source before the encode is bounded like those of the
 // check: it runs in the job's turn. One that answers only once the limit has
 // passed has failed too: its look at the HDR metadata may be what hung.

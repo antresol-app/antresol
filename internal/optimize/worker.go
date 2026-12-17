@@ -93,6 +93,9 @@ type jobRun struct {
 	phasePct int
 	encPct   int
 	par      int
+	// shared: another job ran beside this one at some time (the fast
+	// pace): how long it took says nothing of the file's own speed
+	shared bool
 }
 
 // idleEvery is how often the worker looks for work without a Kick, also
@@ -261,7 +264,19 @@ func (w *Worker) startRun(id int64, abort context.CancelCauseFunc, par int) {
 		w.runs = map[int64]*jobRun{}
 	}
 	w.seq++
-	w.runs[id] = &jobRun{id: id, seq: w.seq, abort: abort, par: max(par, 1)}
+	r := &jobRun{id: id, seq: w.seq, abort: abort, par: max(par, 1)}
+	for _, o := range w.runs {
+		o.shared, r.shared = true, true
+	}
+	w.runs[id] = r
+}
+
+// shared says whether another job ran beside this one since it started.
+func (w *Worker) shared(id int64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	r := w.runs[id]
+	return r != nil && r.shared
 }
 
 // endRun says the job is no longer run.
@@ -1209,6 +1224,13 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 		w.requeue(ctx, j)
 		return
 	}
+	if w.shared(j.ID) {
+		// the machine was shared with other jobs: neither the speed nor the
+		// kill is the file's own; it gets another window as it is
+		w.Log.Info("optimize: the window closed on an encode that shared the machine, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second))
+		w.requeue(ctx, j)
+		return
+	}
 	if ran.mediaUs == reachedUnknown {
 		w.Log.Info("optimize: the window closed on an encode of unknown progress, job queued again", "job", j.ID, "ran", ran.ran.Round(time.Second))
 		w.requeue(ctx, j)
@@ -1230,6 +1252,11 @@ func (w *Worker) windowKilled(ctx context.Context, j Job, pr media.ProbeResult, 
 func (w *Worker) probesKilled(ctx context.Context, j Job, probed, need, encEst time.Duration, st Settings) {
 	if need > 0 && probed < need-encEst {
 		w.Log.Info("optimize: the window closed on held probes, job queued again", "job", j.ID, "ran", probed.Round(time.Second))
+		w.requeue(ctx, j)
+		return
+	}
+	if w.shared(j.ID) {
+		w.Log.Info("optimize: the window closed on probes that shared the machine, job queued again", "job", j.ID, "ran", probed.Round(time.Second))
 		w.requeue(ctx, j)
 		return
 	}
