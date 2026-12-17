@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/antresol-app/antresol/internal/i18n"
 	"log"
 	"net/http"
 	"strconv"
@@ -45,6 +46,10 @@ func (a *channelsAPI) fetchStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		internalErr(w, r, "channel fetch", err)
 		return
+	}
+	// the addon's reasons come in Russian (ChannelFetchState.Error)
+	for i := range st.Programmes {
+		st.Programmes[i].Error = i18n.Localize(r.Context(), st.Programmes[i].Error)
 	}
 	writeJSON(w, http.StatusOK, st)
 }

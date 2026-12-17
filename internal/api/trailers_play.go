@@ -127,7 +127,9 @@ func (h *lib) trailerPlay(w http.ResponseWriter, r *http.Request) {
 		trailerNotFound(w, r)
 		return
 	case errors.As(err, &ref):
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": ref.Message})
+		// the addon's text: in the viewer's language when the catalog has it
+		// (trailers.fetch carries no viewer: the addon answers in the server's)
+		writeErr(w, r, http.StatusBadGateway, ref.Message)
 		return
 	case err != nil:
 		writeErr(w, r, http.StatusBadGateway, "Не удалось загрузить трейлер")

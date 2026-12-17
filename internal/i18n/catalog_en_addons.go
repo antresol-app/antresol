@@ -26,6 +26,8 @@ func init() {
 		"Неверный манифест расширения: неверная минимальная версия сервера": "Invalid addon manifest: invalid minimum server version",
 		// also in the sources-only imports catalog; the core API needs it in both builds
 		"Источник не ответил": "The source didn’t respond",
+		// addonkit.DefaultRefusal: an addon's refusal without a text of its own
+		"Расширение не разрешило это действие":                 "The addon did not allow this",
 		"Расширение «%s» не ответило: файлы остались на месте": "The extension «%s» didn’t respond: the files stayed where they were",
 		"Расширение «%s» не ответило после перемещения файлов": "The extension «%s» didn’t respond after the files were moved",
 		"Файлы недоступны": "Files are unavailable",

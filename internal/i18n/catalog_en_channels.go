@@ -3,6 +3,10 @@ package i18n
 // English for «ТВ-каналы» (internal/channels and its API).
 func init() {
 	Register(EN, map[string]string{
+		// a download addon's reasons in channels.fetch (ChannelFetchState.Error)
+		"Загрузка пропала":                                     "The download is gone",
+		"Источники недоступны":                                 "The sources are unavailable",
+		"Не удалось начать загрузку":                           "Could not start the download",
 		"Ссылка на поток устарела":                             "The stream link has expired",
 		"Слишком много каналов через сервер одновременно":      "Too many channels through the server at once",
 		"Источник канала не ответил":                           "The channel's source did not answer",
