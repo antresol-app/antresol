@@ -540,12 +540,29 @@ func TestLiveCrossesProgrammeBoundaries(t *testing.T) {
 	// refuses every one, "Can't support the subtitle", a limit of that
 	// client, not of the playlist)
 	maps := []string{"0:v:0", "0:a:0", "0:a:1", "0:a:2", "0:a:3"}
-	probe, _ := exec.Command("ffprobe", "-v", "warning", "-allowed_extensions", "ALL", "-show_entries", "stream=codec_type", "-of", "csv",
-		filepath.Join(runDirs[0], "master.m3u8")).CombinedOutput()
-	if v, a := strings.Count(string(probe), "stream,video"), strings.Count(string(probe), "stream,audio"); v != 1 || a != 4 {
-		t.Fatalf("the master leads to %d video and %d audio streams:\n%s", v, a, probe)
+	// only the top-level streams: ffprobe 7.1 lists each stream once more
+	// under the variant's program, 9.1 does not; its warnings go to stderr
+	var probeErr strings.Builder
+	cmd := exec.Command("ffprobe", "-v", "warning", "-allowed_extensions", "ALL", "-show_entries", "stream=codec_type", "-of", "json",
+		filepath.Join(runDirs[0], "master.m3u8"))
+	cmd.Stderr = &probeErr
+	probeOut, err := cmd.Output()
+	var probed struct {
+		Streams []struct {
+			CodecType string `json:"codec_type"`
+		} `json:"streams"`
 	}
-	if strings.Contains(string(probe), "Can't support the subtitle") {
+	if err != nil || json.Unmarshal(probeOut, &probed) != nil {
+		t.Fatalf("probe the master: %v %s %s", err, probeOut, probeErr.String())
+	}
+	kinds := map[string]int{}
+	for _, s := range probed.Streams {
+		kinds[s.CodecType]++
+	}
+	if kinds["video"] != 1 || kinds["audio"] != 4 {
+		t.Fatalf("the master leads to %d video and %d audio streams:\n%s%s", kinds["video"], kinds["audio"], probeOut, probeErr.String())
+	}
+	if strings.Contains(probeErr.String(), "Can't support the subtitle") {
 		t.Log("this ffmpeg's HLS demuxer reads no subtitle renditions; they were checked as media playlists")
 	} else {
 		maps = append(maps, "0:s:0", "0:s:1")
