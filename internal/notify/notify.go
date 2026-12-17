@@ -62,8 +62,9 @@ const legacyDownloads = "downloads"
 // AllTopics in the order letters list them.
 var AllTopics = []string{Episodes, Available, Requests}
 
-// TopicsFor are the topics u may turn on: the shared ones, for a kid
-// Requests wherever kids' requests are open (RequestsOpen), for an admin
+// TopicsFor are the topics u may turn on: the shared ones (Together, push
+// only, for a kid too), for a kid Requests wherever kids' requests are open
+// (RequestsOpen), for an admin
 // RequestPending and ServerHealth (push only, not among AllTopics), and the
 // addons' topics whose audience admits u ("addon:<id>:<topic>", by addon id;
 // a kid none).
@@ -72,6 +73,7 @@ func (s *Service) TopicsFor(ctx context.Context, u auth.User) []string {
 	if u.IsKid && s != nil && s.RequestsOpen != nil && s.RequestsOpen(ctx) {
 		out = append(out, Requests)
 	}
+	out = append(out, Together)
 	if hearsPushOnly(u) {
 		out = append(out, RequestPending, ServerHealth)
 	}

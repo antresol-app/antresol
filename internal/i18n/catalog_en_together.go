@@ -1,6 +1,6 @@
 package i18n
 
-// English for «Смотреть вместе» (internal/api/together*.go).
+// English for «Смотреть вместе» (internal/api/together*.go, internal/notify/together.go).
 func init() {
 	Register(EN, map[string]string{
 		"Голосовой сервис не настроен":                    "The voice service is not set up",
@@ -18,5 +18,7 @@ func init() {
 		"Вы уже в сеансе":                                 "You are already in the session",
 		"Вы не в сеансе":                                  "You are not in the session",
 		"Неверное состояние просмотра":                    "Invalid playback state",
+		"Смотреть вместе":                                 "Watch Together",
+		"%s зовёт смотреть «%s»":                          "%s invites you to watch “%s”",
 	})
 }

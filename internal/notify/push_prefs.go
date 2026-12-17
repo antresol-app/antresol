@@ -29,7 +29,7 @@ import (
 // when its manifest says it is personal (AddonTopic.Personal); any other
 // addon topic is off.
 var pushDefaultOn = map[string]bool{
-	Episodes: true, Available: true, Requests: true, RequestPending: true,
+	Episodes: true, Available: true, Requests: true, RequestPending: true, Together: true,
 }
 
 // pushDefault is topic's push choice when the profile made none.

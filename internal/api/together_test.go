@@ -21,6 +21,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/events"
+	"github.com/antresol-app/antresol/internal/notify"
 	"github.com/antresol-app/antresol/internal/together"
 )
 
@@ -31,6 +32,7 @@ type togetherEnv struct {
 	bus *events.Bus
 	rtc *httptest.Server
 	st  *together.Store
+	ntf *notify.Service
 
 	mu   sync.Mutex
 	seen []seenRequest
@@ -85,7 +87,8 @@ func newTogetherEnv(t *testing.T) *togetherEnv {
 	t.Cleanup(e.rtc.Close)
 	e.libEnv = newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		e.st = &together.Store{DB: db}
-		d.DB, d.Events, d.Together, d.TogetherRTC = db, e.bus, e.st, e.rtc.URL
+		e.ntf = &notify.Service{DB: db, Users: d.Users, Secret: []byte("s")}
+		d.DB, d.Events, d.Together, d.TogetherRTC, d.Notify = db, e.bus, e.st, e.rtc.URL, e.ntf
 	})
 	return e
 }
@@ -206,6 +209,38 @@ func (e *togetherEnv) join(c *http.Cookie, id int64, code int) joinJSON {
 
 func (e *togetherEnv) adult(name string) (auth.User, *http.Cookie) {
 	return e.person(auth.NewUser{Name: name})
+}
+
+// app gives uid an app that is told by push (a poll device needs no relay).
+func (e *togetherEnv) app(uid int64) {
+	e.t.Helper()
+	tok, err := auth.NewSessions(e.db).CreateDevice(context.Background(), uid, auth.DeviceInfo{ID: "app", Name: "Phone"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if _, err := e.ntf.RegisterPush(context.Background(), auth.TokenHash(tok), uid,
+		notify.PushDevice{Platform: notify.PushPoll, Key: make([]byte, 32), Lang: "ru"}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// pushed are the messages waiting in uid's poll outbox.
+func (e *togetherEnv) pushed(uid int64) []string {
+	e.t.Helper()
+	rows, err := e.db.Query(`SELECT json FROM push_outbox WHERE user_id=? ORDER BY id`, uid)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var js string
+		if err := rows.Scan(&js); err != nil {
+			e.t.Fatal(err)
+		}
+		out = append(out, js)
+	}
+	return out
 }
 
 func TestTogetherPeopleAdultAndKid(t *testing.T) {
@@ -879,5 +914,58 @@ func TestSecurityHeadersAllowMic(t *testing.T) {
 	w := e.do("GET", "/", "", nil)
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self' blob: http: https: ws: wss:") {
 		t.Errorf("CSP %q", csp)
+	}
+}
+
+// An invitation goes out by push at once to the profiles that have an app,
+// the ones asked later too; one that has answered in the app is not
+// pushed what it has answered.
+func TestTogetherInvitationPush(t *testing.T) {
+	e := newTogetherEnv(t)
+	_, mamaC := e.adult("Мама")
+	papa, papaC := e.adult("Дядя")
+	mara, maraC := e.adult("Мара")
+	ira, _ := e.adult("Ира")
+	for _, u := range []auth.User{papa, mara, ira} {
+		e.app(u.ID)
+	}
+	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+	s, _ := e.create(mamaC, film, idsOf(papa, mara), 201)
+	key := func(u auth.User) string { return notify.TogetherKey(s.ID, u.ID) }
+	waits := func(u auth.User) int {
+		var n int
+		if err := e.db.QueryRow(`SELECT COUNT(*) FROM notify_events WHERE user_id=? AND key=? AND topic=? AND push_on=1 AND push_sent_at IS NULL`,
+			u.ID, key(u), notify.Together).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if waits(papa) != 1 || waits(mara) != 1 {
+		t.Fatalf("waiting: papa %d, mara %d", waits(papa), waits(mara))
+	}
+	// mara answers before the message goes
+	e.join(maraC, s.ID, 200)
+	if waits(mara) != 0 {
+		t.Error("an answered invitation still waits")
+	}
+	// a joined member asks one more
+	e.join(papaC, s.ID, 200)
+	w := e.do("POST", "/api/me/together/"+itoa(s.ID)+"/invite", `{"users":`+idsJSON(idsOf(ira))+`}`, papaC)
+	if w.Code != 204 {
+		t.Fatalf("invite: %d %s", w.Code, w.Body)
+	}
+	if err := e.ntf.FlushPush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.pushed(mara.ID); len(got) != 0 {
+		t.Errorf("mara was pushed %v", got)
+	}
+	if got := e.pushed(ira.ID); len(got) != 1 || !strings.Contains(got[0], "Дядя зовёт смотреть «Шрек»") ||
+		!strings.Contains(got[0], "/together/"+itoa(s.ID)) {
+		t.Errorf("ira was pushed %v", got)
+	}
+	// papa answered by joining: his invitation, not yet sent, is no news
+	if got := e.pushed(papa.ID); len(got) != 0 {
+		t.Errorf("papa was pushed %v", got)
 	}
 }

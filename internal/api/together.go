@@ -17,6 +17,7 @@ import (
 	"github.com/antresol-app/antresol/internal/events"
 	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/notify"
 	"github.com/antresol-app/antresol/internal/together"
 	"github.com/go-chi/chi/v5"
 )
@@ -501,6 +502,20 @@ func (t *togetherAPI) announceInvited(ctx context.Context, s together.Session, u
 	it := t.itemView(ctx, u, s.ItemID)
 	from := events.TogetherPerson{ID: u.ID, Name: u.Name, Avatar: u.Avatar, Photo: u.Photo}
 	t.publish(events.TogetherInvited, s, slices.Clone(ids), &from, &events.TogetherItem{ID: it.ID, Title: it.Title, Poster: it.Poster})
+	// and by push, at once, for the ones with an app (the open ones have the banner)
+	for _, id := range ids {
+		if err := t.h.Notify.TogetherInvited(ctx, notify.Invitation{SessionID: s.ID, UserID: id, From: u.Name, Title: it.Title}); err != nil {
+			log.Printf("api: together push to %d: %v", id, err)
+		}
+	}
+}
+
+// answered keeps the push of an invitation that has not gone yet from going
+// when its profile has answered in the app.
+func (t *togetherAPI) answered(ctx context.Context, sessionID, uid int64) {
+	if err := t.h.Notify.TogetherAnswered(ctx, sessionID, uid); err != nil {
+		log.Printf("api: together push of %d: %v", uid, err)
+	}
 }
 
 // GET /api/me/together → [session]: the sessions the caller is in or asked
@@ -571,6 +586,7 @@ func (t *togetherAPI) join(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "together join", err)
 		return
 	}
+	t.answered(ctx, s.ID, u.ID)
 	if s, err = t.st.Get(ctx, s.ID); err != nil {
 		internalErr(w, r, "together join", err)
 		return
@@ -618,6 +634,7 @@ func (t *togetherAPI) setStatus(w http.ResponseWriter, r *http.Request, status s
 			internalErr(w, r, "together "+status, err)
 			return
 		}
+		t.answered(ctx, s.ID, u.ID)
 		if after, err := t.st.Get(ctx, s.ID); err == nil {
 			t.announceChange(after, u)
 		}

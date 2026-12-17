@@ -33,6 +33,12 @@ import (
 // the last message is a summary of the rest («5 новостей»). A group that
 // does not fit waits for the hour to make room.
 //
+// An invitation to watch together (Together) is the exception: someone is
+// waiting for the answer. It needs no settling, goes in the quiet hours,
+// is not one of the four of the hour (and does not use one up), and is let
+// go unsent once it is half an hour old, as old as the invitation itself
+// (pushTogetherTTL).
+//
 // Before anything is sent each event is checked again as the letters are
 // (takeBatch): the topic still on for push, an addon's topic still declared
 // and the profile still in its audience, the admins' topics still for an
@@ -53,6 +59,9 @@ const (
 	pushSettleFast = time.Minute
 	// pushOldest: a group whose oldest event is this old goes, settled or not.
 	pushOldest = 30 * time.Minute
+	// pushTogetherTTL: an invitation to watch together older than this is
+	// not sent (the session's invitation is gone by then).
+	pushTogetherTTL = 30 * time.Minute
 	// pushPerHour: the visible messages a profile gets in an hour at most.
 	pushPerHour = 4
 	// badgeGap: the least time between two numbers sent to a device alone.
@@ -182,6 +191,8 @@ type pushOut struct {
 	ids     []int64
 	group   string
 	compose func(lang string) PushMessage
+	// fast: sent at once, and not counted in the hour's messages
+	fast bool
 }
 
 // flushPushOne sends what is due of uid's events.
@@ -243,6 +254,7 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 			return err
 		}
 		gaveUp := firstTry > 0 && now.Sub(time.Unix(firstTry, 0)) >= pushGiveUp
+		gaveUp = gaveUp || (e.topic == Together && now.Sub(time.Unix(e.created, 0)) >= pushTogetherTTL)
 		if gaveUp || !reach || !s.pushStill(p, who, audience, e.topic) {
 			stale = append(stale, e.id)
 			continue
@@ -267,8 +279,12 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 	if _, err := s.pushDoneNow(ctx, stale); err != nil {
 		return err
 	}
-	var ready []*pushGroup
+	var ready, fast []*pushGroup
 	for _, g := range groups {
+		if pushFast[g.topic] {
+			fast = append(fast, g)
+			continue
+		}
 		settle := pushSettle
 		if g.topic == RequestPending {
 			settle = pushSettleFast
@@ -277,17 +293,44 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 			ready = append(ready, g)
 		}
 	}
-	if len(ready) == 0 || (p.QuietHours && s.quiet(now)) {
+	var out []pushOut
+	for _, g := range fast {
+		out = append(out, pushOut{ids: g.ids, group: g.group, compose: s.groupMessage(ctx, g), fast: true})
+	}
+	if len(ready) > 0 && !(p.QuietHours && s.quiet(now)) {
+		more, err := s.pushWithinHour(ctx, uid, now, ready)
+		if err != nil {
+			return err
+		}
+		out = append(out, more...)
+	}
+	if len(out) == 0 {
 		return nil
 	}
+	badge, err := s.Badge(ctx, uid)
+	if err != nil {
+		return err
+	}
+	gone := map[string]bool{}
+	for _, o := range out {
+		if err := s.deliver(ctx, uid, p, devs, gone, o, badge, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pushWithinHour are the messages of the ready groups the hour has room for:
+// one each, the last a summary of the rest when there is not room for all.
+func (s *Service) pushWithinHour(ctx context.Context, uid int64, now time.Time, ready []*pushGroup) ([]pushOut, error) {
 	var used int
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM push_log WHERE user_id=? AND sent_at>?`,
 		uid, now.Add(-time.Hour).Unix()).Scan(&used); err != nil {
-		return err
+		return nil, err
 	}
 	room := pushPerHour - used
 	if room <= 0 {
-		return nil
+		return nil, nil
 	}
 	var out []pushOut
 	alone := ready
@@ -307,17 +350,7 @@ func (s *Service) flushPushOne(ctx context.Context, uid int64, now time.Time) er
 			return PushMessage{Title: product, Body: i18n.PluralL(lang, n, "новость", "новости", "новостей"), Link: "/"}
 		}})
 	}
-	badge, err := s.Badge(ctx, uid)
-	if err != nil {
-		return err
-	}
-	gone := map[string]bool{}
-	for _, o := range out {
-		if err := s.deliver(ctx, uid, p, devs, gone, o, badge, now); err != nil {
-			return err
-		}
-	}
-	return nil
+	return out, nil
 }
 
 // pushStill reports whether an event of topic is still for the profile:
@@ -501,7 +534,7 @@ func (s *Service) deliver(ctx context.Context, uid int64, p Prefs, devs []pushTa
 		}
 		mctx := context.WithoutCancel(ctx)
 		_, derr := s.pushDoneNow(mctx, o.ids)
-		if derr == nil {
+		if derr == nil && !o.fast {
 			_, derr = s.DB.ExecContext(mctx, `INSERT INTO push_log(user_id, sent_at) VALUES(?,?)`, uid, now.Unix())
 		}
 		return errors.Join(err, derr)
