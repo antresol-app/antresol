@@ -112,3 +112,12 @@
 .links {
   margin-bottom: var(--list-section-gap);
 }
+/* the history's filter: between the page's actions and the list, a section's
+   gap over it, a section name's gap under it */
+.filter {
+  margin: var(--list-section-gap) 0 var(--s-4);
+}
+.filter + .notice,
+.filter + section {
+  margin-top: 0;
+}

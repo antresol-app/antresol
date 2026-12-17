@@ -1,11 +1,12 @@
-// «История сжатия»: the jobs with before → after and the reason; «Вернуть
+// «История сжатия»: the jobs that are over with before → after, the reason and
+// their state's ring, filtered by how they ended, a short list first; «Вернуть
 // оригинал» undoes and the list is read again; the server's refusals are said
 // in words; «Удалить сохранённые оригиналы сейчас» asks first.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import type { OptimizeJob, OptimizeJobQuality, OptimizeSavings } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeJobQuality } from '../../../api/optimize'
 import { t } from '../../../i18n'
 import { jobLine, OptimizeHistory } from '../OptimizeHistory'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch } from './optimizeFixtures'
@@ -17,12 +18,20 @@ const exact = { normalizer: (s: string) => s }
 
 const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB, nextPurge: '2026-12-04T12:00:00Z', queued: 1 }
 
-function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 }), card: () => OptimizeSavings = () => savings()) {
+const OVER = ['done', 'failed', 'skipped', 'reverted', 'cancelled']
+
+/** The history's server: state=over the jobs that ended (with how many ended each way), state=<s> those in it, a page of `limit`. */
+function mount(jobs: () => OptimizeJob[], onPost: (path: string) => Response = () => new Response(null, { status: 204 })) {
   const calls = stubFetch((c) => {
-    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(card())
+    if (c.method === 'GET' && c.path === SAVINGS_PATH) return json(savings())
     if (c.method === 'GET' && c.path.startsWith('/api/admin/optimize/jobs')) {
-      const state = new URL(c.path, 'http://x').searchParams.get('state')
-      return json({ jobs: jobs().filter((j) => !state || j.state === state), totals })
+      const q = new URL(c.path, 'http://x').searchParams
+      const state = q.get('state')
+      const limit = Number(q.get('limit') ?? 100)
+      const all = jobs()
+      const picked = all.filter((j) => (state === 'over' ? OVER.includes(j.state) : !state || j.state === state))
+      const counts = Object.fromEntries(OVER.map((st) => [st, all.filter((j) => j.state === st).length]))
+      return json({ jobs: picked.slice(0, limit), totals, ...(state === 'over' ? { counts } : {}) })
     }
     if (c.method === 'POST') return onPost(c.path)
     return undefined
@@ -89,48 +98,39 @@ describe('«История сжатия»', () => {
     expect(screen.getAllByText(/сходство/, exact)).toHaveLength(1)
   })
 
-  it('lists the jobs with sizes, state and reason, and the totals', async () => {
-    mount(() => [
+  it('lists the jobs that are over, the compressed, skipped and failed alike, each with its state’s ring; not the queue', async () => {
+    const calls = mount(() => [
       job(),
       job({ id: 2, title: 'Брат', state: 'skipped', reason: 'dolby_vision', sizeAfter: 0, estAfter: 0, canRevert: false, origUntil: null }),
       job({ id: 3, title: 'Вий', state: 'failed', reason: 'verify', sizeAfter: 0, canRevert: false, origUntil: null, error: 'ffmpeg: exit 1' }),
       job({ id: 4, title: 'Сёгун', state: 'queued', sizeAfter: 0, canRevert: false, origUntil: null, finishedAt: null }),
     ])
     expect(await screen.findByText('Дюна')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'GET' && /state=over/.test(c.path))).toBe(true)
     expect(screen.getByText(/4,0 ГБ → 2,0 ГБ · −50 % · Готово/)).toBeInTheDocument()
     expect(screen.getByText(/Пропущено · Dolby Vision не трогаем/)).toBeInTheDocument()
     // the error is under the line, cut to two lines (ui/ClampedText), not in it
     expect(screen.getByText(/Не удалось · Результат не прошёл проверку · /)).toBeInTheDocument()
     expect(screen.getByText('ffmpeg: exit 1')).toBeInTheDocument()
-    // what was freed is the card over the list, not a grey line
-    const card = await screen.findByTestId('optimize-savings')
-    expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
-    expect(within(card).getByText('+ 2,0 ГБ освободится 4 декабря')).toBeInTheDocument()
-    expect(screen.queryByTestId('optimize-totals')).toBeNull()
+    // what is queued is the compression page's queue
+    expect(screen.queryByText('Сёгун')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Последние · 3' })).toBeInTheDocument()
+    // the state's colour: green for compressed, red for failed, grey for skipped
+    const ring = (title: string) => screen.getByText(title).closest('li')!.querySelector('[data-state]')?.getAttribute('data-state')
+    expect([ring('Дюна'), ring('Вий'), ring('Брат')]).toEqual(['done', 'bad', 'off'])
     // the buttons fit the state
     expect(screen.getAllByRole('button', { name: 'Вернуть оригинал' })).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: 'Повторить' })).toHaveLength(2)
-    expect(screen.getAllByRole('button', { name: 'Отменить' })).toHaveLength(1)
   })
 
-  it('the failed jobs stand over the history in a group of their own, «Повторить все» queues each again', async () => {
+  it('the segmented control shows one way of ending; «Ошибки» has «Повторить все», which queues each again', async () => {
     let retried: string[] = []
     const calls = mount(
       () => [
         job(),
         job({ id: 3, title: 'Вий', state: retried.includes('3') ? 'queued' : 'failed', reason: 'verify', sizeAfter: 0, canRevert: false, origUntil: null }),
         job({ id: 5, title: 'Морозко', state: 'failed', reason: 'ffmpeg', sizeAfter: 0, canRevert: false, origUntil: null }),
-        // a verdict on the file, not a breakage: in the history with its detail, never in the group nor «Повторить все»
-        job({
-          id: 6,
-          title: 'Боба',
-          state: 'skipped',
-          reason: 'scene_over_source',
-          sizeAfter: 0,
-          canRevert: false,
-          origUntil: null,
-          error: '1 stretches of 30 s are bigger than the source',
-        }),
+        job({ id: 6, title: 'Боба', state: 'skipped', reason: 'scene_over_source', sizeAfter: 0, canRevert: false, origUntil: null }),
       ],
       (path) => {
         const id = path.match(/jobs\/(\d+)\/retry/)?.[1]
@@ -139,21 +139,33 @@ describe('«История сжатия»', () => {
         return new Response(null, { status: 204 })
       },
     )
+    expect(await screen.findByText('Боба')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Ошибки' }))
     const group = (await screen.findByRole('heading', { name: 'Не удалось · 2' })).closest('section')!
     expect(within(group).getByText('Вий')).toBeInTheDocument()
     expect(within(group).getByText('Морозко')).toBeInTheDocument()
-    // a failed job is not listed twice
-    expect(screen.getAllByText('Вий')).toHaveLength(1)
-    expect(within(group).queryByText('Боба')).toBeNull()
-    expect(screen.getByText(/Пропущено · Сцена результата больше исходной/)).toBeInTheDocument()
-    expect(screen.getByText('1 stretches of 30 s are bigger than the source')).toBeInTheDocument()
-    // the group comes before the history
-    const history = screen.getByText('Дюна').closest('section')!
-    expect(group.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('Боба')).toBeNull()
+    expect(screen.queryByText('Дюна')).toBeNull()
+    expect(calls.some((c) => c.method === 'GET' && /state=failed/.test(c.path))).toBe(true)
     await userEvent.click(within(group).getByRole('button', { name: 'Повторить все' }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && /\/retry$/.test(c.path)).map((c) => c.path)).toEqual(['/api/admin/optimize/jobs/3/retry', '/api/admin/optimize/jobs/5/retry']))
     expect(await screen.findByText('Снова в очереди: 1 задача')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Не удалось · 1' })).toBeInTheDocument()
+    // «Сжаты»: the compressed alone, and no «Повторить все»
+    await userEvent.click(screen.getByRole('radio', { name: 'Сжаты' }))
+    expect(await screen.findByRole('heading', { name: 'Сжаты · 1' })).toBeInTheDocument()
+    expect(screen.getByText('Дюна')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Повторить все' })).toBeNull()
+  })
+
+  it('a short list at first, the rest behind «Показать все»', async () => {
+    const calls = mount(() => Array.from({ length: 12 }, (_, i) => job({ id: i + 1, title: `Фильм ${i + 1}` })))
+    expect(await screen.findByText('Фильм 10')).toBeInTheDocument()
+    expect(screen.queryByText('Фильм 11')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Показать все (12)' }))
+    expect(await screen.findByText('Фильм 12')).toBeInTheDocument()
+    expect(calls.some((c) => c.method === 'GET' && /state=over/.test(c.path) && /limit=100/.test(c.path))).toBe(true)
+    expect(screen.queryByRole('button', { name: /Показать все/ })).toBeNull()
   })
 
   it('«Вернуть оригинал» posts the revert and reads the list again', async () => {
@@ -171,52 +183,16 @@ describe('«История сжатия»', () => {
     expect(screen.queryByRole('button', { name: 'Вернуть оригинал' })).toBeNull()
   })
 
-  it('a revert reads the card again with the list: the saving that went back is gone from it', async () => {
-    let reverted = false
-    const calls = mount(
-      () => [job({ state: reverted ? 'reverted' : 'done', canRevert: !reverted })],
-      (path) => {
-        if (path.endsWith('/jobs/1/revert')) reverted = true
-        return new Response(null, { status: 204 })
-      },
-      () => (reverted ? savings({ disks: [], saved: 0, pending: 0, pendingDate: null, pendingLastDate: null, files: 0, savedLast30Days: 0 }) : savings()),
-    )
-    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
-    const before = calls.filter((c) => c.path === SAVINGS_PATH).length
-    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
-    expect(await screen.findByRole('heading', { name: 'Пока ничего не сжато' })).toBeInTheDocument()
-    expect(calls.filter((c) => c.path === SAVINGS_PATH).length).toBeGreaterThan(before)
-  })
-
-  it('deleting the kept originals reads the card again: what was pending is saved', async () => {
-    let purged = false
-    mount(
-      () => [job()],
-      (path) => {
-        if (path.endsWith('/originals/delete')) purged = true
-        return path.endsWith('/originals/delete') ? json({ freed: 2 * GB }) : new Response(null, { status: 204 })
-      },
-      () => (purged ? savings({ saved: 7 * GB, pending: 0, pendingDate: null, pendingLastDate: null }) : savings()),
-    )
-    expect(await screen.findByText('+ 2,0 ГБ освободится 4 декабря')).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' }))
-    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Удалить' }))
-    expect(await screen.findByRole('heading', { name: 'Сжатие сэкономило 7,0 ГБ' })).toBeInTheDocument()
-    expect(screen.queryByText(/освободится/)).toBeNull()
-  })
-
   it('a job whose file was queued again offers no retry', async () => {
-    mount(() => [job({ id: 9, state: 'skipped', canRevert: false, superseded: true }), job({ id: 10, state: 'queued', canRevert: false })])
-    expect(await screen.findByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+    mount(() => [job({ id: 9, state: 'skipped', canRevert: false, superseded: true })])
+    expect(await screen.findByText(/Пропущено/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
   })
 
-  it('retry and cancel post to their job', async () => {
-    const calls = mount(() => [job({ id: 7, state: 'failed', canRevert: false }), job({ id: 8, state: 'queued', canRevert: false })])
+  it('retry posts to its job', async () => {
+    const calls = mount(() => [job({ id: 7, state: 'failed', canRevert: false })])
     await userEvent.click(await screen.findByRole('button', { name: 'Повторить' }))
     await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/optimize/jobs/7/retry')).toBe(true))
-    await userEvent.click(await screen.findByRole('button', { name: 'Отменить' }))
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/optimize/jobs/8/cancel')).toBe(true))
   })
 
   it('a refusal is said in words', async () => {
@@ -242,13 +218,12 @@ describe('«История сжатия»', () => {
     expect(await screen.findByText('Оригиналы удалены, освобождено 4,0 ГБ')).toBeInTheDocument()
   })
 
-  it('the page\'s two actions are rows of a group, not capsules over the page', async () => {
+  it('the destructive action is a row of a group, and the way back leads to the compression page', async () => {
     mount(() => [job()])
-    const link = await screen.findByRole('link', { name: 'Предложения для сжатия' })
-    expect(link).toHaveAttribute('href', '/manage/optimize/suggestions')
-    const purge = screen.getByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' })
-    // both in one list, the way iOS Settings draws a screen's actions
-    expect(link.closest('ul')).toBe(purge.closest('ul'))
+    const purge = await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' })
+    expect(purge.closest('ul')).not.toBeNull()
+    expect(await screen.findByText('Оригиналы занимают 4,0 ГБ. Пока они есть, сжатие можно отменить.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Сжатие' })).toHaveAttribute('href', '/manage/processing/compression')
   })
 
   it('an empty history says so', async () => {

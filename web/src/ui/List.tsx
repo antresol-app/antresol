@@ -28,7 +28,9 @@
 // `wide` (a form, an ordered list) and `stack` (a list item's figures or
 // several controls, on a phone: a file's sizes, a device's pop-up and menu),
 // and a row with a figure and a chevron of its own (`value`, `disclosure`)
-// keeps its control under the text on a phone too. `accessory`: one compact
+// keeps its control under the text on a phone too — unless the control is a
+// compact one alone (a round icon button), which stays on the first line,
+// before the figure and the chevron. `accessory`: one compact
 // control at the trailing edge, centred on the whole row however many lines
 // the text has, as iOS draws a transfer's ✕ in Files; the bar and the live
 // line (with `statusEnd`, a figure at its trailing end) keep the text's width.

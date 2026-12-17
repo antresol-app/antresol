@@ -161,6 +161,37 @@ describe('SavingsView', () => {
     expect(screen.getByText('Свободно 1,2 ТБ')).toBeInTheDocument()
   })
 
+  it('«Медиатека»: one bar as long as the library was before compression — now, freed, still to be freed — with both ends at its head', () => {
+    // 1,8 ТБ now; 412 ГБ freed and 20 ГБ to come: 2,2 ТБ before; the kept originals 50 ГБ beside the files
+    const library = { bytes: 1.8 * TB, kept: 50 * GB, before: 1.8 * TB + 432 * GB }
+    render(<SavingsView savings={savings({ library })} />)
+    const meter = screen.getByTestId('optimize-library')
+    expect(within(meter).getByRole('heading', { name: 'Медиатека' })).toBeInTheDocument()
+    expect(within(meter).getByText('было 2,2 ТБ → станет 1,8 ТБ')).toBeInTheDocument()
+    const bar = within(meter).getByRole('img')
+    const w = widths(bar)
+    expect(w).toHaveLength(3)
+    expect(w[0]! + w[1]! + w[2]!).toBeCloseTo(100, 5)
+    expect(w[1]! / w[2]!).toBeCloseTo(412 / 20, 5)
+    expect(within(meter).getByText('Освобождено')).toBeInTheDocument()
+    expect(within(meter).getByText('Освободится')).toBeInTheDocument()
+    expect(within(meter).queryByText('Свободно')).toBeNull()
+    expect(within(meter).getByText('Сейчас на диске 1,8 ТБ: вместе с сохранёнными оригиналами (50,0 ГБ)')).toBeInTheDocument()
+    // the colours are the palette's
+    for (const seg of Array.from(bar.children) as HTMLElement[]) expect(seg.style.background).toMatch(/var\(--(blue|green)\)/)
+  })
+
+  it('«Медиатека» with every original gone: «стало», no paler part, no line about originals; none from an older server', () => {
+    const { unmount } = render(<SavingsView savings={savings({ pending: 0, pendingDate: null, pendingLastDate: null, library: { bytes: TB, kept: 0, before: TB + 412 * GB } })} />)
+    const meter = screen.getByTestId('optimize-library')
+    expect(within(meter).getByText('было 1,4 ТБ → стало 1,0 ТБ')).toBeInTheDocument()
+    expect(widths(within(meter).getByRole('img'))).toHaveLength(2)
+    expect(within(meter).queryByText(/оригиналами/)).toBeNull()
+    unmount()
+    render(<SavingsView savings={savings()} />)
+    expect(screen.queryByTestId('optimize-library')).toBeNull()
+  })
+
   it('a server whose disks are not shown still has its headline and facts', () => {
     render(<SavingsView savings={savings({ disks: [] })} />)
     expect(screen.getByRole('heading', { name: 'Сжатие сэкономило 412 ГБ' })).toBeInTheDocument()

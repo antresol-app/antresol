@@ -142,13 +142,21 @@ export function bitrateText(bps: number, t: TFunction): string {
   return t('optimize.suggest.kbps', { n: Math.round(bps / 1e3).toLocaleString(locale()) })
 }
 
-/** What the files that are not offered are told apart by: the codes of the server's skip reasons in a few groups a person can act on. */
+/**
+ * What the files that are not offered are told apart by: the codes of the server's skip reasons in a few groups, each with a
+ * line of what it means and whether anything can be done (optimize.suggest.group.<id>.hint). The ones a person can act on
+ * come first (let a download's file go, compress anyway), then those that need nothing (already queued, not analysed yet,
+ * already efficient, lossy music), then what can't be changed.
+ */
 export const SKIP_GROUPS = [
   { id: 'held', codes: ['addon', 'held', 'hardlink'] },
-  { id: 'efficient', codes: ['conforms'] },
+  { id: 'tried', codes: ['tried'] },
   { id: 'notWorth', codes: ['not_worth'] },
-  { id: 'unsupported', codes: ['dolby_vision', 'interlaced'] },
+  { id: 'queued', codes: ['queued'] },
   { id: 'unprobed', codes: ['no_probe'] },
+  { id: 'efficient', codes: ['conforms'] },
+  { id: 'lossy', codes: ['not_lossless'] },
+  { id: 'unsupported', codes: ['dolby_vision', 'interlaced'] },
 ] as const
 
 export type SkipGroupId = (typeof SKIP_GROUPS)[number]['id'] | 'other'

@@ -1,4 +1,4 @@
-// «Управление → Предложения для сжатия»: the library files the optimizer's
+// «Обработка медиатеки → Сжатие»: the library files the optimizer's
 // rules would take now (the server's own judgement, from the stored media
 // info: nothing is probed here), the biggest saving first, with what each is
 // and what it would become. The total at the top; a file, a few or all are
@@ -11,6 +11,9 @@
 // has given back, per disk (components/optimize/SavingsCard.tsx). With the
 // video rule off nothing is taken by itself, so the list says it is an offer
 // (what re-encoding to HEVC would give) and the queue names that choice.
+// Under the card the ways to the settings and the history, and «Проверить
+// снова»: the suggestions are worked out again from the files as they are on
+// the disk now, and the line under the group says when and what came of it.
 // Its own endpoint (/api/admin/optimize/suggestions).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { APP_NAME } from '../../brand'
@@ -20,14 +23,15 @@ import { Icon } from '../../components/Icon'
 import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
 import { reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
 import { SavingsCard } from '../../components/optimize/SavingsCard'
-import { useT, type Key } from '../../i18n'
+import { locale, useT, type Key } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { Button } from '../../ui/Button'
 import { Checkbox } from '../../ui/Checkbox'
-import { GroupedSection, ListLinkRow, ListRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { EmptyState } from '../../ui/EmptyState'
 import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
+import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
 import { OptimizeQueue } from './OptimizeQueue'
 import { OptimizeSkipped } from './OptimizeSkipped'
@@ -35,22 +39,21 @@ import styles from './OptimizeSuggestions.module.css'
 
 /** How many rows show before «Показать ещё» (a library is thousands of files). */
 export const SUGGEST_PAGE = 100
+/** Where «Обработка медиатеки» is: the way back. */
+export const PROCESSING_PATH = '/manage/processing'
+/** Where the history is. */
+export const HISTORY_PATH = '/manage/processing/compression/history'
 
 type T = ReturnType<typeof useT>
 
-/** The words under a group of the files that are left out. */
-function groupHint(g: SkipGroup, minSaving: number, t: T): string {
-  switch (g.id) {
-    case 'efficient':
-      return t('optimize.suggest.group.efficient.hint')
-    case 'notWorth':
-      return t('optimize.suggest.group.notWorth.hint', { n: minSaving })
-    case 'unprobed':
-      return t('optimize.suggest.group.unprobed.hint')
-    default:
-      return g.codes.map(([code, n]) => `${reasonText(code, t)} — ${n}`).join(', ')
-  }
+/** The words under a group of the files that are left out: what it means and what can be done; «Прочее» names its reasons. */
+export function groupHint(g: SkipGroup, minSaving: number, t: T): string {
+  if (g.id === 'other') return g.codes.map(([code, n]) => `${reasonText(code, t)} — ${n}`).join(', ')
+  return t(`optimize.suggest.group.${g.id}.hint` as Key, { n: minSaving })
 }
+
+/** A time of day as the clock shows it: «19:20». */
+const clockTime = (d: Date) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
 
 export function OptimizeSuggestions() {
   const t = useT()
@@ -64,9 +67,12 @@ export function OptimizeSuggestions() {
   // the queue is read again after something was queued; the group whose files are open
   const [queueTick, setQueueTick] = useState(0)
   const [open, setOpen] = useState<SkipGroup | null>(null)
+  // «Проверить снова»: running, and when the last one ended with how many it offers
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState<{ at: Date; count: number } | null>(null)
 
   useEffect(() => {
-    document.title = `${t('optimize.suggest.title')} — ${APP_NAME}`
+    document.title = `${t('optimize.page.title')} — ${APP_NAME}`
   }, [t])
 
   const load = useCallback(
@@ -104,6 +110,25 @@ export function OptimizeSuggestions() {
     })
   const pickAll = (on: boolean) => setPicked(on ? new Set(files.map((f) => f.fileId)) : new Set())
 
+  // the suggestions are worked out again from the files as they are now (the server judges them anew on every ask)
+  const recheck = async () => {
+    setChecking(true)
+    setProblem('')
+    setDone('')
+    try {
+      const d = await getOptimizeSuggestions()
+      setData(d)
+      setError('')
+      setPicked((p) => new Set([...p].filter((id) => d.files.some((f) => f.fileId === id))))
+      setChecked({ at: new Date(), count: d.files.length })
+      setQueueTick((n) => n + 1)
+    } catch (e) {
+      setProblem(errorText(e, t('optimize.suggest.loadFailed')))
+    } finally {
+      setChecking(false)
+    }
+  }
+
   const queue = async () => {
     if (!data || pickedFiles.length === 0) return
     setBusy(true)
@@ -127,17 +152,24 @@ export function OptimizeSuggestions() {
   const allPicked = files.length > 0 && picked.size === files.length
   return (
     <section aria-labelledby="optimize-suggest-title">
+      <SettingsBackLink to={PROCESSING_PATH} label={t('manage.section.processing')} />
       <header className={m.header}>
         <h2 id="optimize-suggest-title" className={m.title}>
-          {t('optimize.suggest.title')}
+          {t('optimize.page.title')}
         </h2>
       </header>
       <SavingsCard refreshKey={queueTick} />
-      {/* the ways to the settings and the history: rows of a group, as iOS
-          Settings has them, not capsules over the page */}
-      <GroupedSection className={styles.links}>
+      {/* the ways to the settings and the history, and «Проверить снова»: rows
+          of a group, as iOS Settings has them, not capsules over the page */}
+      <GroupedSection
+        className={styles.links}
+        footer={
+          checking ? t('optimize.recheck.running') : checked ? t(checked.count > 0 ? 'optimize.recheck.found' : 'optimize.recheck.none', { time: clockTime(checked.at), count: checked.count }) : undefined
+        }
+      >
         <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} to="/manage/settings/processing" />
-        <ListLinkRow icon="updates" tint="orange" label={t('optimize.history')} to="/manage/optimize" />
+        <ListLinkRow icon="updates" tint="orange" label={t('optimize.history')} to={HISTORY_PATH} />
+        <ListSelectRow tone="accent" label={t('optimize.recheck')} disabled={checking || busy} onSelect={() => void recheck()} />
       </GroupedSection>
       {(error || problem) && (
         <Notice tone="destructive" className={styles.notice} actions={error ? <Button size="small" variant="secondary" onClick={() => void load()}>{t('optimize.history.retry')}</Button> : undefined}>

@@ -183,8 +183,8 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
         </ListRow>
         <ListRow label={totalsLine(view.totals, t)} status={note || undefined} />
         <ListSelectRow tone="accent" label={t('optimize.check')} onSelect={() => setChecking(true)} />
-        <ListLinkRow label={t('optimize.suggest')} onOpen={() => navigate('/manage/optimize/suggestions')} />
-        <ListLinkRow label={t('optimize.history')} onOpen={() => navigate('/manage/optimize')} />
+        <ListLinkRow label={t('optimize.suggest')} onOpen={() => navigate('/manage/processing/compression')} />
+        <ListLinkRow label={t('optimize.history')} onOpen={() => navigate('/manage/processing/compression/history')} />
         {checking && <CompressSheet scope={{ library: true }} onClose={() => setChecking(false)} onQueued={(n) => setNote(t(n > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: n }))} />}
       </GroupedSection>
       <GroupedSection title={t('optimize.audio.title')} footer={t('optimize.audio.footer')}>

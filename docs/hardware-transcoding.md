@@ -69,5 +69,5 @@ The same page holds everything the server does to your files in the background:
 
 Previews, cleaned voice-overs and compression take turns with the other heavy tasks in one queue, at
 the lowest priority. **Settings → Server → Heavy Tasks** says when the old library is processed. How
-much is already done and what each task is waiting for is on the **Background Tasks** page
+much is already done and what each task is waiting for is on the **Library Processing** page
 ([Health and updates](updates.html#what-the-server-does-in-the-background)).

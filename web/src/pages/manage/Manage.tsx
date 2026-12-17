@@ -54,17 +54,19 @@ const groupOf = (tile: Contribution<'manageTiles'>): Group => (tile.group && ADD
 // ifAddons: shown when the server runs addons (user.addons).
 // Медиатека is what is in the library and where it lies; Воспроизведение
 // how it is watched (quality, languages, voice-overs, the channels);
+// «Обработка медиатеки» there is everything that works on the files, in one
+// place: what runs in the background (the scan, cleaned voice-overs, preview
+// frames, intros, loudness, transcripts) and the compression inside it.
 // Система the server itself: «Состояние» (is everything working, versions
-// and updates), «Задачи» (what runs in the background, in one place),
-// «Тяжёлые задачи» (when the old library is processed) and «Обработка» (what
-// the server makes of the files: transcoding, preview frames, cleaned
-// voice-overs).
+// and updates), «Тяжёлые задачи» (when the old library is processed) and
+// «Обработка» (how the server treats the files: transcoding, preview frames,
+// cleaned voice-overs, the compression's settings).
 export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; tint: SettingsTint; group: ManageGroup; ifRequests?: boolean; ifAddons?: boolean }[] = [
   { to: 'profiles', label: 'manage.section.profiles', glyph: 'people', tint: 'blue', group: 'family' },
   { to: 'requests', label: 'manage.section.requests', glyph: 'bubble', tint: 'orange', group: 'family', ifRequests: true },
   { to: 'settings/library', label: 'settings.group.library', glyph: 'stack', tint: 'indigo', group: 'library' },
   { to: 'files', label: 'common.files', glyph: 'folder', tint: 'teal', group: 'library' },
-  { to: 'optimize/suggestions', label: 'optimize.suggest.title', glyph: 'collapse', tint: 'green', group: 'library' },
+  { to: 'processing', label: 'manage.section.processing', glyph: 'updates', tint: 'orange', group: 'library' },
   { to: 'import', label: 'manage.section.import', glyph: 'trayDown', tint: 'green', group: 'library' },
   { to: 'migrate', label: 'manage.section.migrate', glyph: 'box', tint: 'orange', group: 'library' },
   { to: 'settings/watching', label: 'settings.watching', glyph: 'playRect', tint: 'red', group: 'playback' },
@@ -72,7 +74,6 @@ export const MANAGE_SECTIONS: { to: string; label: Key; glyph: SettingsGlyph; ti
   { to: 'settings/subtitles', label: 'common.subtitles', glyph: 'captions', tint: 'teal', group: 'playback' },
   { to: 'channels', label: 'manage.section.channels', glyph: 'tv', tint: 'blue', group: 'playback' },
   { to: 'health', label: 'manage.section.health', glyph: 'pulse', tint: 'green', group: 'server' },
-  { to: 'tasks', label: 'manage.section.tasks', glyph: 'updates', tint: 'orange', group: 'server' },
   { to: 'settings/heavy', label: 'settings.group.heavy', glyph: 'sliders', tint: 'indigo', group: 'server' },
   { to: 'settings/processing', label: 'settings.group.processing', glyph: 'cpu', tint: 'gray', group: 'server' },
   { to: 'stats', label: 'manage.section.stats', glyph: 'chart', tint: 'indigo', group: 'server' },

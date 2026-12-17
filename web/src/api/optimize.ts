@@ -72,6 +72,18 @@ export interface OptimizeSavings {
   savedLast30Days: number
   /** the last 30 days, the oldest first, with what the jobs that finished on each saved; absent from an older server */
   days?: OptimizeDaySaving[]
+  /** the whole library's size as compression changed it; absent from an older server */
+  library?: OptimizeLibrarySize
+}
+
+/** The library's size (GET /api/admin/optimize/savings' `library`). */
+export interface OptimizeLibrarySize {
+  /** what its files take now (the compressed ones at their new size); also what it takes once the kept originals are gone */
+  bytes: number
+  /** the originals still kept beside their compressed files */
+  kept: number
+  /** what the files took before they were compressed: `bytes` and the saving of every finished job whose file is still there */
+  before: number
 }
 
 /** One day of GET /api/admin/optimize/savings' `days`. */
@@ -300,6 +312,8 @@ export interface OptimizeJobs {
   totals: OptimizeTotals
   /** with state=active: the run, null when nothing is to do; absent from an older server */
   run?: OptimizeRun | null
+  /** with state=over (the history): how many jobs ended each way, by state; absent from an older server */
+  counts?: Partial<Record<OptimizeJobState, number>>
 }
 
 /** The codes the server answers a job action with (409): `optimize.error.<code>` says each. */

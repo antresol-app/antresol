@@ -40,9 +40,9 @@ describe('«Задачи»', () => {
   it('shows every background job with its progress and opens its settings', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(view)))
     render(
-      <MemoryRouter initialEntries={['/manage/tasks']}>
+      <MemoryRouter initialEntries={['/manage/processing']}>
         <Routes>
-          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="/manage/processing" element={<Tasks />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
@@ -68,9 +68,9 @@ describe('«Задачи»', () => {
   it('names the transcripts and opens the AI settings', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ workers: [{ id: 'transcripts', running: false, done: 1, total: 2 }] })))
     render(
-      <MemoryRouter initialEntries={['/manage/tasks']}>
+      <MemoryRouter initialEntries={['/manage/processing']}>
         <Routes>
-          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="/manage/processing" element={<Tasks />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
@@ -79,18 +79,18 @@ describe('«Задачи»', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/ai')
   })
 
-  it('names the library compression and opens its history', async () => {
+  it('names the library compression and opens its page', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ workers: [{ id: 'optimize', running: true, done: 3, total: 10 }] })))
     render(
-      <MemoryRouter initialEntries={['/manage/tasks']}>
+      <MemoryRouter initialEntries={['/manage/processing']}>
         <Routes>
-          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="/manage/processing" element={<Tasks />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     )
     await userEvent.click(await screen.findByRole('button', { name: /Сжатие медиатеки/ }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression')
   })
 
   it('says a worker that never ran', () => {
@@ -141,9 +141,9 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
       }),
     )
     render(
-      <MemoryRouter initialEntries={['/manage/tasks']}>
+      <MemoryRouter initialEntries={['/manage/processing']}>
         <Routes>
-          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="/manage/processing" element={<Tasks />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
@@ -275,7 +275,7 @@ describe('«Задачи → Сейчас»', () => {
     { id: 'copy:c1', kind: 'deviceCopy', title: 'Дюна', mode: 'transcode', hw: 'none', user: 'Анна', device: 'iPad', percent: 40, etaSec: 600, link: '/item/5' },
     { id: 'copy:c2', kind: 'deviceCopy', title: 'Интерстеллар', mode: 'copy', state: 'queued', percent: 0 },
     { id: 'download:1', kind: 'download', title: 'Брат', mode: 'original', bytesDone: 1.5 * 1024 ** 3, bytesTotal: 3 * 1024 ** 3, bytesPerSec: 12 * 1024 ** 2, percent: 50, device: 'Pixel' },
-    { id: 'optimize:2', kind: 'optimize', title: 'Аватар', percent: 63, etaSec: 1500, bytesTotal: 8 * 1024 ** 3, link: '/manage/optimize' },
+    { id: 'optimize:2', kind: 'optimize', title: 'Аватар', percent: 63, etaSec: 1500, bytesTotal: 8 * 1024 ** 3, link: '/manage/processing/compression' },
     { id: 'voclean:4', kind: 'voclean', title: 'Сериал', season: 1, episode: 1, link: '/manage/settings/processing' },
     { id: 'addon:downloads:a', kind: 'addon', title: 'Дюна: Часть вторая', subtitle: '12 источников', bytesDone: 1024 ** 3, bytesTotal: 4 * 1024 ** 3, percent: 25, link: '/addons/downloads/a' },
     { id: 'scan', kind: 'scan', title: '', link: '/manage/settings/library' },
@@ -285,9 +285,9 @@ describe('«Задачи → Сейчас»', () => {
     const fetcher = vi.fn(async () => json(v))
     vi.stubGlobal('fetch', fetcher)
     render(
-      <MemoryRouter initialEntries={['/manage/tasks']}>
+      <MemoryRouter initialEntries={['/manage/processing']}>
         <Routes>
-          <Route path="/manage/tasks" element={<Tasks />} />
+          <Route path="/manage/processing" element={<Tasks />} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
@@ -313,7 +313,7 @@ describe('«Задачи → Сейчас»', () => {
     expect(row('Дюна: Часть вторая').getByText('Загрузка расширения · 12 источников · 1,0 ГБ из 4,0 ГБ')).toBeInTheDocument()
     expect(row('Сканирование медиатеки').getByRole('link')).toHaveAttribute('href', '/manage/settings/library')
     await userEvent.click(screen.getByRole('link', { name: /Аватар/ }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression')
   })
 
   it('a row without a page is not a link; a long title is clamped to a line, its details to two', async () => {

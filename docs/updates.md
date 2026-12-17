@@ -51,13 +51,15 @@ Under **Versions and Updates**, tap the row of an extension with a newer version
 
 ## What the server does in the background
 
-**Settings → Server → Background Tasks** shows the progress of the background work: the library
+**Settings → Library → Library Processing** shows the progress of the background work: the library
 scan, cleaned voice-overs, scrubbing previews, intro and credits detection, music loudness,
 audiobook transcripts, library compression, voice-over alignment. For each task you see how much
-is done, whether it runs now or what it is waiting for, and when it last ran. The page refreshes
-by itself.
+is done, whether it runs now or what it is waiting for, and when it last ran; a task waiting its
+turn has a round ▶ button to run it now. The compression row opens the compression's own page: the
+savings, the queue, the suggestions, what is not suggested and why, and the history. The page
+refreshes by itself.
 
-![Background Tasks](images/guide/en/tasks.png)
+![Library Processing](images/guide/en/tasks.png)
 
 All of these but the scan are heavy tasks: they read or re-encode whole files. They share one
 queue and run at the lowest priority, one job at a time, new files before the old library and the

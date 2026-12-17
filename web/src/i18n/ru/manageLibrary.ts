@@ -47,7 +47,9 @@ export default {
   'manage.search.kw.profile': 'язык интерфейса, звук, уведомления, устройства, пароль приложения, экономия трафика',
   'manage.section.channels': 'Каналы ТВ',
   'manage.section.health': 'Состояние',
-  'manage.section.tasks': 'Задачи',
+  'manage.section.tasks': 'Фоновые задачи',
+  'manage.section.processing': 'Обработка медиатеки',
+  'tasks.settings': 'Настройки обработки',
   // «Управление → Задачи» (Tasks.tsx): what runs in the background
   'tasks.loading': 'Загрузка задач',
   'tasks.loadFailed': 'Не удалось загрузить задачи',
@@ -94,7 +96,6 @@ export default {
   // «Задачи → Сейчас»: the work going on at this moment
   'tasks.now.title': 'Сейчас',
   'tasks.now.none': 'Сейчас ничего не выполняется',
-  'tasks.library.title': 'Обработка медиатеки',
   'tasks.now.playback': 'Просмотр',
   'tasks.now.deviceCopy': 'Копия для скачивания',
   'tasks.now.download': 'Скачивание на устройство',

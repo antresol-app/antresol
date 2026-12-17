@@ -1,5 +1,8 @@
 // The disk as one bar: a coloured segment per category and the free space,
-// like «Хранилище» in macOS settings, with a legend underneath. With
+// like «Хранилище» in macOS settings, with a legend underneath. The same
+// meter draws a size that is not a disk's (the library before and after
+// compression): its own line at the head (`summary`), no free part (`noFree`)
+// and a line under the legend (`note`). With
 // `onPick`, a category's segment and its legend item open what it is made
 // of (the legend items are the buttons; the segments follow the pointer).
 import { formatSize } from './ActionBar'
@@ -27,6 +30,12 @@ export interface DiskMeterProps {
   /** The categories are still being counted (a pending report): the used
    * space they do not cover yet is one grey part, «Считаем…». */
   pending?: boolean
+  /** The line at the head's trailing end in place of «Свободно N из M» (a bar that is not a disk: the library's size). */
+  summary?: string
+  /** The segments fill the bar: no «Свободно» in the legend. */
+  noFree?: boolean
+  /** The line under the legend. */
+  note?: string
 }
 
 /** Names (catalog keys) and colours (palette tokens) of /api/files/usage categories for the meter. */
@@ -102,7 +111,7 @@ export function UsageBar({ segments, total, label, className, onPick }: UsageBar
   )
 }
 
-export function DiskMeter({ total, free, segments: known, title, onPick, pickHint, pending }: DiskMeterProps) {
+export function DiskMeter({ total, free, segments: known, title, onPick, pickHint, pending, summary, noFree, note }: DiskMeterProps) {
   const t = useT()
   title ??= t('comp.disk.title')
   const used = Math.max(0, total - free)
@@ -114,10 +123,14 @@ export function DiskMeter({ total, free, segments: known, title, onPick, pickHin
     <section className={styles.meter} aria-label={title}>
       <div className={styles.head}>
         <h3 className={styles.title}>{title}</h3>
-        <span className={`${styles.summary} ${level >= 0.85 ? styles.warn : ''}`}>
-          {level >= 0.95 ? t('comp.disk.almostFull') : level >= 0.85 ? t('comp.disk.runningOut') : ''}
-          {t('comp.disk.freeOf', { free: formatSize(free), total: formatSize(total) })}
-        </span>
+        {summary !== undefined ? (
+          <span className={styles.summary}>{summary}</span>
+        ) : (
+          <span className={`${styles.summary} ${level >= 0.85 ? styles.warn : ''}`}>
+            {level >= 0.95 ? t('comp.disk.almostFull') : level >= 0.85 ? t('comp.disk.runningOut') : ''}
+            {t('comp.disk.freeOf', { free: formatSize(free), total: formatSize(total) })}
+          </span>
+        )}
       </div>
       <UsageBar segments={segments} total={total} label={t('comp.disk.usedOf', { used: formatSize(used), total: formatSize(total) })} onPick={pick} />
       <ul className={styles.legend}>
@@ -141,14 +154,17 @@ export function DiskMeter({ total, free, segments: known, title, onPick, pickHin
             </li>
           )
         })}
-        <li>
-          <span className={styles.item}>
-            <span className={`${styles.dot} ${styles.free}`} />
-            <span className={styles.name}>{t('comp.disk.free')}</span>
-            <span className={styles.size}>{formatSize(free)}</span>
-          </span>
-        </li>
+        {!noFree && (
+          <li>
+            <span className={styles.item}>
+              <span className={`${styles.dot} ${styles.free}`} />
+              <span className={styles.name}>{t('comp.disk.free')}</span>
+              <span className={styles.size}>{formatSize(free)}</span>
+            </span>
+          </li>
+        )}
       </ul>
+      {note && <p className={styles.note}>{note}</p>}
     </section>
   )
 }

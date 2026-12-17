@@ -121,9 +121,9 @@ describe('«Тяжёлые задачи»: the window', () => {
 })
 
 describe('«Тяжёлые задачи»: the screen', () => {
-  it('is a row of «Система» right after «Задачи»', () => {
-    const tasks = MANAGE_SECTIONS.findIndex((s) => s.to === 'tasks')
-    expect(MANAGE_SECTIONS[tasks + 1]).toEqual({ to: 'settings/heavy', label: 'settings.group.heavy', glyph: 'sliders', tint: 'indigo', group: 'server' })
+  it('is a row of «Система» right after «Состояние»', () => {
+    const health = MANAGE_SECTIONS.findIndex((s) => s.to === 'health')
+    expect(MANAGE_SECTIONS[health + 1]).toEqual({ to: 'settings/heavy', label: 'settings.group.heavy', glyph: 'sliders', tint: 'indigo', group: 'server' })
   })
 
   it('is one of «Настройки сервера»', async () => {

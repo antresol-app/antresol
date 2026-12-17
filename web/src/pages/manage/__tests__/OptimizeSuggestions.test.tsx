@@ -1,7 +1,8 @@
-// «Предложения для сжатия»: the files the rules would take with what each
-// becomes, the picks queued through the jobs API, the files left out in
-// groups, and the states (loading, empty, error, an offer with the video rule
-// off).
+// «Сжатие» (the suggestions): the files the rules would take with what each
+// becomes, the picks queued through the jobs API, the queue (a short list and
+// «Показать все»), «Проверить снова», the files left out in groups with what
+// each means, and the states (loading, empty, error, an offer with the video
+// rule off).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -59,11 +60,25 @@ describe('«Предложения для сжатия»', () => {
     mount(two)
     const card = await screen.findByTestId('optimize-savings')
     expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
-    const title = screen.getByRole('heading', { level: 2, name: 'Предложения для сжатия' })
+    const title = screen.getByRole('heading', { level: 2, name: 'Сжатие' })
     // after the title, before the queue and the list
     expect(title.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(await screen.findByText('Дюна')).toBeInTheDocument()
     expect(card.compareDocumentPosition(screen.getByText('Дюна')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('«Проверить снова» works the suggestions out again and says when and what came of it; the way back is «Обработка медиатеки»', async () => {
+    let n = 0
+    const calls = mount(() => (n++ === 0 ? two() : suggestions({ files: [], bytes: 0, estBytes: 0 })))
+    await screen.findByText('Дюна')
+    expect(screen.getByRole('link', { name: 'Обработка медиатеки' })).toHaveAttribute('href', '/manage/processing')
+    expect(screen.getByRole('link', { name: /История/ })).toHaveAttribute('href', '/manage/processing/compression/history')
+    const asks = () => calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length
+    const before = asks()
+    await userEvent.click(screen.getByRole('button', { name: 'Проверить снова' }))
+    expect(await screen.findByText(/^Проверено в \d\d:\d\d: сжимать нечего$/)).toBeInTheDocument()
+    expect(asks()).toBe(before + 1)
+    expect(screen.queryByText('Дюна')).toBeNull()
   })
 
   it('lists the files with what they are and become, and the total saving', async () => {
@@ -105,7 +120,7 @@ describe('«Предложения для сжатия»', () => {
     expect(await screen.findByText('В очередь на сжатие поставлен 1 файл')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Дюна')).toBeNull())
     expect(screen.getByRole('button', { name: 'Сжать выбранные (0)' })).toBeDisabled()
-    expect(screen.getByText('Уже в очереди — 1')).toBeInTheDocument()
+    expect(screen.getByTestId('optimize-suggest-left-queued')).toHaveTextContent('1')
   })
 
   it('queueing reads the card of what compression saved again, with the list', async () => {
@@ -160,14 +175,21 @@ describe('«Предложения для сжатия»', () => {
     await screen.findByText('Дюна')
     const left = (id: string) => screen.getByTestId(`optimize-suggest-left-${id}`)
     expect(left('held')).toHaveTextContent('123')
+    expect(left('tried')).toHaveTextContent('2')
     expect(left('efficient')).toHaveTextContent('40')
     expect(left('notWorth')).toHaveTextContent('12')
     expect(left('unsupported')).toHaveTextContent('3')
     expect(left('unprobed')).toHaveTextContent('4')
-    expect(left('other')).toHaveTextContent('8')
-    expect(screen.getByText('Файл принадлежит расширению — 3, У файла есть жёсткие ссылки — 120')).toBeInTheDocument()
-    expect(screen.getByText('Сжатие сэкономило бы меньше 15 % размера')).toBeInTheDocument()
-    expect(screen.getByText(/Сведений о файле пока нет/)).toBeInTheDocument()
+    expect(left('other')).toHaveTextContent('6')
+    // each group says what it means and whether anything can be done
+    expect(screen.getByText(/^Файл связан с загрузкой расширения или у него есть жёсткая ссылка.*отпустить и сжать\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/^Результат не подошёл или задачу отменили.*сжать принудительно\.$/)).toBeInTheDocument()
+    expect(screen.getByText('Сжатие сэкономило бы меньше 15 % размера. Порог меняется в настройках сжатия; откройте список, чтобы сжать принудительно.')).toBeInTheDocument()
+    expect(screen.getByText(/Сведений о файле пока нет.*Делать ничего не нужно\.$/)).toBeInTheDocument()
+    expect(screen.getByText(/не перекодируется.*Изменить это нельзя\.$/)).toBeInTheDocument()
+    // the ones a person can act on come first
+    const order = ['held', 'tried', 'notWorth', 'unprobed', 'efficient', 'unsupported', 'other'].map(left)
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // a code this app does not know is shown as it is
     expect(screen.getByText(/brand_new_code — 5/)).toBeInTheDocument()
     expect(screen.getByTestId('optimize-suggest-music-off')).toBeInTheDocument()
@@ -227,15 +249,28 @@ describe('«Предложения для сжатия»', () => {
       expect(bar).toHaveAttribute('aria-valuenow', '37')
       expect(within(card).getByRole('status')).toHaveTextContent(/^Сжимается · 37\s?% · осталось ≈10 мин$/)
       expect(within(card).getByRole('button', { name: 'Отменить сжатие: Лес · С1, Э3 · Дождь' })).toBeEnabled()
-      // a queued one waits: no bar, its size alone (the section says it waits; the prior is no figure), a ✕
+      // a queued one waits: no bar; what it is and what it becomes, its size alone (the prior is no figure), a ✕
       const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(wait).queryByRole('progressbar')).toBeNull()
       expect(within(wait).getByText('4,0 ГБ')).toBeInTheDocument()
-      expect(within(wait).queryByText(/→/)).toBeNull()
+      expect(within(wait).getByText(/^H\.264 · 1080p · .* → HEVC · /)).toBeInTheDocument()
+      expect(within(wait).queryByText(/экономия/)).toBeNull()
       expect(within(wait).getByRole('button', { name: 'Отменить сжатие: Брат' })).toBeInTheDocument()
       // above the suggestions
       const suggestionsTotal = await screen.findByTestId('optimize-suggest-summary')
       expect(heading.compareDocumentPosition(suggestionsTotal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('shows what runs and the next few; the rest behind «Показать все», and back', async () => {
+      const queued = Array.from({ length: 8 }, (_, i) => ({ ...waiting(), id: 100 + i, fileId: 200 + i, file: suggestion({ fileId: 200 + i, title: `Фильм ${i + 1}` }) }))
+      mount(two, undefined, () => ({ jobs: [running(), ...queued], totals: { ...totals, queued: 8 } }))
+      expect(await screen.findByText('Фильм 4', { selector: '[class*=label]' })).toBeInTheDocument()
+      // the running one and four queued: five rows
+      expect(screen.queryByText('Фильм 5', { selector: '[class*=label]' })).toBeNull()
+      await userEvent.click(screen.getByRole('button', { name: 'Показать все (9)' }))
+      expect(await screen.findByText('Фильм 8', { selector: '[class*=label]' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Свернуть' }))
+      expect(screen.queryByText('Фильм 8', { selector: '[class*=label]' })).toBeNull()
     })
 
     it('a queued job shows what it becomes once its probes measured it; a probing one its source alone', async () => {
@@ -243,6 +278,7 @@ describe('«Предложения для сжатия»', () => {
       mount(two, undefined, () => ({ jobs: [probing, { ...waiting(), estProbed: true }], totals }))
       const wait = (await screen.findByText('Брат', { selector: '[class*=label]' })).closest('li') as HTMLElement
       expect(within(wait).getByText('4,0 → ≈2,0 ГБ')).toBeInTheDocument()
+      expect(within(wait).getByText('экономия ≈50\u00a0%', { normalizer: (x) => x })).toBeInTheDocument()
       const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(card).getByText('12,0 ГБ')).toBeInTheDocument()
       expect(within(card).queryByText(/→/)).toBeNull()
@@ -435,7 +471,7 @@ describe('«Предложения для сжатия»', () => {
       expect(within(b).getByText(/HEVC · 1080p/)).toBeInTheDocument()
     })
 
-    it('says how a file that was tried before ended, and the group «Прочее» asks for the codes it holds', async () => {
+    it('says how a file that was tried before ended; the group asks for its code', async () => {
       const asked: string[][] = []
       mount(
         () => suggestions({ skipped: { tried: 2, missing: 1, brand_new_code: 1 } }),
@@ -458,8 +494,8 @@ describe('«Предложения для сжатия»', () => {
           }
         },
       )
-      await userEvent.click(await screen.findByRole('button', { name: /Прочее/ }))
-      const sheet = await screen.findByRole('dialog', { name: 'Прочее' })
+      await userEvent.click(await screen.findByRole('button', { name: /Уже пробовали сжать/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Уже пробовали сжать' })
       expect(await within(sheet).findByText('Раньше уже пробовали: оригинал возвращён')).toBeInTheDocument()
       expect(within(sheet).getByText('Раньше уже пробовали: отменено')).toBeInTheDocument()
       // a failed job says why it failed; an old row that only says "failed" does not blame the encoder
@@ -467,7 +503,7 @@ describe('«Предложения для сжатия»', () => {
       expect(within(sheet).getByText('Раньше уже пробовали: кодировщик не справился')).toBeInTheDocument()
       expect(within(sheet).getByText('Раньше уже пробовали: задача не удалась')).toBeInTheDocument()
       expect(within(sheet).getByText('Файла нет на диске')).toBeInTheDocument()
-      expect(asked[0]).toEqual(['brand_new_code', 'missing', 'tried'])
+      expect(asked[0]).toEqual(['tried'])
     })
 
     it('says when the list is cut to the biggest, shows a hundred at a time, and closes', async () => {

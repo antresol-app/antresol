@@ -18,10 +18,15 @@
 // job that leaves it on its own (finished, failed) tells the page, whose
 // counts of what is «Уже в очереди» change with it. A job cancelled shows
 // «Отменяется…» until it is gone. Nothing queued: nothing shown.
+// A queue is often hundreds of files: at rest the section shows what is being
+// worked on and the next few (QUEUE_SHORT rows in all), each queued one with
+// what it is and what it becomes («H.264 · 1080p → HEVC · …»), and
+// «Показать все (38)» as its last row; opened, the whole queue a page at a
+// time, and «Свернуть».
 import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
 import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase, type OptimizeRun } from '../../api/optimize'
-import { fileTitle } from '../../components/optimize/fileText'
+import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
 import { actionError, phaseName, sizesShort } from '../../components/optimize/format'
 import { formatSize } from '../../state/format'
 import { formatPercent, useT } from '../../i18n'
@@ -29,7 +34,7 @@ import { humanMinutes } from '../../player/timeline'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
-import { GroupedSection, ListRow } from '../../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { Sheet } from '../../ui/Sheet'
 import styles from './OptimizeSuggestions.module.css'
@@ -38,6 +43,8 @@ import styles from './OptimizeSuggestions.module.css'
 export const QUEUE_POLL_MS = 5000
 /** How many jobs show before «Показать ещё» (a queue can be thousands of files). */
 export const QUEUE_PAGE = 50
+/** How many jobs the section shows at rest: the one being worked on and the next ones; the rest behind «Показать все». */
+export const QUEUE_SHORT = 5
 
 type T = ReturnType<typeof useT>
 
@@ -97,6 +104,8 @@ function JobTitle({ text }: { text: string }) {
 export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: number; onChanged?: () => void }) {
   const t = useT()
   const [limit, setLimit] = useState(QUEUE_PAGE)
+  // «Показать все»: the whole queue, not the next few
+  const [all, setAll] = useState(false)
   const [data, setData] = useState<OptimizeJobs | null>(null)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState('')
@@ -153,6 +162,10 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   // the run's progress: only for a run of more than one job (one job's row says it all)
   const run = data?.run && data.run.total > 1 ? runLine(data.run, t) : null
   const asked = ask !== 0 && jobs.find((j) => j.id === ask && (j.state === 'queued' || j.state === 'running') && !cancelled.has(j.id))
+  // at rest: what is worked on and the next ones; every running job stays in sight however many there are
+  const working = jobs.filter((j) => j.state !== 'queued').length
+  const shown = all ? jobs : jobs.slice(0, Math.max(QUEUE_SHORT, working))
+  const hidden = total - shown.length
   return (
     <>
       {(error || problem) && (
@@ -161,7 +174,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
         </Notice>
       )}
       {jobs.length > 0 && (
-        <GroupedSection title={t('optimize.queue.title')} className={styles.queueGap} footer={total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
+        <GroupedSection title={t('optimize.queue.title')} className={styles.queueGap} footer={all && total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
           {run && (
             <ListRow
               label={<span className={styles.runTitle}>{run.title}</span>}
@@ -170,26 +183,29 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
               statusEnd={run.left || undefined}
             />
           )}
-          {jobs.map((j) => {
+          {shown.map((j) => {
             const label = j.file ? fileTitle(j.file) : j.title
             const stopping = cancelled.has(j.id)
             const phase = jobPhase(j, t)
             // the prior a queued video starts with is no figure to show: the source's size alone until the job measured its own
             const sizes = sizesShort(j.sizeBefore, j.estProbed ? j.estAfter : 0, t)
             const waits = j.state === 'queued' && !stopping
+            // a queued one: what it is and what it becomes, then its sizes (and the saving once its probes measured it)
+            const saving = j.estProbed && j.sizeBefore > 0 && j.estAfter > 0 && j.estAfter < j.sizeBefore ? Math.round((1 - j.estAfter / j.sizeBefore) * 100) : 0
+            const what = j.file ? suggestionLine(j.file, t) : ''
             return (
               <ListRow
                 key={j.id}
                 label={<JobTitle text={label} />}
                 clamp
-                hint={waits ? sizes : undefined}
+                hint={waits ? what || undefined : undefined}
                 progress={
                   j.state === 'running'
                     ? { value: (phase ? phase.percent : j.progress) / 100, label: phase ? t('optimize.queue.phaseProgress', { phase: phase.name, percent: formatPercent(phase.percent) }) : t('optimize.queue.progress', { title: label }) }
                     : undefined
                 }
-                status={waits ? undefined : stopping ? t('optimize.queue.cancelling') : <StatusText {...jobStatus(j, t)} />}
-                statusEnd={waits ? undefined : sizes}
+                status={waits ? (saving > 0 ? t('optimize.queue.saving', { percent: saving }) : '') : stopping ? t('optimize.queue.cancelling') : <StatusText {...jobStatus(j, t)} />}
+                statusEnd={sizes}
                 accessory={
                   (j.state === 'queued' || j.state === 'running') && (
                     <IconButton icon="close" size="xs" tone="secondary" label={t('optimize.queue.cancel', { title: label })} loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => setAsk(j.id)} />
@@ -198,6 +214,8 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
               />
             )
           })}
+          {!all && hidden > 0 && <ListSelectRow tone="accent" label={t('optimize.queue.showAll', { count: total })} onSelect={() => setAll(true)} />}
+          {all && total > QUEUE_SHORT && <ListSelectRow tone="accent" label={t('optimize.queue.showLess')} onSelect={() => setAll(false)} />}
         </GroupedSection>
       )}
       {asked && (
@@ -218,7 +236,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
           ]}
         />
       )}
-      {total > jobs.length && (
+      {all && total > jobs.length && (
         <div className={styles.more}>
           <Button size="small" variant="secondary" onClick={() => setLimit((n) => n + QUEUE_PAGE)}>
             {t('optimize.history.more')}

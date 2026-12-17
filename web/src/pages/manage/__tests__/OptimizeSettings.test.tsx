@@ -246,13 +246,13 @@ describe('«Сжатие медиатеки»: settings', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Сжать всё' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/api/admin/optimize/jobs')?.body).toEqual({ scope: { library: true } }))
     await userEvent.click(screen.getByRole('button', { name: 'История' }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize')
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression/history')
   })
 
   it('«Предложения» opens the suggestions', async () => {
     mount()
     await userEvent.click(await screen.findByRole('button', { name: 'Предложения' }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize/suggestions')
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression')
   })
 
   it('«Режим сжатия»: three modes with a line each, normal chosen; fast shows how many files at once', async () => {

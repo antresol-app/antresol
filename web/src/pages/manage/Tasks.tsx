@@ -1,12 +1,17 @@
-// «Управление → Задачи» (admin): what the server does in the background, in
-// one place — the library scan, the cleaned voice-overs, the scrub preview
-// frames, the search for intros and credits, the loudness of the music, the
-// audiobooks' transcripts, the compression, the fit of found voice-overs —
-// each with how much is done, whether it runs now (or what it waits for) and
-// when it last ran. Updated while the page is open. A heavy task waiting in
-// the queue has «Запустить сейчас», one hurried that way «Вернуть в
-// расписание». The settings of each stay where they belong (a row opens
-// them: «Медиатека», «Обработка»). Progress comes from /api/admin/tasks.
+// «Настройки → Обработка медиатеки» (admin): everything that works on the
+// files, in one place — the library scan, the cleaned voice-overs, the scrub
+// preview frames, the search for intros and credits, the loudness of the
+// music, the audiobooks' transcripts, the compression, the fit of found
+// voice-overs — each with how much is done, whether it runs now (or what it
+// waits for) and when it last ran. Updated while the page is open. Every row
+// is one line of text and two of detail with its percent and chevron at the
+// trailing edge, as iOS Settings lists them; a heavy task waiting in the
+// queue has a round ▶ «Запустить сейчас» before its percent, one hurried that
+// way a round «Вернуть в расписание» — on the row's first line, never on a
+// line of its own. The compression row opens the compression's own page
+// (suggestions, queue, history: /manage/processing/compression); the others
+// open their settings where they belong («Медиатека», «Обработка»), and
+// «Настройки обработки» under the list. Progress comes from /api/admin/tasks.
 //
 // Over them, «Сейчас»: every piece of work going on at this moment, each a
 // row with its kind's tile — a play (direct, remuxed or transcoded, on what
@@ -28,7 +33,7 @@ import { formatPercent, locale, t as tr, useT, type Key } from '../../i18n'
 import { clock, humanMinutes } from '../../player/timeline'
 import { ago, formatRate, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
-import { Button } from '../../ui/Button'
+import { IconButton } from '../../ui/IconButton'
 import { GroupedSection, ListLinkRow, ListRow, type RowProgress } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from '../../ui/SettingsIcon'
@@ -45,12 +50,15 @@ export const RUN_NOW_REREAD_MS = 1000
 
 type T = ReturnType<typeof useT>
 
+/** Where the compression's page is: the suggestions, the queue and the history. */
+export const COMPRESSION_PATH = '/manage/processing/compression'
+
 /** A worker's name, tile and the settings screen it is set up on ('' none). */
 const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: SettingsTint; to: string }> = {
   trickplay: { label: 'tasks.trickplay', glyph: 'eye', tint: 'teal', to: '/manage/settings/processing' },
   segments: { label: 'tasks.segments', glyph: 'playRect', tint: 'red', to: '/manage/settings/processing' },
   loudness: { label: 'tasks.loudness', glyph: 'note', tint: 'pink', to: '' },
-  optimize: { label: 'tasks.optimize', glyph: 'box', tint: 'green', to: '/manage/optimize' },
+  optimize: { label: 'tasks.optimize', glyph: 'collapse', tint: 'green', to: COMPRESSION_PATH },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
   vofit: { label: 'tasks.vofit', glyph: 'waveform', tint: 'purple', to: '' },
 }
@@ -270,7 +278,7 @@ export function Tasks() {
   const ids = useId()
 
   useEffect(() => {
-    document.title = `${tr('manage.section.tasks')} — ${APP_NAME}`
+    document.title = `${tr('manage.section.processing')} — ${APP_NAME}`
   }, [])
   const free = () => {
     if (!answered.current) return
@@ -315,6 +323,8 @@ export function Tasks() {
     setPresses((n) => n + 1)
   }
 
+  // every row alike: the tile, the name on one line and its detail on two at most, the percent and the chevron at the
+  // trailing edge; a waiting heavy task's round button stands before the percent, on the same line
   const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, value: string, to: string, queue?: TaskQueue) => {
     const action = queueAction(queue)
     if (action) {
@@ -326,21 +336,27 @@ export function Tasks() {
           leading={<SettingsIcon glyph={glyph} tint={tint} />}
           label={label}
           hint={line}
+          clamp
           value={value}
           disclosure={to ? { label: t('tasks.open', { name: label }), onOpen: () => navigate(to) } : null}
         >
-          <Button size="small" variant="secondary" loading={busy === key} disabled={busy !== ''} aria-describedby={labelId} onClick={() => void press(key, action)}>
-            {t(`tasks.${action}`)}
-          </Button>
+          <IconButton
+            icon={action === 'runNow' ? 'play' : 'calendar'}
+            size="xs"
+            tone="accent"
+            label={t(`tasks.${action}`)}
+            loading={busy === key}
+            disabled={busy !== ''}
+            aria-describedby={labelId}
+            onClick={() => void press(key, action)}
+          />
         </ListRow>
       )
     }
     return to ? (
-      <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} value={value} onOpen={() => navigate(to)} />
+      <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} clamp value={value} onOpen={() => navigate(to)} />
     ) : (
-      <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line}>
-        {value && <span className={m.rowHint}>{value}</span>}
-      </ListRow>
+      <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line} clamp value={value} disclosure={null} />
     )
   }
 
@@ -348,7 +364,7 @@ export function Tasks() {
     <section aria-labelledby="tasks-title">
       <header className={m.header}>
         <h2 id="tasks-title" className={m.title}>
-          {t('manage.section.tasks')}
+          {t('manage.section.processing')}
         </h2>
       </header>
       {error && <Notice tone="destructive">{error}</Notice>}
@@ -360,7 +376,7 @@ export function Tasks() {
       )}
       {view && <RunningGroup running={view.running ?? []} />}
       {view && (
-        <GroupedSection title={t('tasks.library.title')} footer={t('tasks.footer')}>
+        <GroupedSection title={t('manage.section.tasks')} footer={t('tasks.footer')}>
           {view.scan && row('scan', t('tasks.scan'), 'stack', 'indigo', scanLine(view.scan, t), '', '/manage/settings/library')}
           {view.voclean &&
             row(
@@ -377,6 +393,13 @@ export function Tasks() {
             const known = WORKERS[w.id]
             return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), percent(w.done, w.total), known?.to ?? '', w.queue)
           })}
+          {/* a server that does not report the compression's worker still has its page */}
+          {!view.workers.some((w) => w.id === 'optimize') && <ListLinkRow icon="collapse" tint="green" label={t('tasks.optimize')} to={COMPRESSION_PATH} />}
+        </GroupedSection>
+      )}
+      {view && (
+        <GroupedSection>
+          <ListLinkRow icon="cpu" tint="gray" label={t('tasks.settings')} to="/manage/settings/processing" />
         </GroupedSection>
       )}
     </section>

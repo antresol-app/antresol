@@ -1,17 +1,21 @@
-// «Управление → Сжатие»: the optimizer's jobs, newest first — the title,
-// what the file was and became (or is estimated to), the state and the
-// reason it was left alone or failed, and when. A finished job whose original
-// is still kept has «Вернуть оригинал»; a failed, skipped or cancelled one
-// «Повторить»; a queued or running one «Отменить». At the top: what has been
-// freed (the card of components/optimize/SavingsCard.tsx) and «Удалить
-// сохранённые оригиналы сейчас» (it gives up every undo at once, so it asks).
-// Read again while the page is open (the queue moves).
+// «Обработка медиатеки → Сжатие → История сжатия»: the jobs that are over,
+// the one that ended last first — each with its state's ring (green check:
+// compressed; red «!»: failed; grey: skipped, cancelled, the original
+// restored), the title, what the file was and became (or is estimated to),
+// the state and the reason it was left alone or failed, and when. A segmented
+// control over the list picks what is shown: all of them, the compressed, the
+// skipped, the failed (each with its count). A short list at first
+// (HISTORY_SHORT rows), the rest behind «Показать все». A finished job whose
+// original is still kept has «Вернуть оригинал»; a failed, skipped or
+// cancelled one «Повторить»; the failed ones together «Повторить все». At the
+// top «Удалить сохранённые оригиналы сейчас» (it gives up every undo at once,
+// so it asks). The jobs still queued or running are the compression page's
+// queue, not the history. Read again while the page is open.
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import {
-  cancelOptimizeJob,
   deleteOptimizeOriginals,
   listOptimizeJobs,
   retryOptimizeJob,
@@ -21,22 +25,40 @@ import {
 } from '../../api/optimize'
 import { Icon } from '../../components/Icon'
 import { actionError, qualityLine, reasonText } from '../../components/optimize/format'
-import { SavingsCard } from '../../components/optimize/SavingsCard'
 import { locale, useT, type Key } from '../../i18n'
 import { ago, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
 import { ClampedText } from '../../ui/ClampedText'
-import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
+import { SegmentedControl } from '../../ui/SegmentedControl'
 import { Sheet } from '../../ui/Sheet'
 import { Spinner } from '../../ui/Spinner'
+import { StatusRing, type RingState } from '../../ui/StatusRing'
+import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
+import styles from './OptimizeSuggestions.module.css'
 
-/** How often the queue is read again while the page is open. */
+/** How often the history is read again while the page is open. */
 export const OPTIMIZE_POLL_MS = 5000
-/** How many jobs a page holds. */
+/** How many jobs a page holds once «Показать все» was pressed. */
 const PAGE = 100
+/** How many jobs the list shows at first. */
+export const HISTORY_SHORT = 10
+/** Where the compression page is: the way back from the history. */
+export const COMPRESSION_PATH = '/manage/processing/compression'
+
+/** What the history shows: every job that is over, or those that ended one way. */
+export type HistoryFilter = 'over' | 'done' | 'skipped' | 'failed'
+const FILTERS: HistoryFilter[] = ['over', 'done', 'skipped', 'failed']
+
+/** The ring before a job: green for compressed, red for failed, grey for the rest (skipped, cancelled, restored). */
+export function jobRing(j: OptimizeJob): RingState {
+  if (j.state === 'done') return 'done'
+  if (j.state === 'failed') return 'bad'
+  return 'off'
+}
 
 type T = ReturnType<typeof useT>
 
@@ -72,35 +94,41 @@ export function jobLine(j: OptimizeJob, t: T): string {
 
 export function OptimizeHistory() {
   const t = useT()
-  const [limit, setLimit] = useState(PAGE)
+  const [filter, setFilter] = useState<HistoryFilter>('over')
+  // HISTORY_SHORT at first; «Показать все» a page of PAGE, «Показать ещё» the next
+  const [limit, setLimit] = useState(HISTORY_SHORT)
   const [data, setData] = useState<OptimizeJobs | null>(null)
-  // the failed jobs, read on their own: they stand over the history, however old
-  const [failed, setFailed] = useState<OptimizeJob[]>([])
+  // how many ended each way: the history's own answer carries them, whatever is shown
+  const [counts, setCounts] = useState<OptimizeJobs['counts']>(undefined)
   const [error, setError] = useState('')
   // what the last action said (a refusal stays until the next one; a poll's answer is not a reason to hide it)
   const [problem, setProblem] = useState('')
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(0)
   const [confirm, setConfirm] = useState(false)
-  // the card of what compression saved is read again when an action of this page is done, with the list
-  const [savingsTick, setSavingsTick] = useState(0)
 
   useEffect(() => {
     document.title = `${t('optimize.history.title')} — ${APP_NAME}`
   }, [t])
   const load = useCallback(
     (signal?: AbortSignal) =>
-      Promise.all([listOptimizeJobs({ limit }, signal), listOptimizeJobs({ state: 'failed', limit: PAGE }, signal)]).then(
-        ([d, f]) => {
+      Promise.all([listOptimizeJobs({ state: filter, limit }, signal), filter === 'over' ? null : listOptimizeJobs({ state: 'over', limit: 1 }, signal)]).then(
+        ([d, over]) => {
           setData(d)
-          setFailed(f.jobs)
+          setCounts((over ?? d).counts)
           setError('')
         },
         (e: unknown) => !signal?.aborted && setError(errorText(e, t('optimize.history.loadFailed'))),
       ),
-    [limit, t],
+    [filter, limit, t],
   )
-  usePolling(load, OPTIMIZE_POLL_MS, { key: limit })
+  usePolling(load, OPTIMIZE_POLL_MS, { key: `${filter}:${limit}` })
+
+  const pick = (f: HistoryFilter) => {
+    setFilter(f)
+    setLimit(HISTORY_SHORT)
+    setData(null)
+  }
 
   const act = async (j: OptimizeJob, call: (id: number) => Promise<void>) => {
     setBusy(j.id)
@@ -115,7 +143,6 @@ export function OptimizeHistory() {
       void load()
     } finally {
       setBusy(0)
-      setSavingsTick((n) => n + 1)
     }
   }
 
@@ -126,18 +153,22 @@ export function OptimizeHistory() {
     setDone('')
     setProblem('')
     let n = 0
-    for (const j of failed) {
-      try {
-        await retryOptimizeJob(j.id)
-        n++
-      } catch {
-        // not_retryable / not_latest: the job stays as it is
+    try {
+      const failed = await listOptimizeJobs({ state: 'failed', limit: PAGE })
+      for (const j of failed.jobs) {
+        try {
+          await retryOptimizeJob(j.id)
+          n++
+        } catch {
+          // not_retryable / not_latest: the job stays as it is
+        }
       }
+      setDone(t('optimize.history.retriedAll', { count: n }))
+    } catch (e) {
+      setProblem(actionError(e, t))
     }
-    setDone(t('optimize.history.retriedAll', { count: n }))
     await load()
     setBusy(0)
-    setSavingsTick((k) => k + 1)
   }
 
   const purge = async () => {
@@ -153,63 +184,61 @@ export function OptimizeHistory() {
       setProblem(errorText(e, t('optimize.history.deleteFailed')))
     } finally {
       setBusy(0)
-      setSavingsTick((n) => n + 1)
     }
   }
 
   const row = (j: OptimizeJob) => (
-          <ListRow
-            key={j.id}
-            label={j.title}
-            hint={
-              <>
-                {jobLine(j, t)}
-                {j.error && <ClampedText text={j.error} title={j.title} mono />}
-              </>
-            }
-          >
-            {j.canRevert && (
-              <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
-                {t('optimize.revert')}
-              </Button>
-            )}
-            {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && !j.superseded && (
-              <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
-                {t('optimize.history.retry')}
-              </Button>
-            )}
-            {(j.state === 'queued' || j.state === 'running') && (
-              <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, cancelOptimizeJob)}>
-                {t('optimize.history.cancel')}
-              </Button>
-            )}
-          </ListRow>
+    <ListRow
+      key={j.id}
+      leading={<StatusRing state={jobRing(j)} value={0} size={28} />}
+      label={j.title}
+      hint={
+        <>
+          {jobLine(j, t)}
+          {j.error && <ClampedText text={j.error} title={j.title} mono />}
+        </>
+      }
+      stack
+    >
+      {j.canRevert && (
+        <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
+          {t('optimize.revert')}
+        </Button>
+      )}
+      {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && !j.superseded && (
+        <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
+          {t('optimize.history.retry')}
+        </Button>
+      )}
+    </ListRow>
   )
 
-  const totals = data?.totals
-  const pending = totals?.pendingOriginals ?? 0
-  // a job that finished, or an original that went, while the page is open moves the totals: the card follows the list
-  const seen = totals ? `${totals.freed}:${totals.pendingSaving}:${totals.nextPurge}` : ''
-  const lastSeen = useRef('')
-  useEffect(() => {
-    if (seen && lastSeen.current && lastSeen.current !== seen) setSavingsTick((n) => n + 1)
-    if (seen) lastSeen.current = seen
-  }, [seen])
+  const pending = data?.totals.pendingOriginals ?? 0
+  const count = (f: HistoryFilter) => (counts ? (f === 'over' ? (['done', 'failed', 'skipped', 'reverted', 'cancelled'] as const).reduce((n, s) => n + (counts[s] ?? 0), 0) : (counts[f] ?? 0)) : undefined)
+  const shownCount = count(filter)
+  const jobs = data?.jobs ?? []
+  const failedCount = count('failed') ?? 0
   return (
     <section aria-labelledby="optimize-title">
+      <SettingsBackLink to={COMPRESSION_PATH} label={t('optimize.page.title')} />
       <header className={m.header}>
         <h2 id="optimize-title" className={m.title}>
           {t('optimize.history.title')}
         </h2>
       </header>
-      <SavingsCard refreshKey={savingsTick} />
-      {/* the page's two actions are rows of a group, as iOS Settings has them
-          (a way to another screen, and the destructive action in red), not two
-          capsules stacked over the page */}
-      <GroupedSection>
-        <ListLinkRow icon="collapse" tint="green" label={t('optimize.suggest.title')} to="/manage/optimize/suggestions" />
+      {/* the page's action is a row of a group, as iOS Settings has it: the destructive action in red */}
+      <GroupedSection footer={pending > 0 ? t('optimize.history.deleteHint', { size: formatSize(pending) }) : undefined}>
         <ListSelectRow tone="destructive" label={t('optimize.history.deleteOriginals')} disabled={!data || busy !== 0} onSelect={() => setConfirm(true)} />
       </GroupedSection>
+      <div className={styles.filter}>
+        <SegmentedControl<HistoryFilter>
+          label={t('optimize.history.filter')}
+          segments={FILTERS.map((f) => ({ value: f, label: t(`optimize.history.filter.${f}` as Key) }))}
+          value={filter}
+          onChange={pick}
+          fill
+        />
+      </div>
       {(error || problem) && <Notice tone="destructive">{problem || error}</Notice>}
       {done && (
         <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">
@@ -221,26 +250,26 @@ export function OptimizeHistory() {
           <Spinner track className={m.spinner} /> {t('optimize.history.loading')}
         </div>
       )}
-      {failed.length > 0 && (
-        <GroupedSection
-          title={t('optimize.history.failedTitle', { count: failed.length })}
-          action={
-            <Button variant="link" disabled={busy !== 0} loading={busy === -2} onClick={() => void retryAll()}>
-              {t('optimize.history.retryAll')}
-            </Button>
-          }
-        >
-          {failed.map(row)}
-        </GroupedSection>
-      )}
-      {data && data.jobs.length === 0 && <p className={m.groupFoot}>{t('optimize.history.empty')}</p>}
-      {data && data.jobs.length > 0 && (
+      {data && jobs.length === 0 && <p className={m.groupFoot}>{t(filter === 'over' ? 'optimize.history.empty' : 'optimize.history.emptyFilter')}</p>}
+      {data && jobs.length > 0 && (
         <>
-          <GroupedSection>
-            {data.jobs.filter((j) => j.state !== 'failed').map(row)}
+          <GroupedSection
+            title={shownCount !== undefined ? t(`optimize.history.section.${filter}` as Key, { count: shownCount }) : undefined}
+            action={
+              filter === 'failed' && failedCount > 0 ? (
+                <Button variant="link" disabled={busy !== 0} loading={busy === -2} onClick={() => void retryAll()}>
+                  {t('optimize.history.retryAll')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {jobs.map(row)}
+            {limit === HISTORY_SHORT && jobs.length >= limit && (
+              <ListSelectRow tone="accent" label={shownCount !== undefined ? t('optimize.queue.showAll', { count: shownCount }) : t('optimize.history.showAll')} onSelect={() => setLimit(PAGE)} />
+            )}
           </GroupedSection>
-          {data.jobs.length >= limit && (
-            <div>
+          {limit > HISTORY_SHORT && jobs.length >= limit && (
+            <div className={styles.more}>
               <Button size="small" variant="secondary" onClick={() => setLimit((n) => n + PAGE)}>
                 {t('optimize.history.more')}
               </Button>

@@ -24,8 +24,9 @@ describe('settings search', () => {
   })
 
   it('finds a section by its name, with the way to it', () => {
-    const [first] = searchSettings(index(), 'обработ')
-    expect(first).toMatchObject({ title: 'Обработка', to: '/manage/settings/processing', crumbs: ['Система'] })
+    const found = searchSettings(index(), 'обработ')
+    expect(found[0]).toMatchObject({ title: 'Обработка медиатеки', to: '/manage/processing', crumbs: ['Медиатека'] })
+    expect(found[1]).toMatchObject({ title: 'Обработка', to: '/manage/settings/processing', crumbs: ['Система'] })
   })
 
   it('finds a setting inside a screen and opens that screen', () => {
@@ -56,14 +57,15 @@ describe('settings search', () => {
     expect(searchSettings(index(), 'колонки')[0]).toMatchObject({ title: 'Колонки дома', to: '/addons/airplay/speakers', crumbs: ['Воспроизведение'] })
   })
 
-  it('a page that is not a row of the list is found too (Compression History)', () => {
-    expect(searchSettings(index(), 'история сжатия')[0]).toMatchObject({ to: '/manage/optimize' })
+  it('a page that is not a row of the list is found too (Compression, Compression History)', () => {
+    expect(searchSettings(index(), 'история сжатия')[0]).toMatchObject({ to: '/manage/processing/compression/history' })
+    expect(searchSettings(index(), 'сжатие')[0]).toMatchObject({ title: 'Сжатие', to: '/manage/processing/compression', crumbs: ['Медиатека', 'Обработка медиатеки'] })
   })
 
-  it('finds «Задачи» by what runs now: jobs, transcoding, downloads, progress', () => {
-    for (const q of ['jobs', 'перекодирование', 'скачивания', 'прогресс', 'задачи']) {
-      expect(searchSettings(index(), q).map((e) => e.to), q).toContain('/manage/tasks')
+  it('finds «Обработка медиатеки» by what runs now and by the tasks: jobs, transcoding, downloads, progress, compression', () => {
+    for (const q of ['jobs', 'перекодирование', 'скачивания', 'прогресс', 'задачи', 'фоновые', 'сжатие']) {
+      expect(searchSettings(index(), q).map((e) => e.to), q).toContain('/manage/processing')
     }
-    expect(searchSettings(index(), 'сейчас')[0]).toMatchObject({ title: 'Сейчас', to: '/manage/tasks', crumbs: ['Система', 'Задачи'] })
+    expect(searchSettings(index(), 'сейчас')[0]).toMatchObject({ title: 'Сейчас', to: '/manage/processing', crumbs: ['Медиатека', 'Обработка медиатеки'] })
   })
 })

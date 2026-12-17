@@ -49,12 +49,12 @@ interface Inner {
 }
 
 /** The words a section is also found by, by its address under /manage/. */
-const KEYWORDS: Record<string, Key> = {
+const KEYWORDS: Record<string, Key | Key[]> = {
   profiles: 'manage.search.kw.profiles',
   requests: 'manage.search.kw.requests',
   'settings/library': 'manage.search.kw.library',
   files: 'manage.search.kw.files',
-  'optimize/suggestions': 'manage.search.kw.optimize',
+  processing: ['manage.search.kw.tasks', 'manage.search.kw.optimize'],
   import: 'manage.search.kw.import',
   migrate: 'manage.search.kw.migrate',
   'settings/watching': 'manage.search.kw.watching',
@@ -62,7 +62,6 @@ const KEYWORDS: Record<string, Key> = {
   'settings/subtitles': 'manage.search.kw.subtitles',
   channels: 'manage.search.kw.channels',
   health: 'manage.search.kw.health',
-  tasks: 'manage.search.kw.tasks',
   'settings/heavy': 'manage.search.kw.heavy',
   'settings/processing': 'manage.search.kw.processing',
   stats: 'manage.search.kw.stats',
@@ -108,13 +107,18 @@ const INNER: Record<string, Inner[]> = {
   'settings/accounts': [{ title: 'acct.admin.client' }],
   'settings/address': [{ title: 'settings.address' }],
   'settings/external': [{ title: 'ext.wikidata' }, { title: 'ext.imdb' }, { title: 'ext.lyrics' }, { title: 'ext.segments' }],
-  'optimize/suggestions': [{ title: 'manage.search.history' }],
-  tasks: [{ title: 'tasks.now.title', also: ['manage.search.kw.tasksNow'] }, { title: 'tasks.library.title' }],
+  processing: [
+    { title: 'tasks.now.title', also: ['manage.search.kw.tasksNow'] },
+    { title: 'manage.section.tasks' },
+    { title: 'optimize.page.title', also: ['optimize.suggest.title', 'optimize.queue.title', 'optimize.suggest.left'] },
+    { title: 'manage.search.history' },
+  ],
 }
 
 /** Where an inner setting opens, when it is not its section's own screen. */
 const INNER_TO: Partial<Record<Key, string>> = {
-  'manage.search.history': '/manage/optimize',
+  'optimize.page.title': '/manage/processing/compression',
+  'manage.search.history': '/manage/processing/compression/history',
 }
 
 /** The profile's own settings (ProfileSettings.tsx, «Мои настройки»): where each is. */
@@ -148,8 +152,8 @@ export function buildSettingsIndex(t: TFunction, opts: { userName: string; secti
   for (const s of opts.sections) {
     const group = opts.groupTitle(s.group)
     const title = t(s.label)
-    const kw = KEYWORDS[s.to]
-    out.push({ id: href(s.to), to: href(s.to), title, crumbs: [group], also: kw ? t(kw) : '', glyph: s.glyph, tint: s.tint })
+    const kw = KEYWORDS[s.to] ?? []
+    out.push({ id: href(s.to), to: href(s.to), title, crumbs: [group], also: [kw].flat().map((k) => t(k)).join(' '), glyph: s.glyph, tint: s.tint })
     for (const inner of INNER[s.to] ?? []) {
       const to = INNER_TO[inner.title] ?? href(s.to)
       out.push({ id: `${href(s.to)}#${inner.title}`, to, title: t(inner.title), crumbs: [group, title], also: (inner.also ?? []).map((k) => t(k)).join(' '), glyph: s.glyph, tint: s.tint })

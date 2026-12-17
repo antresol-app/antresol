@@ -50,6 +50,8 @@ export default {
   'manage.section.channels': 'TV Channels',
   'manage.section.health': 'Health',
   'manage.section.tasks': 'Background Tasks',
+  'manage.section.processing': 'Library Processing',
+  'tasks.settings': 'Processing Settings',
   'tasks.loading': 'Loading tasks',
   'tasks.loadFailed': 'Could not load the tasks',
   'tasks.footer': 'Heavy tasks take turns at the lowest priority and wait while someone is watching.',
@@ -94,7 +96,6 @@ export default {
   // «Задачи → Сейчас»: the work going on at this moment
   'tasks.now.title': 'Now',
   'tasks.now.none': 'Nothing is running right now',
-  'tasks.library.title': 'Library Processing',
   'tasks.now.playback': 'Playback',
   'tasks.now.deviceCopy': 'Copy for Download',
   'tasks.now.download': 'Download to Device',

@@ -343,9 +343,15 @@ export const routes: RouteObject[] = [
                   { path: 'channels/sources/:id', element: page(tvManage, (m) => m.SourceChannels) },
                   { path: 'channels/franchises', element: page(tvManage, (m) => m.FranchisesPage) },
                   { path: 'health', element: section('Health') },
-                  { path: 'tasks', element: section('Tasks') },
-                  { path: 'optimize', element: section('OptimizeHistory') },
-                  { path: 'optimize/suggestions', element: section('OptimizeSuggestions') },
+                  // «Обработка медиатеки»: the background tasks and, inside it, the compression and its history
+                  { path: 'processing', element: section('Tasks') },
+                  { path: 'processing/compression', element: section('OptimizeSuggestions') },
+                  { path: 'processing/compression/history', element: section('OptimizeHistory') },
+                  // the old addresses of the tasks and the compression
+                  { path: 'tasks', element: <Navigate to="/manage/processing" replace /> },
+                  { path: 'optimize', element: <Navigate to="/manage/processing/compression/history" replace /> },
+                  { path: 'optimize/history', element: <Navigate to="/manage/processing/compression/history" replace /> },
+                  { path: 'optimize/suggestions', element: <Navigate to="/manage/processing/compression" replace /> },
                   // «Обновления» became part of «Состояние»
                   { path: 'updates', element: <Navigate to="/manage/health" replace /> },
                 ],

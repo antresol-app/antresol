@@ -99,7 +99,7 @@ test("guide screenshots", async ({ browser, vaultURL }) => {
     ["my-accounts", "/settings/accounts"],
     ["channels", "/manage/channels"],
     ["health", "/manage/health", 1100],
-    ["tasks", "/manage/tasks"],
+    ["tasks", "/manage/processing"],
     ["migrate", "/manage/migrate", 1000],
     ["pair", "/pair"],
     ["profiles", "/manage/profiles"],

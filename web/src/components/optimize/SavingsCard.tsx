@@ -12,6 +12,8 @@
 // green for what is freed and a paler green for what the kept originals will
 // free; the top line is the busiest day's figure, the first day and «Сегодня»
 // stand under the ends. No bars when nothing finished in those days.
+// Under the chart, «Медиатека»: the whole library's size before compression,
+// now, and once the kept originals are gone (LibrarySizeMeter).
 // SavingsView is the card for the numbers it is given; SavingsCard asks the
 // server for them (GET /api/admin/optimize/savings) and reads them again while
 // the page is open and whenever the page's `refreshKey` changes (its own
@@ -25,7 +27,7 @@ import { Card } from '../../ui/Card'
 import { Notice } from '../../ui/Notice'
 import { Skeleton } from '../../ui/Skeleton'
 import { formatSize } from '../../state/format'
-import { UsageBar, type DiskSegment } from '../DiskMeter'
+import { DiskMeter, UsageBar, type DiskSegment } from '../DiskMeter'
 import { Icon } from '../Icon'
 import { diskFigures, pendingLine } from './format'
 import styles from './SavingsCard.module.css'
@@ -36,6 +38,8 @@ export const SAVINGS_POLL_MS = 30_000
 /** The bar's colours, from the palette: the data colours of the disk meter, blue for what is used, green for what compression gave back. */
 const USED = 'var(--blue)'
 const SAVED = 'var(--green)'
+/** What the kept originals will free: the green of the saving, paler (as the chart draws it). */
+const PENDING = 'color-mix(in srgb, var(--green) 40%, transparent)'
 
 type T = ReturnType<typeof useT>
 
@@ -137,6 +141,39 @@ export function SavingsChart({ days }: { days: OptimizeDaySaving[] }) {
   )
 }
 
+/**
+ * «Медиатека»: the library's size as compression changed it, as the storage meter of «Файлы» draws a disk — one bar as long as
+ * the library was before compression: its files now (blue), what compression has already freed (green) and what the kept
+ * originals will free when they go (paler green). The head says the two ends («было 2,4 ТБ → станет 2,0 ТБ»); while originals
+ * are kept the line under it says what the library takes on the disk now, the originals with it. None from an older server, or
+ * before anything was compressed.
+ */
+export function LibrarySizeMeter({ savings }: { savings: OptimizeSavings }) {
+  const t = useT()
+  const lib = savings.library
+  if (!lib || lib.before <= 0) return null
+  const pending = Math.max(0, Math.min(savings.pending, lib.before - lib.bytes))
+  const freed = Math.max(0, lib.before - lib.bytes - pending)
+  const segments: DiskSegment[] = [
+    { id: 'library', label: t('optimize.library.files'), bytes: lib.bytes, color: USED },
+    { id: 'freed', label: t('optimize.library.freed'), bytes: freed, color: SAVED },
+    { id: 'pending', label: t('optimize.library.pending'), bytes: pending, color: PENDING },
+  ].filter((x) => x.bytes > 0)
+  return (
+    <div data-testid="optimize-library">
+      <DiskMeter
+        title={t('optimize.library.title')}
+        total={lib.before}
+        free={0}
+        segments={segments}
+        noFree
+        summary={t(pending > 0 ? 'optimize.library.summary' : 'optimize.library.summaryDone', { before: formatSize(lib.before), after: formatSize(lib.bytes) })}
+        note={lib.kept > 0 ? t('optimize.library.now', { now: formatSize(lib.bytes + lib.kept), kept: formatSize(lib.kept) }) : undefined}
+      />
+    </div>
+  )
+}
+
 export function SavingsView({ savings }: { savings: OptimizeSavings }) {
   const t = useT()
   if (savings.files <= 0) {
@@ -160,6 +197,7 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
         {title}
       </h3>
       {savings.days && <SavingsChart days={savings.days} />}
+      <LibrarySizeMeter savings={savings} />
       {savings.disks.length > 0 && (
         <div className={styles.disks}>
           {savings.disks.map((d, i) => (
