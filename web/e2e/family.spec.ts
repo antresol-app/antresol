@@ -112,7 +112,7 @@ for (const where of ['desktop', 'phone'] as const) {
     await page.goto(`/item/${ids.series}`)
     const fold = page.getByRole('button', { name: /^Семья/ })
     await expect(fold).toBeVisible()
-    await expect(fold).toContainText('Мама · С1 Э2 · 17 мин') // the most recent
+    await expect(fold).toContainText('Мама · С1, Э2 · 17 мин') // the most recent
     await expect(fold).toContainText('ещё 2')
     await shot(page, `series-${where}`)
 
@@ -120,7 +120,7 @@ for (const where of ['desktop', 'phone'] as const) {
     // a wide window's fold is a menu (its jump buttons are menu items); a phone's opens in place
     const list = where === 'desktop' ? page.getByRole('menu', { name: 'Семья' }) : page.locator('section[aria-label="Семья"]')
     const jump = where === 'desktop' ? 'menuitem' : 'button'
-    await expect(list.getByText('Далее: С1 Э2')).toBeVisible()
+    await expect(list.getByText('Далее: С1, Э2')).toBeVisible()
     await expect(list.getByText('Всё просмотрено')).toBeVisible()
     await list.scrollIntoViewIfNeeded()
     await shot(page, `series-open-${where}`)
@@ -136,7 +136,7 @@ for (const where of ['desktop', 'phone'] as const) {
 
     // the player starts at her 17:00, in the admin's own progress
     await fold.click()
-    await list.getByRole(jump, { name: /С1 Э2 с 17:00 — с места профиля «Мама»/ }).click()
+    await list.getByRole(jump, { name: /С1, Э2 с 17:00 — с места профиля «Мама»/ }).click()
     await expect(page).toHaveURL(new RegExp(`/watch/${ids.episodes[1]}\\?t=1020$`))
     const mine = (await (await page.request.get(`/api/progress/${ids.episodes[1]}`)).json()) as { positionMs: number }
     expect(mine.positionMs).toBe(17 * MIN)

@@ -206,13 +206,13 @@ test('series: episode list and «Следующая серия»', async ({ page
   await ready(page)
   const sid = await itemId(page, 'series', PLAYBACK.series.title)
   await page.goto(`/item/${sid}`)
-  await expect(page.getByRole('button', { name: 'Смотреть С1 Э1' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Смотреть С1, Э1' })).toBeVisible()
   const list = page.getByRole('region', { name: 'Серии' })
   await expect(list.getByRole('button', { name: /серия 2, Горы/ })).toBeVisible()
   await list.getByRole('button', { name: /серия 1, Острова/ }).click()
   await expect(page).toHaveURL(/\/watch\/\d+$/)
   const first = page.url()
-  await expect(page.getByText('С1 Э1 · Острова')).toBeVisible()
+  await expect(page.getByText('С1, Э1 · Острова')).toBeVisible()
   await expectPlaying(page, 0.5)
   // Jump close to the end: the card appears, then the next episode starts by itself.
   await page.getByRole('slider', { name: 'Позиция' }).focus()
@@ -221,7 +221,7 @@ test('series: episode list and «Следующая серия»', async ({ page
   await expect(upNext).toBeVisible()
   await expect(upNext.getByText('Горы')).toBeVisible()
   await expect(page).not.toHaveURL(first, { timeout: 25_000 })
-  await expect(page.getByText('С1 Э2 · Горы')).toBeVisible()
+  await expect(page.getByText('С1, Э2 · Горы')).toBeVisible()
 })
 
 test('subtitles and the track menu', async ({ page }) => {
