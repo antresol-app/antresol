@@ -181,6 +181,15 @@ func worth(est, size int64, minSavingPct int) bool {
 	return float64(est) <= float64(size)*float64(100-minSavingPct)/100
 }
 
+// worthProbed is the size a quality search holds a value to (SizeJudge): the
+// picture the probes expect (est, the whole file's estimate, less rest, what
+// it holds besides the picture) is smaller than the source's (srcVideo),
+// and, but for a manual job, the whole file saves enough of size (worth).
+// The file is judged whole: a window of it may grow (windowFits).
+func worthProbed(est, rest, srcVideo, size int64, minSavingPct int, manual bool) bool {
+	return est-rest < srcVideo && (manual || worth(est, size, minSavingPct))
+}
+
 // slimWorthBytes: an audio-only job is worth it when it saves at least this
 // much, whatever share of the file that is (or when it meets the minimum
 // saving's share, if that is less). The audio's re-encode is cheap (no

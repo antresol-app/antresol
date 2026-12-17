@@ -2,6 +2,7 @@ package optimize
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -800,7 +801,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		} else {
 			// the probes choose the quality parameter the picture is encoded at
 			var err error
-			q, err = w.probeQuality(jobCtx, turn, j, src, cand.Size, pr, d, enc)
+			q, err = w.probeQuality(jobCtx, turn, j, src, cand.Size, pr, d, enc, st.MinSavingPct, manual)
 			probed = q.Ran
 			if err != nil {
 				if out, ok := stopped(""); ok {
@@ -827,7 +828,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		why := ""
 		switch {
 		case !q.Choice.OK:
-			why = WhyUnreachable
+			why = cmp.Or(q.Choice.Why, WhyUnreachable)
 		case !manual && !worth(q.Est, cand.Size, st.MinSavingPct):
 			why = reasonNotWorthProbed
 		}
@@ -1740,7 +1741,8 @@ func (w *Worker) verifyDecodedSize(ctx context.Context, hold func() bool, tmp st
 // such a file after a full encode threw away a result that was smaller as a
 // whole (+11.8 % on one stretch); a stretch past the tolerance is still a
 // sign the parameter starves the encoder there, and stays a skip. The probe
-// windows themselves are held to the source's size without it (Search).
+// windows are held to the same room (windowFits): a value whose probe grows
+// past it would be thrown away here after its full encode.
 const (
 	sceneSpan         = 3
 	sceneTolerancePct = 15

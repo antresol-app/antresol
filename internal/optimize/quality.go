@@ -46,10 +46,21 @@ func tierName(tier string) string {
 
 func floorFor(tier string) Floor { return floors[tierName(tier)] }
 
-// The result of a probe may not be larger than the same window of the source
-// by more than sizeSlack bytes: an encode that grows the picture is no gain
-// whatever it looks like.
+// A probe window may come out larger than the same window of the source by
+// sizeSlack bytes and sceneTolerancePct percent, the room verify leaves a
+// stretch of the result (scenesOver): past that, the full encode would be
+// thrown away there. Within it, a window that grows is no reason to go
+// lossier when the file shrinks as a whole (the SizeJudge): held to its
+// source's size, a window that grew by 3.6 % at QP 14 while every window
+// met the floors skipped Moscow Does Not Believe in Tears cd2 as
+// quality_unreachable (2026-12-16, QSV).
 const sizeSlack = 4096
+
+// windowFits reports whether the probe p is within the room a window of the
+// result has over its source window (sizeSlack and sceneTolerancePct).
+func windowFits(p ProbeResult) bool {
+	return p.Bytes <= p.W.Bytes+sizeSlack+p.W.Bytes*sceneTolerancePct/100
+}
 
 // ProbeResult is one probe window encoded and measured: W is the window of
 // the source, Bytes the size of its encode and Score its likeness to W.
@@ -74,8 +85,8 @@ func (f Floor) liftFloor(ref float64) (floor float64, ok bool) {
 	return math.Min(f.Lift, ref-f.LiftDelta), true
 }
 
-// meets reports whether the probe reaches the floors of f and stays within
-// its source window's size; a dark window's lift is held to liftFloor of its
+// meets reports whether the probe reaches the floors of f and whether its
+// window fits (windowFits); a dark window's lift is held to liftFloor of its
 // ref in refs. A score that is not a number fails, never passes.
 func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
 	quality = p.Score.SSIM >= f.SSIM && p.Score.SSIMP5 >= f.SSIMP5
@@ -83,11 +94,11 @@ func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
 		lf, ok := f.liftFloor(refs[p.W.StartMs])
 		quality = quality && ok && p.Score.Lift > 0 && p.Score.Lift >= lf
 	}
-	return quality, p.Bytes <= p.W.Bytes+sizeSlack
+	return quality, windowFits(p)
 }
 
 // judge reports whether every probe passes on quality and whether every
-// probe passes on size.
+// probe's window fits (windowFits).
 func (f Floor) judge(probes []ProbeResult, refs LiftRefs) (quality, size bool) {
 	quality, size = true, true
 	for _, p := range probes {
@@ -106,16 +117,19 @@ type Prober func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, 
 
 // Choice is what Search settled on. When OK, Value is the chosen quality
 // parameter and Probes are the measurements at it. Otherwise Why says why
-// ("quality_unreachable": no value of the range gives the floors within the
-// source's size) and Value and Probes are those of the last value probed,
-// the one that ended the search. LiftRefs are the lift refs of the dark
+// ("quality_unreachable": no value probed reached the floors;
+// "not_worth_probed": some did, but none at a size that saves enough) and
+// Value and Probes are those of the last value probed,
+// the one that ended the search. Est is what the SizeJudge expected the
+// whole file to come to at Value. LiftRefs are the lift refs of the dark
 // windows (nil with none) and Rounds the probe rounds spent, the lift ref's
 // included.
 type Choice struct {
 	Value    int
 	Probes   []ProbeResult
 	OK       bool
-	Why      string // "", "quality_unreachable"
+	Why      string // "", "quality_unreachable", "not_worth_probed"
+	Est      int64
 	LiftRefs LiftRefs
 	Rounds   int
 }
@@ -178,42 +192,80 @@ func spaceFor(mode string) (searchSpace, error) {
 	return searchSpace{}, fmt.Errorf("optimize: no quality search for rate mode %q", mode)
 }
 
+// SizeJudge judges the size of the whole file at a value from its probes:
+// est is the size the file is expected to have (EstimateBytes), ok whether
+// that saves enough (the worker's minimum saving, worthProbed).
+type SizeJudge func(probes []ProbeResult) (est int64, ok bool)
+
+// windowsShrink is the SizeJudge of a search given none: the probes' bytes
+// together under their source windows' bytes, est being the probes' bytes.
+func windowsShrink(probes []ProbeResult) (int64, bool) {
+	var got, src int64
+	for _, p := range probes {
+		got += p.Bytes
+		src += p.W.Bytes
+	}
+	return got, got < src
+}
+
+// SearchRound is one round of a search as its trace hears of it: the value
+// probed, whether every window passed the floors (Quality) and whether the
+// size did (Size: the whole file's and every window's room), Est the whole
+// file's size SizeJudge expects, and Worst the window that decided (worst).
+type SearchRound struct {
+	Value         int
+	Quality, Size bool
+	Est           int64
+	Worst         ProbeResult
+}
+
 // Search finds the quality parameter of mode that gives the smallest file
 // still meeting the floors of tier (a tier that is not high, balanced or
 // compact is judged as balanced): for cqp, icq and crf the largest value
-// whose probes all pass, for vbr the smallest bit rate. A probe passes when
-// its window meets the floors (lift on dark windows only) and its encode is
-// not larger than the source's window by more than 4096 bytes.
+// whose probes all pass, for vbr the smallest bit rate. The quality is held
+// per window: every window has to reach the floors (lift on dark windows
+// only). The size is held on the whole file: size (nil: windowsShrink)
+// judges what the whole file would come to; a window is only held to the
+// room verify leaves it (windowFits), not to its source's size.
 //
 // It bisects, on the assumption that the quality only falls and the size
 // only shrinks as the encode gets lossier. A value that fails on quality
 // says to go less lossy, one that fails on size alone (too good, too big) to
 // go lossier, and one that fails on both ends the search: the quality wants
-// a value less lossy than this one and the size one lossier, so none fits.
-// The search spends at most 5 rounds (6 for vbr, whose range is wider); a
-// value is never probed twice. If the last round is reached with nothing
-// passing and no value has failed on size alone, that round probes the least
-// lossy value of the range left (the best quality end), the one the quality
-// floors are likeliest to pass; failing on quality there means nothing left
-// can pass. With nothing passing at the end the result is not OK.
+// a value less lossy than this one, which makes the file only larger, and
+// the size one lossier, so none fits. The search spends at most 5 rounds (6
+// for vbr, whose range is wider); a value is never probed twice. If the last
+// round is reached with nothing passing and no value has failed on size
+// alone, that round probes the least lossy value of the range left (the best
+// quality end), the one the quality floors are likeliest to pass; failing on
+// quality there means nothing left can pass. A value that passed is never
+// given up for a later one that failed.
 //
 // A result that is not OK has always measured the best quality end of the
 // range: when no round reached it, one more round does (past the 5 or 6),
 // and a window there under minSaneSSIM, here or in the lift refs' round,
-// ends the search with a broken measurement (reasonMeasure) instead.
+// ends the search with a broken measurement (reasonMeasure) instead. When
+// that round passes on both, it is the choice. Why of a result that is not
+// OK is reasonNotWorthProbed when some value probed reached the floors (only
+// the size failed), else quality_unreachable.
 //
 // Before all that, when there is a dark window, one more round encodes the
 // dark windows alone at the best quality end of the range: the lift each
 // reaches there is its lift ref (liftFloor), kept in the Choice. Its encodes
 // are the prober's to give again when the search reaches that value.
 //
+// trace (nil: none) hears of every round of the search proper.
+//
 // An error from probe, a cancelled ctx included, ends the search with it.
-func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error) {
+func Search(ctx context.Context, mode, tier string, probe Prober, size SizeJudge, trace func(SearchRound)) (Choice, error) {
 	sp, err := spaceFor(mode)
 	if err != nil {
 		return Choice{}, err
 	}
 	f := floorFor(tier)
+	if size == nil {
+		size = windowsShrink
+	}
 
 	if err := ctx.Err(); err != nil {
 		return Choice{}, err
@@ -243,30 +295,44 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		return c
 	}
 
-	cache := map[int][]ProbeResult{}
+	// the verdict of every value probed
+	type verdict struct {
+		probes        []ProbeResult
+		quality, size bool
+		est           int64
+	}
+	cache := map[int]verdict{}
 	rounds := 0
-	run := func(v int) ([]ProbeResult, error) {
+	qualityMet := false // some value probed reached the floors
+	run := func(v int) (verdict, error) {
 		if r, ok := cache[v]; ok {
 			return r, nil
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return verdict{}, err
 		}
 		r, err := probe(ctx, v, false)
 		if err != nil {
-			return nil, err
+			return verdict{}, err
 		}
 		if len(r) == 0 {
-			return nil, fmt.Errorf("optimize: no probe window measured at %s %d", mode, v)
+			return verdict{}, fmt.Errorf("optimize: no probe window measured at %s %d", mode, v)
 		}
 		if v == sp.best() {
 			if err := saneAtBest(mode, v, r); err != nil {
-				return nil, err
+				return verdict{}, err
 			}
 		}
 		rounds++
-		cache[v] = r
-		return r, nil
+		q, fits := f.judge(r, refs)
+		est, small := size(r)
+		vd := verdict{r, q, fits && small, est}
+		cache[v] = vd
+		qualityMet = qualityMet || q
+		if trace != nil {
+			trace(SearchRound{Value: v, Quality: vd.quality, Size: vd.size, Est: est, Worst: f.worst(r, refs)})
+		}
+		return vd, nil
 	}
 
 	lo, hi := sp.lo, sp.hi
@@ -286,24 +352,31 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 	}
 
 	var best, last Choice
-	// unreachable ends the search with nothing to take. A file is
-	// remembered as quality_unreachable on it, so the measurement must be
-	// sane first: the best quality end is probed when no round reached it
-	// (one round more) and saneAtBest checks it; a misaligned measurement
-	// fails the search there instead of becoming a remembered skip.
+	// unreachable ends the search with nothing passing so far. A file is
+	// remembered as a skip on it, so the measurement must be sane first: the
+	// best quality end is probed when no round reached it (one round more)
+	// and saneAtBest checks it; a misaligned measurement fails the search
+	// there instead of becoming a remembered skip. A best end that passes on
+	// both is taken: it was measured, and it is a value of the range.
 	unreachable := func() (Choice, error) {
-		if _, ok := cache[sp.best()]; !ok {
-			if _, err := run(sp.best()); err != nil {
-				return Choice{}, err
-			}
+		vd, err := run(sp.best())
+		if err != nil {
+			return Choice{}, err
+		}
+		if vd.quality && vd.size {
+			return done(Choice{Value: sp.best(), Probes: vd.probes, OK: true, Est: vd.est, Rounds: rounds}), nil
 		}
 		last.Why = WhyUnreachable
+		if qualityMet {
+			last.Why = reasonNotWorthProbed
+		}
 		last.Rounds = rounds
 		return done(last), nil
 	}
 	// sizeNarrowed: a value failed on size alone, so the least lossy values
 	// left are the ones likeliest to be too big, not the ones to bet on.
 	sizeNarrowed := false
+search:
 	for lo <= hi && rounds < sp.rounds {
 		v := sp.mid(lo, hi)
 		if !best.OK && !sizeNarrowed && rounds == sp.rounds-1 {
@@ -317,20 +390,20 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 				v = hi
 			}
 		}
-		probes, err := run(v)
+		vd, err := run(v)
 		if err != nil {
 			return Choice{}, err
 		}
-		last = Choice{Value: v, Probes: probes, Rounds: rounds}
-		qualityOK, sizeOK := f.judge(probes, refs)
+		last = Choice{Value: v, Probes: vd.probes, Est: vd.est, Rounds: rounds}
 		switch {
-		case qualityOK && sizeOK:
+		case vd.quality && vd.size:
 			// Every value probed from here on is lossier than v.
-			best = Choice{Value: v, Probes: probes, OK: true}
+			best = Choice{Value: v, Probes: vd.probes, OK: true, Est: vd.est}
 			lossier(v)
-		case !qualityOK && !sizeOK:
-			return unreachable()
-		case !qualityOK:
+		case !vd.quality && !vd.size:
+			// Less lossy only makes the file larger: nothing left fits.
+			break search
+		case !vd.quality:
 			lessLossy(v)
 		default:
 			sizeNarrowed = true
@@ -342,6 +415,33 @@ func Search(ctx context.Context, mode, tier string, probe Prober) (Choice, error
 		return done(best), nil
 	}
 	return unreachable()
+}
+
+// worst is the probe of probes that decided a round (SearchRound.Worst):
+// the lowest SSIM among those failing the floors of f, else the one grown
+// the most against its source among those whose window does not fit, else
+// the lowest SSIM of all. Zero with no probe.
+func (f Floor) worst(probes []ProbeResult, refs LiftRefs) ProbeResult {
+	var w ProbeResult
+	found := false
+	pick := func(keep func(ProbeResult) bool, worse func(a, b ProbeResult) bool) bool {
+		for _, p := range probes {
+			if keep(p) && (!found || worse(p, w)) {
+				w, found = p, true
+			}
+		}
+		return found
+	}
+	lowerSSIM := func(a, b ProbeResult) bool { return a.Score.SSIM < b.Score.SSIM }
+	grownMore := func(a, b ProbeResult) bool {
+		return float64(a.Bytes)*float64(max(b.W.Bytes, 1)) > float64(b.Bytes)*float64(max(a.W.Bytes, 1))
+	}
+	if pick(func(p ProbeResult) bool { q, _ := f.meets(p, refs); return !q }, lowerSSIM) ||
+		pick(func(p ProbeResult) bool { return !windowFits(p) }, grownMore) {
+		return w
+	}
+	pick(func(ProbeResult) bool { return true }, lowerSSIM)
+	return w
 }
 
 // EstimateBytes is the size the whole video would have when it is encoded as

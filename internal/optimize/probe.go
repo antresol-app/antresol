@@ -212,7 +212,9 @@ func heaviestRate(all []media.QWindow) int64 {
 // than asked by this much or more, or smaller, is a wrong encode.
 const maxPad = 64
 
-// probeQuality chooses what the picture of src (size bytes) is encoded at:
+// probeQuality chooses what the picture of src (size bytes) is encoded at,
+// holding the whole file's estimate to the minimum saving minSavingPct (none
+// for a manual job, worthProbed):
 // it finds the windows to probe (packet sizes, keyframe luma), then Search
 // encodes them with enc as the encode would and measures them against the
 // source, round after round, until the quality parameter is found. Every
@@ -222,7 +224,7 @@ const maxPad = 64
 // out; the measurement logs go to a folder of the job in the worker's temp
 // folder, removed at the end.
 func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src string, size int64, pr media.ProbeResult,
-	d Decision, enc media.OptimizeEncoder) (q qualityProbe, err error) {
+	d Decision, enc media.OptimizeEncoder, minSavingPct int, manual bool) (q qualityProbe, err error) {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	// the time the probes ran: each command asks hold on every tick, and
@@ -330,7 +332,22 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		}
 		return out, nil
 	}
-	q.Choice, err = Search(ctx, q.Mode, j.Params.Quality, probe)
+	var inWindows int64
+	for _, win := range q.All {
+		inWindows += win.Bytes
+	}
+	rest := max(max(size-inWindows, 0)-d.AudioSaving, 0)
+	judgeSize := func(probes []ProbeResult) (int64, bool) {
+		est := EstimateBytes(q.All, probes, rest)
+		return est, worthProbed(est, rest, inWindows, size, minSavingPct, manual)
+	}
+	trace := func(r SearchRound) {
+		w.Log.Info("optimize: probe round", "job", j.ID, "value", r.Value, "quality", r.Quality, "size", r.Size,
+			"worstAt", r.Worst.W.StartMs/1000, "worstKind", r.Worst.W.Kind,
+			"ssim", fmt.Sprintf("%.4f", r.Worst.Score.SSIM), "p5", fmt.Sprintf("%.4f", r.Worst.Score.SSIMP5), "lift", fmt.Sprintf("%.4f", r.Worst.Score.Lift),
+			"grewPct", r.Worst.Bytes*100/max(r.Worst.W.Bytes, 1)-100, "est", r.Est, "estPct", r.Est*100/max(size, 1))
+	}
+	q.Choice, err = Search(ctx, q.Mode, j.Params.Quality, probe, judgeSize, trace)
 	if err != nil {
 		var jf *jobFailure
 		if errors.As(err, &jf) && jf.reason == reasonMeasure {
@@ -344,11 +361,6 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	q.Rate = probeRate(q.Mode, q.Choice.Value, heaviest)
 	q.CropRight, q.CropBottom = ov.CropRight, ov.CropBottom
 	q.Report = Report(j.Params.Quality, q.Mode, q.Choice.Value, q.Choice.Probes)
-	var inWindows int64
-	for _, win := range q.All {
-		inWindows += win.Bytes
-	}
-	rest := max(max(size-inWindows, 0)-d.AudioSaving, 0)
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
 	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
 	q.Report.Encoder = encoderKey(enc)
@@ -356,7 +368,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	if q.Mode == media.RateVBR {
 		q.Report.MaxRate = q.Rate.MaxRate
 	}
-	w.Log.Info("optimize: probed", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value, "ok", q.Choice.OK,
+	w.Log.Info("optimize: probed", "job", j.ID, "mode", q.Mode, "value", q.Choice.Value, "ok", q.Choice.OK, "why", q.Choice.Why,
 		"windows", len(q.Windows), "rounds", q.Choice.Rounds, "liftRefs", len(q.Choice.LiftRefs), "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
 		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))
 	return q, nil

@@ -143,7 +143,8 @@ func TestFloorMeets(t *testing.T) {
 		{"lift below on a normal window is no matter", at("normal", func(p *ProbeResult) { p.Score.Lift = 0 }), true, true},
 		{"nan ssim fails", at("normal", func(p *ProbeResult) { p.Score.SSIM = math.NaN() }), false, true},
 		{"source plus the slack", at("normal", func(p *ProbeResult) { p.Bytes = src + 4096 }), true, true},
-		{"one byte over the slack", at("normal", func(p *ProbeResult) { p.Bytes = src + 4097 }), true, false},
+		{"grown within the room", at("normal", func(p *ProbeResult) { p.Bytes = src + 4096 + src*15/100 }), true, true},
+		{"one byte over the room", at("normal", func(p *ProbeResult) { p.Bytes = src + 4097 + src*15/100 }), true, false},
 		{"both", at("dark", func(p *ProbeResult) { p.Score.SSIM = 0.5; p.Bytes = 2 * src }), false, false},
 	}
 	// a lift ref of 1: the tier's own Lift is the floor
@@ -253,7 +254,7 @@ func TestSearchFindsLargestPassing(t *testing.T) {
 		for _, tier := range []string{"high", "balanced", "compact"} {
 			passes := qpPasses(27, 16)
 			p := &fakeProber{t: t, ws: ws, floor: floors[tier], passes: passes}
-			got, err := Search(context.Background(), tc.mode, tier, p.probe)
+			got, err := Search(context.Background(), tc.mode, tier, p.probe, nil, nil)
 			if err != nil {
 				t.Fatalf("%s/%s: %v", tc.mode, tier, err)
 			}
@@ -293,7 +294,7 @@ func TestSearchChoiceCarriesItsOwnProbes(t *testing.T) {
 		}
 		return out, nil
 	}
-	got, err := Search(context.Background(), media.RateCQP, "balanced", prober)
+	got, err := Search(context.Background(), media.RateCQP, "balanced", prober, nil, nil)
 	if err != nil || !got.OK || got.Value != 20 {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -322,7 +323,7 @@ func TestSearchEveryThreshold(t *testing.T) {
 			for sMin := tc.lo - 1; sMin <= tc.hi+2; sMin++ {
 				passes := qpPasses(qMax, sMin)
 				p := &fakeProber{t: t, ws: ws, floor: floors["balanced"], passes: passes}
-				got, err := Search(context.Background(), tc.mode, "balanced", p.probe)
+				got, err := Search(context.Background(), tc.mode, "balanced", p.probe, nil, nil)
 				if err != nil {
 					t.Fatalf("%s q<=%d s>=%d: %v", tc.mode, qMax, sMin, err)
 				}
@@ -335,8 +336,13 @@ func TestSearchEveryThreshold(t *testing.T) {
 					t.Errorf("%s q<=%d s>=%d: unreachable without the best end %v", tc.mode, qMax, sMin, p.calls)
 				}
 				want := bruteLargest(tc.lo, tc.hi, passes)
+				// not worth it when a value probed reached the floors
+				why := WhyUnreachable
+				if slices.ContainsFunc(p.calls, func(v int) bool { return v <= qMax }) {
+					why = reasonNotWorthProbed
+				}
 				if want < 0 {
-					if got.OK || got.Why != "quality_unreachable" {
+					if got.OK || got.Why != why {
 						t.Errorf("%s q<=%d s>=%d: got %+v, want unreachable (calls %v)", tc.mode, qMax, sMin, got, p.calls)
 					}
 				} else if !got.OK || got.Value != want || got.Why != "" {
@@ -351,7 +357,7 @@ func TestSearchUnreachable(t *testing.T) {
 	// Even the best quality of the range does not reach the floors.
 	for _, mode := range []string{media.RateCQP, media.RateICQ, media.RateCRF} {
 		p := &fakeProber{t: t, ws: qwindows(), floor: floors["high"], passes: qpPasses(5, 0)}
-		got, err := Search(context.Background(), mode, "high", p.probe)
+		got, err := Search(context.Background(), mode, "high", p.probe, nil, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", mode, err)
 		}
@@ -375,32 +381,37 @@ func TestSearchSizeCap(t *testing.T) {
 	ws := qwindows()
 	f := floors["balanced"]
 
-	// Quality passes everywhere but one window is always bigger than its
-	// source: unreachable.
-	always := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
-		out := goodProbes(ws, f)
-		out[1].Bytes = out[1].W.Bytes + sizeSlack + 1
-		return out, nil
+	// Quality passes everywhere and one window is always bigger than its
+	// source, within the room verify leaves it, while the file shrinks:
+	// the lossiest value is the one.
+	grown := func(over int64) Prober {
+		return func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			out := goodProbes(ws, f)
+			out[1].Bytes = out[1].W.Bytes + sizeSlack + out[1].W.Bytes*sceneTolerancePct/100 + over
+			return out, nil
+		}
 	}
-	got, err := Search(context.Background(), media.RateCQP, "balanced", always)
-	if err != nil {
-		t.Fatal(err)
+	got, err := Search(context.Background(), media.RateCQP, "balanced", grown(0), nil, nil)
+	if err != nil || !got.OK || got.Value != 36 {
+		t.Errorf("a window grown within the room: got %+v, %v, want 36", got, err)
 	}
-	if got.OK || got.Why != "quality_unreachable" {
-		t.Errorf("a window over its source: got %+v, want unreachable", got)
+	// One byte past the room: no value fits, and the floors were met.
+	got, err = Search(context.Background(), media.RateCQP, "balanced", grown(1), nil, nil)
+	if err != nil || got.OK || got.Why != reasonNotWorthProbed {
+		t.Errorf("a window past the room: got %+v, %v, want not_worth_probed", got, err)
 	}
 
 	// The cap holds from 30 on, the quality all the way: the largest value
 	// of the range is the one.
 	p := &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(99, 30)}
-	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.Value != 36 {
 		t.Errorf("size cap from 30: got %+v, %v, want 36", got, err)
 	}
 
 	// The cap holds from 30 on and the quality up to 33: 33.
 	p = &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(33, 30)}
-	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.Value != 33 {
 		t.Errorf("size cap from 30, quality to 33: got %+v, %v, want 33", got, err)
 	}
@@ -411,12 +422,13 @@ func TestSearchSizeCap(t *testing.T) {
 // does not go on probing.
 func TestSearchQualityAndSizeDisagree(t *testing.T) {
 	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(20, 28)}
-	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OK || got.Why != "quality_unreachable" {
-		t.Fatalf("got %+v, want unreachable", got)
+	// the best end reached the floors: not worth it, rather than unreachable
+	if got.OK || got.Why != reasonNotWorthProbed {
+		t.Fatalf("got %+v, want not_worth_probed", got)
 	}
 	// 25 fails the quality (> 20) and the size (< 28): that is all it
 	// takes, but for the best end probed for a sane measurement.
@@ -429,7 +441,7 @@ func TestSearchQualityAndSizeDisagree(t *testing.T) {
 
 	// The same, met from the other side: the size is the first to speak.
 	p = &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(30, 32)}
-	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil || got.OK {
 		t.Fatalf("got %+v, %v, want unreachable", got, err)
 	}
@@ -447,7 +459,7 @@ func TestSearchVBR(t *testing.T) {
 	}
 	for _, qMin := range []int{300, 450, 1500, 2449, 2450, 4000, 9000, 15000, 17000} {
 		p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(qMin, 20000)}
-		got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+		got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -473,14 +485,14 @@ func TestSearchVBR(t *testing.T) {
 	// The quality needs 19500, only the end of the range gets there: the
 	// last round tries it.
 	p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(19500, 20000)}
-	got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+	got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.Value != 20000 || len(p.calls) != 6 {
 		t.Errorf("19500 needed: got %+v, %v, calls %v, want 20000 in 6", got, err, p.calls)
 	}
 
 	// Not even 20000 does.
 	p = &fakeProber{t: t, ws: ws, floor: f, passes: vbr(30000, 40000)}
-	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe)
+	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 	if err != nil || got.OK || got.Why != "quality_unreachable" || len(p.calls) > 6 {
 		t.Errorf("30000 needed: got %+v, %v, calls %v, want unreachable", got, err, p.calls)
 	}
@@ -492,8 +504,8 @@ func TestSearchVBR(t *testing.T) {
 	// the first probe (2449 is too small for the quality and fine for the
 	// size, then 7000 is too big) says so in two.
 	p = &fakeProber{t: t, ws: ws, floor: f, passes: vbr(5000, 3000)}
-	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe)
-	if err != nil || got.OK || got.Why != "quality_unreachable" {
+	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
+	if err != nil || got.OK || got.Why != reasonNotWorthProbed {
 		t.Errorf("disagreeing: got %+v, %v", got, err)
 	}
 	if len(p.calls) > 6 {
@@ -503,7 +515,7 @@ func TestSearchVBR(t *testing.T) {
 	// The size cap alone: quality everywhere, the size only up to 1000: the
 	// smallest value that passes is the low end.
 	p = &fakeProber{t: t, ws: ws, floor: f, passes: vbr(0, 1000)}
-	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe)
+	got, err = Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.Value > 330 {
 		t.Errorf("size cap to 1000: got %+v, %v (calls %v), want a value near 300", got, err, p.calls)
 	}
@@ -520,7 +532,7 @@ func TestSearchVBRNarrowWindow(t *testing.T) {
 		return func(v int) (bool, bool) { return v >= qMin, v <= sMax }
 	}
 	p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(309, 324)}
-	got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+	got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.Value < 309 || got.Value > 324 || len(p.calls) != 6 {
 		t.Errorf("window 309..324: got %+v, %v, calls %v", got, err, p.calls)
 	}
@@ -534,7 +546,7 @@ func TestSearchVBRNarrowWindow(t *testing.T) {
 		for q := 300.0; q*ratio <= 20000; q *= 1.03 {
 			qMin, sMax := int(math.Ceil(q)), int(q*ratio)
 			p := &fakeProber{t: t, ws: ws, floor: f, passes: vbr(qMin, sMax)}
-			got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe)
+			got, err := Search(context.Background(), media.RateVBR, "balanced", p.probe, nil, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -569,7 +581,7 @@ func TestSearchErrors(t *testing.T) {
 		}
 		return p.probe(ctx, v, dark)
 	}
-	got, err := Search(context.Background(), media.RateCQP, "balanced", failing)
+	got, err := Search(context.Background(), media.RateCQP, "balanced", failing, nil, nil)
 	if !errors.Is(err, boom) || got.OK {
 		t.Errorf("prober error: got %+v, %v", got, err)
 	}
@@ -581,7 +593,7 @@ func TestSearchErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	p = &fakeProber{t: t, ws: ws, floor: floors["balanced"], passes: qpPasses(27, 14)}
-	got, err = Search(ctx, media.RateCQP, "balanced", p.probe)
+	got, err = Search(ctx, media.RateCQP, "balanced", p.probe, nil, nil)
 	if !errors.Is(err, context.Canceled) || got.OK || len(p.calls) != 0 {
 		t.Errorf("cancelled: got %+v, %v, calls %v", got, err, p.calls)
 	}
@@ -594,20 +606,20 @@ func TestSearchErrors(t *testing.T) {
 		cancel()
 		return nil, ctx.Err()
 	}
-	_, err = Search(ctx, media.RateCQP, "balanced", cancelling)
+	_, err = Search(ctx, media.RateCQP, "balanced", cancelling, nil, nil)
 	if !errors.Is(err, context.Canceled) || calls != 1 {
 		t.Errorf("cancelled mid-search: %v after %d calls", err, calls)
 	}
 
 	// A prober that measured nothing is an error, not a pass.
 	_, err = Search(context.Background(), media.RateCQP, "balanced",
-		func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) { return nil, nil })
+		func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) { return nil, nil }, nil, nil)
 	if err == nil {
 		t.Error("an empty probe set passed")
 	}
 
 	// A mode without a search.
-	_, err = Search(context.Background(), "abr", "balanced", p.probe)
+	_, err = Search(context.Background(), "abr", "balanced", p.probe, nil, nil)
 	if err == nil {
 		t.Error("unknown rate mode accepted")
 	}
@@ -621,12 +633,12 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 		return out, nil
 	}
 	for _, tier := range []string{"balanced", "", "ultra"} {
-		got, err := Search(context.Background(), media.RateCQP, tier, between)
+		got, err := Search(context.Background(), media.RateCQP, tier, between, nil, nil)
 		if err != nil || !got.OK || got.Value != 36 {
 			t.Errorf("tier %q: got %+v, %v, want 36", tier, got, err)
 		}
 	}
-	got, err := Search(context.Background(), media.RateCQP, "high", between)
+	got, err := Search(context.Background(), media.RateCQP, "high", between, nil, nil)
 	if err != nil || got.OK {
 		t.Errorf("tier high: got %+v, %v, want unreachable", got, err)
 	}
@@ -634,10 +646,10 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 	loose := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		return goodProbes(ws, floors["compact"]), nil
 	}
-	if got, err := Search(context.Background(), media.RateCQP, "compact", loose); err != nil || !got.OK {
+	if got, err := Search(context.Background(), media.RateCQP, "compact", loose, nil, nil); err != nil || !got.OK {
 		t.Errorf("compact: got %+v, %v", got, err)
 	}
-	if got, err := Search(context.Background(), media.RateCQP, "balanced", loose); err != nil || got.OK {
+	if got, err := Search(context.Background(), media.RateCQP, "balanced", loose, nil, nil); err != nil || got.OK {
 		t.Errorf("balanced on compact scores: got %+v, %v, want unreachable", got, err)
 	}
 }
@@ -655,11 +667,11 @@ func TestSearchLiftOnDarkOnly(t *testing.T) {
 			return out, nil
 		}
 	}
-	if got, err := Search(context.Background(), media.RateCQP, "balanced", probe(media.QKindDark)); err != nil || got.OK {
+	if got, err := Search(context.Background(), media.RateCQP, "balanced", probe(media.QKindDark), nil, nil); err != nil || got.OK {
 		t.Errorf("dark with a poor lift: got %+v, %v, want unreachable", got, err)
 	}
 	for _, kind := range []string{media.QKindHeavy, media.QKindNormal} {
-		if got, err := Search(context.Background(), media.RateCQP, "balanced", probe(kind)); err != nil || !got.OK || got.Value != 36 {
+		if got, err := Search(context.Background(), media.RateCQP, "balanced", probe(kind), nil, nil); err != nil || !got.OK || got.Value != 36 {
 			t.Errorf("%s with a poor lift: got %+v, %v, want 36", kind, got, err)
 		}
 	}
@@ -706,7 +718,7 @@ func TestSearchLiftRefRound(t *testing.T) {
 			}
 			return out, nil
 		}
-		got, err := Search(context.Background(), tc.mode, "balanced", prober)
+		got, err := Search(context.Background(), tc.mode, "balanced", prober, nil, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -732,7 +744,7 @@ func TestSearchLiftRefRound(t *testing.T) {
 	// No dark window: the round asks, gets nothing, and is not counted.
 	plain := ws[:2]
 	p := &fakeProber{t: t, ws: plain, floor: f, passes: qpPasses(27, 14)}
-	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe)
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil || !got.OK || got.LiftRefs != nil || got.Rounds != len(p.calls) {
 		t.Errorf("no dark window: %+v, %v, calls %v", got, err, p.calls)
 	}
@@ -749,7 +761,7 @@ func TestSearchLiftRefRound(t *testing.T) {
 		}
 		return out, err
 	}
-	got, err = Search(context.Background(), media.RateCQP, "balanced", unmeasured)
+	got, err = Search(context.Background(), media.RateCQP, "balanced", unmeasured, nil, nil)
 	if err != nil || got.OK || got.Why != WhyUnreachable {
 		t.Errorf("no lift ref: %+v, %v", got, err)
 	}
@@ -761,7 +773,7 @@ func TestSearchLiftRefRound(t *testing.T) {
 	boom := errors.New("boom")
 	_, err = Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 		return nil, boom
-	})
+	}, nil, nil)
 	if !errors.Is(err, boom) {
 		t.Errorf("round error: %v", err)
 	}
@@ -1106,7 +1118,7 @@ func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
 				}
 			}
 			return misaligned(out), nil
-		})
+		}, nil, nil)
 		isMeasure(t, c, err)
 	})
 	t.Run("last round at the best end", func(t *testing.T) {
@@ -1115,7 +1127,7 @@ func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
 		c, err := Search(context.Background(), media.RateCQP, "balanced", func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 			calls = append(calls, v)
 			return misaligned(goodProbes(ws, f)), nil
-		})
+		}, nil, nil)
 		isMeasure(t, c, err)
 		if calls[len(calls)-1] != qpLow {
 			t.Errorf("the search ended at %v, not at the best end", calls)
@@ -1123,7 +1135,7 @@ func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
 	})
 	t.Run("a sane measurement still ends unreachable", func(t *testing.T) {
 		p := &fakeProber{t: t, ws: qwindows(), floor: floors["high"], passes: qpPasses(5, 0)}
-		c, err := Search(context.Background(), media.RateCQP, "high", p.probe)
+		c, err := Search(context.Background(), media.RateCQP, "high", p.probe, nil, nil)
 		if err != nil || c.OK || c.Why != WhyUnreachable {
 			t.Errorf("got %+v, %v", c, err)
 		}
@@ -1156,7 +1168,7 @@ func TestSearchUnreachableProbesTheBestEnd(t *testing.T) {
 					out[i].Bytes = out[i].W.Bytes + sizeSlack + 1
 				}
 				return out, nil
-			})
+			}, nil, nil)
 			if len(calls) != 2 || calls[1] != qpLow {
 				t.Errorf("probed %v, want the middle and then the best end %d", calls, qpLow)
 			}
@@ -1168,5 +1180,276 @@ func TestSearchUnreachableProbesTheBestEnd(t *testing.T) {
 				t.Errorf("got %+v", ch)
 			}
 		})
+	}
+}
+
+// measured is one probe window as the QSV probes measured it on the server
+// (2026-12-16, the code's own encode and measure arguments): the source
+// window, then by QP the encode's bytes and its SSIM, 5th percentile and
+// lift.
+type measured struct {
+	w    media.QWindow
+	byQP map[int]media.QScore // Frames holds the encode's bytes / 1000
+}
+
+func mq(kb int, ssim, p5, lift float64) media.QScore {
+	return media.QScore{SSIM: ssim, SSIMP5: p5, Lift: lift, Frames: kb}
+}
+
+// The two Moscow Does Not Believe in Tears files, measured window by window
+// at QP 14, 15 and 16 on QSV (job 85 cd1, job 86 cd2), searched with the
+// whole file's estimate the replay of the job's windows gave (estPct: the
+// file's size at that QP, in percent of the source; EstimateBytes over all
+// 428 and 462 windows).
+//
+// cd2: QP 14 meets every floor; three windows grow (by 3.6, 1.6 and .2 %),
+// which the old rule held against it, and QP 15 misses the floors at 4300 s:
+// 14 now, quality_unreachable before. (The estimate is the search's to
+// trust, not this test's: the full encode at QP 14 came to 98.6 % of the
+// source's picture against the 80 % of the file expected, which verify
+// refuses as not worth it.)
+//
+// cd1: QP 15 meets the floors (16 misses SSIM at 220 s by .0007), but the
+// heavy window at 970 s grows by 19.5 % at 15 and 49 % at 14, past the room
+// verify leaves a stretch: the full encode at QP 15 had 15 stretches over
+// it (worst +32 %) and saved 17 % of the picture, so it would have been
+// thrown away after its encode. Not worth it, as before (by another name).
+func TestSearchMoscowMeasured(t *testing.T) {
+	type file struct {
+		name   string
+		ws     []measured
+		estPct map[int]int64
+		ok     bool
+		value  int
+		why    string
+	}
+	cd1 := file{name: "cd1", ok: false, value: 15, why: reasonNotWorthProbed,
+		estPct: map[int]int64{14: 91, 15: 69, 16: 57},
+		ws: []measured{
+			{qwin(130_000, 4_849_097, media.QKindDark), map[int]media.QScore{14: mq(2565, .99542, .99449, .99025), 15: mq(1831, .99511, .99424, .98965), 16: mq(1475, .99494, .9941, .98937)}},
+			{qwin(220_000, 18_467_136, media.QKindHeavy), map[int]media.QScore{14: mq(20405, .9849, .97912, 0), 15: mq(15315, .98138, .97388, 0), 16: mq(12842, .9793, .971, 0)}},
+			{qwin(700_000, 10_132_202, media.QKindNormal), map[int]media.QScore{14: mq(10150, .98755, .9834, 0), 15: mq(7460, .98574, .9808, 0), 16: mq(6016, .9846, .97944, 0)}},
+			{qwin(970_000, 17_061_453, media.QKindHeavy), map[int]media.QScore{14: mq(25504, .99002, .98695, 0), 15: mq(20396, .98806, .98414, 0), 16: mq(17766, .98682, .98247, 0)}},
+			{qwin(1_040_000, 18_888_817, media.QKindHeavy), map[int]media.QScore{14: mq(27788, .98836, .98459, 0), 15: mq(21936, .9856, .98098, 0), 16: mq(18837, .98382, .97881, 0)}},
+			{qwin(3_910_000, 4_833_271, media.QKindDark), map[int]media.QScore{14: mq(2998, .99374, .99254, .98317), 15: mq(2224, .9933, .99215, .98221), 16: mq(1809, .993, .99181, .98159)}},
+		}}
+	cd2 := file{name: "cd2", ok: true, value: 14,
+		estPct: map[int]int64{14: 80, 15: 60, 16: 50},
+		ws: []measured{
+			{qwin(950_000, 15_222_725, media.QKindHeavy), map[int]media.QScore{14: mq(13269, .98319, .97724, 0), 15: mq(9556, .98004, .97249, 0), 16: mq(7721, .97823, .96992, 0)}},
+			{qwin(3_080_000, 9_408_400, media.QKindNormal), map[int]media.QScore{14: mq(9749, .98731, .98259, 0), 15: mq(7247, .98542, .98027, 0), 16: mq(5841, .98425, .97904, 0)}},
+			{qwin(3_340_000, 7_304_639, media.QKindDark), map[int]media.QScore{14: mq(4308, .99266, .99009, .98554), 15: mq(3153, .99205, .98913, .9845), 16: mq(2578, .99171, .98877, .98399)}},
+			{qwin(3_430_000, 8_713_320, media.QKindDark), map[int]media.QScore{14: mq(5435, .99035, .98723, .97868), 15: mq(3947, .9895, .98601, .97701), 16: mq(3213, .98903, .98549, .97614)}},
+			{qwin(3_730_000, 15_336_802, media.QKindHeavy), map[int]media.QScore{14: mq(15581, .98523, .97971, 0), 15: mq(11622, .98193, .97416, 0), 16: mq(9588, .97991, .97066, 0)}},
+			{qwin(4_300_000, 20_329_081, media.QKindHeavy), map[int]media.QScore{14: mq(20362, .98119, .9739, 0), 15: mq(14835, .97595, .96631, 0), 16: mq(12080, .9727, .96225, 0)}},
+		}}
+	for _, fl := range []file{cd1, cd2} {
+		var src int64
+		for _, m := range fl.ws {
+			src += m.w.Bytes
+		}
+		// a value above 16 was not measured: lossier still, it misses the
+		// floors (the jobs' own rounds at 25 and 19 did)
+		at := func(v int) int { return min(v, 16) }
+		var calls []int
+		prober := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			var out []ProbeResult
+			for _, m := range fl.ws {
+				if dark && m.w.Kind != media.QKindDark {
+					continue
+				}
+				sc := m.byQP[at(v)]
+				r := ProbeResult{W: m.w, Bytes: int64(sc.Frames) * 1000, Score: sc}
+				r.Score.Frames = 240
+				if v > 16 {
+					r.Score.SSIM, r.Bytes = .97, r.Bytes/2
+				}
+				out = append(out, r)
+			}
+			if !dark {
+				calls = append(calls, v)
+			}
+			return out, nil
+		}
+		var trace []SearchRound
+		est := func(v int) int64 {
+			if v > 16 {
+				return 40
+			}
+			return fl.estPct[v]
+		}
+		cur := 0 // the value being judged: the judge sees probes, not values
+		probe := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			if !dark {
+				cur = v
+			}
+			return prober(ctx, v, dark)
+		}
+		judge := func([]ProbeResult) (int64, bool) { return est(cur), worth(est(cur), 100, 15) }
+		got, err := Search(context.Background(), media.RateCQP, "balanced", probe, judge, func(r SearchRound) { trace = append(trace, r) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OK != fl.ok || got.Value != fl.value || got.Why != fl.why {
+			t.Errorf("%s: got ok %v value %d why %q, want %v %d %q (calls %v)", fl.name, got.OK, got.Value, got.Why, fl.ok, fl.value, fl.why, calls)
+		}
+		if !slices.Equal(calls, []int{25, 19, 16, 14, 15}) {
+			t.Errorf("%s: calls %v", fl.name, calls)
+		}
+		if got.Rounds != searchRounds+liftRefRounds || len(trace) != len(calls) {
+			t.Errorf("%s: %d rounds, trace %d", fl.name, got.Rounds, len(trace))
+		}
+	}
+}
+
+// wholeFile is the SizeJudge the worker gives Search (probeQuality) for a
+// file of the windows ws alone with rest bytes besides: EstimateBytes held
+// to worthProbed at the default minimum saving.
+func wholeFile(ws []media.QWindow, rest int64) SizeJudge {
+	var src int64
+	for _, w := range ws {
+		src += w.Bytes
+	}
+	return func(probes []ProbeResult) (int64, bool) {
+		est := EstimateBytes(ws, probes, rest)
+		return est, worthProbed(est, rest, src, src+rest, 15, false)
+	}
+}
+
+// Africa (job 84): the quality misses the floors even at the best end, and
+// the whole file is not worth it at the less lossy values: unreachable,
+// ended by a value that fails both ways, with the best end measured.
+func TestSearchAfricaUnreachable(t *testing.T) {
+	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(10, 21)}
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OK || got.Why != WhyUnreachable {
+		t.Fatalf("got %+v, want quality_unreachable", got)
+	}
+	// 25 fails on quality: less lossy; 19 fails both: nothing less lossy
+	// can shrink enough; the best end is probed for a sane measurement
+	if !slices.Equal(p.calls, []int{25, 19, qpLow}) {
+		t.Errorf("calls %v, want [25 19 %d]", p.calls, qpLow)
+	}
+}
+
+// The size alone narrows the range: a dark window that grows past the room
+// verify leaves it (windowFits) fails the value however much the file
+// shrinks; one that grows within it does not. The quality holds to 30.
+func TestSearchSizeOnlyNarrowing(t *testing.T) {
+	ws := qwindows() // the dark window is at 500 s
+	f := floors["balanced"]
+	for _, tc := range []struct {
+		name  string
+		grow  float64 // the dark window's share below QP 22
+		want  int
+		small bool // a value under 22 passed the size
+	}{
+		{"within the room", 1.14, 30, true},
+		{"past the room", 1.20, 30, false},
+	} {
+		var trace []SearchRound
+		prober := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+			out := goodProbes(ws, f)
+			var kept []ProbeResult
+			for i := range out {
+				out[i].Bytes = out[i].W.Bytes / 3
+				if out[i].W.Kind == media.QKindDark {
+					out[i].Score.Lift = 1
+					if v < 22 {
+						out[i].Bytes = int64(tc.grow * float64(out[i].W.Bytes))
+					}
+				}
+				if v > 30 {
+					out[i].Score.SSIM = f.SSIM - .001
+				}
+				if !dark || out[i].W.Kind == media.QKindDark {
+					kept = append(kept, out[i])
+				}
+			}
+			return kept, nil
+		}
+		got, err := Search(context.Background(), media.RateCQP, "balanced", prober, wholeFile(ws, 1_000_000), func(r SearchRound) { trace = append(trace, r) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.OK || got.Value != tc.want {
+			t.Errorf("%s: got %+v, want %d", tc.name, got, tc.want)
+		}
+		for _, r := range trace {
+			if r.Value < 22 && r.Size != tc.small {
+				t.Errorf("%s: %d size %v, want %v", tc.name, r.Value, r.Size, tc.small)
+			}
+		}
+	}
+	// The whole file alone: the quality holds everywhere, the file saves
+	// 15 % only from 24 on (a source already lean); every window shrinks.
+	p := &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(99, 24)}
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
+	if err != nil || !got.OK || got.Value != 36 {
+		t.Errorf("size from 24: got %+v, %v, want 36", got, err)
+	}
+}
+
+// A value that passed is kept when a later one fails both ways (job 86:
+// 14 passed, 15 failed, and the file was skipped), and a best end probed for
+// the sanity of an unreachable verdict is taken when it passes.
+func TestSearchKeepsWhatPassed(t *testing.T) {
+	ws := qwindows()
+	f := floors["balanced"]
+	// 14 passes; everything else fails on quality and on size
+	p := &fakeProber{t: t, ws: ws, floor: f, passes: func(v int) (bool, bool) { return v == 14, v == 14 }}
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
+	if err != nil || !got.OK || got.Value != 14 {
+		t.Fatalf("got %+v, %v (calls %v), want 14", got, err, p.calls)
+	}
+	// 25 fails both ways, which ends the bisection; the best end, probed
+	// for the sanity check, passes: it is the choice
+	if !slices.Equal(p.calls, []int{25, 14}) {
+		t.Errorf("calls %v, want [25 14]", p.calls)
+	}
+
+	// Job 86: from 16 up the quality fails (the size is fine), 14 passes,
+	// 15 fails both ways: 14 is kept, not given up for an unreachable.
+	p = &fakeProber{t: t, ws: ws, floor: f, passes: func(v int) (bool, bool) { return v == 14, v != 15 }}
+	got, err = Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
+	if err != nil || !got.OK || got.Value != 14 {
+		t.Fatalf("got %+v, %v (calls %v), want 14", got, err, p.calls)
+	}
+	if !slices.Equal(p.calls, []int{25, 19, 16, 14, 15}) {
+		t.Errorf("calls %v, want [25 19 16 14 15]", p.calls)
+	}
+}
+
+// A search where the quality was reached but never at a size worth it says
+// not_worth_probed, not quality_unreachable.
+func TestSearchNotWorth(t *testing.T) {
+	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(99, 99)}
+	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
+	if err != nil || got.OK || got.Why != reasonNotWorthProbed {
+		t.Fatalf("got %+v, %v, want not_worth_probed", got, err)
+	}
+}
+
+// worthProbed: the picture must shrink, and the whole file by the minimum
+// saving but for a manual job.
+func TestWorthProbed(t *testing.T) {
+	for _, c := range []struct {
+		est, rest, srcVideo, size int64
+		manual                    bool
+		want                      bool
+	}{
+		{80, 10, 90, 100, false, true},  // 20 % saved
+		{86, 10, 90, 100, false, false}, // 14 % saved
+		{86, 10, 90, 100, true, true},   // manual: the picture shrank
+		{100, 10, 90, 100, true, false}, // the picture did not shrink
+		{85, 10, 90, 100, false, true},  // exactly 15 %
+		{70, 30, 40, 100, false, false}, // the audio saved, the picture grew
+	} {
+		if got := worthProbed(c.est, c.rest, c.srcVideo, c.size, 15, c.manual); got != c.want {
+			t.Errorf("%+v: %v", c, got)
+		}
 	}
 }
