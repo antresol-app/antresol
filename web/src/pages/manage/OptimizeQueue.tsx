@@ -83,7 +83,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(0)
   // the job whose ✕ was pressed: «Остановить сжатие?» asks first
-  const [ask, setAsk] = useState<OptimizeJob | null>(null)
+  const [ask, setAsk] = useState(0)
   // the jobs a cancel was sent for, until the queue no longer lists them (a running encode takes a moment to stop)
   const [cancelled, setCancelled] = useState<Set<number>>(new Set())
   // the jobs of the last answer: one that is missing from the next left the queue
@@ -129,6 +129,9 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   const dropped = (data?.jobs.length ?? 0) - jobs.length
   // the running ones are not in the queue's count
   const total = Math.max((data?.totals.queued ?? 0) - dropped, 0) + jobs.filter((j) => j.state !== 'queued').length
+  // the asked job as the queue has it now: one that left the queue (finished, failed) closes the question, and
+  // one that started meanwhile is asked about as running
+  const asked = ask !== 0 && jobs.find((j) => j.id === ask && (j.state === 'queued' || j.state === 'running') && !cancelled.has(j.id))
   return (
     <>
       {(error || problem) && (
@@ -159,7 +162,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
                 statusEnd={waits ? undefined : sizes}
                 accessory={
                   (j.state === 'queued' || j.state === 'running') && (
-                    <IconButton icon="close" size="xs" tone="secondary" label={t('optimize.queue.cancel', { title: label })} loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => setAsk(j)} />
+                    <IconButton icon="close" size="xs" tone="secondary" label={t('optimize.queue.cancel', { title: label })} loading={busy === j.id} disabled={busy !== 0 || stopping} onClick={() => setAsk(j.id)} />
                   )
                 }
               />
@@ -167,20 +170,19 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
           })}
         </GroupedSection>
       )}
-      {ask && (
+      {asked && (
         <Sheet
           title={t('optimize.queue.stopTitle')}
-          message={t(ask.state === 'running' ? 'optimize.queue.stopRunning' : 'optimize.queue.stopQueued')}
-          onCancel={() => setAsk(null)}
+          message={t(asked.state === 'running' ? 'optimize.queue.stopRunning' : 'optimize.queue.stopQueued')}
+          onCancel={() => setAsk(0)}
           actions={[
-            { label: t('common.cancel'), kind: 'cancel', run: () => setAsk(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setAsk(0) },
             {
               label: t('optimize.queue.stop'),
               kind: 'destructive',
               run: () => {
-                const j = ask
-                setAsk(null)
-                void cancel(j)
+                setAsk(0)
+                void cancel(asked)
               },
             },
           ]}

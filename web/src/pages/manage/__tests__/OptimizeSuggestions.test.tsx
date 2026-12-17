@@ -325,6 +325,23 @@ describe('«Предложения для сжатия»', () => {
       expect(calls.some((c) => c.path.endsWith('/cancel'))).toBe(false)
     })
 
+    it('the question follows the job: one that starts is asked about as running, one that leaves the queue closes it', async () => {
+      let jobs = [waiting()]
+      const calls = mount(two, undefined, () => ({ jobs, totals }), () => new Response(null, { status: 204 }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Отменить сжатие: Брат' }))
+      const ask = await screen.findByRole('alertdialog', { name: 'Остановить сжатие?' })
+      expect(ask).toHaveTextContent('Файл уберётся из очереди.')
+      // it started meanwhile
+      jobs = [{ ...waiting(), state: 'running', progress: 5 }]
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('Проделанная работа пропадёт, файл останется как был.'))
+      // and finished: nothing is left to stop
+      jobs = []
+      document.dispatchEvent(new Event('visibilitychange'))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+      expect(calls.some((c) => c.path.endsWith('/cancel'))).toBe(false)
+    })
+
     it('has no «В очереди» when the queue is empty', async () => {
       mount(two)
       await screen.findByText('Дюна')
