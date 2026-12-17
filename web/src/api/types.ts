@@ -1303,6 +1303,88 @@ export interface LibraryStatus {
   removed: number
 }
 
+// --- «Смотреть вместе» (/api/me/together/*) ---
+
+/**
+ * Where a session stands in the title, as the server and every client keep it: the title's absolute `position`
+ * (seconds, the whole title) at the server time `atMs`, and whether it plays at `rate` since then. `by` is the
+ * profile that made the change, `seq` orders changes (the server takes a state whose seq is above the one it has).
+ */
+export interface TogetherState {
+  itemId: number
+  position: number
+  rate: number
+  playing: boolean
+  atMs: number
+  by: number
+  seq: number
+}
+
+/** A profile as the server shows it. */
+export interface TogetherProfile {
+  id: number
+  name: string
+  avatar: string
+  photo?: string
+}
+
+/** A member of a session: `status` is invited, joined, left or declined. */
+export interface TogetherMember extends TogetherProfile {
+  status: 'invited' | 'joined' | 'left' | 'declined' | (string & {})
+}
+
+/** A session as one of its members sees it. `from` is who asked the caller, while the invitation stands. */
+export interface TogetherSession {
+  id: number
+  item: { id: number; title: string; poster: string }
+  host: TogetherProfile
+  from?: TogetherProfile
+  members: TogetherMember[]
+  state: TogetherState
+  /** The server's clock when it answered (ms). */
+  serverMs: number
+}
+
+/** Where and with what to join the voice room (`url` is the address under this server). */
+export interface TogetherRtc {
+  url: string
+  token: string
+}
+
+/** POST /api/me/together/{id}/join. */
+export interface TogetherJoin {
+  session: TogetherSession
+  rtc: TogetherRtc
+}
+
+/** GET /api/me/together/config: `available` when the voice service answers; `admin` comes to administrators only. */
+export interface TogetherConfig {
+  available: boolean
+  admin?: { block: string; reason: string }
+}
+
+/** A profile that may be asked (GET /api/me/together/people): `ok` false when it may not watch the title, `reason` says why. */
+export interface TogetherPerson extends TogetherProfile {
+  isKid: boolean
+  ok: boolean
+  reason?: string
+}
+
+/** One round trip to the server's clock: this device's clock before (`sentMs`) and after (`recvMs`), the server's between. */
+export interface ClockSample {
+  sentMs: number
+  serverMs: number
+  recvMs: number
+}
+
+/** The data of the together.* events (GET /api/events); `from` and `item` come with together.invited only. */
+export interface TogetherEventData {
+  sessionId: number
+  from?: TogetherProfile
+  item?: { id: number; title: string; poster: string }
+  userIds: number[]
+}
+
 export interface DiskUsage {
   used: number
   total: number

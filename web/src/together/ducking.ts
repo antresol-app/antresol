@@ -1,0 +1,114 @@
+// Turns the film down while somebody speaks. Feed it the level of the incoming voice (remoteLevel: one reading per
+// track or the loudest of them) and of this device's microphone (selfLevel) with the time of the reading, and call
+// tick now and then (a frame, a timer) so a ramp runs on while nobody speaks; `apply` gets the new gain (1.0 = the
+// film as the viewer set it, so multiply it into the player's own volume) whenever it changes.
+//
+// - A reading at DUCK_LEVEL_THRESHOLD or more is speech, kept for DUCK_HOLD_MS after it.
+// - Another member's speech: gain goes to DUCK_GAIN in DUCK_ATTACK_MS; this device's own: to DUCK_SELF_GAIN; both:
+//   the lower one.
+// - After DUCK_SILENCE_MS without speech (counted from the end of the hold) the gain goes back to 1.0 in
+//   DUCK_RELEASE_MS; before that it stays where it is.
+// - A ramp is as steep as the full one, so a short step takes proportionally less; time is in milliseconds on any
+//   monotonic clock, and a reading or tick from the past is read as now.
+// The same rules, number for number, as the Android and iPhone ports.
+
+/** The incoming voice's level (RMS, 0..1) from which somebody counts as speaking. */
+export const DUCK_LEVEL_THRESHOLD = 0.04
+/** Speech is kept for this long (ms) after the last loud reading, so the gaps between words do not end it. */
+export const DUCK_HOLD_MS = 200
+/** The film's gain while another member speaks (−12 dB). */
+export const DUCK_GAIN = 0.251
+/** The film's gain while this device's own voice speaks (−6 dB). */
+export const DUCK_SELF_GAIN = 0.5
+/** The film goes from full to DUCK_GAIN in this time (ms). */
+export const DUCK_ATTACK_MS = 150
+/** The film comes back this long (ms) after speech ended… */
+export const DUCK_SILENCE_MS = 800
+/** …and goes from DUCK_GAIN to full in this time (ms). */
+export const DUCK_RELEASE_MS = 600
+
+export class Ducker {
+  /** The gain now, as of the last call. */
+  gain = 1.0
+
+  private applied = 1.0
+  private cursor: number | null = null
+  private remoteLoudAt: number | null = null
+  private selfLoudAt: number | null = null
+
+  constructor(private readonly apply: (gain: number) => void) {}
+
+  remoteLevel(level: number, nowMs: number): void {
+    const now = this.advance(nowMs)
+    if (level >= DUCK_LEVEL_THRESHOLD) this.remoteLoudAt = now
+    this.publish()
+  }
+
+  selfLevel(level: number, nowMs: number): void {
+    const now = this.advance(nowMs)
+    if (level >= DUCK_LEVEL_THRESHOLD) this.selfLoudAt = now
+    this.publish()
+  }
+
+  tick(nowMs: number): void {
+    this.advance(nowMs)
+    this.publish()
+  }
+
+  private publish() {
+    if (this.gain !== this.applied) {
+      this.applied = this.gain
+      this.apply(this.gain)
+    }
+  }
+
+  /** Runs the gain on to `nowMs` (the state is the same between two calls, so it runs by pieces); returns the time it reached. */
+  private advance(nowMs: number): number {
+    const from = this.cursor
+    if (from === null) {
+      this.cursor = nowMs
+      return nowMs
+    }
+    if (nowMs <= from) return from
+    let t = from
+    while (t < nowMs) {
+      const next = Math.min(nowMs, this.nextChangeAfter(t))
+      this.gain = approach(this.gain, this.targetAt(t), next - t)
+      t = next
+    }
+    this.cursor = nowMs
+    return nowMs
+  }
+
+  /** When nobody has spoken any more: the end of the later hold. Null when nobody ever spoke. */
+  private silentSince(): number | null {
+    const heard = [this.remoteLoudAt, this.selfLoudAt].filter((x): x is number => x !== null)
+    return heard.length === 0 ? null : Math.max(...heard) + DUCK_HOLD_MS
+  }
+
+  /** Where the gain heads at `t`; the gain itself while it waits out the silence. */
+  private targetAt(t: number): number {
+    if (speaking(this.remoteLoudAt, t)) return DUCK_GAIN
+    if (speaking(this.selfLoudAt, t)) return DUCK_SELF_GAIN
+    const since = this.silentSince()
+    return since === null || t >= since + DUCK_SILENCE_MS ? 1.0 : this.gain
+  }
+
+  /** The next moment after `t` at which targetAt may change. */
+  private nextChangeAfter(t: number): number {
+    const since = this.silentSince()
+    const candidates = [
+      this.remoteLoudAt === null ? null : this.remoteLoudAt + DUCK_HOLD_MS,
+      this.selfLoudAt === null ? null : this.selfLoudAt + DUCK_HOLD_MS,
+      since === null ? null : since + DUCK_SILENCE_MS,
+    ].filter((x): x is number => x !== null && x > t)
+    return candidates.length === 0 ? Infinity : Math.min(...candidates)
+  }
+}
+
+const speaking = (loudAt: number | null, t: number) => loudAt !== null && t < loudAt + DUCK_HOLD_MS
+
+function approach(from: number, to: number, dtMs: number): number {
+  const swing = 1.0 - DUCK_GAIN
+  return to < from ? Math.max(to, from - (swing / DUCK_ATTACK_MS) * dtMs) : Math.min(to, from + (swing / DUCK_RELEASE_MS) * dtMs)
+}
