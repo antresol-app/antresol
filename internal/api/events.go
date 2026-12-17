@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -30,8 +31,13 @@ var adminEvents = map[string]bool{
 // and the kid whose request it is only; an addon's events
 // (addon.<id>.<name>) never reach kids, and addon.<id>.admin.<name>
 // reaches admins only; addons.changed never reaches kids; sendto.* reach
-// only the sessions of the TV they name (s: the subscriber's session).
+// only the sessions of the TV they name (s: the subscriber's session);
+// together.* reach the profiles they list, kids included.
 func eventVisible(u auth.User, s auth.Session, typ string, data any) bool {
+	if typ == events.TogetherInvited || typ == events.TogetherChanged || typ == events.TogetherEnded {
+		ev, ok := data.(events.Together)
+		return ok && slices.Contains(ev.UserIDs, u.ID)
+	}
 	if typ == events.SendtoOffered || typ == events.SendtoCleared {
 		ev, ok := data.(events.Sendto)
 		return ok && auth.IsTV(s) && s.Device.ID != "" && auth.DeviceKey(s.Device.ID) == ev.DeviceKey

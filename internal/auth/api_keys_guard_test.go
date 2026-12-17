@@ -37,6 +37,14 @@ func TestKeyForbiddenPaths(t *testing.T) {
 		{"GET", "/api/sendto/targets", true},
 		{"GET", "/api/sendto/pending", true},
 		{"GET", "/api/sendtomorrow", false},
+		// «Смотреть вместе»: a signed-in app's alone (it hands out voice tokens)
+		{"GET", "/api/me/together", true},
+		{"POST", "/api/me/together", true},
+		{"GET", "/api/me/together/config", true},
+		{"GET", "/api/me/together/people", true},
+		{"POST", "/api/me/together/7/join", true},
+		{"PUT", "/api/me/together/7/state", true},
+		{"GET", "/api/me/togetherness", false},
 		{"GET", "/api/me/badge", false},
 		{"POST", "/api/me/badge/seen", false},
 	} {

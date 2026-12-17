@@ -169,3 +169,28 @@ func TestLoadExtraRoots(t *testing.T) {
 		t.Fatalf("set: %q %v", c.ExtraRoots, err)
 	}
 }
+
+// VAULT_TOGETHER_RTC_URL: unset is the compose service beside the server,
+// "off" turns «Смотреть вместе» off, an address loses its trailing slash.
+func TestTogetherRTCURL(t *testing.T) {
+	for _, c := range []struct{ env, want string }{
+		{"", DefaultTogetherRTCURL},
+		{"  ", DefaultTogetherRTCURL},
+		{"off", ""},
+		{"OFF", ""},
+		{"http://host.docker.internal:7880/", "http://host.docker.internal:7880"},
+		{"https://voice.example", "https://voice.example"},
+	} {
+		t.Setenv("VAULT_TOGETHER_RTC_URL", c.env)
+		got, err := Load()
+		if err != nil || got.TogetherRTCURL != c.want {
+			t.Errorf("%q: %q, %v; want %q", c.env, got.TogetherRTCURL, err, c.want)
+		}
+	}
+	for _, bad := range []string{"together-voice:7880", "ftp://voice", "http://", "wss://voice"} {
+		t.Setenv("VAULT_TOGETHER_RTC_URL", bad)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

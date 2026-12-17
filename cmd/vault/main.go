@@ -63,6 +63,7 @@ import (
 	"github.com/antresol-app/antresol/internal/screentime"
 	"github.com/antresol-app/antresol/internal/segments"
 	"github.com/antresol-app/antresol/internal/subsonic"
+	"github.com/antresol-app/antresol/internal/together"
 	"github.com/antresol-app/antresol/internal/tracking"
 	"github.com/antresol-app/antresol/internal/transcript"
 	"github.com/antresol-app/antresol/internal/trickplay"
@@ -631,12 +632,15 @@ func run() error {
 	// «Экранное время» of kid profiles: one counter for the web, Subsonic
 	// and Jellyfin (the day is the server's, TZ)
 	screenTime := screentime.New(database)
+	togetherStore := &together.Store{DB: database}
 	// the server's name on the home network, filled in by discovery (below)
 	localName := &discovery.Status{}
 	deps := api.Deps{
 		Accel: accel, TranscodingDefaults: hwDefaults, LocalName: localName,
 		ScreenTime: screenTime,
-		Users:      users, Sessions: sessions, Network: network, Throttle: throttle,
+		// «Смотреть вместе»: its sessions and the voice service beside the server
+		Together: togetherStore, TogetherRTC: cfg.TogetherRTCURL,
+		Users: users, Sessions: sessions, Network: network, Throttle: throttle,
 		MediaKeys: auth.NewMediaKeys(mkSecret, sessions),
 		Library:   repo, Progress: progStore, Jobs: jobs, HLS: hls, Tracking: trackSvc,
 		AudioTranscoder: audioTr, DeviceCopies: deviceCopies,
@@ -1001,6 +1005,9 @@ func run() error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); segWorker.Run(ctx) }()
+	// «Смотреть вместе»: sessions nobody is in end, old invitations go
+	wg.Add(1)
+	go func() { defer wg.Done(); api.RunTogetherSweep(ctx, togetherStore, bus, 30*time.Second) }()
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.Run(ctx) }()
 	// push: a relay's phones and the poll apps' outbox (with neither,

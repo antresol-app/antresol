@@ -39,6 +39,7 @@ import (
 	"github.com/antresol-app/antresol/internal/screentime"
 	"github.com/antresol-app/antresol/internal/segments"
 	"github.com/antresol-app/antresol/internal/subtitles"
+	"github.com/antresol-app/antresol/internal/together"
 	"github.com/antresol-app/antresol/internal/tracking"
 	"github.com/antresol-app/antresol/internal/trailers"
 	"github.com/antresol-app/antresol/internal/version"
@@ -260,6 +261,15 @@ type Deps struct {
 	// and the checks of every playback route; nil: nothing is limited.
 	ScreenTime *screentime.Service
 
+	// Together keeps the sessions of «Смотреть вместе» (/api/me/together*);
+	// nil disables them and the voice proxy. Needs DB and Users.
+	Together *together.Store
+	// TogetherRTC is the address of the voice service the core reaches
+	// (VAULT_TOGETHER_RTC_URL, "http://together-voice:7880" by default):
+	// the answer of GET /api/me/together/config and what /api/together/rtc/*
+	// forwards to. "": the feature is off, whatever Together is.
+	TogetherRTC string
+
 	// Requests is where kids' requests get their titles (TMDB, covers, the
 	// library): «Попросить» and the admin's «Запросы» (/api/requests*); nil
 	// disables them. Needs DB.
@@ -446,6 +456,7 @@ func newRouter(deps Deps, onLib func(*lib)) http.Handler {
 		})
 	}
 	mountAddonRoutes(r, deps, guard, h, requests)
+	mountTogetherRTC(r, deps) // the voice service's signalling: its own token, no session
 	if deps.AddonRelay != nil {
 		// the key and the token in the path, loopback only, no session
 		r.Get(addons.RelayPrefix+"*", deps.AddonRelay.ServeHTTP)
@@ -573,6 +584,7 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 		mountTitle(r, h)
 		if deps.DB != nil && deps.Users != nil {
 			mountSendto(r, h) // «Продолжить на TV»: sessions only (API keys: keyForbidden)
+			mountTogether(r, h)
 		}
 		if w, ok := deps.Translations.(translationWarmer); ok && deps.DB != nil {
 			// cards' text and logos in the profiles' languages, fetched ahead
@@ -677,7 +689,8 @@ var compressTypes = []string{"application/json", "text/html", "text/css", "text/
 func compressText(next http.Handler) http.Handler {
 	z := middleware.Compress(5, compressTypes...)(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.Header.Get("Range") != "" || mediaRoute(r.URL.Path) || addonProxyRoute(r.URL.Path) {
+		if r.Method != http.MethodGet || r.Header.Get("Range") != "" || r.Header.Get("Upgrade") != "" ||
+			mediaRoute(r.URL.Path) || addonProxyRoute(r.URL.Path) || togetherRTCRoute(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -761,14 +774,16 @@ func compressible(ct string) bool {
 
 // securityHeaders: every answer says it is not to be sniffed, keeps the path
 // and query out of what other sites are sent as Referer (the browser's own
-// default, spelled out) and gives the page no camera, microphone or
-// location. A handler that sets its own (no-referrer, say) overrides them.
+// default, spelled out) and gives the page no camera or location, and the
+// microphone to its own origin alone («Смотреть вместе» talks through it;
+// nothing is heard until a person allows it in the browser). A handler that
+// sets its own (no-referrer, say) overrides them.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=()")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -782,10 +797,13 @@ func securityHeaders(next http.Handler) http.Handler {
 // External IPTV channels play the provider's stream directly (hls.js fetches
 // its playlists and segments, Safari loads it as media), so media and
 // connections may go to any http(s) host; scripts stay same-origin only.
+// ws: and wss: are the voice service's signalling of «Смотреть вместе»
+// (a WebSocket to this same origin, /api/together/rtc): 'self' does not
+// cover a WebSocket in every browser.
 // A trailer the server does not play opens in the official embedded player
 // (frame-src trailerFrameSrc).
 const appCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; " +
-	"img-src * data: blob:; font-src 'self' data: blob:; media-src 'self' blob: http: https:; connect-src 'self' blob: http: https:; " +
+	"img-src * data: blob:; font-src 'self' data: blob:; media-src 'self' blob: http: https:; connect-src 'self' blob: http: https: ws: wss:; " +
 	"worker-src 'self' blob:; frame-src 'self' blob: " + trailerFrameSrc + "; manifest-src 'self'; object-src 'none'; " +
 	"base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 
