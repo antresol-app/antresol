@@ -81,6 +81,10 @@
 .queueGap {
   margin-bottom: var(--s-8);
 }
+/* the run's «Готово 18 из 235»: its figures keep their places as they count */
+.runTitle {
+  font-variant-numeric: tabular-nums;
+}
 /* a left-out file's reason, on a line of its own over what the file is */
 .why {
   display: block;

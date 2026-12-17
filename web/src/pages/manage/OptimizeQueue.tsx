@@ -3,8 +3,14 @@
 // the one being worked on has a thin bar under it (its stage's progress),
 // and under the bar its stage and percent («Подбор сцен · 2 %», while it
 // encodes with what is left where there is room) on the left and its sizes
-// on the right («10,5 → ≈1,9 ГБ»); a queued one its sizes alone («12,8 →
-// ≈6,7 ГБ»: the section's name already says it waits). What the file is and
+// on the right («10,5 → ≈1,9 ГБ»); a queued one its sizes alone (the
+// section's name already says it waits): the source's alone («12,8 ГБ») until
+// the job's probes have measured what it becomes («12,8 → ≈6,7 ГБ»), since the
+// prior a queued video starts with is the same rough share for every film.
+// Over the rows, while more than one job is in the run (what was queued since
+// the queue was last empty), how far the run is: «Готово 18 из 235» with a
+// bar, what is skipped and what is left («6 пропущено», «осталось ≈520 ГБ»).
+// What the file is and
 // what it becomes (codec, bitrate, tier) is the suggestions' and the job's
 // screen's, not the queue's. The grey ✕ centred on the row asks first
 // («Остановить сжатие?»), then drops a queued job or stops the running one.
@@ -14,9 +20,10 @@
 // «Отменяется…» until it is gone. Nothing queued: nothing shown.
 import { useCallback, useRef, useState } from 'react'
 import { errorText } from '../../api/client'
-import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase } from '../../api/optimize'
+import { cancelOptimizeJob, listOptimizeJobs, type OptimizeJob, type OptimizeJobs, type OptimizePhase, type OptimizeRun } from '../../api/optimize'
 import { fileTitle } from '../../components/optimize/fileText'
 import { actionError, phaseName, sizesShort } from '../../components/optimize/format'
+import { formatSize } from '../../state/format'
 import { formatPercent, useT } from '../../i18n'
 import { humanMinutes } from '../../player/timeline'
 import { usePolling } from '../../state/usePolling'
@@ -50,6 +57,18 @@ export function jobStatus(j: OptimizeJob, t: T): { head: string; left: string } 
   const left = j.eta > 0 && (!p || p.phase === 'encode') ? t('optimize.queue.eta', { time: humanMinutes(Math.max(1, j.eta / 60)) }) : ''
   const head = p ? [p.name, formatPercent(p.percent)] : [t('optimize.state.running'), formatPercent(j.progress)]
   return { head: head.join(' · '), left }
+}
+
+/** How far the run is: the jobs over (compressed, skipped, failed) of all, and what is left of the files' size. */
+export function runLine(r: OptimizeRun, t: T): { title: string; value: number; aside: string; left: string } {
+  const over = Math.max(0, r.total - r.left)
+  const aside = [r.skipped > 0 ? t('optimize.run.skipped', { count: r.skipped }) : '', r.failed > 0 ? t('optimize.run.failed', { count: r.failed }) : '']
+  return {
+    title: t('optimize.run.done', { done: over, total: r.total }),
+    value: r.total > 0 ? over / r.total : 0,
+    aside: aside.filter(Boolean).join(' · '),
+    left: r.leftBytes > 0 ? t('optimize.run.left', { size: formatSize(r.leftBytes) }) : '',
+  }
 }
 
 /** The stage line: the time left in a part a phone leaves out, so the stage and the sizes keep one line there. */
@@ -131,6 +150,8 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
   const total = Math.max((data?.totals.queued ?? 0) - dropped, 0) + jobs.filter((j) => j.state !== 'queued').length
   // the asked job as the queue has it now: one that left the queue (finished, failed) closes the question, and
   // one that started meanwhile is asked about as running
+  // the run's progress: only for a run of more than one job (one job's row says it all)
+  const run = data?.run && data.run.total > 1 ? runLine(data.run, t) : null
   const asked = ask !== 0 && jobs.find((j) => j.id === ask && (j.state === 'queued' || j.state === 'running') && !cancelled.has(j.id))
   return (
     <>
@@ -141,11 +162,20 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
       )}
       {jobs.length > 0 && (
         <GroupedSection title={t('optimize.queue.title')} className={styles.queueGap} footer={total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
+          {run && (
+            <ListRow
+              label={<span className={styles.runTitle}>{run.title}</span>}
+              progress={{ value: run.value, label: t('optimize.run.progress', { done: run.title }) }}
+              status={run.aside || undefined}
+              statusEnd={run.left || undefined}
+            />
+          )}
           {jobs.map((j) => {
             const label = j.file ? fileTitle(j.file) : j.title
             const stopping = cancelled.has(j.id)
             const phase = jobPhase(j, t)
-            const sizes = sizesShort(j.sizeBefore, j.estAfter, t)
+            // the prior a queued video starts with is no figure to show: the source's size alone until the job measured its own
+            const sizes = sizesShort(j.sizeBefore, j.estProbed ? j.estAfter : 0, t)
             const waits = j.state === 'queued' && !stopping
             return (
               <ListRow

@@ -63,6 +63,18 @@ export interface OptimizeSavings {
   /** how many files were compressed */
   files: number
   savedLast30Days: number
+  /** the last 30 days, the oldest first, with what the jobs that finished on each saved; absent from an older server */
+  days?: OptimizeDaySaving[]
+}
+
+/** One day of GET /api/admin/optimize/savings' `days`. */
+export interface OptimizeDaySaving {
+  /** YYYY-MM-DD in the server's zone */
+  day: string
+  /** the saving of that day's jobs whose originals are gone */
+  saved: number
+  /** the saving of that day's jobs whose originals are still kept (freed when the purge takes them) */
+  kept: number
 }
 
 export type OptimizeEncoder = 'qsv' | 'vaapi' | 'software'
@@ -236,6 +248,8 @@ export interface OptimizeJob {
   sizeBefore: number
   sizeAfter: number
   estAfter: number
+  /** estAfter is the job's own (its probes measured it, it encodes, or it is music or audio only), not the rough prior a queued video starts with; absent from an older server */
+  estProbed?: boolean
   createdAt: string
   finishedAt: string | null
   origUntil: string | null
@@ -256,9 +270,27 @@ export interface OptimizeJob {
   quality?: OptimizeJobQuality
 }
 
+/**
+ * The queue's run (state=active only): the jobs queued since the queue was last empty. Cancelled jobs are not counted;
+ * `done` counts the compressed ones, `left` the ones still queued or being worked on; `bytes` and `leftBytes` are the
+ * files' sizes before, of all and of those left.
+ */
+export interface OptimizeRun {
+  since: string
+  total: number
+  done: number
+  skipped: number
+  failed: number
+  left: number
+  bytes: number
+  leftBytes: number
+}
+
 export interface OptimizeJobs {
   jobs: OptimizeJob[]
   totals: OptimizeTotals
+  /** with state=active: the run, null when nothing is to do; absent from an older server */
+  run?: OptimizeRun | null
 }
 
 /** The codes the server answers a job action with (409): `optimize.error.<code>` says each. */

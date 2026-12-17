@@ -259,3 +259,51 @@ describe('SavingsCard', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Не удалось узнать'))
   })
 })
+
+describe('SavingsChart', () => {
+  /** 30 days up to 2026-12-17, nothing saved but on the days given (index: GB saved, GB kept). */
+  const days = (some: Record<number, [number, number]>) =>
+    Array.from({ length: 30 }, (_, i) => {
+      const d = new Date(2026, 10, 18 + i)
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+      const [saved = 0, kept = 0] = some[i] ?? []
+      return { day, saved: saved * GB, kept: kept * GB }
+    })
+
+  it('a bar per day, scaled to the busiest one, its figure at the top; the first day and «Сегодня» under the ends', () => {
+    render(<SavingsView savings={savings({ days: days({ 0: [4, 0], 10: [8, 0], 28: [2, 0], 29: [3, 3] }) })} />)
+    const chart = screen.getByTestId('optimize-savings-chart')
+    const plot = within(chart).getByRole('img', { name: 'Сэкономлено по дням за 30 дней: всего 20,0 ГБ, больше всего 8,0 ГБ (28 нояб.)' })
+    const bars = plot.querySelectorAll('li')
+    expect(bars).toHaveLength(30)
+    const heights = (i: number) => Array.from(bars[i]!.querySelectorAll<HTMLElement>('span'), (s) => parseFloat(s.style.height))
+    expect(heights(10)).toEqual([100])
+    expect(heights(0)).toEqual([50])
+    expect(heights(5)).toEqual([])
+    // today: the kept part on top, paler, over the freed one
+    const today = bars[29]!.querySelectorAll<HTMLElement>('span')
+    expect(Array.from(today, (s) => parseFloat(s.style.height))).toEqual([37.5, 37.5])
+    expect(today[0]!.className).toMatch(/barKept/)
+    expect(within(chart).getByText('8,0 ГБ')).toBeInTheDocument()
+    expect(within(chart).getByText('18 нояб.')).toBeInTheDocument()
+    expect(within(chart).getByText('Сегодня')).toBeInTheDocument()
+    // a kept part: the legend says the two greens
+    expect(within(chart).getByText('Освобождено')).toBeInTheDocument()
+    expect(within(chart).getByText('Освободится')).toBeInTheDocument()
+    // its place: under the headline, over the disk
+    const disk = screen.getByTestId('optimize-savings-disk')
+    expect(chart.compareDocumentPosition(disk) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('no legend when everything is freed; no chart when nothing finished in the 30 days, nor from an older server', () => {
+    const { unmount } = render(<SavingsView savings={savings({ days: days({ 3: [1, 0] }) })} />)
+    expect(screen.getByTestId('optimize-savings-chart')).toBeInTheDocument()
+    expect(screen.queryByText('Освободится')).toBeNull()
+    unmount()
+    const again = render(<SavingsView savings={savings({ days: days({}) })} />)
+    expect(screen.queryByTestId('optimize-savings-chart')).toBeNull()
+    again.unmount()
+    render(<SavingsView savings={savings()} />)
+    expect(screen.queryByTestId('optimize-savings-chart')).toBeNull()
+  })
+})

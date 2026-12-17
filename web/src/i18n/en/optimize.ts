@@ -80,6 +80,11 @@ export default {
   'optimize.savings.pendingSoon': '+ {pending} frees up soon',
   'optimize.savings.files': { one: '{count} file compressed', other: '{count} files compressed' },
   'optimize.savings.month': '{saved} in the last 30 days',
+  'optimize.savings.chart': 'Saved per day over 30 days: {total} in all, the most {max} ({day})',
+  'optimize.savings.chartDay': '{day}: {size}',
+  'optimize.savings.today': 'Today',
+  'optimize.savings.legendSaved': 'Freed',
+  'optimize.savings.legendKept': 'To be freed',
   'optimize.check': 'Check Library',
   'optimize.history': 'History',
 
@@ -228,6 +233,11 @@ export default {
   'optimize.phase.encode': 'Compressing',
   'optimize.phase.verify': 'Checking',
   'optimize.queue.shown': 'Showing {shown} of {total}',
+  'optimize.run.done': '{done} of {total} done',
+  'optimize.run.progress': 'Queue progress: {done}',
+  'optimize.run.left': '≈{size} left',
+  'optimize.run.skipped': { one: '{count} skipped', other: '{count} skipped' },
+  'optimize.run.failed': { one: '{count} failed', other: '{count} failed' },
 
   'optimize.skipped.summary': { one: '{count} file · {size}', other: '{count} files · {size}' },
   'optimize.skipped.loading': 'Loading the list of files',

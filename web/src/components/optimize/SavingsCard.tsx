@@ -7,15 +7,19 @@
 // cut and says so. Under the bars, what still comes when the kept originals go
 // («до 12 декабря» when the purges fall on several days), and how many files
 // were compressed. Before the first compression finishes the card is a short
-// empty state, not zeros.
+// empty state, not zeros. Over those lines, as Screen Time draws a week, the
+// last 30 days as thin bars: what the jobs that finished on each day saved,
+// green for what is freed and a paler green for what the kept originals will
+// free; the top line is the busiest day's figure, the first day and «Сегодня»
+// stand under the ends. No bars when nothing finished in those days.
 // SavingsView is the card for the numbers it is given; SavingsCard asks the
 // server for them (GET /api/admin/optimize/savings) and reads them again while
 // the page is open and whenever the page's `refreshKey` changes (its own
 // actions finished: a revert, a purge), so the card moves with the list. While
 // the numbers are on their way a placeholder holds the card's place.
 import { useState } from 'react'
-import { getOptimizeSavings, type OptimizeDiskSavings, type OptimizeSavings } from '../../api/optimize'
-import { useT } from '../../i18n'
+import { getOptimizeSavings, type OptimizeDaySaving, type OptimizeDiskSavings, type OptimizeSavings } from '../../api/optimize'
+import { locale, useT } from '../../i18n'
 import { usePolling } from '../../state/usePolling'
 import { Card } from '../../ui/Card'
 import { Notice } from '../../ui/Notice'
@@ -81,6 +85,58 @@ function DiskBlock({ disk, several, t }: { disk: OptimizeDiskSavings; several: b
   )
 }
 
+/** A day of the server ("2026-12-17") as the local calendar day it names, not UTC midnight. */
+function dayOf(day: string): Date {
+  const [y = 1970, m = 1, d = 1] = day.split('-').map(Number)
+  return new Date(y, m - 1, d)
+}
+
+const shortDay = (day: string) => dayOf(day).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
+
+/** The last 30 days as bars: what was freed each day and, paler on top, what the kept originals will free. */
+export function SavingsChart({ days }: { days: OptimizeDaySaving[] }) {
+  const t = useT()
+  const sums = days.map((d) => Math.max(0, d.saved) + Math.max(0, d.kept))
+  const max = Math.max(0, ...sums)
+  if (days.length === 0 || max <= 0) return null
+  const busiest = days[sums.indexOf(max)]?.day ?? ''
+  const first = days[0]?.day ?? ''
+  const total = sums.reduce((a, b) => a + b, 0)
+  const kept = days.some((d) => d.kept > 0)
+  const pct = (n: number) => `${(Math.max(0, n) / max) * 100}%`
+  return (
+    <figure className={styles.chart} data-testid="optimize-savings-chart">
+      <ol className={styles.plot} role="img" aria-label={t('optimize.savings.chart', { total: formatSize(total), max: formatSize(max), day: shortDay(busiest) })}>
+        {days.map((d) => (
+          <li key={d.day} className={styles.day} title={t('optimize.savings.chartDay', { day: shortDay(d.day), size: formatSize(Math.max(0, d.saved) + Math.max(0, d.kept)) })}>
+            {d.kept > 0 && <span className={`${styles.barPart} ${styles.barKept}`} style={{ height: pct(d.kept) }} />}
+            {d.saved > 0 && <span className={styles.barPart} style={{ height: pct(d.saved) }} />}
+          </li>
+        ))}
+      </ol>
+      <span className={styles.scale} aria-hidden>
+        {formatSize(max)}
+      </span>
+      <figcaption className={styles.axis} aria-hidden>
+        <span>{shortDay(first)}</span>
+        <span>{t('optimize.savings.today')}</span>
+      </figcaption>
+      {kept && (
+        <ul className={`${styles.legend} ${styles.chartLegend}`} aria-hidden>
+          <li className={styles.item}>
+            <span className={styles.dot} style={{ background: SAVED }} />
+            {t('optimize.savings.legendSaved')}
+          </li>
+          <li className={styles.item}>
+            <span className={`${styles.dot} ${styles.dotKept}`} />
+            {t('optimize.savings.legendKept')}
+          </li>
+        </ul>
+      )}
+    </figure>
+  )
+}
+
 export function SavingsView({ savings }: { savings: OptimizeSavings }) {
   const t = useT()
   if (savings.files <= 0) {
@@ -103,6 +159,7 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
       <h3 id="optimize-savings-title" className={styles.headline}>
         {title}
       </h3>
+      {savings.days && <SavingsChart days={savings.days} />}
       {savings.disks.length > 0 && (
         <div className={styles.disks}>
           {savings.disks.map((d, i) => (

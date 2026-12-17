@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import type { OptimizeJob, OptimizeSkippedFile, OptimizeSkippedList, OptimizeSuggestions as Suggestions } from '../../../api/optimize'
+import type { OptimizeJob, OptimizeRun, OptimizeSkippedFile, OptimizeSkippedList, OptimizeSuggestions as Suggestions } from '../../../api/optimize'
 import { OptimizeSuggestions } from '../OptimizeSuggestions'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch, suggestion, suggestions } from './optimizeFixtures'
 
@@ -17,7 +17,7 @@ const noQueue = { jobs: [] as OptimizeJob[], totals: { freed: 0, pendingOriginal
 function mount(
   answer: () => Suggestions | Response,
   onQueue: (body: unknown) => Response = () => json({ queued: 1 }),
-  queue: () => { jobs: OptimizeJob[]; totals: typeof noQueue.totals } = () => noQueue,
+  queue: () => { jobs: OptimizeJob[]; totals: typeof noQueue.totals; run?: OptimizeRun | null } = () => noQueue,
   onPost: (path: string, body: unknown) => Response = () => new Response(null, { status: 204 }),
   skipped: (reasons: string[]) => OptimizeSkippedList | Response = () => ({ files: [], total: 0, bytes: 0 }),
 ) {
@@ -203,7 +203,7 @@ describe('«Предложения для сжатия»', () => {
     const running = () =>
       job({
         id: 11, fileId: 21, title: 'Дождь', state: 'running', sizeBefore: 12 * GB, sizeAfter: 0, estAfter: 5 * GB, canRevert: false, origUntil: null, finishedAt: null,
-        startedAt: '2026-12-06T10:00:00Z', progress: 37, eta: 600,
+        startedAt: '2026-12-06T10:00:00Z', progress: 37, eta: 600, estProbed: true,
         file: suggestion({ fileId: 21, title: 'Дождь', show: 'Лес', season: 1, episode: 3, size: 12 * GB, estBytes: 5 * GB, height: 1080, outHeight: 720, quality: 'compact' }),
       })
     const waiting = () =>
@@ -227,14 +227,46 @@ describe('«Предложения для сжатия»', () => {
       expect(bar).toHaveAttribute('aria-valuenow', '37')
       expect(within(card).getByRole('status')).toHaveTextContent(/^Сжимается · 37\s?% · осталось ≈10 мин$/)
       expect(within(card).getByRole('button', { name: 'Отменить сжатие: Лес · С1, Э3 · Дождь' })).toBeEnabled()
-      // a queued one waits: no bar, its sizes alone (the section says it waits), a ✕
+      // a queued one waits: no bar, its size alone (the section says it waits; the prior is no figure), a ✕
       const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(wait).queryByRole('progressbar')).toBeNull()
-      expect(within(wait).getByText('4,0 → ≈2,0 ГБ')).toBeInTheDocument()
+      expect(within(wait).getByText('4,0 ГБ')).toBeInTheDocument()
+      expect(within(wait).queryByText(/→/)).toBeNull()
       expect(within(wait).getByRole('button', { name: 'Отменить сжатие: Брат' })).toBeInTheDocument()
       // above the suggestions
       const suggestionsTotal = await screen.findByTestId('optimize-suggest-summary')
       expect(heading.compareDocumentPosition(suggestionsTotal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('a queued job shows what it becomes once its probes measured it; a probing one its source alone', async () => {
+      const probing = { ...running(), estProbed: false, phase: 'probe' as const, phaseProgress: 40, progress: 0, eta: 0 }
+      mount(two, undefined, () => ({ jobs: [probing, { ...waiting(), estProbed: true }], totals }))
+      const wait = (await screen.findByText('Брат', { selector: '[class*=label]' })).closest('li') as HTMLElement
+      expect(within(wait).getByText('4,0 → ≈2,0 ГБ')).toBeInTheDocument()
+      const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
+      expect(within(card).getByText('12,0 ГБ')).toBeInTheDocument()
+      expect(within(card).queryByText(/→/)).toBeNull()
+    })
+
+    it('over the rows, how far the run is: done of all with a bar, what is skipped and what is left', async () => {
+      const run = { since: '2026-12-17T01:00:00Z', total: 235, done: 12, skipped: 6, failed: 0, left: 217, bytes: 600 * GB, leftBytes: 520 * GB }
+      mount(two, undefined, () => ({ jobs: [running(), waiting()], totals: { ...totals, queued: 216 }, run }))
+      const row = (await screen.findByText('Готово 18 из 235')).closest('li') as HTMLElement
+      const bar = within(row).getByRole('progressbar', { name: 'Ход очереди: Готово 18 из 235' })
+      expect(bar).toHaveAttribute('aria-valuenow', String(Math.floor((18 / 235) * 100)))
+      expect(within(row).getByText('6 пропущено')).toBeInTheDocument()
+      expect(within(row).getByText('осталось ≈520 ГБ')).toBeInTheDocument()
+      // the first row of the queue, over the jobs
+      const first = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' })
+      expect(row.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('no run row for a run of one job, nor from a server that does not tell it', async () => {
+      const one = { since: '2026-12-17T01:00:00Z', total: 1, done: 0, skipped: 0, failed: 0, left: 1, bytes: 12 * GB, leftBytes: 12 * GB }
+      mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals, run: one }))
+      await screen.findByRole('heading', { name: 'В очереди' })
+      expect(screen.queryByText(/^Готово/)).toBeNull()
+      expect(screen.queryByRole('progressbar', { name: /Ход очереди/ })).toBeNull()
     })
 
     it.each([

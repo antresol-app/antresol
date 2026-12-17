@@ -319,15 +319,21 @@ func (o *optimizeAPI) release(w http.ResponseWriter, r *http.Request) {
 
 // optimizeJobView is a job of GET /api/admin/optimize/jobs.
 type optimizeJobView struct {
-	ID         int64      `json:"id"`
-	FileID     int64      `json:"fileId"`
-	Title      string     `json:"title"`
-	Source     string     `json:"source"`
-	State      string     `json:"state"`
-	Reason     string     `json:"reason"`
-	SizeBefore int64      `json:"sizeBefore"`
-	SizeAfter  int64      `json:"sizeAfter"`
-	EstAfter   int64      `json:"estAfter"`
+	ID         int64  `json:"id"`
+	FileID     int64  `json:"fileId"`
+	Title      string `json:"title"`
+	Source     string `json:"source"`
+	State      string `json:"state"`
+	Reason     string `json:"reason"`
+	SizeBefore int64  `json:"sizeBefore"`
+	SizeAfter  int64  `json:"sizeAfter"`
+	EstAfter   int64  `json:"estAfter"`
+	// EstProbed: EstAfter is the job's own, not the prior a queued video
+	// starts with (a rough share of the source, the same for every film):
+	// its quality probes measured it, or it is past them (encode, verify),
+	// or the file is music or only its audio changes, whose sizes follow
+	// from the bit rates.
+	EstProbed  bool       `json:"estProbed"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	FinishedAt *time.Time `json:"finishedAt"`
 	OrigUntil  *time.Time `json:"origUntil"`
@@ -408,6 +414,31 @@ func canRevert(j optimize.Job, newestDone map[int64]int64) bool {
 	}
 	_, err := os.Lstat(j.OrigPath)
 	return err == nil
+}
+
+// estProbed says the job's EstAfter is its own (optimizeJobView.EstProbed):
+// phase is the running job's stage ("" when not known).
+func estProbed(j optimize.Job, file *optimize.Suggestion, phase string) bool {
+	switch {
+	case j.Quality != nil, j.State == optimize.StateSwapping, j.Params.Kind == "audio":
+		return true
+	case file != nil && file.AudioOnly:
+		return true
+	}
+	return j.State == optimize.StateRunning && (phase == optimize.PhaseEncode || phase == optimize.PhaseVerify)
+}
+
+// optimizeRunView is the queue's current run (optimize.Run): what
+// «Готово 12 из 235» counts.
+type optimizeRunView struct {
+	Since     time.Time `json:"since"`
+	Total     int       `json:"total"`
+	Done      int       `json:"done"`
+	Skipped   int       `json:"skipped"`
+	Failed    int       `json:"failed"`
+	Left      int       `json:"left"`
+	Bytes     int64     `json:"bytes"`
+	LeftBytes int64     `json:"leftBytes"`
 }
 
 // optimizeActive is the state that asks for the jobs which are not over: the
@@ -505,9 +536,25 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 			p := phasePct
 			v.Phase, v.PhaseProgress = phase, &p
 		}
+		v.EstProbed = estProbed(j, v.File, v.Phase)
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": out, "totals": t})
+	body := map[string]any{"jobs": out, "totals": t}
+	// the queue's page also shows how far the run is: null when nothing is to do
+	if state == optimizeActive {
+		var rv *optimizeRunView
+		run, ok, err := o.svc.Store.Run(r.Context())
+		if err != nil {
+			internalErr(w, r, "optimize run", err)
+			return
+		}
+		if ok {
+			rv = &optimizeRunView{Since: run.Since, Total: run.Total, Done: run.Done, Skipped: run.Skipped, Failed: run.Failed,
+				Left: run.Left, Bytes: run.Bytes, LeftBytes: run.LeftBytes}
+		}
+		body["run"] = rv
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 // jobAction answers an action on the job of the path: 204, 404 for no such

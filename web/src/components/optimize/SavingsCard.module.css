@@ -113,6 +113,64 @@
   color: var(--label);
 }
 
+/* the last 30 days (SavingsChart), as Screen Time draws its week: thin bars
+   between a dashed top line and the baseline, the busiest day's figure at the
+   top line's end, the first day and «Сегодня» under the ends */
+.chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-1h) var(--s-2);
+  margin: 0;
+}
+.plot {
+  display: grid;
+  grid-template-columns: repeat(30, minmax(0, 1fr));
+  gap: var(--s-0);
+  height: calc(var(--s-16) + var(--s-4));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--hairline-w) dashed var(--separator);
+  border-bottom: var(--hairline-w) solid var(--separator);
+}
+.day {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.barPart {
+  display: block;
+  min-height: var(--s-0);
+  background: var(--green);
+}
+.barPart:first-child {
+  border-start-start-radius: var(--r-xs);
+  border-start-end-radius: var(--r-xs);
+}
+.barKept {
+  opacity: 0.4;
+}
+.scale {
+  margin-top: calc(-0.5lh);
+  font: var(--t-caption-2);
+  color: var(--label-3);
+  font-variant-numeric: tabular-nums;
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  font: var(--t-caption-2);
+  color: var(--label-3);
+}
+.chartLegend {
+  grid-column: 1 / -1;
+}
+.dotKept {
+  background: var(--green);
+  opacity: 0.4;
+}
+
 /* the placeholder of the card (SavingsPlaceholder): every block is a line of the type it stands for */
 .skHeadline {
   width: 45%;

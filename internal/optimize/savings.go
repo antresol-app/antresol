@@ -30,7 +30,8 @@ type DiskSavings struct {
 // or lies under no folder, or under the folder of a disk that is away, is on
 // no disk. Pending is the same saving of the jobs whose original is still
 // kept, PendingDate when the first of those originals may go and
-// PendingLastDate when the last may.
+// PendingLastDate when the last may. Days is the last 30 days, the oldest
+// first, with what the jobs that finished on each saved (DaySavings).
 type Savings struct {
 	Disks           []DiskSavings `json:"disks"`
 	Saved           int64         `json:"saved"`
@@ -39,6 +40,7 @@ type Savings struct {
 	PendingLastDate *time.Time    `json:"pendingLastDate"`
 	Files           int           `json:"files"`
 	SavedLast30Days int64         `json:"savedLast30Days"`
+	Days            []DaySaving   `json:"days"`
 }
 
 // optimizedKinds are the library folders the optimizer re-encodes in: videos
@@ -90,6 +92,9 @@ func (s *Service) Savings(ctx context.Context) (Savings, error) {
 		if v := disk.VolumeOf(vols, f.Path); v >= 0 && bar[v] >= 0 {
 			out.Disks[bar[v]].Saved += f.Bytes
 		}
+	}
+	if out.Days, err = s.Store.DaySavings(ctx, s.now()); err != nil {
+		return Savings{}, err
 	}
 	out.Saved = max(out.Saved, 0)
 	out.SavedLast30Days = max(out.SavedLast30Days, 0)

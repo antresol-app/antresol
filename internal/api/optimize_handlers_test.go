@@ -507,6 +507,85 @@ func TestOptimizeActiveJobsAsCards(t *testing.T) {
 	}
 }
 
+// The queue's page tells how far the run is (done, skipped, failed, left,
+// and the bytes still to do) and which estimates are a job's own: a queued
+// video's prior is not, a probed or encoding one's is.
+func TestOptimizeActiveRunAndProbedEstimates(t *testing.T) {
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	type runView struct {
+		Total, Done, Skipped, Failed, Left int
+		Bytes, LeftBytes                   int64
+	}
+	type card struct {
+		ID        int64 `json:"id"`
+		EstAfter  int64 `json:"estAfter"`
+		EstProbed bool  `json:"estProbed"`
+	}
+	type active struct {
+		Jobs []card   `json:"jobs"`
+		Run  *runView `json:"run"`
+	}
+	w := x.call("GET", "/api/admin/optimize/jobs?state=active", "")
+	if a := optJSON[active](t, w, 200); a.Run != nil || !strings.Contains(w.Body.String(), `"run":null`) {
+		t.Fatalf("an empty queue has no run: %s", w.Body)
+	}
+	for i := 0; i < 5; i++ {
+		x.video("r"+itoa(int64(i))+".mkv", optGiB*int64(i+1))
+	}
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 5 {
+		t.Fatalf("queued %+v", q)
+	}
+	all, _ := x.svc.Store.InState(ctx, optimize.StateQueued)
+	now := time.Now()
+	set := func(j optimize.Job, state string) {
+		j.State = state
+		if state != optimize.StateQueued && state != optimize.StateRunning {
+			j.FinishedAt = &now
+		}
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(all[0], optimize.StateDone)
+	set(all[1], optimize.StateSkipped)
+	running := all[2]
+	running.StartedAt = &now
+	set(running, optimize.StateRunning)
+	probed := all[3]
+	probed.Quality, probed.EstAfter = &optimize.QualityReport{Tier: "balanced", Windows: 4}, optGiB
+	set(probed, optimize.StateQueued)
+	x.svc.Phase = func() (int64, string, int) { return running.ID, "probe", 40 }
+
+	a := optJSON[active](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200)
+	want := runView{Total: 5, Done: 1, Skipped: 1, Left: 3, Bytes: 15 * optGiB, LeftBytes: (3 + 4 + 5) * optGiB}
+	if a.Run == nil || *a.Run != want {
+		t.Fatalf("run %+v, want %+v", a.Run, want)
+	}
+	firm := map[int64]bool{}
+	for _, c := range a.Jobs {
+		firm[c.ID] = c.EstProbed
+		if c.EstAfter <= 0 {
+			t.Errorf("job %d has no estimate at all", c.ID)
+		}
+	}
+	if firm[running.ID] || !firm[probed.ID] || firm[all[4].ID] {
+		t.Errorf("probing, probed, the prior: %v", firm)
+	}
+	// once it encodes its size is its own
+	x.svc.Phase = func() (int64, string, int) { return running.ID, "encode", 10 }
+	for _, c := range optJSON[active](t, x.call("GET", "/api/admin/optimize/jobs?state=active", ""), 200).Jobs {
+		if c.ID == running.ID && !c.EstProbed {
+			t.Errorf("the encode's estimate is not told as its own")
+		}
+	}
+	// the other lists say nothing of a run
+	if w := x.call("GET", "/api/admin/optimize/jobs", ""); strings.Contains(w.Body.String(), `"run"`) {
+		t.Errorf("the history has a run: %s", w.Body)
+	}
+}
+
 // The cards stand in the order the worker takes the jobs: a file picked by
 // hand after a library pass runs next, so it is the first card, not the last
 // of the pass's jobs.

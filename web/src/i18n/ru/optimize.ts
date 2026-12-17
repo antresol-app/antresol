@@ -84,6 +84,11 @@ export default {
   'optimize.savings.pendingSoon': '+ {pending} освободится скоро',
   'optimize.savings.files': { one: '{count} файл сжат', few: '{count} файла сжато', many: '{count} файлов сжато' },
   'optimize.savings.month': 'за 30 дней {saved}',
+  'optimize.savings.chart': 'Сэкономлено по дням за 30 дней: всего {total}, больше всего {max} ({day})',
+  'optimize.savings.chartDay': '{day}: {size}',
+  'optimize.savings.today': 'Сегодня',
+  'optimize.savings.legendSaved': 'Освобождено',
+  'optimize.savings.legendKept': 'Освободится',
   'optimize.check': 'Проверить медиатеку',
   'optimize.history': 'История',
 
@@ -232,6 +237,11 @@ export default {
   'optimize.phase.encode': 'Сжатие',
   'optimize.phase.verify': 'Проверка',
   'optimize.queue.shown': 'Показано {shown} из {total}',
+  'optimize.run.done': 'Готово {done} из {total}',
+  'optimize.run.progress': 'Ход очереди: {done}',
+  'optimize.run.left': 'осталось ≈{size}',
+  'optimize.run.skipped': { one: '{count} пропущен', few: '{count} пропущено', many: '{count} пропущено' },
+  'optimize.run.failed': { one: '{count} с ошибкой', few: '{count} с ошибкой', many: '{count} с ошибкой' },
 
   'optimize.skipped.summary': { one: '{count} файл · {size}', few: '{count} файла · {size}', many: '{count} файлов · {size}' },
   'optimize.skipped.loading': 'Загружаем список файлов',
