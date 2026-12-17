@@ -17,6 +17,8 @@ export const defaults = (): OptimizeSettings => ({
   minSavingPct: 15,
   keepDays: 7,
   freeFloorPct: 10,
+  pace: 'normal',
+  parallel: 2,
 })
 
 export const view = (patch: Partial<OptimizeView> = {}): OptimizeView => ({

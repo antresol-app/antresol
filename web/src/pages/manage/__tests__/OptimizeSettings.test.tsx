@@ -255,6 +255,44 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/optimize/suggestions')
   })
 
+  it('«Режим сжатия»: three modes with a line each, normal chosen; fast shows how many files at once', async () => {
+    const calls = mount()
+    const section = (await screen.findByText('Режим сжатия')).closest('section') as HTMLElement
+    const mode = (name: string) => within(section).getByRole('button', { name: new RegExp(`^${name}`) })
+    expect(mode('Фоновый')).toHaveAttribute('aria-pressed', 'false')
+    expect(mode('Обычный')).toHaveAttribute('aria-pressed', 'true')
+    expect(mode('Ускоренный')).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByText('По одному файлу, сервер почти не нагружен.')).toBeInTheDocument()
+    expect(screen.getByText('Пробы качества идут параллельно: быстрее при той же нагрузке на видеокарту.')).toBeInTheDocument()
+    expect(screen.getByText('Несколько файлов одновременно; для мощных серверов.')).toBeInTheDocument()
+    // the number of files is the fast mode's alone
+    expect(screen.queryByText('Файлов одновременно')).toBeNull()
+
+    await userEvent.click(mode('Ускоренный'))
+    await waitFor(() => expect(puts(calls)).toHaveLength(1))
+    expect(puts(calls)[0]).toMatchObject({ pace: 'fast', parallel: 2 })
+    expect(mode('Ускоренный')).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Файлов одновременно: 2' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: '3' }))
+    await waitFor(() => expect(puts(calls)).toHaveLength(2))
+    expect(puts(calls)[1]).toMatchObject({ pace: 'fast', parallel: 3 })
+
+    await userEvent.click(mode('Фоновый'))
+    await waitFor(() => expect(puts(calls)).toHaveLength(3))
+    // the number stays for a return to fast
+    expect(puts(calls)[2]).toMatchObject({ pace: 'background', parallel: 3 })
+    expect(screen.queryByText('Файлов одновременно')).toBeNull()
+  })
+
+  it('a server from before «Режим сжатия» does not show it', async () => {
+    const old = defaults()
+    delete old.pace
+    delete old.parallel
+    mount(old)
+    expect(await screen.findByText('Ограничить разрешение')).toBeInTheDocument()
+    expect(screen.queryByText('Режим сжатия')).toBeNull()
+  })
+
   it('a failed load says so', async () => {
     stubFetch(() => json({ error: 'нет' }, 500))
     render(

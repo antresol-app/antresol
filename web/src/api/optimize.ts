@@ -8,6 +8,9 @@ export type OptimizeMP3 = '320' | 'v0' | '256'
 /** «Дорожки» of the audio rule: every track, or one Russian and one in the original language */
 export type OptimizeTracks = 'all' | 'ru_orig'
 
+/** «Режим сжатия»: one file at a time with its probes one after another, its probes side by side, or several files at once */
+export type OptimizePace = 'background' | 'normal' | 'fast'
+
 export interface OptimizeSettings {
   video: { maxHeight: number; hevc: boolean; quality: OptimizeQuality }
   music: { lossless: boolean; mp3: OptimizeMP3 }
@@ -24,6 +27,10 @@ export interface OptimizeSettings {
   minSavingPct: number
   keepDays: number
   freeFloorPct: number
+  /** absent from a server that predates it (one file at a time); the server takes an empty one as normal */
+  pace?: OptimizePace
+  /** how many files the fast pace takes at once, 2–4; kept while another pace is chosen */
+  parallel?: number
 }
 
 export interface OptimizeTotals {

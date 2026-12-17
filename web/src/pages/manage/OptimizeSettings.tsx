@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { errorText } from '../../api/client'
-import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizeQuality, type OptimizeSettings, type OptimizeTracks, type OptimizeView } from '../../api/optimize'
+import { getOptimize, saveOptimize, type OptimizeMP3, type OptimizePace, type OptimizeQuality, type OptimizeSettings, type OptimizeTracks, type OptimizeView } from '../../api/optimize'
 import { totalsLine } from '../../components/optimize/format'
 import { CompressSheet, HEIGHTS, MP3S, QUALITIES } from '../../components/optimize/CompressSheet'
 import { savable, ScheduleWindowsEditor } from '../../components/schedule/ScheduleWindowsEditor'
@@ -28,6 +28,8 @@ const KEEP_DAYS = [0, 1, 3, 7, 14, 30]
 const MIN_SAVINGS = [10, 15, 25]
 const FLOORS = [5, 10, 20]
 const TRACKS: OptimizeTracks[] = ['all', 'ru_orig']
+const PACES: OptimizePace[] = ['background', 'normal', 'fast']
+const PARALLEL = [2, 3, 4]
 /** A list of numbers with the saved value among them (a value set through the API is shown, not lost). */
 const withCurrent = (list: number[], v: number) => (list.includes(v) ? list : [...list, v].sort((a, b) => a - b))
 
@@ -201,6 +203,24 @@ export function OptimizeSection({ title }: { title?: string } = {}) {
           </ListRow>
         )}
       </GroupedSection>
+      {s.pace !== undefined && (
+        <GroupedSection title={t('optimize.pace.title')}>
+          {PACES.map((p) => (
+            <ListSelectRow key={p} label={t(`optimize.pace.${p}` as Key)} hint={t(`optimize.pace.${p}.hint` as Key)} selected={s.pace === p} onSelect={() => change({ pace: p })} />
+          ))}
+          {s.pace === 'fast' && (
+            <ListRow label={t('optimize.pace.parallel')}>
+              <Select
+                label={t('optimize.pace.parallel')}
+                placement="bottom-end"
+                value={String(s.parallel ?? 2)}
+                options={PARALLEL.map((n) => ({ value: String(n), label: String(n) }))}
+                onChange={(v) => change({ parallel: Number(v) })}
+              />
+            </ListRow>
+          )}
+        </GroupedSection>
+      )}
       <GroupedSection title={t('optimize.when.title')} footer={t('optimize.when.footer')}>
         <ListRow label={t('optimize.auto')} hint={t('optimize.auto.hint')}>
           <Toggle label={t('optimize.auto')} checked={s.auto} onChange={(auto) => change({ auto })} />
