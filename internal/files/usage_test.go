@@ -233,3 +233,24 @@ func TestDirSizeBoundedWalks(t *testing.T) {
 		}
 	}
 }
+
+// A sparse file counts what it takes on the disk, not its length: a stream
+// written into a file made at its full size is mostly holes.
+func TestTreeSizeSparseFile(t *testing.T) {
+	dir := t.TempDir()
+	f, err := os.Create(filepath.Join(dir, "film.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write(make([]byte, 64<<10)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(10 << 30); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	got := treeSize(context.Background(), dir, map[inode]bool{})
+	if got < 64<<10 || got > 1<<20 {
+		t.Fatalf("a 10 GiB sparse file with 64 KiB written counts %d bytes", got)
+	}
+}

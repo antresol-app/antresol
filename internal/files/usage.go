@@ -173,16 +173,22 @@ func walkFiles(ctx context.Context, dir string, seen map[inode]bool, skip func(p
 		if err != nil {
 			return nil
 		}
-		if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Nlink > 1 {
-			k := inode{uint64(st.Dev), uint64(st.Ino)}
-			if seen[k] {
-				return nil
+		n := fi.Size()
+		if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+			if st.Nlink > 1 {
+				k := inode{uint64(st.Dev), uint64(st.Ino)}
+				if seen[k] {
+					return nil
+				}
+				seen[k] = true
 			}
-			seen[k] = true
+			// a sparse file (a stream an addon writes may be one, made at its
+			// full length) takes only the blocks written on the disk
+			n = min(n, int64(st.Blocks)*512)
 		}
-		total += fi.Size()
+		total += n
 		if add != nil {
-			add(p, fi.Size())
+			add(p, n)
 		}
 		return nil
 	})

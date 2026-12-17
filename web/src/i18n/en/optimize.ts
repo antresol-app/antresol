@@ -40,7 +40,7 @@ export default {
   'optimize.pace.normal': 'Normal',
   'optimize.pace.normal.hint': 'Quality probes run in parallel: faster at the same load on the graphics card.',
   'optimize.pace.fast': 'Fast',
-  'optimize.pace.fast.hint': 'Several files at once; for powerful servers.',
+  'optimize.pace.fast.hint': 'Several files at once. Faster only with several video cards, or when compressing on a CPU with many cores: files share a single video card.',
   'optimize.pace.parallel': 'Files at Once',
   'optimize.auto': 'Right After a Download',
   'optimize.auto.hint': 'Files added after you turn this on are compressed as soon as nobody is watching.',

@@ -264,7 +264,7 @@ describe('«Сжатие медиатеки»: settings', () => {
     expect(mode('Ускоренный')).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByText('По одному файлу, сервер почти не нагружен.')).toBeInTheDocument()
     expect(screen.getByText('Пробы качества идут параллельно: быстрее при той же нагрузке на видеокарту.')).toBeInTheDocument()
-    expect(screen.getByText('Несколько файлов одновременно; для мощных серверов.')).toBeInTheDocument()
+    expect(screen.getByText(/Несколько файлов одновременно. Быстрее, только если/)).toBeInTheDocument()
     // the number of files is the fast mode's alone
     expect(screen.queryByText('Файлов одновременно')).toBeNull()
 
