@@ -55,7 +55,6 @@ import { Reactions } from '../together/Reactions'
 import { TogetherCapsule } from '../together/TogetherCapsule'
 import { TogetherOverlay } from '../together/TogetherOverlay'
 import { useTogether } from '../together/useTogether'
-import { VoiceSetupSheet } from '../together/VoiceSetupSheet'
 
 export interface UpNext {
   /** The episode's item id: «Смотреть вместе» tells the others where the session goes on. */
@@ -401,8 +400,8 @@ export function VideoPlayer({
     p.skip(d)
   }
 
-  // «Смотреть вместе»: the sheet of people (or the admin's setup note) is open
-  const [togetherSheet, setTogetherSheet] = useState<'invite' | 'setup' | null>(null)
+  // «Смотреть вместе»: the sheet of people is open
+  const [togetherSheet, setTogetherSheet] = useState<'invite' | null>(null)
   const shown =
     visible || !p.playing || menuOpen || scrubbing || Boolean(p.error) || p.needsTap || findingSubs || trackSheetOpen || overlayOpen || Boolean(ret.back) || togetherSheet !== null
 
@@ -489,7 +488,7 @@ export function VideoPlayer({
   }, [joinNotice])
   // those already in the session (here, or asked and not answered yet) are not offered again
   const inSession = useMemo(() => tg.view?.members.filter((m) => m.status === 'joined' || m.status === 'invited').map((m) => m.id), [tg.view?.members])
-  const showTogether = Boolean(together) && !stream && itemId > 0 && togetherConfig !== null && (togetherConfig.available || Boolean(togetherConfig.admin))
+  const showTogether = Boolean(together) && !stream && itemId > 0 && Boolean(togetherConfig?.available)
   const inviteMore = async (ids: number[]) => {
     if (joinNow) await inviteTogether(joinNow.session.id, ids)
     else {
@@ -957,7 +956,7 @@ export function VideoPlayer({
                 label={t('wt.button')}
                 size="sm"
                 material="clear"
-                onClick={() => setTogetherSheet(togetherConfig?.available ? 'invite' : 'setup')}
+                onClick={() => setTogetherSheet('invite')}
               />
             )}
             {sendTo && (
@@ -1097,9 +1096,6 @@ export function VideoPlayer({
       )}
       {togetherSheet === 'invite' && (
         <InviteSheet itemId={itemId} container={rootRef.current} exclude={inSession} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
-      )}
-      {togetherSheet === 'setup' && togetherConfig?.admin && (
-        <VoiceSetupSheet admin={togetherConfig.admin} container={rootRef.current} onClose={() => setTogetherSheet(null)} />
       )}
       {note && (
         <Toast container={rootRef.current} messageKey={note.key} className={styles.togetherToast}>

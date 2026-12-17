@@ -51,7 +51,7 @@ type togetherAPI struct {
 	h           *lib
 	st          *together.Store
 	key, secret string   // the voice service's API key and secret (settings)
-	rtc         *url.URL // the voice service as the core reaches it; nil: off
+	rtc         *url.URL // the voice service as the core reaches it; nil: off (the default)
 
 	mu      sync.Mutex // the voice probe below; never held while it waits for the service
 	probeAt time.Time
@@ -173,7 +173,8 @@ func (t *togetherAPI) ping(ctx context.Context) bool {
 }
 
 // on writes the refusal and returns false when the feature has no voice
-// service to use (VAULT_TOGETHER_RTC_URL=off): without it nothing syncs.
+// service to use (VAULT_TOGETHER_RTC_URL unset, the default): without it
+// nothing syncs.
 func (t *togetherAPI) on(w http.ResponseWriter, r *http.Request) bool {
 	if t.rtc == nil {
 		writeErr(w, r, http.StatusServiceUnavailable, "Голосовой сервис не настроен")
@@ -211,8 +212,11 @@ func (t *togetherAPI) composeBlock() string {
 }
 
 // GET /api/me/together/config → {available, admin?: {block, reason}}:
-// whether the voice service is up (the button is shown only then); an admin
-// also gets the block to add to compose and what is wrong.
+// whether the voice service is up (the button is shown only then, and only to
+// whoever is told so); an admin also gets the block to add to compose and what
+// is wrong, whether or not the feature is on: it is the settings' card that
+// shows how to turn it on, nothing else asks. No probe goes out where the
+// address is not set.
 func (t *togetherAPI) config(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	avail := t.available(ctx)
@@ -583,9 +587,14 @@ func (t *togetherAPI) answered(ctx context.Context, sessionID, uid int64, invite
 
 // GET /api/me/together → [session]: the sessions the caller is in or asked
 // to (an invitation lives 30 min); an app asks it when its event stream
-// opens.
+// opens. Where there is no voice service there are none, and the database is
+// not asked.
 func (t *togetherAPI) list(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userOf(r)
+	if t.rtc == nil {
+		writeJSON(w, http.StatusOK, []togetherView{})
+		return
+	}
 	ss, err := t.st.Active(ctx, u.ID)
 	if err != nil {
 		internalErr(w, r, "together list", err)

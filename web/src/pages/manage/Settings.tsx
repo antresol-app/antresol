@@ -29,6 +29,7 @@ import { HeavyWindowSection } from './HeavyWindowSettings'
 import { PublicAddressSection } from './PublicAddressSettings'
 import { StorageSection } from './StorageSettings'
 import { TelegramSection } from './TelegramSettings'
+import { TogetherSection } from './TogetherSettings'
 import { TranscodingSection } from './TranscodingSettings'
 import { OptimizeSection } from './OptimizeSettings'
 import { VocleanSection } from './VocleanSettings'
@@ -361,6 +362,8 @@ export function Settings() {
       {at('address') && <PublicAddressSection values={values} onChange={(patch) => change(patch)} />}
 
       {at('external') && <ExternalServicesSection />}
+
+      {at('external') && <TogetherSection />}
 
       {at('library') && <StorageSection />}
 

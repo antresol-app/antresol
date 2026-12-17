@@ -57,7 +57,12 @@ func (e *togetherEnv) setUp(up bool) {
 	e.mu.Unlock()
 }
 
-func newTogetherEnv(t *testing.T) *togetherEnv {
+func newTogetherEnv(t *testing.T) *togetherEnv { return newTogetherEnvWith(t, true) }
+
+// newTogetherEnvWith is newTogetherEnv; with on false the server is not told
+// the voice service's address (the default: VAULT_TOGETHER_RTC_URL unset),
+// though the stand-in is up and sees every request that reaches it.
+func newTogetherEnvWith(t *testing.T, on bool) *togetherEnv {
 	t.Helper()
 	e := &togetherEnv{bus: &events.Bus{}, up: true}
 	e.rtc = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +106,10 @@ func newTogetherEnv(t *testing.T) *togetherEnv {
 	e.libEnv = newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		e.st = &together.Store{DB: db}
 		e.ntf = &notify.Service{DB: db, Users: d.Users, Secret: []byte("s")}
-		d.DB, d.Events, d.Together, d.TogetherRTC, d.Notify = db, e.bus, e.st, e.rtc.URL, e.ntf
+		d.DB, d.Events, d.Together, d.Notify = db, e.bus, e.st, e.ntf
+		if on {
+			d.TogetherRTC = e.rtc.URL
+		}
 	})
 	return e
 }
@@ -855,27 +863,65 @@ func TestTogetherConfigBlockAdminOnly(t *testing.T) {
 	}
 }
 
-// Without a voice service nothing syncs: no sessions, and the admin is told.
+// Without a voice service (the address is not set: the default) nothing syncs
+// and nothing is new: no session can be made, an ordinary profile is told only
+// that it is not available, and an administrator, who is shown how to set it
+// up in the server's settings, gets the block and the reason all the same.
 func TestTogetherVoiceOff(t *testing.T) {
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB, d.Events, d.Together, d.TogetherRTC = db, &events.Bus{}, &together.Store{DB: db}, ""
 	})
 	te := &togetherEnv{libEnv: e}
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
-	papa, _ := te.adult("Дядя")
+	papa, papaC := te.adult("Дядя")
 	w := e.do("GET", "/api/me/together/config", "", e.admin)
 	var c struct {
 		Available bool
-		Admin     struct{ Reason string }
+		Admin     struct{ Block, Reason string }
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil || c.Available || c.Admin.Reason != "Голосовой сервис выключен" {
 		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for _, want := range []string{"image: livekit/livekit-server:v1.", "VAULT_TOGETHER_RTC_URL: http://host.docker.internal:7880"} {
+		if !strings.Contains(c.Admin.Block, want) {
+			t.Errorf("the block of a server without the service lacks %q:\n%s", want, c.Admin.Block)
+		}
+	}
+	// nobody else is told anything but that it is not there
+	if body := strings.TrimSpace(e.do("GET", "/api/me/together/config", "", papaC).Body.String()); body != `{"available":false}` {
+		t.Errorf("an ordinary profile is told %s", body)
 	}
 	if w := e.do("POST", "/api/me/together", `{"itemId":`+itoa(film)+`,"invite":`+idsJSON(idsOf(papa))+`}`, e.admin); w.Code != 503 {
 		t.Errorf("create without voice: %d %s", w.Code, w.Body)
 	}
 	if w := e.do("GET", "/api/together/rtc/rtc/validate", "", nil); w.Code != 404 {
 		t.Errorf("a proxy to nowhere: %d", w.Code)
+	}
+}
+
+// A server without the voice service never asks for one: whatever is
+// requested, nothing goes to the address, and what an app asks when its event
+// stream opens is an empty list (a session left from when it was on included).
+func TestTogetherVoiceOffMakesNoRequestAndNoInvitations(t *testing.T) {
+	e := newTogetherEnvWith(t, false)
+	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
+	tetya, tetyaC := e.adult("Тётя")
+	dyadya, dyadyaC := e.adult("Дядя")
+	if _, err := e.st.Create(context.Background(), tetya.ID, film, idsOf(dyadya)); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*http.Cookie{e.admin, tetyaC, dyadyaC} {
+		for range 3 {
+			if w := e.do("GET", "/api/me/together/config", "", c); w.Code != 200 || strings.Contains(w.Body.String(), `"available":true`) {
+				t.Fatalf("config: %d %s", w.Code, w.Body)
+			}
+		}
+		if body := strings.TrimSpace(e.do("GET", "/api/me/together", "", c).Body.String()); body != "[]" {
+			t.Errorf("invitations without the voice service: %s", body)
+		}
+	}
+	if n := len(e.requests()); n != 0 {
+		t.Errorf("%d requests reached the voice service address of a server that has none", n)
 	}
 }
 

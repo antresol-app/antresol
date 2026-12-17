@@ -608,25 +608,42 @@ func TestHTMLEscapesTitles(t *testing.T) {
 
 // The topics by role: a kid's requests only while they are open; an admin
 // has the shared ones and the admins' push topics, an adult the shared ones
-// (an addon's come from its manifest). Everyone has the invitations to watch
-// together, a kid too.
+// (an addon's come from its manifest). The invitations to watch together are
+// there for everyone, a kid too, but only where Watch Together is set up
+// (TogetherOn): a server without it lists nothing new.
 func TestTopicsByRole(t *testing.T) {
 	f := newFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	kid := f.user(t, "Маша", false, true)
 	adult := f.user(t, "Аня", false, false)
-	if got := f.svc.TopicsFor(f.ctx, admin); !slices.Equal(got, []string{Episodes, Available, Together, RequestPending, ServerHealth}) {
+	if got := f.svc.TopicsFor(f.ctx, admin); !slices.Equal(got, []string{Episodes, Available, RequestPending, ServerHealth}) {
 		t.Errorf("admin %v", got)
 	}
 	if got := f.svc.TopicsFor(f.ctx, kid); slices.Contains(got, Requests) {
 		t.Errorf("kid, requests closed %v", got)
 	}
 	f.svc.RequestsOpen = func(context.Context) bool { return true }
-	if got := f.svc.TopicsFor(f.ctx, kid); !slices.Equal(got, []string{Episodes, Available, Requests, Together}) {
+	if got := f.svc.TopicsFor(f.ctx, kid); !slices.Equal(got, []string{Episodes, Available, Requests}) {
 		t.Errorf("kid %v", got)
 	}
-	if got := f.svc.TopicsFor(f.ctx, adult); !slices.Equal(got, []string{Episodes, Available, Together}) {
+	if got := f.svc.TopicsFor(f.ctx, adult); !slices.Equal(got, []string{Episodes, Available}) {
 		t.Errorf("adult %v", got)
+	}
+	// Watch Together is set up: the invitations are a topic of everybody's
+	f.svc.TogetherOn = func(context.Context) bool { return true }
+	if got := f.svc.TopicsFor(f.ctx, admin); !slices.Equal(got, []string{Episodes, Available, Together, RequestPending, ServerHealth}) {
+		t.Errorf("admin, together on %v", got)
+	}
+	if got := f.svc.TopicsFor(f.ctx, kid); !slices.Equal(got, []string{Episodes, Available, Requests, Together}) {
+		t.Errorf("kid, together on %v", got)
+	}
+	if got := f.svc.TopicsFor(f.ctx, adult); !slices.Equal(got, []string{Episodes, Available, Together}) {
+		t.Errorf("adult, together on %v", got)
+	}
+	// and gone again with the feature
+	f.svc.TogetherOn = func(context.Context) bool { return false }
+	if got := f.svc.TopicsFor(f.ctx, adult); slices.Contains(got, Together) {
+		t.Errorf("adult, together off %v", got)
 	}
 }
 

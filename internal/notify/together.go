@@ -11,7 +11,8 @@ import (
 // Together is the invitation to watch a title together («Смотреть вместе»):
 // someone is waiting for the answer, so it is told by push alone (no letter,
 // no Telegram) and at once (pushFast), to an adult and to a kid. It is on
-// by default.
+// by default, and offered at all only where Watch Together is set up
+// (Service.TogetherOn).
 const Together = "together"
 
 // pushFast are the topics told at once: no settling, no quiet hours, not

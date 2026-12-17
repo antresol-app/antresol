@@ -1,20 +1,20 @@
-// What an administrator sees where the button would be while the voice service is not there: that it is not set
-// up, why, and the block to add to the server's compose file (it holds this server's own key and secret).
-// Nobody else is told anything: for them there is no button.
+// How an administrator turns Watch Together on, in «Настройки сервера» (TogetherSettings): the voice service's block
+// for the server's compose file (it holds this server's own key and secret, and the address the server then reaches
+// it by), the ports to open, and why the service was not found. Shown nowhere else: for everybody else, and in the
+// player, a server without the voice service has nothing new.
 import type { TogetherConfig } from '../api/types'
 import { CopyBlock } from '../components/storage/CopyBlock'
 import { useT } from '../i18n'
 import { Sheet } from '../ui/Sheet'
 
-export function VoiceSetupSheet({ admin, onClose, container }: { admin: NonNullable<TogetherConfig['admin']>; onClose: () => void; container?: HTMLElement | null }) {
+export function VoiceSetupSheet({ admin, found, onClose }: { admin: NonNullable<TogetherConfig['admin']>; found: boolean; onClose: () => void }) {
   const t = useT()
   return (
     <Sheet
-      title={t('wt.setup.title')}
-      message={admin.reason ? `${admin.reason}. ${t('wt.setup.message')}` : t('wt.setup.message')}
+      title={t('wt.admin.title')}
+      message={found ? t('wt.setup.found') : [admin.reason, t('wt.setup.message')].filter(Boolean).join('. ')}
       role="dialog"
       size="wide"
-      container={container}
       dismissOnOutside
       onCancel={onClose}
       actions={[{ label: t('common.close'), kind: 'cancel', run: onClose }]}

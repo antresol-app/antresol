@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -126,6 +127,7 @@ func TestTogetherPushExpires(t *testing.T) {
 // turned it off.
 func TestKidGetsTogetherTopic(t *testing.T) {
 	f, r := pushFixture(t)
+	f.svc.TogetherOn = func(context.Context) bool { return true }
 	kid := f.user(t, "Вася", false, true)
 	adult := f.user(t, "Аня", false, false)
 	admin := f.user(t, "Боря", true, false)
@@ -217,5 +219,37 @@ func TestTogetherReinvitationIsNew(t *testing.T) {
 	f.flushPush(t)
 	if v := r.visible(); len(v) != 2 {
 		t.Fatalf("an answered invitation went: %+v", v)
+	}
+}
+
+// A server without Watch Together lists no such topic, to a kid, an adult or
+// an admin, and none shows among the push choices of a profile.
+func TestTogetherTopicOnlyWhereSetUp(t *testing.T) {
+	f, _ := pushFixture(t)
+	kid := f.user(t, "Вася", false, true)
+	adult := f.user(t, "Аня", false, false)
+	admin := f.user(t, "Боря", true, false)
+	f.pushDevice(t, adult, "a", PushAPNs, "ru")
+	for _, u := range []struct {
+		name string
+		tops []string
+	}{{"kid", f.svc.TopicsFor(f.ctx, kid)}, {"adult", f.svc.TopicsFor(f.ctx, adult)}, {"admin", f.svc.TopicsFor(f.ctx, admin)}} {
+		if slices.Contains(u.tops, Together) {
+			t.Errorf("%s topics %v hold %q on a server without it", u.name, u.tops, Together)
+		}
+	}
+	p, err := f.svc.Prefs(f.ctx, adult.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range f.svc.PushTopics(f.ctx, adult, p, "ru") {
+		if x.Topic == Together {
+			t.Errorf("push choices hold %+v on a server without it", x)
+		}
+	}
+	// set up later (the address was added and the server restarted): it appears
+	f.svc.TogetherOn = func(context.Context) bool { return true }
+	if !slices.Contains(f.svc.TopicsFor(f.ctx, adult), Together) {
+		t.Error("not offered where it is set up")
 	}
 }

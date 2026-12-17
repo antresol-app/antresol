@@ -62,9 +62,9 @@ const legacyDownloads = "downloads"
 // AllTopics in the order letters list them.
 var AllTopics = []string{Episodes, Available, Requests}
 
-// TopicsFor are the topics u may turn on: the shared ones (Together, push
-// only, for a kid too), for a kid Requests wherever kids' requests are open
-// (RequestsOpen), for an admin
+// TopicsFor are the topics u may turn on: the shared ones, Together (push
+// only, for a kid too) wherever Watch Together is set up (TogetherOn), for a
+// kid Requests wherever kids' requests are open (RequestsOpen), for an admin
 // RequestPending and ServerHealth (push only, not among AllTopics), and the
 // addons' topics whose audience admits u ("addon:<id>:<topic>", by addon id;
 // a kid none).
@@ -73,7 +73,9 @@ func (s *Service) TopicsFor(ctx context.Context, u auth.User) []string {
 	if u.IsKid && s != nil && s.RequestsOpen != nil && s.RequestsOpen(ctx) {
 		out = append(out, Requests)
 	}
-	out = append(out, Together)
+	if s != nil && s.TogetherOn != nil && s.TogetherOn(ctx) {
+		out = append(out, Together)
+	}
 	if hearsPushOnly(u) {
 		out = append(out, RequestPending, ServerHealth)
 	}
@@ -244,6 +246,9 @@ type Service struct {
 	// RequestsOpen says whether kids' requests work on this server (nil:
 	// not here); when it does, kids may turn Requests on in either edition.
 	RequestsOpen func(ctx context.Context) bool
+	// TogetherOn says whether Watch Together is set up on this server (nil:
+	// not here); where it is, the invitations are a push topic of everybody's.
+	TogetherOn func(ctx context.Context) bool
 	// TG calls the Telegram Bot API (nil: the real one; tests: a fake
 	// server); TelegramGap is the least time between two sends to Telegram
 	// (0: DefaultTelegramGap; negative: none).

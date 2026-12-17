@@ -394,6 +394,11 @@ func run() error {
 			return api.LoadAppSettings(ctx, database, settingsDefaults)
 		}),
 		Relay: notify.RelayFromEnv(), Log: slog.Default().With("component", "notify")}
+	// «Смотреть вместе»: its invitations are a push topic only where the voice
+	// service's address is set (VAULT_TOGETHER_RTC_URL)
+	if cfg.TogetherRTCURL != "" {
+		notifier.TogetherOn = func(context.Context) bool { return true }
+	}
 	// a kid's request whose title reached the library is news for the kid
 	notifier.Collectors = append(notifier.Collectors, notifier.RequestsInLibrary(repo.FindTitleID))
 	// the app badge: what a profile plays is seen (a report of the player,
@@ -1005,9 +1010,12 @@ func run() error {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); segWorker.Run(ctx) }()
-	// «Смотреть вместе»: sessions nobody is in end, old invitations go
-	wg.Add(1)
-	go func() { defer wg.Done(); api.RunTogetherSweep(ctx, togetherStore, bus, 30*time.Second) }()
+	// «Смотреть вместе»: sessions nobody is in end, old invitations go; a
+	// server without the voice service has none and starts nothing
+	if cfg.TogetherRTCURL != "" {
+		wg.Add(1)
+		go func() { defer wg.Done(); api.RunTogetherSweep(ctx, togetherStore, bus, 30*time.Second) }()
+	}
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.Run(ctx) }()
 	// push: a relay's phones and the poll apps' outbox (with neither,

@@ -439,6 +439,21 @@ func (s *Store) Active(ctx context.Context, userID int64) ([]Session, error) {
 // the ones that ended endedKeep ago, and returns the sessions it ended now.
 func (s *Store) Sweep(ctx context.Context) (ended []int64, err error) {
 	now := s.now()
+	// Most rounds find nothing: a read tells so without the write lock, which
+	// a long writer (a scan, an import) would make the round wait for.
+	var due bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT
+		EXISTS(SELECT 1 FROM together_members m JOIN together_sessions s ON s.id=m.session_id
+			WHERE m.status='invited' AND m.invited_at<=? AND s.ended_at IS NULL)
+		OR EXISTS(SELECT 1 FROM together_sessions s WHERE s.ended_at IS NULL AND (
+			s.updated_at<=? OR (s.updated_at<=? AND NOT EXISTS (SELECT 1 FROM together_members m WHERE m.session_id=s.id AND m.status='joined'))))
+		OR EXISTS(SELECT 1 FROM together_sessions WHERE ended_at IS NOT NULL AND ended_at<=?)`,
+		ms(now.Add(-InviteTTL)), ms(now.Add(-IdleLimit)), ms(now.Add(-EmptyGrace)), ms(now.Add(-endedKeep))).Scan(&due); err != nil {
+		return nil, err
+	}
+	if !due {
+		return nil, nil
+	}
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

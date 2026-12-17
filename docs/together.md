@@ -5,9 +5,11 @@ own device, in step, and talk while they do. One of them pauses, rewinds or star
 episode, and it happens for everyone. Nobody needs an account anywhere else: only the profiles of
 this server can be asked.
 
-Voice needs a small extra service next to the server, which you add once (below). Until it
-answers, the **Watch Together** button is hidden for everyone; an administrator is shown why and
-the block to paste.
+Voice needs a small extra service next to the server, which you add once (below). Watch Together
+is off until the server is told where that service is (`VAULT_TOGETHER_RTC_URL`): without it
+nothing of it shows, for anyone, and the server does nothing for it. Once the service answers, the
+**Watch Together** button appears. An administrator finds the block to paste, and whether the
+server finds the service, in **Settings → Server → External Services → Watch Together**.
 
 ## How people use it
 
@@ -33,8 +35,9 @@ best, on Android most of all.
 ## Adding the voice service
 
 The voice service is the open-source LiveKit server in its own container. Add it to your
-`compose.yml` under `services:`; an administrator can copy the block from the server with a key and
-secret of its own already in it, and what follows is the same block:
+`compose.yml` under `services:`; an administrator can copy the block from **Settings → Server →
+External Services → Watch Together** with a key and secret of its own already in it, and what
+follows is the same block:
 
 ```yaml
   together-voice:
@@ -62,12 +65,14 @@ and in the Antresol service, so the server can reach it:
       - "host.docker.internal:host-gateway"
 ```
 
-Then `docker compose up -d`. Within half a minute the button appears. The key and secret are made
+Then `docker compose up -d`. Within half a minute the server finds the service (the settings card
+says **Found**) and the button appears. The key and secret are made
 by the server and kept in its settings; the voice service and the server must hold the same pair,
 so always paste the block the server shows rather than writing your own. When a new server
 version names a newer voice service, it shows the block again; change the image line.
 
-`VAULT_TOGETHER_RTC_URL=off` turns Watch Together off; see [All .env settings](configuration.md).
+There is no default address: without `VAULT_TOGETHER_RTC_URL` (or with it empty or `off`) Watch
+Together is off. See [All .env settings](configuration.md).
 
 ### Ports
 
@@ -104,7 +109,7 @@ Proxy Manager and Traefik pass it as it is; for nginx add to the `location /` bl
 
 | What you see | What to do |
 | --- | --- |
-| No button | The voice service is not running or the server does not reach it: `docker compose ps`, then `docker compose logs together-voice`. An administrator is shown the reason where the button would be. |
+| No button | `VAULT_TOGETHER_RTC_URL` is not set, or the voice service is not running or the server does not reach it: `docker compose ps`, then `docker compose logs together-voice`. An administrator sees the status and the reason in **Settings → Server → External Services → Watch Together**. |
 | People at home hear each other, people outside do not | Ports 7881/tcp and 7882/udp are not forwarded to the computer, or a firewall holds them. |
 | Joining works but there is no sound from one person | Their microphone is not allowed to the app or the browser; the film still plays together. |
 | The film comes back from the speakers | Use headphones. |

@@ -170,12 +170,12 @@ func TestLoadExtraRoots(t *testing.T) {
 	}
 }
 
-// VAULT_TOGETHER_RTC_URL: unset is the compose service beside the server,
-// "off" turns «Смотреть вместе» off, an address loses its trailing slash.
+// VAULT_TOGETHER_RTC_URL: «Смотреть вместе» is off unless an address is set
+// (unset, blank and "off" are all off), an address loses its trailing slash.
 func TestTogetherRTCURL(t *testing.T) {
 	for _, c := range []struct{ env, want string }{
-		{"", DefaultTogetherRTCURL},
-		{"  ", DefaultTogetherRTCURL},
+		{"", ""},
+		{"  ", ""},
 		{"off", ""},
 		{"OFF", ""},
 		{"http://host.docker.internal:7880/", "http://host.docker.internal:7880"},

@@ -53,6 +53,11 @@ and media, whatever permissions its manifest asks for. The permissions below
 limit only what the core API answers. Install only addons you trust; the
 install dialog says so before anything is downloaded.
 
+An addon's web part runs in the server's own origin, in the same page as the
+core's, so it shares that page's permissions too: whatever the person has
+allowed the page, the microphone for Watch Together included once it is
+allowed, the addon's code can use without asking again.
+
 ## Release layout
 
 A release is a GitHub release of the addon's repository. Its assets:

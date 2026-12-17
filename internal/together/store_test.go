@@ -271,6 +271,69 @@ func TestSweepDropsOldInvitesAndForgottenSessions(t *testing.T) {
 	}
 }
 
+// A sweep with nothing to end or drop only reads: a writer that holds the
+// database (a scan, an import) is not waited for, and so the sweep that runs
+// all day on a server nobody watches together on never logs "database is
+// locked". With something to do it writes, as before.
+func TestSweepWithNothingToDoTakesNoWriteLock(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	u := e.users
+	// nothing at all
+	hold, err := e.d.BeginTx(ctx, nil) // _txlock=immediate: the write lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback()
+	quick := func() ([]int64, error) {
+		c, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		start := time.Now()
+		ended, err := e.s.Sweep(c)
+		if d := time.Since(start); d > 800*time.Millisecond {
+			t.Errorf("the sweep waited %v for the writer", d)
+		}
+		return ended, err
+	}
+	if ended, err := quick(); err != nil || len(ended) != 0 {
+		t.Fatalf("an empty database: %v %v", ended, err)
+	}
+	hold.Rollback()
+	// a session in its first minutes, an invitation not yet old: nothing to do either
+	s, err := e.s.Create(ctx, u[0], 5, []int64{u[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.advance(time.Minute)
+	if hold, err = e.d.BeginTx(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Rollback()
+	if ended, err := quick(); err != nil || len(ended) != 0 {
+		t.Fatalf("a fresh session: %v %v", ended, err)
+	}
+	hold.Rollback()
+	// the work is not skipped: an old invitation goes, an idle session ends
+	e.advance(31 * time.Minute)
+	if _, err := e.s.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.s.Get(ctx, s.ID); statusOf(got, u[1]) != "" {
+		t.Fatalf("an old invitation stays: %+v", got)
+	}
+	e.advance(IdleLimit)
+	if ended, err := e.s.Sweep(ctx); err != nil || !slices.Equal(ended, []int64{s.ID}) {
+		t.Fatalf("an idle session: %v %v", ended, err)
+	}
+	e.advance(endedKeep + time.Minute)
+	if _, err := e.s.Sweep(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Get(ctx, s.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("an ended session is kept: %v", err)
+	}
+}
+
 func TestJoinNeedsASeat(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

@@ -106,7 +106,7 @@ const INNER: Record<string, Inner[]> = {
   'settings/ai': [{ title: 'settings.ai.assistant' }, { title: 'settings.ai.models' }],
   'settings/accounts': [{ title: 'acct.admin.client' }],
   'settings/address': [{ title: 'settings.address' }],
-  'settings/external': [{ title: 'ext.wikidata' }, { title: 'ext.imdb' }, { title: 'ext.lyrics' }, { title: 'ext.segments' }],
+  'settings/external': [{ title: 'ext.wikidata' }, { title: 'ext.imdb' }, { title: 'ext.lyrics' }, { title: 'ext.segments' }, { title: 'wt.admin.title', also: ['wt.admin.service'] }],
   processing: [
     { title: 'tasks.now.title', also: ['manage.search.kw.tasksNow'] },
     { title: 'manage.section.tasks' },

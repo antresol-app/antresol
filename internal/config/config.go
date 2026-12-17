@@ -178,8 +178,9 @@ type Config struct {
 	// "": letters carry no links.
 	PublicURL string
 	// TogetherRTCURL is where the core reaches the voice service of «Смотреть
-	// вместе» (VAULT_TOGETHER_RTC_URL, no trailing slash; DefaultTogetherRTCURL
-	// when unset). "": the feature is off ("off").
+	// вместе» (VAULT_TOGETHER_RTC_URL, no trailing slash). "": the feature
+	// is off, which is what unset, blank and "off" mean: nothing of it runs
+	// on a server that has not been given the address.
 	TogetherRTCURL string
 
 	// The apps find the server on the home network (internal/discovery):
@@ -196,11 +197,6 @@ type Config struct {
 	// the home-network name it holds (internal/discovery/share.go).
 	AnnounceDir string
 }
-
-// DefaultTogetherRTCURL is where the voice service of «Смотреть вместе» is
-// looked for when VAULT_TOGETHER_RTC_URL is not set: a compose service of
-// that name beside the server.
-const DefaultTogetherRTCURL = "http://together-voice:7880"
 
 // DefaultIMDbRatingsURL is IMDb's own copy of the ratings dataset.
 const DefaultIMDbRatingsURL = "https://datasets.imdbws.com/title.ratings.tsv.gz"
@@ -445,9 +441,7 @@ func Load() (Config, error) {
 	}
 	c.PublicURL = strings.TrimRight(strings.TrimSpace(os.Getenv("VAULT_PUBLIC_URL")), "/")
 	switch v := strings.TrimRight(strings.TrimSpace(os.Getenv("VAULT_TOGETHER_RTC_URL")), "/"); {
-	case v == "":
-		c.TogetherRTCURL = DefaultTogetherRTCURL
-	case strings.EqualFold(v, "off"):
+	case v == "", strings.EqualFold(v, "off"):
 	default:
 		u, err := url.Parse(v)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {

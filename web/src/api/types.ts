@@ -1357,7 +1357,10 @@ export interface TogetherJoin {
   rtc: TogetherRtc
 }
 
-/** GET /api/me/together/config: `available` when the voice service answers; `admin` comes to administrators only. */
+/**
+ * GET /api/me/together/config: `available` when the voice service answers (the button is shown only then); `admin`
+ * comes to administrators only, whether or not the feature is on: «Настройки сервера» shows how to turn it on.
+ */
 export interface TogetherConfig {
   available: boolean
   admin?: { block: string; reason: string }
