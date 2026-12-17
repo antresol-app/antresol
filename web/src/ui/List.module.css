@@ -309,15 +309,26 @@
 .linkButton .label,
 .linkButton .hint {
   display: block;
-  /* a long host or model name breaks anywhere rather than take the room of
-     the value (a status) beside it */
+}
+/* a long host breaks anywhere rather than take the room of the value (a
+   status) beside it */
+.linkButton .hint {
   overflow-wrap: anywhere;
 }
 /* The choice gives way: it is the last to have room, so a long one is cut
    by its ellipsis (never past the chevron), and the label beside it keeps
-   its longest word whole. */
+   a column it can be read in (6 rem) and its longest word whole (a 320 pt
+   phone's «Аккаунты и синхронизация» beside «Не связаны» was cut inside
+   «синхронизация»); a model's name breaks at its hyphens and slashes.
+   The width only caps that floor (the text's flex basis is 0): a word
+   longer than the row leaves room for the tile and the chevron and
+   breaks where it must. */
+.linkButton .label {
+  min-width: 6rem;
+}
 .linkButton .text {
-  min-width: min-content;
+  min-width: auto;
+  width: calc(100% - 6rem);
 }
 .value {
   flex: 0 1 auto;
