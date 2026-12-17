@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,8 +30,8 @@ import (
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
-// Worker runs the queued jobs, one at a time, each in its turn of the queue
-// (Queue): it looks at the file again, probes it, decides once more, encodes
+// Worker runs the queued jobs, one at a time (at the fast pace a few at once,
+// group), each in its turn of the queue (Queue): it looks at the file again, probes it, decides once more, encodes
 // it with ffmpeg at the lowest priority (held stopped while the turn says so,
 // as while someone watches; an old file's encode killed when the window
 // ends), checks the result against the source, and swaps it in under the file
@@ -70,14 +72,27 @@ type Worker struct {
 	vmafMu          sync.Mutex
 	vmaf, vmafKnown bool
 
-	mu      sync.Mutex
-	current int64                   // the job being run, 0 none
-	abort   context.CancelCauseFunc // stops it
-	full    bool                    // the lack of space was logged
-	// the stage the job being run is in (Phase*; "" none) and how far it is
-	// in it, in percent (the encode's is the tracker's)
+	mu   sync.Mutex
+	runs map[int64]*jobRun // the jobs being run, by id
+	seq  uint64            // the order they started in
+	full bool              // the lack of space was logged
+
+	// probeSlots bounds the probe encodes of all the jobs at once
+	// (maxProbeEncodes): the one video encoder is shared.
+	probeSlots chan struct{}
+}
+
+// jobRun is a job being run: what stops it, the stage it is in (Phase*; ""
+// none) and how far it is in it, in percent, the encode's progress, and how
+// many of its probe windows may run at once (windowPar).
+type jobRun struct {
+	id       int64
+	seq      uint64
+	abort    context.CancelCauseFunc
 	phase    string
 	phasePct int
+	encPct   int
+	par      int
 }
 
 // idleEvery is how often the worker looks for work without a Kick, also
@@ -128,6 +143,7 @@ const tempMarker = ".optimize-"
 func (w *Worker) init() {
 	w.once.Do(func() {
 		w.kick = make(chan struct{}, 1)
+		w.probeSlots = make(chan struct{}, maxProbeEncodes)
 		if w.Log == nil {
 			w.Log = slog.Default()
 		}
@@ -181,34 +197,78 @@ func (w *Worker) Kick() {
 	}
 }
 
-// Abort stops the job if it is the one running; the job ends cancelled and
-// its temp file is removed. A job already swapping is not stopped: the swap
-// is short, and stopping it halfway would only leave work for Recover.
+// Abort stops the job if it is running; the job ends cancelled and its
+// temp file is removed. A job already swapping is not stopped: the swap is
+// short, and stopping it halfway would only leave work for Recover.
 func (w *Worker) Abort(jobID int64) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.current == jobID && w.abort != nil {
-		w.abort(errAborted)
+	if r := w.runs[jobID]; r != nil && r.abort != nil {
+		r.abort(errAborted)
 	}
+}
+
+// RunState is a job being run as the API shows it: how far its encode is, in
+// percent of its duration, the stage it is in (Phase*; "" not known yet) and
+// how far that stage is, in percent (the encode's is Percent).
+type RunState struct {
+	JobID    int64
+	Percent  int
+	Phase    string
+	PhasePct int
+}
+
+// Runs are the jobs being run, in the order they started.
+func (w *Worker) Runs() []RunState {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	list := make([]*jobRun, 0, len(w.runs))
+	for _, r := range w.runs {
+		list = append(list, r)
+	}
+	slices.SortFunc(list, func(a, b *jobRun) int { return cmp.Compare(a.seq, b.seq) })
+	out := make([]RunState, len(list))
+	for i, r := range list {
+		st := RunState{JobID: r.id, Percent: max(0, min(r.encPct, 100))}
+		if r.phase != "" {
+			st.Phase, st.PhasePct = r.phase, max(0, min(r.phasePct, 100))
+			if r.phase == PhaseEncode {
+				st.PhasePct = st.Percent
+			}
+		}
+		out[i] = st
+	}
+	return out
 }
 
 // Running says which job is being encoded now and how far it is, in percent
-// of its duration; 0, 0 when none is.
+// of its duration; 0, 0 when none is. Of several (the fast pace) it is the
+// one that started first; Runs has them all.
 func (w *Worker) Running() (jobID int64, percent int) {
-	w.mu.Lock()
-	id := w.current
-	w.mu.Unlock()
-	if id == 0 {
+	r := w.Runs()
+	if len(r) == 0 {
 		return 0, 0
 	}
-	return id, w.Progress.Snapshot().NowPercent
+	return r[0].JobID, r[0].Percent
 }
 
-func (w *Worker) setCurrent(id int64, abort context.CancelCauseFunc) {
+// startRun says the job is being run, abort stopping it, its probe windows
+// par at a time.
+func (w *Worker) startRun(id int64, abort context.CancelCauseFunc, par int) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.current, w.abort = id, abort
-	w.phase, w.phasePct = "", 0
+	if w.runs == nil {
+		w.runs = map[int64]*jobRun{}
+	}
+	w.seq++
+	w.runs[id] = &jobRun{id: id, seq: w.seq, abort: abort, par: max(par, 1)}
+}
+
+// endRun says the job is no longer run.
+func (w *Worker) endRun(id int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.runs, id)
 }
 
 // The stages of a running job, as the API names them (Phase).
@@ -227,41 +287,89 @@ const (
 
 // Phase says which job is being run, the stage it is in (Phase*) and how far
 // that stage is, in percent; 0, "", 0 when none is. The encode's percent is
-// Running's.
+// Running's. Of several it is the one Running names; Runs has them all.
 func (w *Worker) Phase() (jobID int64, phase string, percent int) {
+	r := w.Runs()
+	if len(r) == 0 {
+		return 0, "", 0
+	}
+	return r[0].JobID, r[0].Phase, r[0].PhasePct
+}
+
+// setPhase starts the stage phase of the job, at 0 %.
+func (w *Worker) setPhase(id int64, phase string) {
 	w.mu.Lock()
-	id, ph, pct := w.current, w.phase, w.phasePct
+	defer w.mu.Unlock()
+	if r := w.runs[id]; r != nil {
+		r.phase, r.phasePct = phase, 0
+	}
+}
+
+// setPhasePct says how far the stage phase of the job is, in percent;
+// nothing when the job is in another one by now.
+func (w *Worker) setPhasePct(id int64, phase string, pct int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if r := w.runs[id]; r != nil && r.phase == phase {
+		r.phasePct = max(0, min(pct, 100))
+	}
+}
+
+// setEncodePct says how far the job's encode is, in percent; the task's
+// tracker hears it too.
+func (w *Worker) setEncodePct(id int64, title string, pct int) {
+	w.mu.Lock()
+	if r := w.runs[id]; r != nil {
+		r.encPct = pct
+	}
 	w.mu.Unlock()
-	if id == 0 || ph == "" {
-		return id, "", 0
-	}
-	if ph == PhaseEncode {
-		pct = w.Progress.Snapshot().NowPercent
-	}
-	return id, ph, max(0, min(pct, 100))
+	w.Progress.SetNow(title, pct)
 }
 
-// setPhase starts the stage phase of the job being run, at 0 %.
-func (w *Worker) setPhase(phase string) {
+// windowPar is how many probe windows of the job run at once (1: one after
+// another).
+func (w *Worker) windowPar(id int64) int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.phase, w.phasePct = phase, 0
+	if r := w.runs[id]; r != nil {
+		return r.par
+	}
+	return 1
 }
 
-// setPhasePct says how far the stage phase is, in percent; nothing when the
-// job is in another one by now.
-func (w *Worker) setPhasePct(phase string, pct int) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.phase == phase {
-		w.phasePct = max(0, min(pct, 100))
+// maxProbeEncodes is the most probe encodes that run at once, of all the
+// jobs: the video encoder is one, and more at once only queue in it.
+const maxProbeEncodes = 4
+
+// windowsAtOnce is how many probe windows of a job run at once at the pace
+// (1: one after another): about half the CPU's cores (each window's
+// measurement takes one or more), at least two, at most maxProbeEncodes.
+func windowsAtOnce(pace string) int {
+	if pace == PaceBackground {
+		return 1
+	}
+	return min(maxProbeEncodes, max(2, runtime.NumCPU()/2))
+}
+
+// probeSlot waits for a free probe encode of maxProbeEncodes; release gives
+// it back. ctx ending stops the wait.
+func (w *Worker) probeSlot(ctx context.Context) (release func(), err error) {
+	w.init()
+	select {
+	case w.probeSlots <- struct{}{}:
+		return func() { <-w.probeSlots }, nil
+	case <-ctx.Done():
+		return nil, context.Cause(ctx)
 	}
 }
 
-// phaseSteps counts the steps of a stage done of total, as its percent.
+// phaseSteps counts the steps of a stage of a job done of total, as its
+// percent. Steps may be counted from several goroutines.
 type phaseSteps struct {
 	w           *Worker
+	job         int64
 	phase       string
+	mu          sync.Mutex
 	done, total int
 }
 
@@ -269,8 +377,11 @@ func (s *phaseSteps) step() {
 	if s == nil || s.total <= 0 {
 		return
 	}
+	s.mu.Lock()
 	s.done = min(s.done+1, s.total)
-	s.w.setPhasePct(s.phase, s.done*100/s.total)
+	pct := s.done * 100 / s.total
+	s.mu.Unlock()
+	s.w.setPhasePct(s.job, s.phase, pct)
 }
 
 // Run recovers from an earlier crash, then works on every Kick and every
@@ -370,16 +481,118 @@ func (w *Worker) cycle(ctx context.Context) {
 			turn.Release()
 			return
 		}
-		out := w.run(ctx, turn, j, st)
+		ended := func(j Job, out outcome) {
+			switch out {
+			case jobEnded:
+				done++
+				w.Progress.Add(1)
+			case jobDeferred:
+				later[j.ID] = true
+			}
+		}
+		if st.Files() <= 1 {
+			ended(j, w.run(ctx, turn, j, st))
+		} else {
+			w.group(ctx, q, turn, j, st, later, ended)
+		}
 		turn.Release()
-		switch out {
-		case jobEnded:
-			done++
-			w.Progress.Add(1)
-		case jobDeferred:
-			later[j.ID] = true
+	}
+}
+
+// joinEvery is how often a group looks for a job to join it while none of
+// its jobs ends.
+const joinEvery = 30 * time.Second
+
+// group runs the job lead in its turn and, while lead runs, up to
+// Settings.Files() jobs at once in that same turn (the fast pace): each the
+// next job of the queue's order (next) that may join, which is one of the
+// turn's class now, that fits what is left of the window as old work, and
+// whose encode leaves the free-space floor with room for the sources of the
+// jobs running beside it. A job that comes back (requeued) is not taken
+// again in the group. Once lead has ended no job joins; the group ends with
+// its last job, and the caller releases the turn. ended hears of each job's
+// outcome, in this goroutine.
+//
+// The heavy queue has one slot for the tasks that are not the viewer's: the
+// group holds it as one job would, so another task's job waits at most for
+// the group (one lead's span), as it waits for one job at the background
+// pace; work of a better class holds every job of the group, the turn's end
+// or a set-aside stops them all, and the window's end each one's encode.
+func (w *Worker) group(ctx context.Context, q heavy.Gate, turn heavy.Turn, lead Job, st Settings,
+	later map[int64]bool, ended func(Job, outcome)) {
+	type result struct {
+		j   Job
+		out outcome
+	}
+	results := make(chan result)
+	running := map[int64]Job{}
+	tried := map[int64]bool{}
+	start := func(j Job, st Settings) {
+		running[j.ID], tried[j.ID] = j, true
+		go func() { results <- result{j, w.run(ctx, turn, j, st)} }()
+	}
+	start(lead, st)
+	leadRuns, files := true, st.Files()
+	tick := time.NewTicker(joinEvery)
+	defer tick.Stop()
+	for len(running) > 0 {
+		for leadRuns && len(running) < files && ctx.Err() == nil && turn.Context().Err() == nil && !turn.Expired() {
+			skip := maps.Clone(later)
+			maps.Copy(skip, tried)
+			var reserved int64
+			for _, r := range running {
+				reserved += max(r.SizeBefore, 0)
+			}
+			j, jst, ok := w.joiner(ctx, q, turn, skip, reserved)
+			if !ok {
+				break
+			}
+			files = jst.Files()
+			if len(running) >= files {
+				break
+			}
+			start(j, jst)
+		}
+		select {
+		case r := <-results:
+			delete(running, r.j.ID)
+			if r.j.ID == lead.ID {
+				leadRuns = false
+			}
+			ended(r.j, r.out)
+		case <-tick.C:
 		}
 	}
+}
+
+// joiner is the job that may join the group of turn (group): the next of the
+// queue but those of skip, when it is of the turn's class now, fits what is
+// left of the window as old work, and leaves the free-space floor with the
+// sources of the jobs running (reserved bytes) on top of its own. ok false:
+// none may now.
+func (w *Worker) joiner(ctx context.Context, q heavy.Gate, turn heavy.Turn, skip map[int64]bool, reserved int64) (Job, Settings, bool) {
+	j, bid, ok, err := w.next(ctx, q, skip)
+	if err != nil || !ok {
+		return Job{}, Settings{}, false
+	}
+	st, err := Load(ctx, w.Svc.DB)
+	if err != nil || st.Files() <= 1 {
+		return Job{}, Settings{}, false
+	}
+	c, _ := q.Rank(bid)
+	if c != turn.Class() {
+		return Job{}, Settings{}, false
+	}
+	if c == heavy.Backlog {
+		window, now := st.When.Window(q.Window()), w.Now()
+		if !window.Open(now) || window.Mode == "windows" && bid.Need > window.Closes(now).Sub(now) {
+			return Job{}, Settings{}, false
+		}
+	}
+	if short, _, _, _ := w.spaceShort(j, st, reserved); short {
+		return Job{}, Settings{}, false
+	}
+	return j, st, true
 }
 
 // room reads the settings and reports whether the encode of j may start: not
@@ -417,17 +630,13 @@ func (w *Worker) idle(ctx context.Context) {
 // The job then stays queued and the worker waits for a Kick or the next
 // idle look (the purge may have freed space by then); it says so once.
 func (w *Worker) lowSpace(j Job, st Settings) bool {
-	free, total, err := w.FreeSpace(filepath.Dir(j.SrcPath))
+	short, free, need, err := w.spaceShort(j, st, 0)
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false // the folder is gone: the job's check finds the file missing
-		}
 		w.Log.Warn("optimize: free space unknown, waiting", "dir", filepath.Dir(j.SrcPath), "err", err)
 		w.Progress.SetState(bgtask.StateFull)
 		return true
 	}
-	need := uint64(max(j.SizeBefore, 0)) + total/100*uint64(st.FreeFloorPct)
-	if free >= need {
+	if !short {
 		w.full = false
 		return false
 	}
@@ -437,6 +646,22 @@ func (w *Worker) lowSpace(j Job, st Settings) bool {
 		w.Log.Info("optimize: not enough free space, waiting", "job", j.ID, "free", free, "need", need)
 	}
 	return true
+}
+
+// spaceShort reports whether the encode of j, with reserved bytes more
+// held for the encodes running beside it, would eat into the free-space
+// floor; an error (short too) when the free space is not known. A folder
+// that is gone is not short: the job's check finds the file missing.
+func (w *Worker) spaceShort(j Job, st Settings, reserved int64) (short bool, free, need uint64, err error) {
+	free, total, err := w.FreeSpace(filepath.Dir(j.SrcPath))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, 0, 0, nil
+		}
+		return true, 0, 0, err
+	}
+	need = uint64(max(j.SizeBefore, 0)) + uint64(max(reserved, 0)) + total/100*uint64(st.FreeFloorPct)
+	return free < need, free, need, nil
 }
 
 // ask is the job as it asks the queue for its turn. A hand pick and a job to
@@ -654,8 +879,8 @@ func (w *Worker) claim(ctx context.Context, j Job) (bool, error) {
 func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) outcome {
 	jobCtx, abort := context.WithCancelCause(turn.Context())
 	defer abort(nil)
-	w.setCurrent(j.ID, abort)
-	defer w.setCurrent(0, nil)
+	w.startRun(j.ID, abort, windowsAtOnce(st.Pace))
+	defer w.endRun(j.ID)
 
 	ok, err := w.claim(ctx, j)
 	if err != nil {
@@ -673,9 +898,9 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	// run before; the probe below may still find it needs no encode of the
 	// picture
 	if _, kept := reusedChoice(j, w.optimizeEncoder()); j.Params.Kind == "audio" || kept {
-		w.setPhase(PhaseEncode)
+		w.setPhase(j.ID, PhaseEncode)
 	} else {
-		w.setPhase(PhaseScan)
+		w.setPhase(j.ID, PhaseScan)
 	}
 
 	// stopped says whether the job was cancelled, or the server is stopping or
@@ -740,7 +965,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	reused = reused && picture
 	if !picture || reused {
 		// no scan or probe to run: an audio-only decision, or a kept choice
-		w.setPhase(PhaseEncode)
+		w.setPhase(j.ID, PhaseEncode)
 	}
 	// the encode alone, without the probes
 	encEst := encodeEstimate(pr)
@@ -864,7 +1089,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		}
 	}
 
-	w.setPhase(PhaseEncode)
+	w.setPhase(j.ID, PhaseEncode)
 	if ran, err := w.encode(jobCtx, turn, j, src, tmp, pr, d, enc); err != nil {
 		w.removeTemp(tmp)
 		if out, ok := stopped(""); ok {
@@ -883,8 +1108,8 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.fail(ctx, j, reasonFFmpeg, err.Error())
 		return jobEnded
 	}
-	w.setPhase(PhaseVerify)
-	steps := w.verifySteps(j.Params.Kind, d, pc)
+	w.setPhase(j.ID, PhaseVerify)
+	steps := w.verifySteps(j.ID, j.Params.Kind, d, pc)
 	if j.Params.Kind != "audio" && !d.AudioOnly {
 		wantW, wantH := intendedSize(pr, d)
 		err := w.fixHeaders(jobCtx, turn.Hold, j, tmp, encodedIndex(pr, d), wantW, wantH)
@@ -1065,7 +1290,7 @@ func (w *Worker) encode(ctx context.Context, turn heavy.Turn, j Job, src, tmp st
 		}
 	}
 	prog := &progressWriter{durUs: pr.DurationMs * 1000, rate: frameRate,
-		set: func(pct int) { w.Progress.SetNow(j.Title, pct) }}
+		set: func(pct int) { w.setEncodePct(j.ID, j.Title, pct) }}
 	cmd.Stdout = prog
 	var stderr tailBuffer
 	cmd.Stderr = &stderr
@@ -1664,7 +1889,7 @@ const verifyDecodes = 3
 // d says, pc its picture check (nil: none), as run and verify take them: the
 // header repair, the look at both files' streams, the decoded size with the
 // stretches, each decode, the timestamps, each probe window measured.
-func (w *Worker) verifySteps(kind string, d Decision, pc *pictureCheck) *phaseSteps {
+func (w *Worker) verifySteps(jobID int64, kind string, d Decision, pc *pictureCheck) *phaseSteps {
 	total := 1 + verifyDecodes // the streams, the decodes
 	if kind != "audio" && !d.AudioOnly {
 		total += 2 // the header repair, the timestamps
@@ -1676,7 +1901,7 @@ func (w *Worker) verifySteps(kind string, d Decision, pc *pictureCheck) *phaseSt
 			total += 1 + wins // the size and the stretches, the likeness
 		}
 	}
-	return &phaseSteps{w: w, phase: PhaseVerify, total: total}
+	return &phaseSteps{w: w, job: jobID, phase: PhaseVerify, total: total}
 }
 
 // pictureCheck is what verify holds an encoded picture to: the source's
@@ -1886,15 +2111,18 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	defer os.RemoveAll(stats)
 	outW, outH := intendedSize(pr, d)
 	vmaf := w.hasVMAF(ctx)
-	var probes []ProbeResult
-	for n, win := range windows {
+	// the windows side by side at the job's pace; the report is in their
+	// order, the failure the first window's that failed
+	probes := make([]ProbeResult, len(windows))
+	err = eachWindow(w.windowPar(pc.jobID), len(windows), func(n int) (ProbeResult, error) {
+		win := windows[n]
 		// both files from between two frames, as the probes
 		at := seekMs(v, win.StartMs)
 		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: at, DurMs: win.DurMs, RefStream: v.Index,
 			Dist: tmp, DistStartMs: at, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
 			Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
 		if err != nil {
-			return failed("measure the result at %d ms: %v", win.StartMs, err)
+			return ProbeResult{}, fmt.Errorf("measure the result at %d ms: %v", win.StartMs, err)
 		}
 		var b int64
 		for _, g := range got {
@@ -1902,8 +2130,13 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 				b = g.Bytes
 			}
 		}
-		probes = append(probes, ProbeResult{W: win, Bytes: b, Score: score})
+		return ProbeResult{W: win, Bytes: b, Score: score}, nil
+	}, func(n int, r ProbeResult) {
+		probes[n] = r
 		steps.step()
+	})
+	if err != nil {
+		return failed("%v", err)
 	}
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate

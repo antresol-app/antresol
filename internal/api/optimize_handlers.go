@@ -513,16 +513,10 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "optimize jobs", err)
 		return
 	}
-	var running int64
-	var pct int
-	if o.svc.Running != nil {
-		running, pct = o.svc.Running()
-	}
-	var phaseJob int64
-	var phase string
-	var phasePct int
-	if o.svc.Phase != nil {
-		phaseJob, phase, phasePct = o.svc.Phase()
+	// every job being run (several at the fast pace) with its progress and stage
+	runs := map[int64]optimize.RunState{}
+	for _, r := range o.svc.RunStates() {
+		runs[r.JobID] = r
 	}
 	now := time.Now()
 	out := make([]optimizeJobView, 0, len(jobs))
@@ -534,15 +528,15 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		if sg, ok := files[j.ID]; ok {
 			v.File = &sg
 		}
-		if j.State == optimize.StateRunning && j.ID == running {
-			v.Progress = pct
+		if r, ok := runs[j.ID]; ok && j.State == optimize.StateRunning {
+			v.Progress = r.Percent
 			if j.StartedAt != nil {
-				v.Eta = etaSeconds(pct, *j.StartedAt, now)
+				v.Eta = etaSeconds(r.Percent, *j.StartedAt, now)
 			}
-		}
-		if j.State == optimize.StateRunning && j.ID == phaseJob && phase != "" {
-			p := phasePct
-			v.Phase, v.PhaseProgress = phase, &p
+			if r.Phase != "" {
+				p := r.PhasePct
+				v.Phase, v.PhaseProgress = r.Phase, &p
+			}
 		}
 		v.EstProbed = estProbed(j, v.File, v.Phase)
 		out = append(out, v)

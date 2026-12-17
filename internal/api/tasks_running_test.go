@@ -294,16 +294,20 @@ type fakeOptimize struct {
 	pct      int
 	phase    string
 	phasePct int
+	more     []optimize.RunState // jobs run beside it (the fast pace)
 	jobs     []optimize.Job
 	err      error
 }
 
-func (f fakeOptimize) Running() (int64, int) { return f.id, f.pct }
-func (f fakeOptimize) Phase() (int64, string, int) {
-	if f.phase == "" {
-		return f.id, "", 0
+func (f fakeOptimize) Runs() []optimize.RunState {
+	if f.id == 0 {
+		return f.more
 	}
-	return f.id, f.phase, f.phasePct
+	r := optimize.RunState{JobID: f.id, Percent: f.pct}
+	if f.phase != "" {
+		r.Phase, r.PhasePct = f.phase, f.phasePct
+	}
+	return append([]optimize.RunState{r}, f.more...)
 }
 func (f fakeOptimize) InFlight(context.Context) ([]optimize.Job, error) {
 	return f.jobs, f.err
@@ -333,6 +337,14 @@ func TestRunningOptimize(t *testing.T) {
 	s.optimize = jobs
 	if got := s.optimizeJobs(context.Background()); len(got) != 1 || got[0].Phase != "encode" || *got[0].Percent != 40 || got[0].EtaSec != 900 {
 		t.Errorf("encode: %+v", got)
+	}
+	// two at once (the fast pace): each its own row, in the order they started
+	jobs.more = []optimize.RunState{{JobID: 1, Percent: 0, Phase: "scan", PhasePct: 70}}
+	jobs.jobs = append(jobs.jobs, optimize.Job{ID: 1, Title: "Другой"})
+	s.optimize = jobs
+	if got := s.optimizeJobs(context.Background()); len(got) != 2 || got[0].Title != "Дюна" || got[1].Title != "Другой" ||
+		got[1].Phase != "scan" || *got[1].Percent != 70 || got[1].ID != "optimize:1" {
+		t.Errorf("two: %+v", got)
 	}
 	s.optimize = fakeOptimize{}
 	if got := s.optimizeJobs(context.Background()); len(got) != 0 {

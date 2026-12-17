@@ -193,10 +193,26 @@ func TestOptimizeSettings(t *testing.T) {
 		t.Errorf("partial %+v", saved)
 	}
 
+	// «Режим сжатия»: normal by default, fast with its number of files
+	if saved.Pace != optimize.PaceNormal || saved.Parallel != 2 {
+		t.Errorf("pace by default %q %d", saved.Pace, saved.Parallel)
+	}
+	saved = optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"pace":"fast","parallel":3}`), 200)
+	if saved.Pace != optimize.PaceFast || saved.Parallel != 3 || saved.KeepDays != 9 {
+		t.Errorf("fast %+v", saved)
+	}
+	saved = optJSON[optimize.Settings](t, x.call("PUT", "/api/settings/optimize", `{"pace":"background"}`), 200)
+	if saved.Pace != optimize.PaceBackground || saved.Parallel != 3 {
+		t.Errorf("background keeps the number for fast: %+v", saved)
+	}
+
 	for _, bad := range []string{
 		`{"video":{"maxHeight":999,"quality":"high"}}`,
 		`{"keepDays":-1}`,
 		`not json`,
+		`{"pace":"turbo"}`,
+		`{"pace":"fast","parallel":5}`,
+		`{"parallel":1}`,
 	} {
 		w := x.call("PUT", "/api/settings/optimize", bad)
 		if w.Code != 400 || !strings.Contains(w.Body.String(), `"error"`) {

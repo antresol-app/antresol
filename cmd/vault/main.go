@@ -453,7 +453,7 @@ func run() error {
 			_, _, _, ok := holds.Lookup(path)
 			return ok
 		}},
-		Abort: optWorker.Abort, Kick: optWorker.Kick, Running: optWorker.Running, Phase: optWorker.Phase, Order: optWorker.Order, Log: slog.Default().With("component", "optimize")}
+		Abort: optWorker.Abort, Kick: optWorker.Kick, Running: optWorker.Running, Phase: optWorker.Phase, Runs: optWorker.Runs, Order: optWorker.Order, Log: slog.Default().With("component", "optimize")}
 	optWorker.Svc = optSvc
 	if cfg.LibraryOnly {
 		// as for /api/disk: a library-only server shows nobody its disks

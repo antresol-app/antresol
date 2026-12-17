@@ -61,6 +61,8 @@ import (
 //	lift-fail                          the lift measurement fails
 //	probe-sleep                        how long a probe encode takes, ms
 //	probing                            a probe encode is running (written by the fake)
+//	concurrent                         how many probe encodes ran when each started, one a
+//	                                   line (written by the fake)
 //
 // The check of an encoded picture (verifyPicture) asks the same of the encode:
 //
@@ -323,10 +325,20 @@ func fakeProbes(name string, rest []string, dir string) bool {
 		}
 	case name == "ffmpeg" && strings.Contains(in, probeMarker):
 		os.WriteFile(filepath.Join(dir, "probing"), nil, 0o644)
+		// how many probe encodes run at once: each marks itself while it
+		// runs and notes how many marks it saw
+		mark := filepath.Join(dir, fmt.Sprintf("active-%d", os.Getpid()))
+		os.WriteFile(mark, nil, 0o644)
+		seen, _ := filepath.Glob(filepath.Join(dir, "active-*"))
+		if f, err := os.OpenFile(filepath.Join(dir, "concurrent"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+			fmt.Fprintln(f, len(seen))
+			f.Close()
+		}
 		if ms, err := os.ReadFile(filepath.Join(dir, "probe-sleep")); err == nil {
 			n, _ := strconv.Atoi(string(ms))
 			time.Sleep(time.Duration(n) * time.Millisecond)
 		}
+		os.Remove(mark)
 		os.WriteFile(in, []byte("q="+probeValue(rest)), 0o644)
 	default:
 		return false
@@ -1420,16 +1432,32 @@ func TestWorkerRunning(t *testing.T) {
 	if id, pct := w.Running(); id != 0 || pct != 0 {
 		t.Errorf("idle: %d %d", id, pct)
 	}
-	w.Progress.SetNow("A film", 42)
+	w.setEncodePct(7, "A film", 42) // no job is running
 	if id, pct := w.Running(); id != 0 || pct != 0 {
 		t.Errorf("no job is current: %d %d", id, pct)
 	}
-	w.setCurrent(7, func(error) {})
+	w.startRun(7, func(error) {}, 1)
+	w.setEncodePct(7, "A film", 42)
 	if id, pct := w.Running(); id != 7 || pct != 42 {
 		t.Errorf("running: %d %d", id, pct)
 	}
-	w.setCurrent(0, nil)
-	w.Progress.SetNow("", 0)
+	if p := w.Progress.Snapshot(); p.NowPercent != 42 {
+		t.Errorf("the tracker: %+v", p)
+	}
+	// a second job: Running names the first, Runs both in their order
+	w.startRun(9, func(error) {}, 1)
+	w.setEncodePct(9, "Another", 10)
+	if id, pct := w.Running(); id != 7 || pct != 42 {
+		t.Errorf("two running: %d %d", id, pct)
+	}
+	if r := w.Runs(); len(r) != 2 || r[0].JobID != 7 || r[1].JobID != 9 || r[1].Percent != 10 {
+		t.Errorf("runs %+v", r)
+	}
+	w.endRun(7)
+	if id, pct := w.Running(); id != 9 || pct != 10 {
+		t.Errorf("the second left: %d %d", id, pct)
+	}
+	w.endRun(9)
 	if id, pct := w.Running(); id != 0 || pct != 0 {
 		t.Errorf("over: %d %d", id, pct)
 	}
@@ -1443,31 +1471,38 @@ func TestWorkerPhase(t *testing.T) {
 	if id, ph, pct := w.Phase(); id != 0 || ph != "" || pct != 0 {
 		t.Errorf("idle: %d %q %d", id, ph, pct)
 	}
-	w.setCurrent(7, func(error) {})
+	w.startRun(7, func(error) {}, 1)
 	if id, ph, pct := w.Phase(); id != 7 || ph != "" || pct != 0 {
 		t.Errorf("no stage yet: %d %q %d", id, ph, pct)
 	}
-	w.setPhase(PhaseScan)
-	w.setPhasePct(PhaseScan, 30)
+	w.setPhase(7, PhaseScan)
+	w.setPhasePct(7, PhaseScan, 30)
 	if _, ph, pct := w.Phase(); ph != PhaseScan || pct != 30 {
 		t.Errorf("scan: %q %d", ph, pct)
 	}
-	w.setPhase(PhaseProbe)
-	w.setPhasePct(PhaseScan, 90) // late
+	w.setPhase(7, PhaseProbe)
+	w.setPhasePct(7, PhaseScan, 90) // late
 	if _, ph, pct := w.Phase(); ph != PhaseProbe || pct != 0 {
 		t.Errorf("probe: %q %d", ph, pct)
 	}
-	w.setPhasePct(PhaseProbe, 140)
+	w.setPhasePct(7, PhaseProbe, 140)
 	if _, _, pct := w.Phase(); pct != 100 {
 		t.Errorf("probe past 100: %d", pct)
 	}
-	w.setPhase(PhaseEncode)
-	w.Progress.SetNow("A film", 42)
+	// another job's stage is its own
+	w.startRun(8, func(error) {}, 1)
+	w.setPhase(8, PhaseVerify)
+	if r := w.Runs(); len(r) != 2 || r[0].Phase != PhaseProbe || r[1].Phase != PhaseVerify || r[1].PhasePct != 0 {
+		t.Errorf("runs %+v", r)
+	}
+	w.endRun(8)
+	w.setPhase(7, PhaseEncode)
+	w.setEncodePct(7, "A film", 42)
 	if _, ph, pct := w.Phase(); ph != PhaseEncode || pct != 42 {
 		t.Errorf("encode: %q %d", ph, pct)
 	}
-	w.setPhase(PhaseVerify)
-	s := &phaseSteps{w: w, phase: PhaseVerify, total: 4}
+	w.setPhase(7, PhaseVerify)
+	s := &phaseSteps{w: w, job: 7, phase: PhaseVerify, total: 4}
 	s.step()
 	if _, ph, pct := w.Phase(); ph != PhaseVerify || pct != 25 {
 		t.Errorf("verify: %q %d", ph, pct)
@@ -1480,7 +1515,7 @@ func TestWorkerPhase(t *testing.T) {
 	}
 	var none *phaseSteps
 	none.step()
-	w.setCurrent(0, nil)
+	w.endRun(7)
 	if id, ph, pct := w.Phase(); id != 0 || ph != "" || pct != 0 {
 		t.Errorf("over: %d %q %d", id, ph, pct)
 	}
@@ -1491,18 +1526,18 @@ func TestWorkerPhase(t *testing.T) {
 // the streams and the decodes.
 func TestVerifySteps(t *testing.T) {
 	w := &Worker{}
-	if s := w.verifySteps("audio", Decision{}, nil); s.total != 1+verifyDecodes {
+	if s := w.verifySteps(1, "audio", Decision{}, nil); s.total != 1+verifyDecodes {
 		t.Errorf("music: %d", s.total)
 	}
-	if s := w.verifySteps("video", Decision{AudioOnly: true}, nil); s.total != 1+verifyDecodes {
+	if s := w.verifySteps(1, "video", Decision{AudioOnly: true}, nil); s.total != 1+verifyDecodes {
 		t.Errorf("audio only: %d", s.total)
 	}
 	pc := &pictureCheck{windows: make([]media.QWindow, 6)}
-	if s := w.verifySteps("video", Decision{}, pc); s.total != 1+verifyDecodes+2+1+6 {
+	if s := w.verifySteps(1, "video", Decision{}, pc); s.total != 1+verifyDecodes+2+1+6 {
 		t.Errorf("picture: %d", s.total)
 	}
 	reused := &pictureCheck{report: QualityReport{ProbeWindows: make([]media.QWindow, 5)}}
-	if s := w.verifySteps("video", Decision{}, reused); s.total != 1+verifyDecodes+2+1+5 {
+	if s := w.verifySteps(1, "video", Decision{}, reused); s.total != 1+verifyDecodes+2+1+5 {
 		t.Errorf("reused choice: %d", s.total)
 	}
 }

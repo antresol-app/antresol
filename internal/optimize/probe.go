@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/heavy"
@@ -229,10 +230,14 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	defer stop(nil)
 	// the time the probes ran: each command asks hold on every tick, and
 	// what the turn said holds until the next one
+	// (the windows that run at once ask it each, hence the lock)
 	began, last := time.Now(), time.Now()
 	var held time.Duration
 	paused := false
+	var holdMu sync.Mutex
 	hold := func() bool {
+		holdMu.Lock()
+		defer holdMu.Unlock()
 		now := time.Now()
 		if paused {
 			held += now.Sub(last)
@@ -245,6 +250,8 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		return paused
 	}
 	defer func() {
+		holdMu.Lock()
+		defer holdMu.Unlock()
 		if paused {
 			held += time.Since(last)
 		}
@@ -266,16 +273,16 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	}
 	defer os.RemoveAll(stats)
 
-	w.setPhase(PhaseScan)
+	w.setPhase(j.ID, PhaseScan)
 	var startSec float64 // ffprobe's packet times count from 0, not from the file's start
 	if pr.StartMs != nil {
 		startSec = *pr.StartMs / 1000
 	}
-	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur, startSec, func(pct int) { w.setPhasePct(PhaseScan, pct) })
+	q.All, q.Windows, err = w.pictureWindows(ctx, hold, src, v.Index, dur, startSec, w.windowPar(j.ID), func(pct int) { w.setPhasePct(j.ID, PhaseScan, pct) })
 	if err != nil {
 		return q, err
 	}
-	w.setPhase(PhaseProbe)
+	w.setPhase(j.ID, PhaseProbe)
 	planned, encoded := plannedProbes(enc.QualityMode(), q.Windows), 0
 	q.Mode = enc.QualityMode()
 	heaviest := heaviestRate(q.All)
@@ -283,6 +290,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 
 	ov := optimizeVideo(pr, d)
 	outW, outH := intendedSize(pr, d)
+	par := w.windowPar(j.ID)
 	cropKnown := false
 	n := 0
 	started := time.Now()
@@ -290,45 +298,78 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	// windows of the lift refs' round are not encoded again when the
 	// search comes to the best end
 	measured := map[int]map[int64]ProbeResult{}
+	// cropFrom reads the encoder's padding from the first probe encode;
+	// the windows after it are encoded cropped
+	cropFrom := func(ctx context.Context, name string) error {
+		if cropKnown {
+			return nil
+		}
+		cw, ch, err := w.decodedSize(ctx, hold, name, "v:0")
+		if err != nil {
+			return err
+		}
+		if cw < outW || ch < outH || cw-outW >= maxPad || ch-outH >= maxPad {
+			return &jobFailure{reasonVerify, fmt.Sprintf("the probe encode is %dx%d, want %dx%d", cw, ch, outW, outH)}
+		}
+		ov.CropRight, ov.CropBottom, cropKnown = cw-outW, ch-outH, true
+		return nil
+	}
+	// one probe window: its name and its measurement folder are numbered
+	// in the order of the windows, as one after another would number them
+	type task struct {
+		win  media.QWindow
+		name string
+		n    int
+	}
+	runOne := func(ctx context.Context, t task, ov media.OptimizeVideo, afterEncode func() error) (ProbeResult, error) {
+		r, err := w.probeWindow(ctx, hold, src, t.name, t.win, seekMs(v, t.win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(t.n)), afterEncode)
+		w.removeProbe(t.name)
+		return r, err
+	}
 	probe := func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, error) {
 		ov.Rate = probeRate(q.Mode, value, heaviest)
 		if measured[value] == nil {
 			measured[value] = map[int64]ProbeResult{}
+		}
+		var tasks []task
+		for _, win := range q.Windows {
+			if darkOnly && win.Kind != media.QKindDark {
+				continue
+			}
+			if _, ok := measured[value][win.StartMs]; ok {
+				continue
+			}
+			name := probeName(src, j.ID, n)
+			n++
+			tasks = append(tasks, task{win, name, n})
+		}
+		done := func(t task, r ProbeResult) {
+			encoded++
+			w.setPhasePct(j.ID, PhaseProbe, encoded*100/max(planned, 1))
+			measured[value][t.win.StartMs] = r
+		}
+		// the first probe encode of the job alone: the crop it shows is
+		// in the encodes of all the others
+		if len(tasks) > 0 && !cropKnown {
+			r, err := runOne(ctx, tasks[0], ov, func() error { return cropFrom(ctx, tasks[0].name) })
+			if err != nil {
+				return nil, err
+			}
+			done(tasks[0], r)
+			tasks = tasks[1:]
+		}
+		err := eachWindow(par, len(tasks), func(i int) (ProbeResult, error) {
+			return runOne(ctx, tasks[i], ov, func() error { return nil })
+		}, func(i int, r ProbeResult) { done(tasks[i], r) })
+		if err != nil {
+			return nil, err
 		}
 		var out []ProbeResult
 		for _, win := range q.Windows {
 			if darkOnly && win.Kind != media.QKindDark {
 				continue
 			}
-			if r, ok := measured[value][win.StartMs]; ok {
-				out = append(out, r)
-				continue
-			}
-			name := probeName(src, j.ID, n)
-			n++
-			r, err := w.probeWindow(ctx, hold, src, name, win, seekMs(v, win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(n)),
-				func() error {
-					if cropKnown {
-						return nil
-					}
-					cw, ch, err := w.decodedSize(ctx, hold, name, "v:0")
-					if err != nil {
-						return err
-					}
-					if cw < outW || ch < outH || cw-outW >= maxPad || ch-outH >= maxPad {
-						return &jobFailure{reasonVerify, fmt.Sprintf("the probe encode is %dx%d, want %dx%d", cw, ch, outW, outH)}
-					}
-					ov.CropRight, ov.CropBottom, cropKnown = cw-outW, ch-outH, true
-					return nil
-				})
-			w.removeProbe(name)
-			if err != nil {
-				return nil, err
-			}
-			encoded++
-			w.setPhasePct(PhaseProbe, encoded*100/max(planned, 1))
-			measured[value][win.StartMs] = r
-			out = append(out, r)
+			out = append(out, measured[value][win.StartMs])
 		}
 		return out, nil
 	}
@@ -357,7 +398,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		return q, err
 	}
 	// a search that ended early is done all the same
-	w.setPhasePct(PhaseProbe, 100)
+	w.setPhasePct(j.ID, PhaseProbe, 100)
 	q.Rate = probeRate(q.Mode, q.Choice.Value, heaviest)
 	q.CropRight, q.CropBottom = ov.CropRight, ov.CropBottom
 	q.Report = Report(j.Params.Quality, q.Mode, q.Choice.Value, q.Choice.Probes)
@@ -372,6 +413,77 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		"windows", len(q.Windows), "rounds", q.Choice.Rounds, "liftRefs", len(q.Choice.LiftRefs), "ssim", q.Report.SSIM, "worst", q.Report.WorstSSIM,
 		"est", q.Est, "crop", fmt.Sprintf("%d,%d", q.CropRight, q.CropBottom), "took", time.Since(started).Round(time.Second))
 	return q, nil
+}
+
+// eachWindow runs do for 0..n-1, par at a time (par <= 1: one after
+// another), and hands each result to done in the caller's goroutine, one at
+// a time. It ends as one after another would: after a failure no later
+// index starts (those already running finish), and the error is that of the
+// lowest index that failed, every index before it having run. A cancelled
+// context reaches do through its own closure.
+func eachWindow[R any](par, n int, do func(i int) (R, error), done func(i int, r R)) error {
+	if par <= 1 || n <= 1 {
+		for i := range n {
+			r, err := do(i)
+			if err != nil {
+				return err
+			}
+			done(i, r)
+		}
+		return nil
+	}
+	type result struct {
+		i   int
+		r   R
+		err error
+	}
+	results := make(chan result)
+	var mu sync.Mutex
+	next, stopAt := 0, n // the next index to start; none from stopAt on
+	take := func() (int, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if next >= stopAt {
+			return 0, false
+		}
+		next++
+		return next - 1, true
+	}
+	workers := min(par, n)
+	for range workers {
+		go func() {
+			for {
+				i, ok := take()
+				if !ok {
+					results <- result{i: -1}
+					return
+				}
+				r, err := do(i)
+				if err != nil {
+					mu.Lock()
+					stopAt = min(stopAt, i+1)
+					mu.Unlock()
+				}
+				results <- result{i, r, err}
+			}
+		}()
+	}
+	var first error
+	firstAt := n
+	for left := workers; left > 0; {
+		res := <-results
+		switch {
+		case res.i < 0:
+			left--
+		case res.err != nil:
+			if res.i < firstAt {
+				first, firstAt = res.err, res.i
+			}
+		default:
+			done(res.i, res.r)
+		}
+	}
+	return first
 }
 
 // plannedProbes is the most probe encodes the search in rate mode mode
@@ -401,20 +513,63 @@ func plannedProbes(mode string, windows []media.QWindow) int {
 // it has reached. The packet times are ffprobe's, which do not count from
 // the file's start time startSec (s; a transport stream that starts at
 // 600 s), so it is taken off them; the keyframe times are ffmpeg's, which
-// already count from it.
-func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64, startSec float64, scan func(pct int)) (all, windows []media.QWindow, err error) {
-	all, err = w.packetWindows(ctx, hold, src, stream, dur, scanHalf(scan, dur, 0, startSec))
-	if err != nil {
-		return nil, nil, &jobFailure{reasonProbe, err.Error()}
+// already count from it. With par > 1 the two reads run side by side (a
+// failure of the packets' stops the other).
+func (w *Worker) pictureWindows(ctx context.Context, hold func() bool, src string, stream int, dur int64, startSec float64, par int, scan func(pct int)) (all, windows []media.QWindow, err error) {
+	// the two reads side by side (par > 1) say how far each is; scan hears
+	// their sum
+	packetsAt, lumaAt := scan, scan
+	if par > 1 && scan != nil {
+		var mu sync.Mutex
+		var pk, lu int
+		packetsAt = func(pct int) {
+			mu.Lock()
+			defer mu.Unlock()
+			pk = pct
+			scan(pk + lu)
+		}
+		lumaAt = func(pct int) {
+			mu.Lock()
+			defer mu.Unlock()
+			lu = pct - 50
+			scan(pk + lu)
+		}
 	}
 	var luma bytes.Buffer
 	var lumaOut io.Writer = &luma
-	if at := scanHalf(scan, dur, 50, 0); at != nil {
+	if at := scanHalf(lumaAt, dur, 50, 0); at != nil {
 		lumaOut = &timeWriter{out: &luma, at: at, parse: lumaTime}
 	}
-	if err := w.runQ(ctx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, lumaOut, scanStalls*w.stall); err != nil {
+	var pktErr, lumaErr error
+	readPackets := func() {
+		all, pktErr = w.packetWindows(ctx, hold, src, stream, dur, scanHalf(packetsAt, dur, 0, startSec))
+	}
+	lumaCtx, stopLuma := context.WithCancel(ctx)
+	defer stopLuma()
+	readLuma := func() {
+		lumaErr = w.runQ(lumaCtx, hold, w.FFmpeg, media.LumaArgs(src, stream), nil, lumaOut, scanStalls*w.stall)
+	}
+	if par > 1 {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() { defer wg.Done(); readLuma() }()
+		readPackets()
+		if pktErr != nil {
+			stopLuma()
+		}
+		wg.Wait()
+	} else {
+		readPackets()
+		if pktErr == nil {
+			readLuma()
+		}
+	}
+	if pktErr != nil {
+		return nil, nil, &jobFailure{reasonProbe, pktErr.Error()}
+	}
+	if lumaErr != nil {
 		tail := luma.Bytes()
-		return nil, nil, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", err, tail[max(0, len(tail)-tailBytes):])}
+		return nil, nil, &jobFailure{reasonProbe, fmt.Sprintf("keyframe luma: %v: %s", lumaErr, tail[max(0, len(tail)-tailBytes):])}
 	}
 	lumas := media.ParseKeyframeLuma(luma.Bytes())
 	windows = media.PickWindows(all, lumas, dur)
@@ -466,7 +621,13 @@ func (w *Worker) probeWindow(ctx context.Context, hold func() bool, src, name st
 		return ProbeResult{}, err
 	}
 	var stderr tailBuffer
-	if err := w.runQ(ctx, hold, w.FFmpeg, args, nil, &stderr, w.stall); err != nil {
+	release, err := w.probeSlot(ctx)
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	err = w.runQ(ctx, hold, w.FFmpeg, args, nil, &stderr, w.stall)
+	release()
+	if err != nil {
 		return ProbeResult{}, fmt.Errorf("probe encode at %d ms: %v: %s", at, err, stderr.String())
 	}
 	if err := afterEncode(); err != nil {

@@ -102,6 +102,27 @@ func (w When) Own() *schedule.Schedule {
 	return nil
 }
 
+// The paces of the compression (Settings.Pace): how much of the server one
+// pass may take at once.
+const (
+	// PaceBackground: one file at a time, its probe windows one after another
+	// (the behaviour before the setting).
+	PaceBackground = "background"
+	// PaceNormal: one file at a time, the probe windows of a round, the two
+	// reads of the file that pick them and the check's window measurements
+	// side by side (windowPar).
+	PaceNormal = "normal"
+	// PaceFast: PaceNormal, and Parallel files at once.
+	PaceFast = "fast"
+)
+
+// The bounds of Settings.Parallel.
+const (
+	MinParallel     = 2
+	MaxParallel     = 4
+	DefaultParallel = 2
+)
+
 // Settings are the optimizer's settings, stored as one JSON settings row.
 type Settings struct {
 	Video VideoRule `json:"video"`
@@ -130,6 +151,13 @@ type Settings struct {
 	// FreeFloorPct: the free space, as a share of the media filesystem, that
 	// the encode must leave.
 	FreeFloorPct int `json:"freeFloorPct"`
+	// Pace is how hard the compression works: background|normal|fast; ""
+	// (a row from before the setting) is normal.
+	Pace string `json:"pace"`
+	// Parallel is how many files PaceFast works on at once, MinParallel..
+	// MaxParallel (clamped when read and saved); kept while another pace is
+	// chosen.
+	Parallel int `json:"parallel"`
 	// Deprecated: the shared window replaced it (heavy.LoadWindow). It stays
 	// in the API and is always mode now with no windows.
 	Schedule schedule.Schedule `json:"schedule"`
@@ -193,8 +221,32 @@ func Defaults() Settings {
 		KeepDays:     7,
 		FreeFloorPct: 10,
 		When:         When{Mode: WhenInherit, Windows: []schedule.Window{}},
+		Pace:         PaceNormal,
+		Parallel:     DefaultParallel,
 		Schedule:     noSchedule(),
 	}
+}
+
+// normalize gives an empty pace its default (normal) and clamps Parallel
+// to MinParallel..MaxParallel (0, a row from before the setting: the
+// default).
+func (s *Settings) normalize() {
+	if s.Pace == "" {
+		s.Pace = PaceNormal
+	}
+	if s.Parallel == 0 {
+		s.Parallel = DefaultParallel
+	}
+	s.Parallel = max(MinParallel, min(s.Parallel, MaxParallel))
+}
+
+// Files is how many files the worker works on at once: Parallel at the
+// fast pace, else one.
+func (s Settings) Files() int {
+	if s.Pace == PaceFast {
+		return max(MinParallel, min(s.Parallel, MaxParallel))
+	}
+	return 1
 }
 
 // AnyRule reports whether some rule is on.
@@ -226,6 +278,12 @@ func (s Settings) Validate() error {
 	if s.FreeFloorPct < 1 || s.FreeFloorPct > 90 {
 		return fmt.Errorf("freeFloorPct %d is outside 1..90", s.FreeFloorPct)
 	}
+	if !slices.Contains([]string{"", PaceBackground, PaceNormal, PaceFast}, s.Pace) {
+		return fmt.Errorf("pace %q is not background, normal or fast", s.Pace)
+	}
+	if s.Parallel != 0 && (s.Parallel < MinParallel || s.Parallel > MaxParallel) {
+		return fmt.Errorf("parallel %d is outside %d..%d", s.Parallel, MinParallel, MaxParallel)
+	}
 	return s.When.Validate()
 }
 
@@ -247,6 +305,7 @@ func Load(ctx context.Context, q db.Querier) (Settings, error) {
 	if s.When.Windows == nil {
 		s.When.Windows = []schedule.Window{}
 	}
+	s.normalize()
 	return s, nil
 }
 
@@ -265,6 +324,7 @@ func Save(ctx context.Context, conn *sql.DB, s Settings) (Settings, error) {
 	if s.When.Windows == nil {
 		s.When.Windows = []schedule.Window{}
 	}
+	s.normalize()
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return Settings{}, err

@@ -68,6 +68,9 @@ type Service struct {
 	// PhaseProbe, PhaseEncode, PhaseVerify; "" not known) and how far that
 	// stage is, in percent; nil: not known.
 	Phase func() (jobID int64, phase string, percent int)
+	// Runs are all the jobs being run (the worker's Runs), several at the
+	// fast pace; nil: the one Running and Phase say (RunStates).
+	Runs func() []RunState
 	// Order lists the queued jobs in the order the worker takes them (the
 	// worker's Order); nil: in the order of a queue without a viewer.
 	Order func(ctx context.Context) ([]Job, error)
@@ -626,4 +629,28 @@ func (s *Service) DeleteOriginals(ctx context.Context) (int64, error) {
 		total += freed
 	}
 	return total, errors.Join(errs...)
+}
+
+// RunStates are the jobs being run, in the order they started: Runs, else
+// the one job Running and Phase name (none when neither is set or names one).
+func (s *Service) RunStates() []RunState {
+	if s.Runs != nil {
+		return s.Runs()
+	}
+	var st RunState
+	if s.Running != nil {
+		st.JobID, st.Percent = s.Running()
+	}
+	if s.Phase != nil {
+		if id, ph, pct := s.Phase(); id != 0 && (st.JobID == 0 || id == st.JobID) {
+			if st.JobID == 0 {
+				st.JobID = id
+			}
+			st.Phase, st.PhasePct = ph, pct
+		}
+	}
+	if st.JobID == 0 {
+		return nil
+	}
+	return []RunState{st}
 }

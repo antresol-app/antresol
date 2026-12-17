@@ -103,10 +103,9 @@ type (
 	copyLister interface{ Jobs() []media.CopyJob }
 	// heavyLister: *heavy.Scheduler.
 	heavyLister interface{ Running() []heavy.Running }
-	// optimizeLister: the compression's running job and its progress.
+	// optimizeLister: the compression's running jobs and their progress.
 	optimizeLister interface {
-		Running() (jobID int64, percent int)
-		Phase() (jobID int64, phase string, percent int)
+		Runs() []optimize.RunState
 		InFlight(ctx context.Context) ([]optimize.Job, error)
 	}
 	// importLister: *playlistimport.Store.
@@ -127,23 +126,11 @@ type (
 	}
 )
 
-// optimizeService reads the optimizer's running job: the worker's progress
-// (Service.Running) and the store's jobs in flight.
+// optimizeService reads the optimizer's running jobs: the worker's progress
+// (Service.RunStates) and the store's jobs in flight.
 type optimizeService struct{ s *optimize.Service }
 
-func (o optimizeService) Running() (int64, int) {
-	if o.s.Running == nil {
-		return 0, 0
-	}
-	return o.s.Running()
-}
-
-func (o optimizeService) Phase() (int64, string, int) {
-	if o.s.Phase == nil {
-		return 0, "", 0
-	}
-	return o.s.Phase()
-}
+func (o optimizeService) Runs() []optimize.RunState { return o.s.RunStates() }
 
 func (o optimizeService) InFlight(ctx context.Context) ([]optimize.Job, error) {
 	return o.s.Store.InFlight(ctx)
@@ -296,14 +283,14 @@ func (s *runningSources) downloads(ctx context.Context) []RunningJob {
 	return out
 }
 
-// optimizeJobs: the compression's file being encoded, with its percent and
-// how long it has left.
+// optimizeJobs: the compression's files being encoded (several at the fast
+// pace), each with its percent and how long it has left.
 func (s *runningSources) optimizeJobs(ctx context.Context) []RunningJob {
 	if s.optimize == nil {
 		return nil
 	}
-	id, p := s.optimize.Running()
-	if id == 0 {
+	runs := s.optimize.Runs()
+	if len(runs) == 0 {
 		return nil
 	}
 	jobs, err := s.optimize.InFlight(ctx)
@@ -311,26 +298,33 @@ func (s *runningSources) optimizeJobs(ctx context.Context) []RunningJob {
 		log.Printf("api: tasks: optimize jobs: %v", err)
 		return nil
 	}
+	byID := map[int64]optimize.Job{}
 	for _, oj := range jobs {
-		if oj.ID != id {
+		byID[oj.ID] = oj
+	}
+	var out []RunningJob
+	for _, r := range runs {
+		oj, ok := byID[r.JobID]
+		if !ok {
 			continue
 		}
-		j := RunningJob{ID: "optimize:" + strconv.FormatInt(id, 10), Kind: RunOptimize, Title: oj.Title, Percent: pct(float64(p)),
+		p := r.Percent
+		j := RunningJob{ID: "optimize:" + strconv.FormatInt(oj.ID, 10), Kind: RunOptimize, Title: oj.Title, Percent: pct(float64(p)),
 			BytesTotal: oj.SizeBefore, Link: "/manage/optimize"}
 		if oj.StartedAt != nil {
 			j.StartedAt = *oj.StartedAt
 			j.EtaSec = etaSeconds(p, *oj.StartedAt, s.now())
 		}
 		// the stage and its percent; the time left is the encode's alone
-		if pid, ph, pp := s.optimize.Phase(); pid == id && ph != "" {
-			j.Phase, j.Percent = ph, pct(float64(pp))
-			if ph != optimize.PhaseEncode {
+		if r.Phase != "" {
+			j.Phase, j.Percent = r.Phase, pct(float64(r.PhasePct))
+			if r.Phase != optimize.PhaseEncode {
 				j.EtaSec = 0
 			}
 		}
-		return []RunningJob{j}
+		out = append(out, j)
 	}
-	return nil
+	return out
 }
 
 // scanJob: the library scan while it runs.
