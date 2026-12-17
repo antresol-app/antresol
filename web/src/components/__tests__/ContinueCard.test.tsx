@@ -86,6 +86,31 @@ describe('the card', () => {
     expect(screen.getByRole('img', { name: 'Мастер и Маргарита' })).toHaveAttribute('src', '/api/images/local/4/logo')
   })
 
+  // an addon's «Продолжить» card (id 0, key «addon:<id>:…», from /api/home?addons=1) is drawn as a library one:
+  // the server's logo (in the viewer's language) stands for the title, else the title's words
+  it('an addon card draws its logo as a library card does, else its title', () => {
+    const addon = (over: Partial<CardData> = {}) =>
+      card(0, {
+        kind: 'movie',
+        title: 'Shogun',
+        onServer: false,
+        progress: 0.25,
+        durationSec: 3600,
+        tmdbKind: 'movie',
+        tmdbId: 5,
+        addonId: 'seed',
+        key: 'addon:seed:s-1',
+        href: '/addons/seed/watch/movie/5',
+        ...over,
+      })
+    const { unmount } = show(addon({ logo: '/api/images/tmdb/shogun/logo' }))
+    expect(screen.getByRole('img', { name: 'Shogun' })).toHaveAttribute('src', '/api/images/tmdb/shogun/logo')
+    unmount()
+    show(addon({ logo: '' }))
+    expect(screen.queryByRole('img', { name: 'Shogun' })).not.toBeInTheDocument()
+    expect(screen.getByText('Shogun')).toBeInTheDocument()
+  })
+
   it('the logo of a card past the first few waits until it is near the screen, as its art', () => {
     show(episode({ logo: '/api/images/local/4/logo' }))
     expect(screen.getByRole('img', { name: 'Мастер и Маргарита' })).toHaveAttribute('loading', 'lazy')
