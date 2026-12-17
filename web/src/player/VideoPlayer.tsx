@@ -470,6 +470,9 @@ export function VideoPlayer({
     },
   })
   togetherRef.current = tg
+  // the session holds the film for somebody (the wait's card stands in the middle): the centre buttons give way to it,
+  // and the timeline pops nothing up that could land on the card
+  const holding = Boolean(tg.active && tg.view?.waiting)
   // a microphone that was not allowed: how to allow it, as often as it is refused
   const micHint = tg.view?.micHint ?? 0
   useEffect(() => {
@@ -828,7 +831,7 @@ export function VideoPlayer({
 
       {/* waiting for a tap to start: «Смотреть» below is the only control, not a second play button; waiting for the
           others to come: the wait's card stands there instead (the film is held, a play button would do nothing) */}
-      <div className={styles.center} hidden={(p.needsTap && !p.error) || Boolean(tg.active && tg.view?.waiting)}>
+      <div className={styles.center} hidden={(p.needsTap && !p.error) || holding}>
         <button type="button" className={`${styles.skip} glass-clear`} onClick={() => skipBy(-SKIP)} aria-label={t('player.video.back10')} title={t('player.video.back10Hint')}>
           <Icon name="back10" size={36} strokeWidth={1.9} />
         </button>
@@ -873,6 +876,7 @@ export function VideoPlayer({
             onScrubbing={setScrubbing}
             marks={places.length > 0 && <FamilyMarks places={places} total={p.total} onJump={jumpToPlace} />}
             preview={preview}
+            quiet={holding}
           />
           {ret.back && <ReturnPill className={styles.returnPill} label={ret.back.label} onReturn={returnBack} onDismiss={ret.clear} />}
         </div>

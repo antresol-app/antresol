@@ -11,7 +11,7 @@ export default {
   'wt.react.send': 'Реакция {emoji}',
   'wt.leave': 'Выйти',
   'wt.offline': 'Нет связи',
-  'wt.wait': 'Ждём {names}…',
+  'wt.wait': 'Ожидаем: {names}',
   'wt.wait.ready': 'на месте',
   'wt.wait.loading': 'загружает',
   'wt.wait.joining': 'подключается',

@@ -18,3 +18,39 @@
     transform: translateX(50%);
   }
 }
+
+/* Over a full-window screen (a player, the reader: no navigation): at the top centre, where the player hangs what is
+   said (TogetherOverlay's notes), under the capsule's line, clear of the centre buttons and the timeline. One layer
+   above the player (they share the player's level; the banner comes after it). */
+.banner[data-over='window'] {
+  z-index: calc(var(--z-player) + 1);
+  top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-3));
+  right: 50%;
+  transform: translateX(50%);
+}
+/* A landscape phone has some 80 px between the capsule and the centre buttons: a wider card, the actions beside the
+   words (two lines of them at most), so the card is one row high. The notice's own parts: glyph, words, actions. */
+@media (max-height: 500px) {
+  .banner[data-over='window'] {
+    width: min(600px, calc(100vw - 2 * var(--gutter)));
+  }
+  .banner[data-over='window'] > * {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding-block: var(--s-2);
+  }
+  .banner[data-over='window'] > * > :first-child {
+    align-self: center;
+    padding-top: 0;
+  }
+  .banner[data-over='window'] > * > :last-child {
+    flex: none;
+    padding-left: 0;
+  }
+  .banner[data-over='window'] p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+}

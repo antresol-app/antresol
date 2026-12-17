@@ -1,7 +1,11 @@
 // «Саша зовёт смотреть «Дюна»» [Смотреть] [Позже]: the banner of an invitation, in the open app. It comes with the
 // server's together.invited event and, when the event stream (re)opens, from the sessions this profile is asked to
-// (an invitation stands 30 minutes). It stands above the player too: somebody who is watching alone is asked there.
+// (an invitation stands 30 minutes). One instance stands over the whole signed-in app (the route table's gate), not
+// in the shell: the players and the reader cover the window with no shell around them, and somebody who is watching
+// alone is asked there too. `over`: on a page it hangs under the navigation, over a full-window screen at the top
+// centre under the capsule's line; in full screen it moves into the full-screen element (nothing outside it is drawn).
 import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { getTogetherSessions } from '../api/client'
 import { onEvents } from '../api/events'
@@ -26,8 +30,30 @@ function invitations(list: TogetherSession[], me: number): Invitation[] {
     .map((s) => ({ sessionId: s.id, from: s.from?.name ?? s.host.name, title: s.item.title, itemId: s.item.id }))
 }
 
-export function InviteBanner() {
+/** The element that is full screen now, if any (the player draws its own layer then, and only that one). */
+function fullscreenHost(): HTMLElement | null {
+  const d = document as Document & { webkitFullscreenElement?: Element | null }
+  const el = d.fullscreenElement ?? d.webkitFullscreenElement ?? null
+  return el instanceof HTMLElement ? el : null
+}
+
+function useFullscreenHost(): HTMLElement | null {
+  const [host, setHost] = useState(fullscreenHost)
+  useEffect(() => {
+    const on = () => setHost(fullscreenHost())
+    document.addEventListener('fullscreenchange', on)
+    document.addEventListener('webkitfullscreenchange', on)
+    return () => {
+      document.removeEventListener('fullscreenchange', on)
+      document.removeEventListener('webkitfullscreenchange', on)
+    }
+  }, [])
+  return host
+}
+
+export function InviteBanner({ over = 'page' }: { over?: 'page' | 'window' }) {
   const t = useT()
+  const fullscreen = useFullscreenHost()
   const navigate = useNavigate()
   const { user } = useSession()
   const me = user?.id ?? 0
@@ -65,8 +91,8 @@ export function InviteBanner() {
   const first = asked.find((x) => !later.has(x.sessionId))
   if (!first) return null
   const drop = () => setAsked((a) => a.filter((x) => x.sessionId !== first.sessionId))
-  return (
-    <div className={styles.banner} data-testid="together-invite">
+  const banner = (
+    <div className={styles.banner} data-over={over} data-testid="together-invite">
       <Notice
         tone="accent"
         icon="together"
@@ -94,4 +120,5 @@ export function InviteBanner() {
       />
     </div>
   )
+  return fullscreen ? createPortal(banner, fullscreen) : banner
 }

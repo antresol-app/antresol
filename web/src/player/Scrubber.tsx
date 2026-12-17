@@ -20,12 +20,15 @@ export interface ScrubberProps {
   marks?: ReactNode
   /** The file's scrub previews (useTrickplay); none: the time alone. */
   preview?: ScrubPreview
+  /** Nothing pops up over the picture while the pointer only hovers (the time bubble, the marks' names): something
+   *  else stands there (the wait of «Смотреть вместе»). A drag still shows its time. */
+  quiet?: boolean
 }
 
 /** The preview's width on screen, px. */
 const PREVIEW_WIDTH = 192
 
-export function Scrubber({ time, duration, buffered, onSeek, onScrubbing, marks, preview }: ScrubberProps) {
+export function Scrubber({ time, duration, buffered, onSeek, onScrubbing, marks, preview, quiet }: ScrubberProps) {
   const t = useT()
   const trackRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<number | null>(null)
@@ -40,7 +43,7 @@ export function Scrubber({ time, duration, buffered, onSeek, onScrubbing, marks,
   const shown = drag ?? time
   const pct = duration > 0 ? Math.min(shown / duration, 1) * 100 : 0
   const bufPct = duration > 0 ? Math.min(buffered / duration, 1) * 100 : 0
-  const bubble = drag ?? hover
+  const bubble = drag ?? (quiet ? null : hover)
   const tile = bubble !== null && preview ? tileAt(preview.index, bubble) : null
   // the sheet of the time playing and the next one load before a scrub needs them
   const playingSheet = preview ? (tileAt(preview.index, time)?.sheet ?? 0) : -1
@@ -67,7 +70,7 @@ export function Scrubber({ time, duration, buffered, onSeek, onScrubbing, marks,
   }
 
   return (
-    <div className={styles.root}>
+    <div className={styles.root} data-quiet={quiet || undefined}>
       <div
         ref={trackRef}
         className={[styles.hit, drag !== null ? styles.active : ''].join(' ')}

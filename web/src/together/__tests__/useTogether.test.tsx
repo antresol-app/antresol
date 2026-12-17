@@ -1,5 +1,5 @@
 // The hook with a fake room: the state a peer sends reaches the player's hands (or does not, when it is old), a
-// peer who waits holds the film and puts «Ждём…» on the screen, a hello is answered, and the session ends on the
+// peer who waits holds the film and puts «Ожидаем: …» on the screen, a hello is answered, and the session ends on the
 // server's word or on the viewer's own.
 import { act, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -99,7 +99,7 @@ describe('useTogether', () => {
     expect(s.video.paused).toBe(true)
     const view = s.hook.result.current.view!
     render(<TogetherOverlay view={view} people={members} chromeShown onStartWithout={() => {}} />)
-    expect(screen.getByTestId('together-wait')).toHaveTextContent('Ждём Саша…')
+    expect(screen.getByTestId('together-wait')).toHaveTextContent('Ожидаем: Саша')
     // Саша has a face with «загружает» under it, the one waiting with him «на месте»
     expect(screen.getByLabelText('Саша, загружает')).toBeInTheDocument()
     // not for twenty seconds: no «Начать без него» yet

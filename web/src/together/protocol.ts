@@ -6,7 +6,7 @@
 //            server?: true              the server's own state, passed on by a client whose put it turned down
 //   react    e (one of REACTIONS), by   a reaction; it floats up at the left edge for 2 s on every screen
 //   wait     by, waiting                `by` cannot show a picture (buffering, or loading before a film starts):
-//                                       everyone pauses, «Ждём <имя>…»; waiting false: it is ready
+//                                       everyone pauses, «Ожидаем: <имя>»; waiting false: it is ready
 //   hello                               a newcomer asks for the state; the answer is a `state`
 import type { TogetherState } from '../api/types'
 

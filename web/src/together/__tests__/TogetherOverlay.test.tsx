@@ -36,7 +36,7 @@ describe('TogetherOverlay', () => {
     const members = [m(1, 'Мама'), m(2, 'Саша'), m(3, 'Папа'), m(5, 'Лиза', 'invited'), m(6, 'Костя', 'left')]
     render(<TogetherOverlay view={view({ members, waiting: { names: ['Папа', 'Лиза'], ids: [3, 5], canStartWithout: false } })} people={members} chromeShown onStartWithout={() => {}} />)
     const card = screen.getByTestId('together-wait')
-    expect(within(card).getByText('Ждём Папа, Лиза…')).toBeInTheDocument()
+    expect(within(card).getByText('Ожидаем: Папа, Лиза')).toBeInTheDocument()
     // those who left are not in it; the rest each have a word
     const faces = within(card).getAllByRole('listitem')
     expect(faces.map((f) => f.getAttribute('aria-label'))).toEqual(['Мама, на месте', 'Саша, на месте', 'Папа, загружает', 'Лиза, подключается'])

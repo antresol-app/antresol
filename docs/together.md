@@ -128,7 +128,7 @@ message of an unknown `t`, and fields a client does not know, are ignored. The w
 | --- | --- | --- | --- |
 | `state` | `s`: a state (below); `server`: `true`, optional | whoever plays, pauses, seeks or moves to another title; and a client whose put the server turned down (`server: true`) | The shared place changed. `server: true` marks the server's own state, passed on by the loser of a tie. |
 | `react` | `e`: one of ❤️ 😂 😮 😢 👏; `by`: profile id | whoever reacts | A reaction. It floats up at the left edge on every screen for 2 s, the sender's own too. |
-| `wait` | `by`: profile id; `waiting`: boolean | a client that cannot show a picture | `waiting: true`: everyone else pauses and shows "Waiting for <name>…". `waiting: false`: it is ready; everyone goes on. |
+| `wait` | `by`: profile id; `waiting`: boolean | a client that cannot show a picture | `waiting: true`: everyone else pauses and shows "Waiting for <name>". `waiting: false`: it is ready; everyone goes on. |
 | `hello` | none | a client that has just joined the room | The newcomer asks for the place. Every client answers with the `state` it holds (without `server`). |
 
 A **state** has these fields; a field left out reads as its default (`0`, `false`, rate `1`):
@@ -200,7 +200,7 @@ back (then it seeks and plays).
 ### Ready and wait
 
 - **A stall.** A device that waits for data for more than a second after its first picture, and has the
-  room, sends `wait` with `waiting: true`; everyone pauses and shows "Waiting for <name>…". When the data
+  room, sends `wait` with `waiting: true`; everyone pauses and shows "Waiting for <name>". When the data
   is there it **first** puts a new state (its own position, the shared `playing`) and then sends `wait`
   with `waiting: false`, so nobody has to seek over the time the wait took. A `wait` that could not be
   sent (no room) is not counted as sent.

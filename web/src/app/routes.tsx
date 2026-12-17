@@ -1,7 +1,7 @@
 // Route table. The root gate sends people to first-run setup, the profile picker
 // or the app depending on the session; admin-only sections are guarded too.
 import { lazy, Suspense, useEffect, type ComponentType } from 'react'
-import { Navigate, Outlet, createBrowserRouter, useLocation, type RouteObject } from 'react-router'
+import { Navigate, Outlet, createBrowserRouter, useLocation, useMatches, type RouteObject } from 'react-router'
 import { Button } from '../ui/Button'
 import { Icon } from '../components/Icon'
 import { LogoMark } from '../components/Logo'
@@ -14,6 +14,7 @@ import { useFullWindowAddon } from '../addons/slots'
 import { ChunkBoundary } from './ChunkBoundary'
 import { auth, books, browse, calendar, item, music, search, tv, tvManage } from './chunks'
 import { chunk, lazyFrom, type Chunk } from './lazyChunk'
+import { InviteBanner } from '../together/InviteBanner'
 import { Shell } from './Shell'
 import styles from './App.module.css'
 import { useT } from '../i18n'
@@ -157,9 +158,15 @@ const ReaderRoute = () => (
 
 const AUTH_PATHS = ['/welcome', '/profiles']
 
+/** A route's `handle`: it covers the whole window (a player, the reader), no navigation around it. */
+const WINDOW = { window: true }
+
 function Gate() {
   const { status, user } = useSession()
   const { pathname, search } = useLocation()
+  // a screen that covers the window: its route says so (WINDOW), or it is an addon's fullWindow route
+  const covered = useMatches().some((m) => (m.handle as typeof WINDOW | undefined)?.window === true)
+  const addonCovers = useFullWindowAddon() !== 'off'
   // the profile's addons (once per profile: sign-in and a profile switch load them anew);
   // the loader is its own chunk, off the first load
   const addonUser = status === 'signed-in' && user ? user : null
@@ -185,7 +192,15 @@ function Gate() {
   }
   // signed in, «Кто смотрит?» is «Сменить профиль»: the session stays until
   // another profile signs in, and the picker's «Отмена» returns to the page
-  return pathname === '/welcome' ? <Navigate to="/" replace /> : <Outlet />
+  if (pathname === '/welcome') return <Navigate to="/" replace />
+  // The invitation to watch together hangs over every signed-in screen, the players included (it is not the shell's:
+  // a player has none). Not over the profile picker: it is about who is signing in.
+  return (
+    <>
+      <Outlet />
+      {AUTH_PATHS.includes(pathname) ? null : <InviteBanner over={covered || addonCovers ? 'window' : 'page'} />}
+    </>
+  )
 }
 
 /** Kid profiles have no file browser. */
@@ -215,13 +230,13 @@ export const routes: RouteObject[] = [
       // they are pending (the page asks), only for an administrator.
       { element: <AdminOnly />, children: [{ path: '/setup/wizard', element: page(auth, (m) => m.SetupWizard) }] },
       // The player covers the whole window: no navigation around it.
-      { path: '/watch/:id', element: <PlayerRoute /> },
+      { path: '/watch/:id', element: <PlayerRoute />, handle: WINDOW },
       // An addon's video too.
-      { path: '/play/input/:id', element: <InputPlayerRoute /> },
+      { path: '/play/input/:id', element: <InputPlayerRoute />, handle: WINDOW },
       // A live channel too («ТВ»).
-      { path: '/tv/:id', element: page(tv, (m) => m.LivePlayer) },
+      { path: '/tv/:id', element: page(tv, (m) => m.LivePlayer), handle: WINDOW },
       // The reader too; the music engine keeps playing.
-      { path: '/read/:id', element: <ReaderRoute /> },
+      { path: '/read/:id', element: <ReaderRoute />, handle: WINDOW },
       {
         element: <Shell />,
         children: [

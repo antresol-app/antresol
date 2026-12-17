@@ -12,7 +12,7 @@ export const SYNC_RELEASE_DRIFT_SEC = 0.05
 export const SYNC_RATE_SLOW = 0.95
 /** The speed of a client that is behind it. */
 export const SYNC_RATE_FAST = 1.05
-/** Somebody buffering for longer than this (seconds) pauses everyone, with «Ждём <имя>…». */
+/** Somebody buffering for longer than this (seconds) pauses everyone, with «Ожидаем: <имя>» (a name is never declined). */
 export const SYNC_BUFFER_WAIT_SEC = 1.0
 /** «Начать без него» shows after this (milliseconds) of waiting. */
 export const SYNC_START_WITHOUT_MS = 20_000

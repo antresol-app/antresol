@@ -83,6 +83,12 @@
   opacity: 1;
   transform: translate(-50%, 0);
 }
+/* the timeline is quiet (the player's Scrubber: something stands over the picture): no names pop up */
+[data-quiet] .mark:hover .tip,
+[data-quiet] .mark:focus-visible .tip {
+  opacity: 0;
+  transform: translate(-50%, 3px);
+}
 
 /* «↩ Вернуться к 12:40» */
 .pill {

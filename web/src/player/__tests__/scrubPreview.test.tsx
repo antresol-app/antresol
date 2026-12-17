@@ -66,6 +66,23 @@ describe('Scrubber preview', () => {
     expect(screen.queryByTestId('scrub-preview')).toBeNull()
   })
 
+  it('pops nothing up on a hover while quiet, but a drag still shows its time', () => {
+    layOut()
+    const { rerender } = render(<Scrubber time={0} duration={3600} buffered={0} onSeek={() => {}} preview={preview} quiet />)
+    fireEvent.pointerMove(slider(), { clientX: 500, pointerType: 'mouse' })
+    expect(screen.queryByTestId('scrub-preview')).toBeNull()
+    expect(screen.queryByText('30:00')).toBeNull()
+    // not quiet any more: the hover shows at once (the pointer is still there)
+    rerender(<Scrubber time={0} duration={3600} buffered={0} onSeek={() => {}} preview={preview} />)
+    expect(screen.getByTestId('scrub-preview')).toHaveTextContent('30:00')
+    rerender(<Scrubber time={0} duration={3600} buffered={0} onSeek={() => {}} quiet />)
+    expect(screen.queryByText('30:00')).toBeNull()
+    const s = slider()
+    s.setPointerCapture = () => {}
+    fireEvent.pointerDown(s, { clientX: 250, pointerType: 'mouse', button: 0, pointerId: 1 })
+    expect(screen.getAllByText('15:00')).toHaveLength(2) // the bubble and the elapsed time
+  })
+
   it('is the time alone without previews', () => {
     layOut()
     render(<Scrubber time={0} duration={3600} buffered={0} onSeek={() => {}} />)

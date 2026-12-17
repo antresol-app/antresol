@@ -10,7 +10,6 @@ import { NowPlaying } from '../player/NowPlaying'
 import { WritePrompt } from '../components/accounts/WritePrompt'
 import { ToastHost } from '../components/ToastHost'
 import { UpdateBanner } from '../components/UpdateBanner'
-import { InviteBanner } from '../together/InviteBanner'
 import { useAudioSelect } from '../player/audio/useAudio'
 import { NavBackProvider, useNavBack } from '../state/navBack'
 import { useSession } from '../state/session'
@@ -73,7 +72,6 @@ export function Shell() {
       </a>
       <TopNav user={user} />
       <UpdateBanner />
-      <InviteBanner />
       <Main mini={mini} lang={lang} />
       <MiniPlayer onExpand={openFull} />
       <NowPlaying open={full} onClose={closeFull} />

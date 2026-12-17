@@ -111,7 +111,7 @@ test('asks from the title page, the other joins from the banner, a pause reaches
     await expect(page.getByTestId('together-capsule')).toBeVisible()
     // the film waits for Мама: the card says so, and the player's centre buttons give way to it
     const wait = page.getByTestId('together-wait')
-    await expect(wait).toContainText('Ждём Мама')
+    await expect(wait).toContainText('Ожидаем: Мама')
     await expect(page.getByRole('button', { name: 'Назад на 10 секунд' })).toBeHidden()
 
     // Мама: the banner, then the player in the same session
