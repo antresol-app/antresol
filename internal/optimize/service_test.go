@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -528,11 +529,70 @@ func TestCancelAndRetry(t *testing.T) {
 	if len(now) != 1 || now[0].FileID != q.FileID || now[0].Source != "manual" || now[0].ID == q.ID || x.kicked != kicked+1 {
 		t.Errorf("after Retry: %+v kicked %d", now, x.kicked)
 	}
-	if err := x.svc.Retry(ctx, q.ID); err == nil {
-		t.Error("a second Retry queued another job for a file that has one")
+	// a second Retry finds the file queued already: that is what it asks
+	// for, so it succeeds and queues nothing more
+	if err := x.svc.Retry(ctx, q.ID); err != nil {
+		t.Errorf("a second Retry of a file in the queue: %v", err)
+	}
+	if again, _ := x.svc.Store.InState(ctx, StateQueued); len(again) != 1 {
+		t.Errorf("a second Retry queued another job for a file that has one: %+v", again)
 	}
 	if err := x.svc.Retry(ctx, r.ID); !errors.Is(err, ErrNotRetryable) {
 		t.Errorf("Retry of a done job: %v", err)
+	}
+}
+
+// A job that failed because the result's name was taken is not retried while
+// the name still is: it would fail the same way. Once the name is free it is.
+func TestRetryNameTaken(t *testing.T) {
+	x := newSvcFx(t)
+	ctx := context.Background()
+	x.settings(nil)
+	a, path := x.video("a.avi", gib, 10*time.Minute)
+	x.svc.Enqueue(ctx, Scope{FileIDs: []int64{a}}, nil, "pass", false)
+	jobs, _ := x.svc.Store.InState(ctx, StateQueued)
+	j := jobs[0]
+	j.State, j.Reason = StateFailed, reasonExists
+	x.svc.Store.Set(ctx, j)
+	taken := strings.TrimSuffix(path, ".avi") + ".mkv"
+	if err := os.WriteFile(taken, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.svc.Retry(ctx, j.ID); !errors.Is(err, ErrNameTaken) {
+		t.Fatalf("Retry while the name is taken: %v", err)
+	}
+	if q, _ := x.svc.Store.InState(ctx, StateQueued); len(q) != 0 {
+		t.Errorf("queued while the name is taken: %+v", q)
+	}
+	os.Remove(taken)
+	if err := x.svc.Retry(ctx, j.ID); err != nil {
+		t.Fatalf("Retry once the name is free: %v", err)
+	}
+}
+
+// The failed list holds what still asks for a hand: a failure whose file was
+// queued again, or ended another way since, is left out of it.
+func TestListFailedLeavesSupersededOut(t *testing.T) {
+	x := newSvcFx(t)
+	ctx := context.Background()
+	x.settings(nil)
+	a, _ := x.video("a.mkv", gib, 10*time.Minute)
+	b, _ := x.video("b.mkv", gib, 10*time.Minute)
+	x.svc.Enqueue(ctx, Scope{FileIDs: []int64{a, b}}, nil, "pass", false)
+	jobs, _ := x.svc.Store.InState(ctx, StateQueued)
+	for _, j := range jobs {
+		j.State, j.Reason = StateFailed, "verify"
+		x.svc.Store.Set(ctx, j)
+	}
+	if err := x.svc.Retry(ctx, jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := x.svc.Store.List(ctx, StateFailed, nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != 1 || failed[0].ID != jobs[1].ID {
+		t.Errorf("failed list %+v, want only job %d", failed, jobs[1].ID)
 	}
 }
 

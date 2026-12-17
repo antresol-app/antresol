@@ -344,13 +344,20 @@ func (s Store) InState(ctx context.Context, states ...string) ([]Job, error) {
 
 // List returns jobs newest first, a page of them. state "" is any state;
 // fileIDs nil is any file (an empty, non-nil list matches none); limit 0 is
-// no limit.
+// no limit. The failed state lists only the newest job of a file: a
+// failure followed by another job of the same file is left out.
 func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, limit int) ([]Job, error) {
 	var conds []string
 	var args []any
 	if state != "" {
 		conds = append(conds, "state=?")
 		args = append(args, state)
+	}
+	if state == StateFailed {
+		// a failure the file has moved on from (it was queued again, or
+		// a later job of it ended) is history: the failed list is what
+		// still asks for a hand
+		conds = append(conds, "NOT EXISTS(SELECT 1 FROM optimize_jobs n WHERE n.file_id = optimize_jobs.file_id AND n.id > optimize_jobs.id)")
 	}
 	if fileIDs != nil {
 		if len(fileIDs) == 0 {
@@ -370,6 +377,42 @@ func (s Store) List(ctx context.Context, state string, fileIDs []int64, offset, 
 	}
 	args = append(args, limit, max(offset, 0))
 	return s.query(ctx, where+` ORDER BY id DESC LIMIT ? OFFSET ?`, args...)
+}
+
+// NewestJob returns the id of the newest job of each of the files, whatever
+// its state, by file id; a file with none is left out.
+func (s Store) NewestJob(ctx context.Context, fileIDs []int64) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(fileIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(fileIDs))
+	for i, id := range fileIDs {
+		args[i] = id
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT file_id, MAX(id) FROM optimize_jobs
+		WHERE file_id IN (`+placeholders(len(fileIDs))+`) GROUP BY file_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f, id int64
+		if err := rows.Scan(&f, &id); err != nil {
+			return nil, err
+		}
+		out[f] = id
+	}
+	return out, rows.Err()
+}
+
+// Busy says whether the file has a job that is not over: queued, running
+// or being swapped in.
+func (s Store) Busy(ctx context.Context, fileID int64) (bool, error) {
+	var busy bool
+	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM optimize_jobs
+		WHERE file_id=? AND state IN ('queued', 'running', 'swapping'))`, fileID).Scan(&busy)
+	return busy, err
 }
 
 // InFlight returns the jobs being encoded or swapped, the older first.

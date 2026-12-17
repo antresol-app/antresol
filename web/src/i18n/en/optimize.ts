@@ -185,6 +185,7 @@ export default {
   'optimize.error.not_cancellable': 'The job can no longer be cancelled',
   'optimize.error.not_retryable': 'This job can’t be retried',
   'optimize.error.nothing_to_queue': 'Nothing to retry: the file no longer qualifies',
+  'optimize.error.name_taken': 'A file with the result’s name is already there: remove the extra copy and retry',
 
   'optimize.suggest': 'Suggestions',
   'optimize.suggest.title': 'Compression Suggestions',

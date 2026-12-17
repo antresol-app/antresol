@@ -205,6 +205,12 @@ describe('«История сжатия»', () => {
     expect(screen.queryByText(/освободится/)).toBeNull()
   })
 
+  it('a job whose file was queued again offers no retry', async () => {
+    mount(() => [job({ id: 9, state: 'skipped', canRevert: false, superseded: true }), job({ id: 10, state: 'queued', canRevert: false })])
+    expect(await screen.findByRole('button', { name: 'Отменить' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+  })
+
   it('retry and cancel post to their job', async () => {
     const calls = mount(() => [job({ id: 7, state: 'failed', canRevert: false }), job({ id: 8, state: 'queued', canRevert: false })])
     await userEvent.click(await screen.findByRole('button', { name: 'Повторить' }))

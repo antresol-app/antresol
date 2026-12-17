@@ -35,6 +35,9 @@ var (
 	// ErrNothingToQueue: a retry found the file ineligible now, or already
 	// queued.
 	ErrNothingToQueue = errors.New("optimize: the file is not eligible or already queued")
+	// ErrNameTaken: a retry of a job that failed because the result's name
+	// was taken, while it still is: another try would fail the same way.
+	ErrNameTaken = errors.New("optimize: the result's name is still taken")
 )
 
 // originalMarker is in the name of every original the optimizer keeps aside:
@@ -513,6 +516,16 @@ func (s *Service) Retry(ctx context.Context, jobID int64) error {
 	default:
 		return fmt.Errorf("optimize job %d (%s): %w", j.ID, j.State, ErrNotRetryable)
 	}
+	// a file that is in the queue again (a pass took it, or a retry
+	// before this one) is what the retry asks for
+	if busy, err := s.Store.Busy(ctx, j.FileID); err != nil || busy {
+		return err
+	}
+	if j.Reason == reasonExists {
+		if taken := takenName(j); taken != "" {
+			return fmt.Errorf("optimize job %d: %s: %w", j.ID, taken, ErrNameTaken)
+		}
+	}
 	n, err := s.Enqueue(ctx, Scope{FileIDs: []int64{j.FileID}}, &j.Params, "manual", false)
 	if err != nil {
 		return err
@@ -521,6 +534,27 @@ func (s *Service) Retry(ctx context.Context, jobID int64) error {
 		return ErrNothingToQueue
 	}
 	return nil
+}
+
+// takenName is the name of the file that took the place of the result of a
+// job that failed with reasonExists, when it is still there; "" when the
+// name is free now (somebody moved the file away) and a retry may go on. A
+// picture's result is Matroska, a lossless track's an MP3, as Decide has
+// them; the kept original is named after the job's id, and a new job's
+// never clashes with it.
+func takenName(j Job) string {
+	ext := ".mkv"
+	if j.Params.Kind == "audio" {
+		ext = ".mp3"
+	}
+	out := strings.TrimSuffix(j.SrcPath, filepath.Ext(j.SrcPath)) + ext
+	if out == j.SrcPath {
+		return ""
+	}
+	if has, err := present(out); err == nil && has {
+		return filepath.Base(out)
+	}
+	return ""
 }
 
 // dropOriginal deletes the kept original of a finished job and clears the

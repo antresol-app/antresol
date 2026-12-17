@@ -338,6 +338,9 @@ type optimizeJobView struct {
 	FinishedAt *time.Time `json:"finishedAt"`
 	OrigUntil  *time.Time `json:"origUntil"`
 	CanRevert  bool       `json:"canRevert"`
+	// Superseded: a newer job of the same file exists (it was queued
+	// again, or ended since); a retry of this one has nothing to add
+	Superseded bool       `json:"superseded"`
 	Error      string     `json:"error"`
 	StartedAt  *time.Time `json:"startedAt"`
 	// Progress is how far the encode is, in percent, while it runs (else 0);
@@ -493,6 +496,11 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "optimize jobs", err)
 		return
 	}
+	newestAny, err := o.svc.Store.NewestJob(r.Context(), pageFiles)
+	if err != nil {
+		internalErr(w, r, "optimize jobs", err)
+		return
+	}
 	// what the files of the jobs that are not over are: the page shows them as cards
 	var open []optimize.Job
 	for _, j := range jobs {
@@ -521,7 +529,7 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		v := optimizeJobView{ID: j.ID, FileID: j.FileID, Title: j.Title, Source: j.Source, State: j.State,
 			Reason: j.Reason, SizeBefore: j.SizeBefore, SizeAfter: j.SizeAfter, EstAfter: j.EstAfter,
-			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Error: j.Error,
+			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Superseded: newestAny[j.FileID] != j.ID, Error: j.Error,
 			StartedAt: j.StartedAt, Quality: qualityView(j.Quality)}
 		if sg, ok := files[j.ID]; ok {
 			v.File = &sg
@@ -584,6 +592,8 @@ func (o *optimizeAPI) jobAction(w http.ResponseWriter, r *http.Request, what str
 		code = "not_retryable"
 	case errors.Is(err, optimize.ErrNothingToQueue):
 		code = "nothing_to_queue"
+	case errors.Is(err, optimize.ErrNameTaken):
+		code = "name_taken"
 	default:
 		internalErr(w, r, what, err)
 		return

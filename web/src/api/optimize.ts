@@ -254,6 +254,8 @@ export interface OptimizeJob {
   finishedAt: string | null
   origUntil: string | null
   canRevert: boolean
+  /** a newer job of the same file exists: retrying this one has nothing to add */
+  superseded?: boolean
   error: string
   startedAt: string | null
   /** how far the encode is, in percent, while it runs; else 0 */
@@ -294,7 +296,7 @@ export interface OptimizeJobs {
 }
 
 /** The codes the server answers a job action with (409): `optimize.error.<code>` says each. */
-export const OPTIMIZE_CONFLICTS = ['original_gone', 'not_latest', 'not_cancellable', 'not_retryable', 'nothing_to_queue'] as const
+export const OPTIMIZE_CONFLICTS = ['original_gone', 'not_latest', 'not_cancellable', 'not_retryable', 'nothing_to_queue', 'name_taken'] as const
 
 export const getOptimize = (signal?: AbortSignal) => request<OptimizeView>('GET', '/api/settings/optimize', undefined, signal)
 export const saveOptimize = (s: OptimizeSettings) => request<OptimizeSettings>('PUT', '/api/settings/optimize', s)

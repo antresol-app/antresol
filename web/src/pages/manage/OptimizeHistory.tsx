@@ -173,7 +173,7 @@ export function OptimizeHistory() {
                 {t('optimize.revert')}
               </Button>
             )}
-            {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && (
+            {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && !j.superseded && (
               <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
                 {t('optimize.history.retry')}
               </Button>

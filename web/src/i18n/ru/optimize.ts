@@ -189,6 +189,7 @@ export default {
   'optimize.error.not_cancellable': 'Задачу уже нельзя отменить',
   'optimize.error.not_retryable': 'Эту задачу нельзя повторить',
   'optimize.error.nothing_to_queue': 'Повторять нечего: файл больше не подходит',
+  'optimize.error.name_taken': 'Рядом уже лежит файл с именем результата: уберите лишнюю копию и повторите',
 
   'optimize.suggest': 'Предложения',
   'optimize.suggest.title': 'Предложения для сжатия',
