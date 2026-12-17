@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { setLanguagePref } from '../../i18n'
 import { NumberField, parseNumber } from '../NumberField'
 
 describe('parseNumber', () => {
@@ -102,5 +103,14 @@ describe('NumberField', () => {
     const input = screen.getByRole('textbox', { name: 'Скорость' })
     fireEvent.mouseDown(screen.getByText('МБ/с').parentElement!)
     expect(document.activeElement).toBe(input)
+  })
+
+  it('writes the decimal sign of the interface language: a comma in Russian, a point in English', () => {
+    const { unmount } = render(<Field initial={0.5} decimals={2} />)
+    expect(screen.getByRole('textbox')).toHaveValue('0,5')
+    unmount()
+    setLanguagePref('en')
+    render(<Field initial={0.5} decimals={2} />)
+    expect(screen.getByRole('textbox')).toHaveValue('0.5')
   })
 })

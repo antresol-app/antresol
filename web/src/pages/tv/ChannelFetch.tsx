@@ -20,7 +20,7 @@ import {
   type ChannelFetchTitle,
 } from '../../api/channels'
 import { Icon } from '../../components/Icon'
-import { formatPercent, useT } from '../../i18n'
+import { formatPercent, locale, useT } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { IconButton } from '../../ui/IconButton'
 import { GroupedSection, ListRow } from '../../ui/List'
@@ -264,7 +264,7 @@ function FetchSearch({ has, onAdd }: { has: Set<string>; onAdd: (x: ChannelFetch
 /** Where each programme of a saved channel is. */
 function FetchProgrammes({ list }: { list: ChannelFetchProgramme[] }) {
   const t = useT()
-  const time = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+  const time = (iso: string) => new Date(iso).toLocaleString(locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   const shown = list.slice(0, 200)
   return (
     <GroupedSection title={t('tv.fetch.programmes')}>

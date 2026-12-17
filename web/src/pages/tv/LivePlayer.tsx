@@ -60,7 +60,7 @@ import { getPlaybackPrefs, imageUrl } from '../../api/client'
 import { getChannelGuide, getChannels, getLiveQuality, liveUrl, setChannelFavorite, setLastChannel, type Channel, type ChannelProgram, type ChannelTrack } from '../../api/channels'
 import type { PlaybackPrefs, Quality, QualityInfo, StreamQualityInfo } from '../../api/types'
 import { Icon } from '../../components/Icon'
-import { useT } from '../../i18n'
+import { getLanguage, useT } from '../../i18n'
 import { audio as audioEngine } from '../../player/audio/engine'
 import { effectiveQuality, useDataSaver } from '../../player/dataSaver'
 import { nativeHls } from '../../player/hlsSupport'
@@ -505,7 +505,7 @@ export function LivePlayer() {
   const isExternal = Boolean(channel?.external)
   useEffect(() => {
     if (!failed || isExternal) return
-    fetch(liveUrl(channelId, effectiveQuality('auto', saver)), { credentials: 'same-origin' })
+    fetch(liveUrl(channelId, effectiveQuality('auto', saver)), { credentials: 'same-origin', headers: { 'Accept-Language': getLanguage() } })
       .then(async (r) => {
         if (r.ok) return
         const b = (await r.json().catch(() => null)) as { error?: string } | null

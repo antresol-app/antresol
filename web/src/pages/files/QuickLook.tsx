@@ -15,7 +15,7 @@ import { FileIcon, folderEmblem } from './FileIcon'
 import { Glyph } from './glyphs'
 import { Thumb } from './Thumb'
 import styles from './QuickLook.module.css'
-import { useT } from '../../i18n'
+import { getLanguage, useT } from '../../i18n'
 
 export interface QuickLookProps {
   root: string
@@ -35,7 +35,7 @@ function TextPreview({ url }: { url: string }) {
   useEffect(() => {
     const ac = new AbortController()
     setState({})
-    fetch(url, { signal: ac.signal, credentials: 'same-origin' })
+    fetch(url, { signal: ac.signal, credentials: 'same-origin', headers: { 'Accept-Language': getLanguage() } })
       .then(async (r) => {
         if (!r.ok) {
           let msg = t('files.ql.openFailed')

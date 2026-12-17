@@ -249,7 +249,7 @@ export function OptimizeSuggestions() {
               key={g.id}
               label={t(`optimize.suggest.group.${g.id}` as Key)}
               hint={groupHint(g, data.minSavingPct, t)}
-              value={<span data-testid={`optimize-suggest-left-${g.id}`}>{g.count.toLocaleString()}</span>}
+              value={<span data-testid={`optimize-suggest-left-${g.id}`}>{g.count.toLocaleString(locale())}</span>}
               onOpen={() => setOpen(g)}
             />
           ))}

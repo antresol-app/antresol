@@ -5,9 +5,11 @@
 // narrower than `chars` digits), so «2 МБ/с» is no wider than it needs. It
 // keeps what is typed (it may be empty or «0,» for a moment), reports every
 // valid value (≥ `min`, ≤ `max`) and, left with something invalid, shows the
-// saved value again. A comma is a decimal point; `decimals` 0 (default)
+// saved value again. A comma or a point is a decimal point on input; it is
+// shown as the interface language writes it; `decimals` 0 (default)
 // takes whole numbers.
 import { useEffect, useId, useRef, useState } from 'react'
+import { useLang } from '../i18n'
 import styles from './NumberField.module.css'
 
 /** Parses «2», «0,5», «1.5»; NaN for empty or partial input. */
@@ -35,7 +37,8 @@ export interface NumberFieldProps {
 }
 
 export function NumberField({ label, value, onChange, unit, min = 0, max = Infinity, decimals = 0, chars = 1, disabled, id, className }: NumberFieldProps) {
-  const shown = (v: number) => (Number.isFinite(v) ? String(+v.toFixed(decimals)).replace('.', ',') : '')
+  const lang = useLang()
+  const shown = (v: number) => (Number.isFinite(v) ? String(+v.toFixed(decimals)).replace('.', lang === 'ru' ? ',' : '.') : '')
   const [text, setText] = useState(() => shown(value))
   const editing = useRef(false)
   const input = useRef<HTMLInputElement>(null)
@@ -43,7 +46,7 @@ export function NumberField({ label, value, onChange, unit, min = 0, max = Infin
   // follow the saved value while the field is not being edited
   useEffect(() => {
     if (!editing.current) setText(shown(value))
-  }, [value])
+  }, [value, lang])
   const allowed = decimals > 0 ? /^\d*[.,]?\d*$/ : /^\d*$/
   const valid = (v: number) => Number.isFinite(v) && v >= min && v <= max
   return (
