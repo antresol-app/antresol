@@ -1,0 +1,66 @@
+/* The wait stands in the middle of the picture, over the dimmed film, under the controls. */
+.wait {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-raised);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-3);
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: var(--s-4) var(--s-6);
+  border-radius: var(--r-sheet);
+  text-align: center;
+  pointer-events: auto;
+}
+.title {
+  margin: 0;
+  font: var(--t-headline);
+  overflow-wrap: anywhere;
+}
+
+/* The captions hang under the capsule's line, and stay there when it is hidden. */
+.notes {
+  position: absolute;
+  z-index: var(--z-sticky);
+  top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-3));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.note {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-1h) var(--s-3h);
+  border-radius: var(--r-pill);
+  font: var(--t-toast);
+  white-space: nowrap;
+  animation: rise var(--d-base) var(--ease-out);
+}
+@media (max-width: 599px) {
+  .notes {
+    top: calc(env(safe-area-inset-top) + var(--s-6) + 2 * var(--control-h-md) + var(--s-4));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .note {
+    animation: none;
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--s-2));
+  }
+}

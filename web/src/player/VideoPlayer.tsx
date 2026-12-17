@@ -9,10 +9,10 @@
 // without dropping them. On AirPlay (Safari) they stay on the page: the
 // player says so (see airplay.ts for how the receiver gets the stream).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { getItem, getPlaybackPrefs, imageUrl, setSubtitleOffset } from '../api/client'
+import { getItem, getPlaybackPrefs, imageUrl, inviteTogether, setSubtitleOffset } from '../api/client'
 import { queueRemember } from './rememberQueue'
 import type { TrackActionItem } from '../addons/registry'
-import type { MediaFile, PlaybackPrefs, PlayRequest, PlayResponse, SendToPayload, SubTrack, TrackChoice, TrackPrefs } from '../api/types'
+import type { MediaFile, PlaybackPrefs, PlayRequest, PlayResponse, SendToPayload, SubTrack, TogetherJoin, TrackChoice, TrackPrefs } from '../api/types'
 import { Icon } from '../components/Icon'
 import { FamilyMarks, ReturnPill } from '../components/FamilyMarks'
 import { useFamily } from '../components/FamilyProgress'
@@ -37,7 +37,7 @@ import { SheetContainer } from '../ui/Sheet'
 import { useSession } from '../state/session'
 import { useScreenGuard } from '../state/screenTime'
 import { useCaps } from './useCaps'
-import { usePlayback } from './usePlayback'
+import { usePlayback, type PlaybackTransport } from './usePlayback'
 import { usePlayerKeys } from './usePlayerKeys'
 import { SkipControls, SkipMenu } from './SkipControls'
 import { useAutoSkip } from './useAutoSkip'
@@ -47,9 +47,19 @@ import styles from './VideoPlayer.module.css'
 import { audio } from './audio/engine'
 import { airplaySupported, type WirelessVideo } from './airplay'
 import { Spinner } from '../ui/Spinner'
+import { Toast } from '../ui/Toast'
 import { useT } from '../i18n'
+import { startTogether, useTogetherConfig } from '../together/access'
+import { InviteSheet } from '../together/InviteSheet'
+import { Reactions } from '../together/Reactions'
+import { TogetherCapsule } from '../together/TogetherCapsule'
+import { TogetherOverlay } from '../together/TogetherOverlay'
+import { useTogether } from '../together/useTogether'
+import { VoiceSetupSheet } from '../together/VoiceSetupSheet'
 
 export interface UpNext {
+  /** The episode's item id: «Смотреть вместе» tells the others where the session goes on. */
+  id?: number
   /** «С1 Э4» */
   code: string
   title: string
@@ -116,6 +126,18 @@ export interface VideoPlayerProps {
    * it the button is there while the profile has a TV to send to.
    */
   sendTo?: SendToPayload
+  /**
+   * «Смотреть вместе»: with it the player offers it (a library movie or episode); `join` is the session this
+   * player comes into (the answer of its join), `goToItem` is where the page goes when the session moves on to
+   * another title (the next episode).
+   */
+  together?: {
+    join?: TogetherJoin
+    joinedAt?: number
+    goToItem: (itemId: number) => void
+    /** The viewer opened a session from this player (its id), or left or lost it (0): the page keeps it on the address of the next episode. */
+    onSession?: (sessionId: number) => void
+  }
 }
 
 export interface StreamPlayback {
@@ -212,6 +234,7 @@ export function VideoPlayer({
   trackActionItem,
   saveProgress,
   sendTo,
+  together,
 }: VideoPlayerProps) {
   const t = useT()
   const caps = useCaps()
@@ -232,6 +255,11 @@ export function VideoPlayer({
   const audioFor = (file: MediaFile) =>
     pickAudio(file.audio ?? [], { series: lastAudio.current ?? tracks?.series?.audio, prefs: prefsRef.current, device: pref(PREF.audio) })
   const [initialQuality] = useState(savedQuality)
+  // «Смотреть вместе»: the film's gain from ducking (a ref: it moves with every step of a ramp), and the session's
+  // hands, which the player gives to the engine once it has them (usePlayback is called first)
+  const gainRef = useRef(1)
+  const advancing = useRef(false)
+  const togetherRef = useRef<{ transport: (e: PlaybackTransport) => void } | null>(null)
 
   const p = usePlayback({
     videoRef,
@@ -241,6 +269,7 @@ export function VideoPlayer({
     audioFor,
     initialQuality,
     onFinished: () => finishRef.current(),
+    onTransport: (e) => togetherRef.current?.transport(e),
     start,
     slowSource,
     sourceProgress,
@@ -287,9 +316,30 @@ export function VideoPlayer({
 
   finishRef.current = () => {
     void save({ finished: true }).then(() => {
-      if (next && !upNextDismissed) next.play()
+      if (next && !upNextDismissed) void playNextEpisode()
       else void close()
     })
+  }
+  /**
+   * The next episode. In a session the server is asked first: it may refuse (one of those watching may not watch
+   * it), and then nobody moves: this player stays and says why.
+   */
+  async function playNextEpisode() {
+    if (!next || advancing.current) return
+    advancing.current = true
+    try {
+      if (next.id) {
+        const r = await tg.announceItem(next.id)
+        if (!r.go) {
+          setUpNextDismissed(true)
+          say(r.reason)
+          return
+        }
+      }
+      next.play()
+    } finally {
+      advancing.current = false
+    }
   }
 
   // ---------- controls visibility ----------
@@ -344,11 +394,77 @@ export function VideoPlayer({
     p.skip(d)
   }
 
+  // «Смотреть вместе»: the sheet of people (or the admin's setup note) is open
+  const [togetherSheet, setTogetherSheet] = useState<'invite' | 'setup' | null>(null)
   const shown =
-    visible || !p.playing || menuOpen || scrubbing || Boolean(p.error) || p.needsTap || findingSubs || trackSheetOpen || overlayOpen || Boolean(ret.back)
+    visible || !p.playing || menuOpen || scrubbing || Boolean(p.error) || p.needsTap || findingSubs || trackSheetOpen || overlayOpen || Boolean(ret.back) || togetherSheet !== null
 
   // ---------- volume ----------
-  const { volume, muted, changeVolume, toggleMute } = useVolume(videoRef)
+  const { volume, muted, changeVolume, toggleMute, apply: applyVolume } = useVolume(videoRef, gainRef)
+
+  // ---------- «Смотреть вместе» ----------
+  const togetherConfig = useTogetherConfig()
+  // a session opened from this player (the page's own join, if it has one, comes with the `together` prop)
+  const [started, setStarted] = useState<TogetherJoin | null>(null)
+  const [leftSession, setLeftSession] = useState(false)
+  const joinNow = leftSession ? null : (started ?? together?.join ?? null)
+  const [note, setNote] = useState<{ key: number; text: string } | null>(null)
+  const noteSeq = useRef(0)
+  const say = (text: string) => setNote({ key: ++noteSeq.current, text })
+  useEffect(() => {
+    if (!note) return
+    const id = window.setTimeout(() => setNote(null), 6000)
+    return () => window.clearTimeout(id)
+  }, [note])
+  const tg = useTogether({
+    join: joinNow,
+    joinedAt: started ? undefined : together?.joinedAt,
+    me: user ? { id: user.id, name: user.name } : null,
+    onEnd: (why) => {
+      setLeftSession(true)
+      setStarted(null)
+      together?.onSession?.(0)
+      say(why === 'ended' ? t('wt.ended') : t('wt.left'))
+    },
+    port: {
+      itemId,
+      position: p.position,
+      paused: () => videoRef.current?.paused ?? true,
+      buffering: () => waitingNow,
+      // stopped by something of the player's own: an error, a kid's time up, a tap awaited
+      blocked: () => Boolean(p.error) || p.needsTap || Boolean(screenGuard.over),
+      play: () => void videoRef.current?.play().catch(() => undefined),
+      pause: () => videoRef.current?.pause(),
+      seek: (to) => p.seek(to, { quiet: true }),
+      setRate: (rate) => {
+        if (videoRef.current) videoRef.current.playbackRate = rate
+      },
+      setGain: (g) => {
+        gainRef.current = g
+        applyVolume()
+      },
+      goToItem: (id) => together?.goToItem(id),
+    },
+  })
+  togetherRef.current = tg
+  // a microphone that was not allowed: how to allow it, as often as it is refused
+  const micHint = tg.view?.micHint ?? 0
+  useEffect(() => {
+    if (micHint > 0) say(t('wt.mic.hint'))
+    // only a new refusal speaks
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [micHint])
+  const showTogether = Boolean(together) && !stream && itemId > 0 && togetherConfig !== null && (togetherConfig.available || Boolean(togetherConfig.admin))
+  const inviteMore = async (ids: number[]) => {
+    if (joinNow) await inviteTogether(joinNow.session.id, ids)
+    else {
+      const j = await startTogether(itemId, ids)
+      setStarted(j)
+      setLeftSession(false)
+      together?.onSession?.(j.session.id)
+    }
+    setTogetherSheet(null)
+  }
 
   // ---------- full screen, PiP, AirPlay ----------
   const [fullscreen, setFullscreen] = useState(false)
@@ -522,7 +638,7 @@ export function VideoPlayer({
   const playNext = () => {
     if (!next) return
     videoRef.current?.pause()
-    void save({ finished: true }).then(() => next.play())
+    void save({ finished: true }).then(() => playNextEpisode())
   }
 
   usePlayerKeys({
@@ -540,7 +656,7 @@ export function VideoPlayer({
       return true
     },
     // stopped by «Экранное время»: no key plays on
-    suspended: findingSubs || trackSheetOpen || suspendKeys || Boolean(screenGuard.over),
+    suspended: findingSubs || trackSheetOpen || suspendKeys || Boolean(screenGuard.over) || togetherSheet !== null,
   })
 
   // System media controls (lock screen, keyboard media keys).
@@ -645,6 +761,24 @@ export function VideoPlayer({
         </div>
         {topActions && <div className={styles.topActions}>{topActions}</div>}
       </header>
+
+      {tg.active && tg.view && (
+        <>
+          <TogetherCapsule
+            people={tg.view.members.filter((m) => m.status === 'joined').sort((a, b) => Number(b.id === user?.id) - Number(a.id === user?.id))}
+            speaking={tg.view.speaking}
+            micOn={tg.view.micOn}
+            micDenied={tg.view.micDenied}
+            hidden={!shown}
+            onMic={tg.toggleMic}
+            onReact={tg.react}
+            onLeave={tg.leave}
+            onOpenChange={setMenuOpen}
+          />
+          <TogetherOverlay view={tg.view} people={tg.view.members} chromeShown={shown} onStartWithout={tg.startWithout} />
+          <Reactions reactions={tg.view.reactions} />
+        </>
+      )}
 
       {/* waiting for a tap to start: «Смотреть» below is the only control, not a second play button */}
       <div className={styles.center} hidden={p.needsTap && !p.error}>
@@ -766,6 +900,15 @@ export function VideoPlayer({
                 data-active={wireless || undefined}
               />
             )}
+            {showTogether && (
+              <IconButton
+                icon="together"
+                label={t('wt.button')}
+                size="sm"
+                material="clear"
+                onClick={() => setTogetherSheet(togetherConfig?.available ? 'invite' : 'setup')}
+              />
+            )}
             {sendTo && (
               <SendToTV
                 what={sendTo}
@@ -821,7 +964,7 @@ export function VideoPlayer({
             <span className={styles.upNextEyebrow}>{t('player.video.upNextCode', { code: next.code })}</span>
             <span className={styles.upNextTitle}>{next.title}</span>
             <div className={styles.upNextActions}>
-              <Button size="small" icon="play" onClick={next.play}>
+              <Button size="small" icon="play" onClick={() => void playNextEpisode()}>
                 {t('common.watch')}
               </Button>
               <Button size="small" variant="secondary" onClick={() => setUpNextDismissed(true)}>
@@ -900,6 +1043,17 @@ export function VideoPlayer({
           onClose={() => setFindingSubs(false)}
           onDownloaded={subtitleDownloaded}
         />
+      )}
+      {togetherSheet === 'invite' && (
+        <InviteSheet itemId={itemId} container={rootRef.current} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
+      )}
+      {togetherSheet === 'setup' && togetherConfig?.admin && (
+        <VoiceSetupSheet admin={togetherConfig.admin} container={rootRef.current} onClose={() => setTogetherSheet(null)} />
+      )}
+      {note && (
+        <Toast container={rootRef.current} messageKey={note.key} className={styles.togetherToast}>
+          {note.text}
+        </Toast>
       )}
       {/* an addon's sheet over the player: mounted in it, so it shows in full screen */}
       <SheetContainer.Provider value={rootRef.current}>{trackActions.node}</SheetContainer.Provider>

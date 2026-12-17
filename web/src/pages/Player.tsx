@@ -6,8 +6,8 @@ import { Spinner } from '../ui/Spinner'
 import { APP_NAME } from '../brand'
 import { useCallback, useEffect, useState, useLayoutEffect } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ApiError, getItem, getProgress, getTrackPrefs, restoreOwnMark, errorText } from '../api/client'
-import type { Episode, ItemDetail, ItemProgress, TrackPrefs } from '../api/types'
+import { ApiError, getItem, getProgress, getTrackPrefs, joinTogether, restoreOwnMark, errorText } from '../api/client'
+import type { Episode, ItemDetail, ItemProgress, TogetherJoin, TrackPrefs } from '../api/types'
 import type { TrackActionItem } from '../addons/registry'
 import { episodeToPlay, ownPlace } from '../components/ActionBar'
 import { episodeCode, episodeTitle } from '../components/EpisodeList'
@@ -16,6 +16,7 @@ import { clock, durationSec, playbackParts, resumeSec } from '../player/timeline
 import { VideoPlayer, type UpNext } from '../player/VideoPlayer'
 import { asTrackPrefs } from '../player/trackPrefs'
 import { rememberSettled } from '../player/rememberQueue'
+import { expectedPosition } from '../together/sync'
 import styles from './Player.module.css'
 import { audio } from '../player/audio/engine'
 import { useT } from '../i18n'
@@ -33,7 +34,19 @@ interface OwnChoice {
 type State =
   | { status: 'loading' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; item: ItemDetail; series?: ItemDetail; tracks?: TrackPrefs; choice?: OwnChoice }
+  | { status: 'ready'; item: ItemDetail; series?: ItemDetail; tracks?: TrackPrefs; choice?: OwnChoice; together?: JoinedSession }
+
+/**
+ * A session the page came into («Смотреть вместе», `?together=<id>`): the join's answer, and where the shared place
+ * is now (seconds in the title; the server's snapshot moved on by the time since it was taken), for the player to
+ * start at, not at the start and not at the place the invitation was made from.
+ */
+interface JoinedSession {
+  join: TogetherJoin
+  /** Wall clock (ms) when the join's answer came in: the server's clock in it is of that moment. */
+  joinedAt: number
+  startSec: number
+}
 
 /** Passed on with a navigation once the choice is made (or never to be asked): the player does not ask again. */
 const chosen = (state: unknown) => ({ ...(typeof state === 'object' && state !== null ? state : {}), ownChosen: true })
@@ -71,6 +84,10 @@ export function Player() {
   const { id: raw } = useParams()
   const id = Number(raw)
   const [params] = useSearchParams()
+  // «Смотреть вместе»: the session this page is for (0: none)
+  const togetherId = Number(params.get('together')) || 0
+  // a session opened (id) or left (0) from the player on this address: it rules the next episode's address
+  const [own, setOwn] = useState<{ key: string; id: number } | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const [state, setState] = useState<State>({ status: 'loading' })
@@ -105,16 +122,30 @@ export function Player() {
       const tracks = await tracksReq
       // opened without a position of its own (not «С начала» or a jump to a place) and not from
       // a page that already offered the choice: «Откуда продолжить?»
-      const asks = new URLSearchParams(location.search).get('t') === null && !(location.state as { ownChosen?: boolean } | null)?.ownChosen && (item.kind === 'movie' || item.kind === 'episode')
+      const asks = new URLSearchParams(location.search).get('t') === null && !(location.state as { ownChosen?: boolean } | null)?.ownChosen && (item.kind === 'movie' || item.kind === 'episode') && togetherId === 0
       const choice = asks ? await ownChoice(item, series, ac.signal) : undefined
+      // Last, so the voice token is fresh and nothing sits between joining and the player: the session says where
+      // it is (and, when it has moved on to another title since the invitation, which one is on)
+      let together: JoinedSession | undefined
+      if (togetherId > 0) {
+        const join = await joinTogether(togetherId, ac.signal)
+        const joinedAt = Date.now()
+        const on = join.session.state.itemId || join.session.item.id
+        if (on !== item.id) {
+          navigate(`/watch/${on}${location.search}`, { replace: true, state: location.state })
+          return
+        }
+        // a session nobody has put a place in yet (seq 0) starts where this profile would
+        together = { join, joinedAt, startSec: join.session.state.seq > 0 ? expectedPosition(join.session.state, join.session.serverMs) : -1 }
+      }
       if (ac.signal.aborted) return
-      setState({ status: 'ready', item, series, tracks, choice })
+      setState({ status: 'ready', item, series, tracks, choice, together })
     })().catch((e: unknown) => {
       if (ac.signal.aborted) return
       setState({ status: 'error', message: errorText(e, t('player.page.openFailedDot')) })
     })
     return () => ac.abort()
-  }, [id, navigate, location.search, location.state])
+  }, [id, navigate, location.search, location.state, togetherId])
 
   const close = useCallback(() => {
     // Opened from inside the app: go back. Opened by a link: go to the item page.
@@ -146,12 +177,12 @@ export function Player() {
     )
   }
 
-  const { item, series, tracks, choice } = state
+  const { item, series, tracks, choice, together } = state
   const fileParam = Number(params.get('file')) || undefined
   const parts = playbackParts(item.files, fileParam)
   const total = parts.reduce((a, f) => a + durationSec(f), 0)
   const tParam = params.get('t')
-  const start = tParam !== null ? Math.max(0, Number(tParam) || 0) : resumeSec(item.progress, total)
+  const start = together && together.startSec >= 0 ? together.startSec : tParam !== null ? Math.max(0, Number(tParam) || 0) : resumeSec(item.progress, total)
 
   const isEpisode = item.kind === 'episode'
   const ep = isEpisode ? series?.seasons.flatMap((s) => s.episodes).find((e) => e.id === item.id) : undefined
@@ -192,12 +223,16 @@ export function Player() {
   const subtitle = isEpisode && ep ? `${episodeCode(ep)} · ${episodeTitle(ep)}` : isEpisode ? item.subtitle : item.year ? String(item.year) : undefined
 
   const n = isEpisode && series ? nextEpisode(series, item.id) : undefined
+  // in a session the next episode is the session's: its id stays on the address (a session left is dropped)
+  const sessionId = own && own.key === location.key ? own.id : togetherId
+  const sessionQs = sessionId > 0 ? `?together=${sessionId}` : ''
   const next: UpNext | undefined = n
     ? {
+        id: n.id,
         code: episodeCode(n),
         title: episodeTitle(n),
         image: n.backdrop || n.poster,
-        play: () => navigate(`/watch/${n.id}`, { replace: true, state: chosen(location.state) }),
+        play: () => navigate(`/watch/${n.id}${sessionQs}`, { replace: true, state: chosen(location.state) }),
       }
     : undefined
 
@@ -224,6 +259,8 @@ export function Player() {
       trackActionItem={trackActionItem}
       // «Продолжить на TV»: this movie or episode, from where it is now
       sendTo={{ item: { id: item.id } }}
+      // «Смотреть вместе»: this movie or episode, in the session the address names (if it does)
+      together={{ join: together?.join, joinedAt: together?.joinedAt, onSession: (sid) => setOwn({ key: location.key, id: sid }), goToItem: (to) => navigate(`/watch/${to}${sessionQs}`, { replace: true, state: chosen(location.state) }) }}
     />
   )
 }

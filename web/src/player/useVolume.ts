@@ -22,7 +22,11 @@ function write(k: string, v: string) {
   }
 }
 
-export function useVolume(video: RefObject<HTMLVideoElement | null>) {
+/**
+ * `gain` (a ref, 0..1, default 1): another layer on top of the viewer's level, never in what the control shows
+ * («Смотреть вместе» turns the film down while somebody speaks). Whoever changes it calls the returned `apply`.
+ */
+export function useVolume(video: RefObject<HTMLVideoElement | null>, gain?: RefObject<number>) {
   const [volume, setVolume] = useState(() => {
     const v = Number(read(VOLUME_KEY))
     // 0 is never restored: a player that opens silent would look broken
@@ -32,9 +36,14 @@ export function useVolume(video: RefObject<HTMLVideoElement | null>) {
   useEffect(() => {
     const v = video.current
     if (!v) return
-    v.volume = volume
+    v.volume = volume * (gain?.current ?? 1)
     v.muted = muted
-  }, [video, volume, muted])
+  }, [video, volume, muted, gain])
+  /** Sets the element's level from the viewer's and the gain now (after the gain changed). */
+  const apply = useCallback(() => {
+    const v = video.current
+    if (v) v.volume = Math.min(1, Math.max(0, volume * (gain?.current ?? 1)))
+  }, [video, volume, gain])
   /** A level 0–1 (clamped); moving it up from silence un-mutes. */
   const changeVolume = useCallback((val: number) => {
     const x = Math.min(Math.max(val, 0), 1)
@@ -53,5 +62,5 @@ export function useVolume(video: RefObject<HTMLVideoElement | null>) {
   }, [])
   /** The browser would not start the picture with sound: mute it for this start only, not for next time. */
   const muteForNow = useCallback(() => setMuted(true), [])
-  return { volume, muted, changeVolume, toggleMute, muteForNow }
+  return { volume, muted, changeVolume, toggleMute, muteForNow, apply }
 }

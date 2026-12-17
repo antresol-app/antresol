@@ -121,6 +121,9 @@ interface Session {
   started: boolean
 }
 
+/** What the viewer did to the playback. */
+export type PlaybackTransport = { kind: 'play' } | { kind: 'pause' } | { kind: 'seek'; to: number }
+
 export interface PlaybackOptions {
   videoRef: RefObject<HTMLVideoElement | null>
   parts: MediaFile[]
@@ -137,6 +140,11 @@ export interface PlaybackOptions {
   initialQuality?: Quality
   /** The last part ended. */
   onFinished: () => void
+  /**
+   * The viewer pressed play or pause, or moved the position (a seek, a skip, a scrub): «Смотреть вместе» tells the
+   * others. A seek asked `quiet` (the session's own) is not reported.
+   */
+  onTransport?: (e: PlaybackTransport) => void
   /** Starts a session for a part; default POST /api/play/{file.id} (an addon input uses its own). */
   start?: (file: MediaFile, body: PlayRequest) => Promise<PlayResponse>
   /** A remote stream: waiting is the source, not the device. */
@@ -159,11 +167,14 @@ export function usePlayback({
   audioFor,
   initialQuality = 'auto',
   onFinished,
+  onTransport,
   start,
   slowSource = false,
   sourceProgress,
   stream,
 }: PlaybackOptions) {
+  const transportRef = useRef(onTransport)
+  transportRef.current = onTransport
   const streamRef = useRef(stream)
   streamRef.current = stream
   const isStream = Boolean(stream)
@@ -586,7 +597,7 @@ export function usePlayback({
   )
 
   const seek = useCallback(
-    (target: number) => {
+    (target: number, opts?: { quiet?: boolean }) => {
       const dur = durRef.current.reduce((a, b) => a + b, 0)
       // A stream whose length is not known (yet) has no end to hold the target to: 0 would send every skip to the start.
       const t = dur > 0 ? Math.min(Math.max(0, target), Math.max(0, dur - 0.5)) : Math.max(0, target)
@@ -596,6 +607,7 @@ export function usePlayback({
         durRef.current.map((d) => ({ durationMs: d * 1000 })),
         t,
       )
+      if (!opts?.quiet) transportRef.current?.({ kind: 'seek', to: t })
       setAbs(t)
       // Still waiting for the server or for the first frame: move the start instead.
       if (loc.part === s.part && s.mode === '') return void reload(s.part, loc.offset, { at: t })
@@ -618,9 +630,21 @@ export function usePlayback({
   const toggle = useCallback(() => {
     const v = videoRef.current
     if (!v || error) return
+    transportRef.current?.({ kind: v.paused ? 'play' : 'pause' })
     if (v.paused) void v.play().then(() => setNeedsTap(false), () => {})
     else v.pause()
   }, [error, videoRef])
+
+  /**
+   * Seconds on the whole timeline as exactly as the element knows them (the element's clock, not the last
+   * timeupdate: «Смотреть вместе» compares it with the shared place a few times a second).
+   */
+  const position = useCallback(() => {
+    const v = videoRef.current
+    const s = session.current
+    if (!v || s.mode === '' || pendingSeek.current !== null) return absRef.current
+    return (startsRef.current[s.part] ?? 0) + s.offset + v.currentTime
+  }, [videoRef])
 
   const chooseAudio = useCallback(
     (index: number) => {
@@ -825,6 +849,7 @@ export function usePlayback({
     seekPart,
     skip,
     toggle,
+    position,
     chooseAudio,
     chooseQuality,
     chooseStreamQuality,

@@ -1,0 +1,37 @@
+// English strings (together group: «Смотреть вместе», the player's capsule, the invitation, the banner).
+import type { EnOf } from '../types'
+import type ru from '../ru/together'
+
+export default {
+  'wt.button': 'Watch Together',
+  'wt.capsule.aria': 'Watching together',
+  'wt.speaking': '{name} is speaking',
+  'wt.mic.on': 'Turn On Microphone',
+  'wt.mic.off': 'Turn Off Microphone',
+  'wt.mic.denied': 'Microphone Not Allowed',
+  'wt.mic.hint': 'The microphone is not allowed, so you can’t be heard. Allow it for this site in your browser’s settings (the icon left of the address) and press the microphone again.',
+  'wt.react': 'Reactions',
+  'wt.react.send': 'Reaction {emoji}',
+  'wt.leave': 'Leave',
+  'wt.wait': 'Waiting for {names}…',
+  'wt.startWithout': { one: 'Start without them', other: 'Start without them' },
+  'wt.caption.pause': '{name} paused',
+  'wt.caption.play': '{name} resumed',
+  'wt.caption.seek': '{name} skipped to another spot',
+  'wt.caption.next': '{name} started the next episode',
+  'wt.left': 'You left Watch Together',
+  'wt.ended': 'Watch Together has ended',
+  'wt.sheet.title': 'Watch Together',
+  'wt.sheet.loadFailed': 'Couldn’t load the list',
+  'wt.sheet.invite': 'Invite ({count})',
+  'wt.sheet.inviteNone': 'Invite',
+  'wt.sheet.nobody': 'There is nobody to invite: no one else is in this server’s Family',
+  'wt.sheet.failed': 'Couldn’t invite',
+  'wt.person.ask': 'Invite {name}',
+  'wt.person.cannot': 'You can’t invite “{name}”: {reason}',
+  'wt.person.noReason': 'no access to this title',
+  'wt.setup.title': 'The voice service isn’t set up',
+  'wt.setup.message': 'To watch together, add the voice service to the server’s compose file. The block below already holds this server’s key and secret.',
+  'wt.banner.title': '{name} invites you to watch “{title}”',
+  'wt.banner.later': 'Later',
+} satisfies EnOf<typeof ru>

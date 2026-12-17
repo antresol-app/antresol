@@ -109,6 +109,11 @@ import type {
   SourceChoice,
   SubtitleResult,
   TitleEpisodes,
+  TogetherConfig,
+  TogetherJoin,
+  TogetherPerson,
+  TogetherSession,
+  TogetherState,
   User,
   AICheck,
   AIModel,
@@ -373,6 +378,44 @@ export const getSendTargets = (signal?: AbortSignal) =>
 /** «Продолжить на TV»: offers the title and the place (`positionMs` on its whole timeline) to the TV `deviceKey`. */
 export const sendTo = (deviceKey: string, what: SendToPayload, positionMs: number) =>
   request<SendToReply>('POST', '/api/sendto', { deviceKey, ...what, positionMs })
+// --- «Смотреть вместе» (the session; the voice room's own signalling goes through /api/together/rtc) ---
+/** Whether Watch Together is there (the voice service answers); an older server has no such route: 404 reads as «no». */
+export const getTogetherConfig = (signal?: AbortSignal) => request<TogetherConfig>('GET', '/api/me/together/config', undefined, signal)
+/** Whom this profile may ask to a title, and who of them may not watch it (with why). */
+export const getTogetherPeople = (itemId: number, signal?: AbortSignal) =>
+  request<TogetherPerson[]>('GET', `/api/me/together/people${qs({ item: itemId })}`, undefined, signal)
+/** Opens a session on the title with the profiles asked (the caller is in it already). */
+export const createTogether = (itemId: number, invite: number[]) => request<TogetherSession>('POST', '/api/me/together', { itemId, invite })
+/** The sessions the caller is in or asked to (the invitation stands 30 minutes). */
+export const getTogetherSessions = (signal?: AbortSignal) => request<TogetherSession[]>('GET', '/api/me/together', undefined, signal)
+export const getTogetherSession = (id: number, signal?: AbortSignal) => request<TogetherSession>('GET', `/api/me/together/${id}`, undefined, signal)
+/** Comes in (or back): the session's place and where and with what to join the voice room. */
+export const joinTogether = (id: number, signal?: AbortSignal) => request<TogetherJoin>('POST', `/api/me/together/${id}/join`, undefined, signal)
+export const leaveTogether = (id: number, keepalive = false) => request<void>('POST', `/api/me/together/${id}/leave`, undefined, undefined, keepalive)
+export const declineTogether = (id: number) => request<void>('POST', `/api/me/together/${id}/decline`)
+export const inviteTogether = (id: number, users: number[]) => request<void>('POST', `/api/me/together/${id}/invite`, { users })
+/** The server's clock (ms), for the estimate of this device's offset from it. */
+export const getTogetherClock = (signal?: AbortSignal) => request<{ serverMs: number }>('GET', '/api/me/together/clock', undefined, signal)
+/**
+ * Puts the session's place. A state whose seq is not above the server's is answered 409 with the state the server
+ * holds: `stale` is true and `state` is that one (to adopt), not an error.
+ */
+export async function putTogetherState(id: number, state: TogetherState): Promise<{ state: TogetherState; stale: boolean }> {
+  const path = `/api/me/together/${id}/state`
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', 'Accept-Language': getLanguage(), 'Content-Type': 'application/json' },
+      body: JSON.stringify(state),
+    })
+  } catch {
+    throw new ApiError(0, offline())
+  }
+  if (res.status === 409) return { state: (await res.json()) as TogetherState, stale: true }
+  return { state: await readResponse<TogetherState>(res, path), stale: false }
+}
 /** `updatedAt` (RFC 3339): when the position was reached (a save queued offline); the server keeps the newer one. */
 export const saveProgress = (itemId: number, positionMs: number, durationMs: number, keepalive = false, updatedAt?: string) =>
   request<void>('PUT', `/api/progress/${itemId}`, updatedAt ? { positionMs, durationMs, updatedAt } : { positionMs, durationMs }, undefined, keepalive)

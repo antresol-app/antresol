@@ -12,7 +12,8 @@ const openers = new Set<Handler>()
 // request.changed (a kid's request made or answered: {id, userId}) reaches the kid and the admins; disk.warning,
 // migrate.progress and import.progress reach admins only. The addons' come as addon.<id>.<name> (listenEvent).
 // addons.changed (an addon's status changed: {id, status}) reaches every adult profile.
-const KNOWN = ['library.updated', 'request.changed', 'disk.warning', 'migrate.progress', 'import.progress', 'addons.changed']
+// together.invited / together.changed / together.ended ({sessionId, userIds, from?, item?}, «Смотреть вместе») reach only the profiles in userIds.
+const KNOWN = ['library.updated', 'request.changed', 'disk.warning', 'migrate.progress', 'import.progress', 'addons.changed', 'together.invited', 'together.changed', 'together.ended']
 // Event types added at runtime (addons: addon.<id>.<name>); kept across reconnects.
 const extra = new Set<string>()
 

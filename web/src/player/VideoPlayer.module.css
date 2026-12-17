@@ -446,3 +446,8 @@ button.airplay[data-active] {
 .screenOver svg {
   color: var(--accent);
 }
+
+/* «Смотреть вместе»: what the session says in a line (left, microphone not allowed) stands above the controls, as «Продолжить на TV»'s does */
+.togetherToast {
+  --toast-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--s-16) + var(--s-12));
+}

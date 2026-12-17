@@ -1,0 +1,72 @@
+/* The capsule hangs from the top edge at the centre, level with the player's top bar. The bar's close button is
+   44 and the capsule is 36 + 2 * 4 + 0 = 44 tall, so they share a line; on a narrow window it goes under the bar,
+   where the title would run into it. */
+.wrap {
+  position: absolute;
+  z-index: var(--z-sticky);
+  top: calc(env(safe-area-inset-top) + var(--s-6));
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  transform: translateX(-50%);
+  transition:
+    opacity var(--d-base) var(--ease-out),
+    transform var(--d-base) var(--ease-out);
+}
+.wrap[data-hidden] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(var(--s-1) * -1));
+}
+@media (max-width: 599px) {
+  .wrap {
+    top: calc(env(safe-area-inset-top) + var(--s-6) + var(--control-h-md) + var(--s-2));
+  }
+}
+
+.capsule,
+.reactions {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-1);
+  border-radius: var(--r-pill);
+}
+.people {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  margin: 0;
+  padding: 0 var(--s-1) 0 var(--s-1h);
+  list-style: none;
+}
+.person {
+  display: grid;
+  border-radius: 50%;
+  transition: box-shadow var(--d-base) var(--ease-out);
+}
+/* the one speaking: a soft ring (a white one with a glow, as FaceTime lights a tile) */
+.person[data-speaking] {
+  box-shadow:
+    0 0 0 var(--s-0) var(--bg),
+    0 0 0 var(--s-1) var(--label),
+    0 0 var(--s-3) var(--s-0) color-mix(in srgb, var(--label) 55%, transparent);
+}
+.sep {
+  align-self: stretch;
+  width: var(--hairline-w);
+  margin-block: var(--s-1);
+  background: var(--separator);
+}
+/* the way out is red, as the end of a call is */
+.capsule .leave,
+.capsule .leave:hover:not(:disabled) {
+  background: var(--destructive);
+  color: var(--label-on-tint);
+}
+.emoji {
+  font-size: var(--icon-lg);
+  line-height: 1;
+}

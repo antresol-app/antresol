@@ -277,6 +277,35 @@ const paths = {
       <path d="M9 10.5h6 M12.5 8l2.5 2.5-2.5 2.5" strokeWidth={1.8} />
     </>
   ),
+  // «Смотреть вместе»: two people side by side (the nearer one whole, the other behind it)
+  together: (
+    <>
+      <circle cx="9" cy="8.5" r="3" />
+      <circle cx="16.5" cy="9.5" r="2.4" />
+      <path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5M14.5 14.3c.6-.2 1.3-.3 2-.3 2 0 3.6 1.4 4.2 4" />
+    </>
+  ),
+  // a microphone; the slash is the one a muted FaceTime call draws
+  mic: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
+    </>
+  ),
+  micSlash: (
+    <>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M4 4l16 16" />
+    </>
+  ),
+  smile: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 14a4.5 4.5 0 0 0 7 0M9.2 9.6v.6M14.8 9.6v.6" />
+    </>
+  ),
+  // out of the room: an arrow leaving through a door
+  leave: <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9" />,
   // sound to another device: two arcs over the triangle (the screen one above is video's)
   airplayAudio: (
     <>

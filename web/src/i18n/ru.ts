@@ -28,6 +28,7 @@ import apiKeys from './ru/apiKeys'
 import selfcheck from './ru/selfcheck'
 import optimize from './ru/optimize'
 import schedule from './ru/schedule'
+import together from './ru/together'
 import full from './ru/full'
 
 export const ru = {
@@ -55,5 +56,6 @@ export const ru = {
   ...selfcheck,
   ...optimize,
   ...schedule,
+  ...together,
   ...(__LIBRARY_EDITION__ ? ({} as typeof full) : full),
 }
