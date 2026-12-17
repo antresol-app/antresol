@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -525,12 +526,25 @@ func TestLiveCrossesProgrammeBoundaries(t *testing.T) {
 			t.Fatalf("%s: %d cue packets, the segments carry %d", n, len(got), cues)
 		}
 	}
-	// through the master too, where the client's HLS demuxer reads
-	// subtitle renditions: ffmpeg before 8 refuses every one ("Can't
-	// support the subtitle"), a limit of that client, not of the playlist
+	// each video and audio rendition, opened as a media playlist, decodes
+	// strictly (-xerror) through both boundaries, with any ffmpeg
+	for _, n := range []string{"video.m3u8", "audio-0.m3u8", "audio-1.m3u8", "audio-2.m3u8", "audio-3.m3u8"} {
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-xerror", "-allowed_extensions", "ALL", "-i", filepath.Join(runDirs[0], n),
+			"-map", "0", "-f", "null", "-").CombinedOutput(); err != nil {
+			t.Fatalf("decode %s across the boundaries: %v %s", n, err, out)
+		}
+	}
+	// through the master too, where the client's HLS demuxer follows it
+	// to every rendition: one video and four audio streams, and the
+	// subtitle renditions where the demuxer reads them (ffmpeg before 8
+	// refuses every one, "Can't support the subtitle", a limit of that
+	// client, not of the playlist)
 	maps := []string{"0:v:0", "0:a:0", "0:a:1", "0:a:2", "0:a:3"}
 	probe, _ := exec.Command("ffprobe", "-v", "warning", "-allowed_extensions", "ALL", "-show_entries", "stream=codec_type", "-of", "csv",
 		filepath.Join(runDirs[0], "master.m3u8")).CombinedOutput()
+	if v, a := strings.Count(string(probe), "stream,video"), strings.Count(string(probe), "stream,audio"); v != 1 || a != 4 {
+		t.Fatalf("the master leads to %d video and %d audio streams:\n%s", v, a, probe)
+	}
 	if strings.Contains(string(probe), "Can't support the subtitle") {
 		t.Log("this ffmpeg's HLS demuxer reads no subtitle renditions; they were checked as media playlists")
 	} else {
@@ -541,16 +555,74 @@ func TestLiveCrossesProgrammeBoundaries(t *testing.T) {
 		if strings.HasPrefix(m, "0:s:") {
 			outArgs = []string{"-c:s", "copy", "-f", "null", "-"} // every WebVTT segment parses (a webvtt muxer refuses the timeline restarting at a discontinuity)
 		}
-		if out, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-xerror", "-allowed_extensions", "ALL", "-i", filepath.Join(runDirs[0], "master.m3u8"),
-			"-map", m}, outArgs...)...).CombinedOutput(); err != nil {
-			t.Fatalf("decode %s across the boundaries: %v %s", m, err, out)
+		out, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-xerror", "-allowed_extensions", "ALL", "-i", filepath.Join(runDirs[0], "master.m3u8"),
+			"-map", m}, outArgs...)...).CombinedOutput()
+		if err == nil {
+			continue
 		}
+		// ffmpeg 9.1's HLS demuxer mangles the TS packet that straddles
+		// the 32 KiB it reads ahead of each rendition's first segment
+		// ("PES packet size mismatch", "corrupt input packet"), on
+		// ffmpeg's own HLS output as well; the same segments passed
+		// above as media playlists. Only a client shown to have that
+		// bug is excused, and only that flag: without -xerror the
+		// decode must still finish with no error at all
+		if strings.Contains(string(out), "corrupt input packet") && hlsReadAheadBug(t) {
+			again, err := exec.Command("ffmpeg", append([]string{"-v", "error", "-allowed_extensions", "ALL", "-i", filepath.Join(runDirs[0], "master.m3u8"),
+				"-map", m}, outArgs...)...).CombinedOutput()
+			var left []string
+			for _, line := range strings.Split(strings.TrimSpace(string(again)), "\n") {
+				// the copied WebVTT timeline restarts at a discontinuity: the
+				// null muxer says so (a log line, never fatal under -xerror)
+				if line != "" && !(strings.HasPrefix(m, "0:s:") && strings.Contains(line, "non monotonically increasing dts to muxer")) {
+					left = append(left, line)
+				}
+			}
+			if err != nil || len(left) != 0 {
+				t.Fatalf("decode %s across the boundaries: %v %s", m, err, again)
+			}
+			t.Logf("decode %s through the master: this ffmpeg's HLS demuxer flags a packet at its read-ahead edge in a rendition's first segment (on ffmpeg's own HLS too); decoded without -xerror, the renditions strictly as media playlists", m)
+			continue
+		}
+		t.Fatalf("decode %s across the boundaries: %v %s", m, err, out)
 	}
 	// nobody asks: the channel stops and its directory goes
 	live.Stop(5)
 	if left, _ := filepath.Glob(filepath.Join(live.Dir, "5-*")); len(left) != 0 {
 		t.Fatalf("dir left: %v", left)
 	}
+}
+
+var hlsReadAhead struct {
+	once sync.Once
+	bug  bool
+}
+
+// hlsReadAheadBug: this ffmpeg reports a corrupt packet decoding, through
+// the master, an HLS stream its own muxer wrote (a video variant and an
+// audio rendition whose segments run past 32 KiB): ffmpeg 9.1 does, 7.1
+// and 9.0 do not.
+func hlsReadAheadBug(t *testing.T) bool {
+	hlsReadAhead.once.Do(func() {
+		dir, err := os.MkdirTemp("", "hlsbug")
+		if err != nil {
+			return
+		}
+		defer os.RemoveAll(dir)
+		gen := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=5:duration=12",
+			"-f", "lavfi", "-i", "sine=frequency=440:duration=12", "-map", "0:v", "-map", "1:a",
+			"-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "256k",
+			"-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod", "-master_pl_name", "master.m3u8",
+			"-var_stream_map", "v:0,agroup:aud a:0,agroup:aud,default:yes", "-hls_segment_filename", "v%v_%d.ts", "v%v.m3u8")
+		gen.Dir = dir
+		if out, err := gen.CombinedOutput(); err != nil {
+			t.Logf("the HLS read-ahead check could not write its stream: %v %s", err, out)
+			return
+		}
+		out, err := exec.Command("ffmpeg", "-v", "error", "-xerror", "-i", filepath.Join(dir, "master.m3u8"), "-map", "0:v:0", "-f", "null", "-").CombinedOutput()
+		hlsReadAhead.bug = err != nil && strings.Contains(string(out), "corrupt input packet")
+	})
+	return hlsReadAhead.bug
 }
 
 func atof(s string) float64 {

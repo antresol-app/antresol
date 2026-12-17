@@ -8,15 +8,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// chainServer answers the chat requests by script and counts them.
-func chainServer(t *testing.T, code int, content string, delay time.Duration) (*LLM, *int) {
-	n := new(int)
+// chainServer answers the chat requests by script and counts them (the
+// handler runs on the server's goroutines: an atomic counter).
+func chainServer(t *testing.T, code int, content string, delay time.Duration) (*LLM, *atomic.Int32) {
+	n := new(atomic.Int32)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		*n++
+		n.Add(1)
 		_, _ = io.Copy(io.Discard, r.Body)
 		if delay > 0 {
 			select {
@@ -39,7 +41,7 @@ func TestChainRules(t *testing.T) {
 	ctx := context.Background()
 	t.Run("a failure goes to the next, at most three are asked", func(t *testing.T) {
 		var members []ChainMember
-		var counts []*int
+		var counts []*atomic.Int32
 		for _, id := range []string{"a", "b", "c", "d"} {
 			l, n := chainServer(t, 500, "", 0)
 			members, counts = append(members, ChainMember{ID: id, LLM: l}), append(counts, n)
@@ -52,13 +54,13 @@ func TestChainRules(t *testing.T) {
 		if _, err := head.AskJSON(ctx, "s", "u"); err == nil {
 			t.Fatal("all failed, yet no error")
 		}
-		if *counts[0] != 1 || *counts[2] != 1 || *counts[3] != 0 || strings.Join(reported, ",") != "a-,b-,c-" {
-			t.Fatalf("asked %d %d %d %d, reported %v", *counts[0], *counts[1], *counts[2], *counts[3], reported)
+		if counts[0].Load() != 1 || counts[2].Load() != 1 || counts[3].Load() != 0 || strings.Join(reported, ",") != "a-,b-,c-" {
+			t.Fatalf("asked %d %d %d %d, reported %v", counts[0].Load(), counts[1].Load(), counts[2].Load(), counts[3].Load(), reported)
 		}
 		// a skipped one does not count as an attempt
 		c.Skip = func(id string) bool { return id == "a" }
-		if _, err := head.AskJSON(ctx, "s", "u"); err == nil || *counts[0] != 1 || *counts[3] != 1 {
-			t.Fatalf("with a skipped: %v, a %d d %d", err, *counts[0], *counts[3])
+		if _, err := head.AskJSON(ctx, "s", "u"); err == nil || counts[0].Load() != 1 || counts[3].Load() != 1 {
+			t.Fatalf("with a skipped: %v, a %d d %d", err, counts[0].Load(), counts[3].Load())
 		}
 	})
 	t.Run("nothing to ask", func(t *testing.T) {
@@ -72,7 +74,7 @@ func TestChainRules(t *testing.T) {
 		bad, nb := chainServer(t, 200, "sorry", 0)
 		good, _ := chainServer(t, 200, "```json\n{\"a\":1}\n```", 0)
 		head := &LLM{Chain: &Chain{Members: []ChainMember{{ID: "a", LLM: bad}, {ID: "b", LLM: good}}}}
-		if got, err := head.AskJSON(ctx, "s", "u"); err != nil || got != `{"a":1}` || *nb != 1 {
+		if got, err := head.AskJSON(ctx, "s", "u"); err != nil || got != `{"a":1}` || nb.Load() != 1 {
 			t.Fatalf("got %q, %v", got, err)
 		}
 		if got, err := head.Ping(ctx); err != nil || got != "sorry" {
@@ -88,8 +90,8 @@ func TestChainRules(t *testing.T) {
 		if _, err := head.AskJSON(ctx, "s", "u"); err == nil || time.Since(start) > 2*time.Second {
 			t.Fatalf("budget: %v after %v", err, time.Since(start))
 		}
-		if *ns != 1 || *nn != 0 {
-			t.Fatalf("asked %d, %d", *ns, *nn)
+		if ns.Load() != 1 || nn.Load() != 0 {
+			t.Fatalf("asked %d, %d", ns.Load(), nn.Load())
 		}
 	})
 	t.Run("ErrorInfo", func(t *testing.T) {
