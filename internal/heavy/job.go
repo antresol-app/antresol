@@ -6,6 +6,21 @@
 // A worker holds one Gate. For every unit it describes the work in a Job,
 // takes a Turn right before the work and releases it right after, and wraps
 // each full pass in Pass.
+//
+// The queue has a slot for each Resource, the CPU and the GPU, and runs one
+// job on each at once: the optimizer's hardware encode on the GPU beside a
+// voice-over cleanup on the CPU. Every job takes the slot of its Job.Uses and
+// keeps it to its Release; all but the optimizer's GPU jobs use the CPU. A GPU
+// job's work on the CPU (its probes' measurements, its checks of the result)
+// takes the CPU's slot as well, for that time (Turn.CPU). One Scheduler with
+// a slot per resource, not a Scheduler per resource: playback, a Viewer job,
+// the window and «Run Now» are one set of facts for both, and a GPU job's
+// claim on the CPU must rank against the CPU's bids as a job under way.
+//
+// No two jobs wait for each other's slots: a bid holds nothing; a turn holds
+// its own slot from the grant and only then takes the CPU beside it (GPU
+// before CPU, never the other way); and of two jobs of different classes the
+// better one takes any slot it needs, the other standing still meanwhile.
 package heavy
 
 import (
@@ -59,9 +74,23 @@ const (
 // Tasks are all of them.
 var Tasks = []string{Trickplay, Segments, Loudness, Voclean, Vofit, Transcripts, Optimize}
 
+// Resource is what a job's work runs on; the queue has a slot of each.
+type Resource int
+
+const (
+	// CPU is the zero value: every job but a GPU one.
+	CPU Resource = iota
+	// GPU: the optimizer's encodes with a hardware encoder.
+	GPU
+	resources = 2
+)
+
 // Job is one unit of a task's work as it asks for a turn.
 type Job struct {
-	Task  string
+	Task string
+	// Uses is the slot the job takes (the zero value CPU). A GPU job takes
+	// the CPU's beside it for its work on the CPU (Turn.CPU).
+	Uses  Resource
 	Item  int64     // library item of the file (0 none)
 	Added time.Time // the file's COALESCE(files.added_at, items.added_at)
 	// Asked: a person asked for the work (zero: nobody). A request derived
@@ -151,6 +180,21 @@ type Turn interface {
 	// Release ends the turn. Every granted turn must be released: one that
 	// never is holds the slot for every task.
 	Release()
+	// CPU is work of a GPU job on the CPU: hold is Hold for it, true while
+	// the job may not use the CPU now (it takes the CPU's slot when it may,
+	// as Hold takes the job's own), and done ends that work; the slot then
+	// stays Settle with the task, as a released one does. A command started
+	// before hold first says false waits for the CPU. On a CPU job's turn it
+	// is the turn's own slot: hold is Hold, done does nothing.
+	CPU() (hold func() bool, done func())
+}
+
+// uses is the job's slot; anything but GPU is the CPU.
+func (j Job) uses() Resource {
+	if j.Uses == GPU {
+		return GPU
+	}
+	return CPU
 }
 
 // stamp is how new a job is: the later of Added and Asked.
@@ -308,6 +352,9 @@ func (t *freeTurn) OneThread() bool          { return false }
 func (t *freeTurn) Hold() bool               { return t.busy != nil && t.busy() }
 func (t *freeTurn) Expired() bool            { return false }
 func (t *freeTurn) Release()                 { t.cancel() }
+
+// CPU implements Turn: there is no slot.
+func (t *freeTurn) CPU() (func() bool, func()) { return t.Hold, func() {} }
 
 func (t *freeTurn) Wait(ctx context.Context) error {
 	for {

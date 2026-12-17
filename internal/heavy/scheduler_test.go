@@ -963,7 +963,7 @@ func TestStateHasNoSideEffects(t *testing.T) {
 		b.s.State(Trickplay)
 	}
 	b.s.mu.Lock()
-	owner := b.s.slot
+	owner := b.s.slots[CPU]
 	b.s.mu.Unlock()
 	if owner != nil {
 		t.Fatal("State took the slot")
@@ -1279,7 +1279,7 @@ func TestNoDeadlockUnderLoad(t *testing.T) {
 			s.mu.Lock()
 			going := 0
 			for _, turn := range s.turns {
-				if s.classOf(turn, v) != Viewer && turn.ctx.Err() == nil && !s.heldLocked(turn, v) {
+				if s.classOf(turn, v) != Viewer && turn.ctx.Err() == nil && !s.heldLocked(turn, CPU, v) {
 					going++
 				}
 			}

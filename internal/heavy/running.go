@@ -23,7 +23,7 @@ func (s *Scheduler) Running() []Running {
 	defer s.mu.Unlock()
 	var out []Running
 	for _, t := range s.turns {
-		if t.ctx.Err() != nil || t.released || s.heldLocked(t, v) {
+		if t.ctx.Err() != nil || t.released || s.standsLocked(t, v) {
 			continue
 		}
 		out = append(out, Running{Task: t.job.Task, Item: t.job.Item, Since: t.granted})

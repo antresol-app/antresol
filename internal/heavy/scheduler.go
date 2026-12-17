@@ -9,7 +9,9 @@ import (
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
-// Scheduler is the server's queue. Its rules:
+// Scheduler is the server's queue. Its rules are of each slot, the CPU's and
+// the GPU's, on its own (a job of one does not wait for a job of the other),
+// but for playback and a Viewer job, which hold both:
 //
 //   - A Viewer job starts at once, beside whatever runs.
 //   - Of the others one runs at a time, the slot's owner: «Run Now» before
@@ -28,6 +30,9 @@ import (
 //     does an earlier pressed «Run Now» from a later one.
 //   - A released slot stays Settle with its task, for the task's next job,
 //     unless a job that ranks before the released one wants it.
+//   - A GPU job's work on the CPU (Turn.CPU) wants the CPU's slot as a job
+//     under way: it takes it by these rules, and gives it back, Settle with
+//     its task, when that work ends.
 //   - A Viewer or «Run Now» job that may have started ffmpeg with all threads
 //     (it was neither then, or nobody was watching) is set aside rather than
 //     go on while someone is playing something, to start again with one (a job
@@ -55,12 +60,20 @@ type Scheduler struct {
 	passes map[string]int // passes under way, by task
 	bids   []*bid         // jobs waiting in Acquire
 	turns  []*turn        // jobs granted and not released
-	slot   *turn          // the one job under way that is not the viewer's
-	kept   reservation
-	// left is until when a task whose job has just left (released, or to be
-	// read again) keeps its place in line
-	left map[string]time.Time
+	// slots are, by resource, the one job under way on it that is not the
+	// viewer's
+	slots [resources]*turn
+	kept  [resources]reservation
+	// left is until when a task whose job has just left a slot (released,
+	// or to be read again) keeps its place in that slot's line
+	left map[claim]time.Time
 	seq  uint64 // the order of the bids, between jobs that rank the same
+}
+
+// claim is a task's on a slot.
+type claim struct {
+	task string
+	res  Resource
 }
 
 // State is what a task does now, as «Tasks» shows it.
@@ -83,17 +96,23 @@ type bid struct {
 type turn struct {
 	s       *Scheduler
 	job     Job
+	res     Resource // its own slot
 	seq     uint64
 	granted time.Time // whether the file is new is judged as of then
 	ctx     context.Context
 	cancel  context.CancelCauseFunc
 	// guarded by s.mu
 	released bool
+	cpu      int       // the works of a GPU job on the CPU under way (CPU)
 	asked    time.Time // the last Urgent
 	// allThreads: the turn was granted as new or old work, or has answered
 	// OneThread with false, so an ffmpeg it started may use all threads
 	allThreads bool
 }
+
+// wants: the turn works on the slot of r: its own, and the CPU's while a GPU
+// job has work there.
+func (t *turn) wants(r Resource) bool { return t.res == r || r == CPU && t.cpu > 0 }
 
 // reservation keeps a released slot for the released job's task.
 type reservation struct {
@@ -185,8 +204,10 @@ func (s *Scheduler) Return(task string) {
 		return
 	}
 	s.leaveLineLocked(task)
-	if s.slot != nil && s.slot.job.Task == task {
-		s.slot = nil
+	for r, t := range s.slots {
+		if t != nil && t.job.Task == task {
+			s.slots[r] = nil
+		}
 	}
 }
 
@@ -208,14 +229,16 @@ func (s *Scheduler) Pass(task string) (done func()) {
 		defer s.mu.Unlock()
 		s.passes[task]--
 		s.leaveLineLocked(task)
-		delete(s.left, task)
-		s.forgetLocked(task)
+		for r := range Resource(resources) {
+			delete(s.left, claim{task, r})
+			s.forgetLocked(task, r)
+		}
 	})
 }
 
-func (s *Scheduler) forgetLocked(task string) {
-	if s.kept.job.Task == task {
-		s.kept = reservation{}
+func (s *Scheduler) forgetLocked(task string, r Resource) {
+	if s.kept[r].job.Task == task {
+		s.kept[r] = reservation{}
 	}
 }
 
@@ -296,34 +319,35 @@ func (s *Scheduler) goesFirstLocked(ac Class, a Job, aSeq uint64, bc Class, b Jo
 	return order < 0 || order == 0 && aSeq < bSeq
 }
 
-// claimsLocked: the task has a job here, waiting or under way, or one has
-// just left.
-func (s *Scheduler) claimsLocked(task string, v view) bool {
-	return v.now.Before(s.left[task]) ||
-		slices.ContainsFunc(s.turns, func(t *turn) bool { return t.job.Task == task }) ||
-		slices.ContainsFunc(s.bids, func(b *bid) bool { return b.job.Task == task })
+// claimsLocked: the task has a job here on the slot of r, waiting or under
+// way, or one has just left it.
+func (s *Scheduler) claimsLocked(task string, r Resource, v view) bool {
+	return v.now.Before(s.left[claim{task, r}]) ||
+		slices.ContainsFunc(s.turns, func(t *turn) bool { return t.job.Task == task && t.wants(r) }) ||
+		slices.ContainsFunc(s.bids, func(b *bid) bool { return b.job.Task == task && b.job.uses() == r })
 }
 
 // aheadLocked: a task pressed before this one, which is in line, claims the
-// turn of «Run Now».
-func (s *Scheduler) aheadLocked(task string, v view) bool {
+// turn of «Run Now» on the slot of r.
+func (s *Scheduler) aheadLocked(task string, r Resource, v view) bool {
 	for _, other := range s.line {
 		if other == task {
 			break
 		}
-		if s.claimsLocked(other, v) {
+		if s.claimsLocked(other, r, v) {
 			return true
 		}
 	}
 	return false
 }
 
-// leftLocked starts the time a task whose job has just left keeps its place.
-func (s *Scheduler) leftLocked(task string) {
+// leftLocked starts the time a task whose job has just left the slot of r
+// keeps its place there.
+func (s *Scheduler) leftLocked(task string, r Resource) {
 	if s.left == nil {
-		s.left = map[string]time.Time{}
+		s.left = map[claim]time.Time{}
 	}
-	s.left[task] = s.now().Add(orDefault(s.Settle, 10*time.Second))
+	s.left[claim{task, r}] = s.now().Add(orDefault(s.Settle, 10*time.Second))
 }
 
 // viewerRunsLocked: a Viewer job is under way, so no other goes on.
@@ -336,32 +360,33 @@ func (s *Scheduler) viewerRunsLocked(v view) bool {
 	return false
 }
 
-// keptFromLocked: the slot is reserved for another task and the job, of
-// class c, does not rank before the one that released it.
-func (s *Scheduler) keptFromLocked(j Job, c Class, v view) bool {
-	k := s.kept
+// keptFromLocked: the slot of r is reserved for another task and the job,
+// of class c, does not rank before the one that released it.
+func (s *Scheduler) keptFromLocked(j Job, c Class, r Resource, v view) bool {
+	k := s.kept[r]
 	return v.now.Before(k.until) && k.job.Task != j.Task &&
 		s.compareLocked(c, j, s.classLocked(k.job, v, v.now), k.job) >= 0
 }
 
-// slotOpenLocked: a job of class c may have the slot: it is free, or a job of
-// a worse class holds it. Between two «Run Now» jobs the line decides
+// slotOpenLocked: a job of class c may have the slot of r: it is free, or a
+// job of a worse class holds it. Between two «Run Now» jobs the line decides
 // (aheadLocked, which the caller asks): the one that is ahead may take it.
-func (s *Scheduler) slotOpenLocked(c Class, v view) bool {
-	if s.slot == nil {
+func (s *Scheduler) slotOpenLocked(c Class, r Resource, v view) bool {
+	if s.slots[r] == nil {
 		return true
 	}
-	owner := s.classOf(s.slot, v)
+	owner := s.classOf(s.slots[r], v)
 	return c < owner || c == Hurried && owner == Hurried
 }
 
-// waitingLocked are the jobs under way that stand without the slot (better
-// work took it, or they started as the viewer's and are no longer). A
-// set-aside one is on its way out and is not among them.
-func (s *Scheduler) waitingLocked(v view) []*turn {
+// waitingLocked are the jobs under way that want the slot of r and stand
+// without it (better work took it, they started as the viewer's and are no
+// longer, or a GPU job's work on the CPU waits for it). A set-aside one is on
+// its way out and is not among them.
+func (s *Scheduler) waitingLocked(r Resource, v view) []*turn {
 	var out []*turn
 	for _, t := range s.turns {
-		if t != s.slot && t.ctx.Err() == nil && s.classOf(t, v) != Viewer {
+		if t != s.slots[r] && t.wants(r) && t.ctx.Err() == nil && s.classOf(t, v) != Viewer {
 			out = append(out, t)
 		}
 	}
@@ -370,14 +395,14 @@ func (s *Scheduler) waitingLocked(v view) []*turn {
 
 // grantableLocked: nothing but a job ahead of it keeps the bid waiting.
 func (s *Scheduler) grantableLocked(b *bid, v view) bool {
-	c := s.classLocked(b.job, v, v.now)
+	c, r := s.classLocked(b.job, v, v.now), b.job.uses()
 	if c == Viewer {
 		return !b.job.Yields || !v.busy
 	}
 	if v.busy && (c != Hurried || b.job.Yields) || s.viewerRunsLocked(v) {
 		return false
 	}
-	if c == Hurried && s.aheadLocked(b.job.Task, v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(b.job, c, v) {
+	if c == Hurried && s.aheadLocked(b.job.Task, r, v) || !s.slotOpenLocked(c, r, v) || s.keptFromLocked(b.job, c, r, v) {
 		return false
 	}
 	if c == Backlog && !fits(s.windowOf(b.job), v.now, b.job.Need) {
@@ -385,7 +410,7 @@ func (s *Scheduler) grantableLocked(b *bid, v view) bool {
 	}
 	// a job under way goes on before another of its class starts, a «Run
 	// Now» one pressed later aside
-	for _, t := range s.waitingLocked(v) {
+	for _, t := range s.waitingLocked(r, v) {
 		under := s.classOf(t, v)
 		if under < c || under == c && (c != Hurried || !s.pressedBeforeLocked(b.job.Task, t.job.Task)) {
 			return false
@@ -395,7 +420,7 @@ func (s *Scheduler) grantableLocked(b *bid, v view) bool {
 }
 
 // nextLocked: the bid may be granted now. Viewer jobs do not wait for each
-// other.
+// other, nor bids for the other slot.
 func (s *Scheduler) nextLocked(b *bid, v view) bool {
 	if !s.grantableLocked(b, v) {
 		return false
@@ -405,7 +430,7 @@ func (s *Scheduler) nextLocked(b *bid, v view) bool {
 		return true
 	}
 	for _, o := range s.bids {
-		if o != b && s.grantableLocked(o, v) &&
+		if o != b && o.job.uses() == b.job.uses() && s.grantableLocked(o, v) &&
 			s.goesFirstLocked(s.classLocked(o.job, v, v.now), o.job, o.seq, c, b.job, b.seq) {
 			return false
 		}
@@ -413,57 +438,64 @@ func (s *Scheduler) nextLocked(b *bid, v view) bool {
 	return true
 }
 
-// mayTakeLocked: the job under way t, which does not own the slot, may take
-// it now (playback does not hold it and no Viewer job runs).
-func (s *Scheduler) mayTakeLocked(t *turn, v view) bool {
+// mayTakeLocked: the job under way t, which does not own the slot of r, may
+// take it now (playback does not hold it and no Viewer job runs).
+func (s *Scheduler) mayTakeLocked(t *turn, r Resource, v view) bool {
 	c := s.classOf(t, v)
-	if c == Hurried && s.aheadLocked(t.job.Task, v) || !s.slotOpenLocked(c, v) || s.keptFromLocked(t.job, c, v) {
+	if c == Hurried && s.aheadLocked(t.job.Task, r, v) || !s.slotOpenLocked(c, r, v) || s.keptFromLocked(t.job, c, r, v) {
 		return false
 	}
-	for _, o := range s.waitingLocked(v) {
+	for _, o := range s.waitingLocked(r, v) {
 		if o != t && s.goesFirstLocked(s.classOf(o, v), o.job, o.seq, c, t.job, t.seq) {
 			return false
 		}
 	}
 	for _, b := range s.bids {
-		if s.classLocked(b.job, v, v.now) < c {
+		if b.job.uses() == r && s.classLocked(b.job, v, v.now) < c {
 			return false
 		}
 	}
 	return true
 }
 
-// betterWaitsLocked: work of a better class than the slot owner's, c, is
-// ready to take the slot. (Viewer's work does not use it.)
-func (s *Scheduler) betterWaitsLocked(c Class, v view) bool {
+// betterWaitsLocked: work of a better class than the owner's of the slot of
+// r, c, is ready to take it. (Viewer's work does not use it.)
+func (s *Scheduler) betterWaitsLocked(c Class, r Resource, v view) bool {
 	better := func(o Class) bool { return o != Viewer && o < c }
 	for _, b := range s.bids {
-		if better(s.classLocked(b.job, v, v.now)) && s.grantableLocked(b, v) {
+		if b.job.uses() == r && better(s.classLocked(b.job, v, v.now)) && s.grantableLocked(b, v) {
 			return true
 		}
 	}
-	for _, t := range s.waitingLocked(v) {
-		if better(s.classOf(t, v)) && s.mayTakeLocked(t, v) {
+	for _, t := range s.waitingLocked(r, v) {
+		if better(s.classOf(t, v)) && s.mayTakeLocked(t, r, v) {
 			return true
 		}
 	}
 	return false
 }
 
-// heldLocked: the job under way must stand still. The window never holds one.
-func (s *Scheduler) heldLocked(t *turn, v view) bool {
+// heldLocked: the job under way must stand still on the slot of r. The
+// window never holds one.
+func (s *Scheduler) heldLocked(t *turn, r Resource, v view) bool {
 	c := s.classOf(t, v)
 	switch {
 	case c == Viewer:
 		return t.job.Yields && v.busy
 	case v.busy && (c != Hurried || t.job.Yields), s.viewerRunsLocked(v):
 		return true
-	case c == Hurried && s.aheadLocked(t.job.Task, v):
+	case c == Hurried && s.aheadLocked(t.job.Task, r, v):
 		return true
-	case s.slot == t:
-		return s.betterWaitsLocked(c, v)
+	case s.slots[r] == t:
+		return s.betterWaitsLocked(c, r, v)
 	}
-	return !s.mayTakeLocked(t, v)
+	return !s.mayTakeLocked(t, r, v)
+}
+
+// standsLocked: the job under way does not go on: its own slot holds it, or
+// its work on the CPU waits.
+func (s *Scheduler) standsLocked(t *turn, v view) bool {
+	return s.heldLocked(t, t.res, v) || t.res != CPU && t.cpu > 0 && s.heldLocked(t, CPU, v)
 }
 
 // fits: old work that needs this much may start now.
@@ -478,7 +510,7 @@ func fits(w schedule.Schedule, now time.Time, need time.Duration) bool {
 // the job's Changed says to look again (ErrAgain).
 func (s *Scheduler) Acquire(ctx context.Context, j Job) (Turn, error) {
 	s.mu.Lock()
-	s.forgetLocked(j.Task) // the task's next job: the claim has done its work
+	s.forgetLocked(j.Task, j.uses()) // the task's next job: the claim has done its work
 	s.seq++
 	b := &bid{job: j, seq: s.seq}
 	s.bids = append(s.bids, b)
@@ -500,7 +532,7 @@ func (s *Scheduler) Acquire(ctx context.Context, j Job) (Turn, error) {
 			if j.Changed != nil && j.Changed() {
 				// it will be back: its task keeps its place meanwhile
 				s.mu.Lock()
-				s.leftLocked(j.Task)
+				s.leftLocked(j.Task, j.uses())
 				s.mu.Unlock()
 				return nil, ErrAgain
 			}
@@ -522,13 +554,13 @@ func (s *Scheduler) grant(ctx context.Context, b *bid) *turn {
 	if !s.nextLocked(b, v) {
 		return nil
 	}
-	t := &turn{s: s, job: b.job, seq: b.seq, granted: v.now}
+	t := &turn{s: s, job: b.job, res: b.job.uses(), seq: b.seq, granted: v.now}
 	t.ctx, t.cancel = context.WithCancelCause(ctx)
 	s.bids = slices.DeleteFunc(s.bids, func(o *bid) bool { return o == b })
 	s.turns = append(s.turns, t)
 	c := s.classOf(t, v)
 	if c != Viewer {
-		s.slot = t
+		s.slots[t.res] = t
 	}
 	t.allThreads = c > Hurried
 	return t
@@ -545,7 +577,7 @@ func (s *Scheduler) State(task string) State {
 	// why a job of class c stands: «Run Now» that does not yield, and one
 	// behind another task's, waits for its turn however many watch
 	standing := func(j Job, c Class) string {
-		if v.busy && (c != Hurried || j.Yields && !s.aheadLocked(j.Task, v)) {
+		if v.busy && (c != Hurried || j.Yields && !s.aheadLocked(j.Task, j.uses(), v)) {
 			return "playback"
 		}
 		return "queued"
@@ -554,7 +586,7 @@ func (s *Scheduler) State(task string) State {
 		if t.job.Task != task || t.ctx.Err() != nil {
 			continue
 		}
-		if !s.heldLocked(t, v) {
+		if !s.standsLocked(t, v) {
 			st.State = "running"
 			return st
 		}
@@ -618,14 +650,17 @@ func (t *turn) Expired() bool {
 	return t.s.classOf(t, v) == Backlog && !t.s.windowOf(t.job).Open(v.now)
 }
 
-// Hold implements Turn. A job that may go on without the slot takes it here.
+// Hold implements Turn. A job that may go on without its slot takes it here.
 // While a job that is not the viewer's is held, and while a «Run Now» one
 // runs, its Urgent is asked now and then, and true sets the job aside. So is,
 // at once, a viewer's or «Run Now» job that may run with all threads and would
 // go on while someone is playing something: it does not go on beside playback,
 // and a viewer's file does not wait for it. A turn that ended is not held: its
 // process must run to die.
-func (t *turn) Hold() bool {
+func (t *turn) Hold() bool { return t.hold(t.res) }
+
+// hold is Hold on the slot of r.
+func (t *turn) hold(r Resource) bool {
 	s := t.s
 	v := s.look()
 	s.mu.Lock()
@@ -634,14 +669,14 @@ func (t *turn) Hold() bool {
 		return false
 	}
 	c := s.classOf(t, v)
-	held := s.heldLocked(t, v)
+	held := s.heldLocked(t, r, v)
 	if !held && c <= Hurried && v.watching && t.allThreads && !t.job.Yields {
 		s.mu.Unlock()
 		t.cancel(ErrPreempted)
 		return false
 	}
 	if !held && c != Viewer {
-		s.slot = t
+		s.slots[r] = t
 	}
 	ask := c != Viewer && (held || c == Hurried) && t.job.Urgent != nil &&
 		v.now.Sub(t.asked) >= orDefault(s.UrgentEvery, 10*time.Second)
@@ -687,10 +722,38 @@ func (t *turn) Release() {
 	}
 	t.released = true
 	s.turns = slices.DeleteFunc(s.turns, func(o *turn) bool { return o == t })
-	s.leftLocked(t.job.Task)
-	if s.slot == t {
-		s.slot = nil
-		s.kept = reservation{job: t.job, until: s.left[t.job.Task]}
+	s.leaveLocked(t, t.res)
+	if t.res != CPU && t.cpu > 0 {
+		s.leaveLocked(t, CPU)
 	}
 	t.cancel(nil)
+}
+
+// leaveLocked: the turn's work on the slot of r has ended. The task keeps its
+// place in that slot's line for Settle, and the slot, if the turn had it.
+func (s *Scheduler) leaveLocked(t *turn, r Resource) {
+	s.leftLocked(t.job.Task, r)
+	if s.slots[r] == t {
+		s.slots[r] = nil
+		s.kept[r] = reservation{job: t.job, until: s.left[claim{t.job.Task, r}]}
+	}
+}
+
+// CPU implements Turn.
+func (t *turn) CPU() (hold func() bool, done func()) {
+	if t.res == CPU {
+		return t.Hold, func() {}
+	}
+	s := t.s
+	s.mu.Lock()
+	t.cpu++
+	s.mu.Unlock()
+	return func() bool { return t.hold(CPU) }, sync.OnceFunc(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		t.cpu--
+		if t.cpu == 0 && !t.released {
+			s.leaveLocked(t, CPU)
+		}
+	})
 }
