@@ -17,7 +17,7 @@ const clientHeader = "X-Antresol-Client"
 
 // minClientProto is the lowest client protocol level each platform's apps
 // must speak. An app below it gets 426 client_too_old on every API call
-// and shows «Обновите Антресоль». Raise a platform's level only when the
+// and shows «Обновите Antresol». Raise a platform's level only when the
 // server drops something its older apps need (a route, a field, a shape),
 // together with the release of the apps that speak the new level — see
 // docs/apps.md «When an app is too old». Apps that send no header (a

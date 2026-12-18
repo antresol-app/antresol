@@ -16,7 +16,7 @@ import (
 //
 // minClientProto and androidApp are for the native apps, which read this
 // at start: the lowest client protocol level of each platform (an app below
-// it shows «Обновите Антресоль») and the Android apps' latest release (left
+// it shows «Обновите Antresol») and the Android apps' latest release (left
 // out while unknown), for «Доступно обновление».
 type aboutInfo struct {
 	Version        string         `json:"version"`
