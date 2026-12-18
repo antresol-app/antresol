@@ -213,19 +213,37 @@ describe('InviteSheet', () => {
     expect(await screen.findByText(/Звать некого/)).toBeInTheDocument()
   })
 
-  it('cancelIsTheLinkInTheTopCornerAndClosesIt', async () => {
+  it('theRoundCrossInTheTopCornerClosesItAndTheFootHoldsTheInvitationAlone', async () => {
     stub()
     const onClose = vi.fn()
     render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={onClose} />)
     await screen.findByText('Саша')
-    // one «Отмена», beside the title: the foot holds the invitation alone
-    const cancel = screen.getAllByRole('button', { name: 'Отмена' })
-    expect(cancel).toHaveLength(1)
+    // no «Отмена»: the title is centred with the round ✕ in the corner, and the foot holds the invitation alone
+    expect(screen.queryByRole('button', { name: 'Отмена' })).toBeNull()
     const dialog = screen.getByRole('dialog')
+    const cross = within(dialog).getByRole('button', { name: 'Закрыть' })
     const foot = within(dialog).getByRole('button', { name: 'Позвать' }).parentElement!
-    expect(foot).not.toContainElement(cancel[0]!)
+    expect(foot).not.toContainElement(cross)
     expect(foot.querySelectorAll('button')).toHaveLength(1)
-    await userEvent.click(cancel[0]!)
+    await userEvent.click(cross)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('escClosesIt', async () => {
+    stub()
+    const onClose = vi.fn()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={onClose} />)
+    await screen.findByText('Саша')
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('aTapOnTheDimmedAreaClosesIt', async () => {
+    stub()
+    const onClose = vi.fn()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={onClose} />)
+    await screen.findByText('Саша')
+    await userEvent.click(screen.getByRole('dialog').parentElement!)
     expect(onClose).toHaveBeenCalled()
   })
 })

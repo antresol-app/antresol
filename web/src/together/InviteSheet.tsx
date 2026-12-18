@@ -1,10 +1,10 @@
-// «Смотреть вместе»: whom to ask (the owner's variant B). Under the title, centred: the line of what is on («С1, Э5 ·
-// Хорошая жизнь · Миллиарды», two lines at most) and the place it goes on from («с 5:07»). Then the server's profiles
-// as faces, a tile each with the name under it, the tiles centred as a group and wrapping into centred rows. Nobody is
-// marked when it opens and «Позвать» waits for somebody; a tap marks a face with a blue tick, «Позвать (N)» asks the
-// marked. A grey face is somebody who may not watch this title; a tap on it says why, in a line under the faces
-// (inside the sheet, clear of the button). Those already in the session are not offered again. The sheet only
-// chooses: the caller opens the session.
+// «Смотреть вместе»: whom to ask (the owner's variant B). A centred sheet: the title with the round ✕ in the corner
+// and, on the same axis under it, the line of what is on («С1, Э5 · Хорошая жизнь · Миллиарды», two lines at most),
+// the place it goes on from («с 5:07»), then the server's profiles as faces: a tile each with the name under it, the
+// tiles a centred group that wraps into centred rows. Nobody is marked when it opens and «Позвать» waits for somebody;
+// a tap marks a face with a blue tick, «Позвать (N)» asks the marked. A grey face is somebody who may not watch this
+// title; a tap on it says why, in a line under the faces (inside the sheet, clear of the button). Those already in
+// the session are not offered again. The sheet only chooses: the caller opens the session.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorText, getTogetherPeople } from '../api/client'
 import type { TogetherPerson } from '../api/types'
@@ -97,21 +97,25 @@ export function InviteSheet({ itemId, onInvite, onClose, container, exclude, ite
     <Sheet
       title={t('wt.sheet.title')}
       role="dialog"
-      size="picker"
+      // the centred title with the round ✕ in the corner (a dialog with no Cancel button of its own): everything under
+      // it is on the same axis
+      size="wide"
       container={container}
       busy={busy}
-      // a choice, nothing typed: a swipe down or a tap outside closes it, as «Отмена» does
+      // a choice, nothing typed: a swipe down or a tap outside closes it, as the ✕ does
       dismissOnOutside
       onCancel={onClose}
-      cornerAction={{ label: t('common.cancel'), run: onClose }}
+      // what is on goes where the Sheet puts a message, under the title
+      message={
+        (itemLine || from) && (
+          <div className={styles.item}>
+            {itemLine && <p className={styles.line}>{itemLine}</p>}
+            {from && <p className={styles.from}>{from}</p>}
+          </div>
+        )
+      }
       actions={[{ label: chosen.length > 0 ? t('wt.sheet.invite', { count: chosen.length }) : t('wt.sheet.inviteNone'), kind: 'primary', disabled: chosen.length === 0 || busy, run: () => void submit() }]}
     >
-      {(itemLine || from) && (
-        <div className={styles.item}>
-          {itemLine && <p className={styles.line}>{itemLine}</p>}
-          {from && <p className={styles.from}>{from}</p>}
-        </div>
-      )}
       {people === null && !loadError && <Spinner track label={t('common.loading')} />}
       {loadError && <InlineError>{loadError}</InlineError>}
       {all && people && people.length === 0 && <p className={styles.empty}>{all.length === 0 ? t('wt.sheet.nobody') : t('wt.sheet.allHere')}</p>}

@@ -1,5 +1,5 @@
-/* What is on, centred under the title: the line of the title (two lines at most, then an ellipsis) and the place it
-   goes on from. */
+/* What is on, centred under the title (in the Sheet's message slot, so its margin): the line of the title (two lines
+   at most, then an ellipsis) and the place it goes on from. */
 .item {
   display: flex;
   flex-direction: column;
@@ -33,9 +33,15 @@
   justify-content: center;
   gap: var(--s-4) var(--s-2);
   width: 100%;
-  margin: 0;
+  /* 20 to the button: the Sheet leaves 16 above it, and 24 on a phone (its 20 and the 4 under the content) */
+  margin: 0 0 var(--s-1);
   padding: 0;
   list-style: none;
+}
+@media (max-width: 699px) {
+  .row {
+    margin-bottom: calc(var(--s-1) * -1);
+  }
 }
 .cell {
   display: flex;
