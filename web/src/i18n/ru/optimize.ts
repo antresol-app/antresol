@@ -20,10 +20,10 @@ export default {
   'optimize.quality.high': 'Высокое',
   'optimize.quality.balanced': 'Сбалансированное',
   'optimize.quality.compact': 'Компактное',
-  // the floor is the likeness every checked scene of the result has to reach (internal/optimize/quality.go: floors)
-  'optimize.quality.high.hint': 'Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене',
-  'optimize.quality.balanced.hint': 'Сходство с исходником не ниже 98\u00a0% в каждой проверенной сцене',
-  'optimize.quality.compact.hint': 'Сходство с исходником не ниже 97\u00a0% в каждой проверенной сцене',
+  // the floor is the mean likeness of the checked scenes, each scene allowed .5 % under it (internal/optimize/quality.go: floors, windowSlack)
+  'optimize.quality.high.hint': 'Сходство с исходником в среднем не ниже 98,5\u00a0%, в каждой проверенной сцене не ниже 98\u00a0%',
+  'optimize.quality.balanced.hint': 'Сходство с исходником в среднем не ниже 98\u00a0%, в каждой проверенной сцене не ниже 97,5\u00a0%',
+  'optimize.quality.compact.hint': 'Сходство с исходником в среднем не ниже 97\u00a0%, в каждой проверенной сцене не ниже 96,5\u00a0%',
   'optimize.lossless': 'Музыку без потерь — в MP3',
   'optimize.mp3': 'Битрейт MP3',
   'optimize.mp3.320': '320 кбит/с',
@@ -181,7 +181,7 @@ export default {
   'optimize.skip.verify': 'Результат не прошёл проверку',
   'optimize.skip.quality': 'Результат хуже порога качества',
   'optimize.skip.scene_over_source': 'Сцена результата больше исходной более чем на 15\u00a0%',
-  'optimize.skip.quality_unreachable': 'Не удержать качество без роста размера',
+  'optimize.skip.quality_unreachable': 'Качество упало бы при любой допустимой настройке',
   'optimize.skip.not_worth_probed': 'Не стоит: после проб экономия мала',
   'optimize.skip.swap': 'Не удалось подменить файл',
   'optimize.skip.reverted': 'Оригинал возвращён',

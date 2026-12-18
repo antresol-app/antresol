@@ -124,8 +124,10 @@ describe('qualityLine', () => {
       expect(ru[key], key).toBeTruthy()
       expect(en[key], key).toBeTruthy()
     }
-    expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене')
-    expect(translate('en', 'optimize.quality.compact.hint')).toBe('Likeness to the source at least 97% in every checked scene')
+    expect(translate('ru', 'optimize.quality.high.hint')).toBe('Сходство с исходником в среднем не ниже 98,5\u00a0%, в каждой проверенной сцене не ниже 98\u00a0%')
+    expect(translate('en', 'optimize.quality.compact.hint')).toBe('Likeness to the source at least 97% on average and 96.5% in every checked scene')
+    expect(translate('ru', 'optimize.skip.quality_unreachable')).toBe('Качество упало бы при любой допустимой настройке')
+    expect(translate('en', 'optimize.skip.quality_unreachable')).toBe('The quality would drop at every allowed setting')
   })
 })
 

@@ -58,14 +58,14 @@ describe('«Сжатие медиатеки»: settings', () => {
 
   it('says under the quality what likeness it holds, and follows the choice', async () => {
     mount()
-    expect(await screen.findByText('Сходство с исходником не ниже 98\u00a0% в каждой проверенной сцене', exact)).toBeInTheDocument()
+    expect(await screen.findByText('Сходство с исходником в среднем не ниже 98\u00a0%, в каждой проверенной сцене не ниже 97,5\u00a0%', exact)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Качество: Сбалансированное' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Высокое' }))
-    expect(await screen.findByText('Сходство с исходником не ниже 98,5\u00a0% в каждой проверенной сцене', exact)).toBeInTheDocument()
-    expect(screen.queryByText(/не ниже 98\u00a0%/, exact)).toBeNull()
+    expect(await screen.findByText('Сходство с исходником в среднем не ниже 98,5\u00a0%, в каждой проверенной сцене не ниже 98\u00a0%', exact)).toBeInTheDocument()
+    expect(screen.queryByText(/в среднем не ниже 98\u00a0%/, exact)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Качество: Высокое' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Компактное' }))
-    expect(await screen.findByText('Сходство с исходником не ниже 97\u00a0% в каждой проверенной сцене', exact)).toBeInTheDocument()
+    expect(await screen.findByText('Сходство с исходником в среднем не ниже 97\u00a0%, в каждой проверенной сцене не ниже 96,5\u00a0%', exact)).toBeInTheDocument()
   })
 
   it('names the CPU and the other GPU encoder', async () => {

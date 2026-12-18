@@ -17,10 +17,10 @@ export default {
   'optimize.quality.high': 'High',
   'optimize.quality.balanced': 'Balanced',
   'optimize.quality.compact': 'Compact',
-  // the floor is the likeness every checked scene of the result has to reach (internal/optimize/quality.go: floors)
-  'optimize.quality.high.hint': 'Likeness to the source at least 98.5% in every checked scene',
-  'optimize.quality.balanced.hint': 'Likeness to the source at least 98% in every checked scene',
-  'optimize.quality.compact.hint': 'Likeness to the source at least 97% in every checked scene',
+  // the floor is the mean likeness of the checked scenes, each scene allowed .5 % under it (internal/optimize/quality.go: floors, windowSlack)
+  'optimize.quality.high.hint': 'Likeness to the source at least 98.5% on average and 98% in every checked scene',
+  'optimize.quality.balanced.hint': 'Likeness to the source at least 98% on average and 97.5% in every checked scene',
+  'optimize.quality.compact.hint': 'Likeness to the source at least 97% on average and 96.5% in every checked scene',
   'optimize.lossless': 'Lossless Music to MP3',
   'optimize.mp3': 'MP3 Bitrate',
   'optimize.mp3.320': '320 kbps',
@@ -177,7 +177,7 @@ export default {
   'optimize.skip.verify': 'The result failed the check',
   'optimize.skip.quality': 'The result fell below the quality floor',
   'optimize.skip.scene_over_source': 'A scene came out over 15% bigger than the source',
-  'optimize.skip.quality_unreachable': 'Can’t keep the quality without growing',
+  'optimize.skip.quality_unreachable': 'The quality would drop at every allowed setting',
   'optimize.skip.not_worth_probed': 'Not worth it: the probes found too little to save',
   'optimize.skip.swap': 'Couldn’t swap the file in',
   'optimize.skip.reverted': 'Original restored',
