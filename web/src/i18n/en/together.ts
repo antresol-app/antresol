@@ -47,4 +47,12 @@ export default {
   'wt.setup.found': 'The voice service is answering. The block below is the same as in the server’s compose file; ports 7881 (TCP) and 7882 (UDP) must be open on the router.',
   'wt.banner.title': '{name} invites you to watch “{title}”',
   'wt.banner.later': 'Later',
+  'wt.link.opening': 'Opening the app…',
+  'wt.link.opened': 'The invitation opened in the app',
+  'wt.link.hint': 'If the app didn’t open, watch in the browser.',
+  'wt.link.app': 'Open in the app',
+  'wt.link.web': 'Watch in the browser',
+  'wt.link.joining': 'Joining…',
+  'wt.link.gone': 'This invitation is no longer valid',
+  'wt.link.goneHint': 'The session has ended, or the invitation is out of date — it lasts 30 minutes.',
 } satisfies EnOf<typeof ru>

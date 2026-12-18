@@ -15,6 +15,7 @@ import { ChunkBoundary } from './ChunkBoundary'
 import { auth, books, browse, calendar, item, music, search, tv, tvManage } from './chunks'
 import { chunk, lazyFrom, type Chunk } from './lazyChunk'
 import { InviteBanner } from '../together/InviteBanner'
+import { TogetherJoin, TogetherLink } from '../together/JoinLink'
 import { Shell } from './Shell'
 import styles from './App.module.css'
 import { useT } from '../i18n'
@@ -221,6 +222,8 @@ function AdminOnly() {
 }
 
 export const routes: RouteObject[] = [
+  // an invitation's link (Telegram's button): it tries the app before anything asks for a session
+  { path: '/together/:id', element: <TogetherLink /> },
   {
     element: <Gate />,
     children: [
@@ -307,6 +310,8 @@ export const routes: RouteObject[] = [
             ],
           },
           { path: 'item/:id', element: page(item, (m) => m.ItemDetail) },
+          // the invitation's link joins here, signed in (TogetherLink)
+          { path: 'together/:id/join', element: <TogetherJoin /> },
           { path: 'item/:id/collection', element: page(browse, (m) => m.Collection) },
           // a TMDB title that may not be in the library (a kid's has «Попросить»)
           { path: 'title/:kind/:tmdbId', element: page(item, (m) => m.ItemDetail) },

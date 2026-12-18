@@ -1,0 +1,17 @@
+/* together/JoinLink: the invitation link's page (no shell around it) and the join's wait */
+.page {
+  min-height: 100dvh;
+  padding: 0 var(--gutter);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+}
+.joining {
+  display: flex;
+  justify-content: center;
+  margin-top: 14vh;
+  color: var(--label-3);
+}
