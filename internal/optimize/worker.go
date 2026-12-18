@@ -2232,8 +2232,8 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 		f := floorFor(pc.tier)
 		// a verdict on the file, as a stretch bigger than the source's:
 		// remembered, not offered to «retry all»
-		return StateSkipped, reasonQuality, fmt.Sprintf("under the %s floor (SSIM %.3f, p5 %.3f, lift %.3f or the window's best less %.3f): worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
-			r.Tier, f.SSIM, f.SSIMP5, f.Lift, f.LiftDelta, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
+		return StateSkipped, reasonQuality, fmt.Sprintf("under the %s floor (mean SSIM %.3f; every window SSIM %.3f, p5 %.3f, lift %.3f or the window's best less %.3f, each less %.3f): mean SSIM %.4f, worst SSIM %.4f at %d s, worst p5 %.4f, worst lift %.4f",
+			r.Tier, f.SSIM, f.SSIM, f.SSIMP5, f.Lift, f.LiftDelta, f.Slack, r.SSIM, r.WorstSSIM, r.WorstAtMs/1000, r.WorstP5, r.WorstLift)
 	}
 	return "", "", ""
 }

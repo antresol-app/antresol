@@ -1,9 +1,11 @@
 package optimize
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/antresol-app/antresol/internal/media"
 )
@@ -23,16 +25,30 @@ import (
 // QP 14, while anime with flat shadows passes .975. Lift falls with the QP
 // on every file, but from where it starts depends on the file, so the drop
 // is what is weighed.
-type Floor struct{ SSIM, SSIMP5, Lift, LiftDelta float64 }
+//
+// Slack is how far one window may fall short of SSIM, SSIMP5 and its lift
+// floor and still pass, while the mean SSIM over all the windows (weighted by
+// their frames, as Report's) has to reach SSIM itself (judge). The windows
+// are the hardest stretches of the film (the heaviest and darkest), and one
+// of them short by thousandths decided the whole file: on grainy 1080p
+// remuxes (2026-12-18) a single dark or grainy window missing .980 by .002 at
+// QP 14, the best end of the range, skipped files whose result would have
+// been 30-40 % smaller, and the full encodes verify re-measured were thrown
+// away for misses of .0003-.0012. Past the slack a window still fails, and
+// the mean keeps "the film as a whole looks as the tier says".
+type Floor struct{ SSIM, SSIMP5, Lift, LiftDelta, Slack float64 }
+
+// windowSlack is every tier's Floor.Slack.
+const windowSlack = 0.005
 
 // floors are the tiers of Params.Quality. A tier that is not here is judged
 // as balanced (floorFor). The web hint of each tier repeats its SSIM figure
 // (optimize.quality.<tier>.hint in web/src/i18n/{ru,en}/optimize.ts): a
 // change here is made there too.
 var floors = map[string]Floor{
-	"high":     {.985, .975, .975, .010},
-	"balanced": {.980, .968, .965, .020},
-	"compact":  {.970, .955, .950, .035},
+	"high":     {.985, .975, .975, .010, windowSlack},
+	"balanced": {.980, .968, .965, .020, windowSlack},
+	"compact":  {.970, .955, .950, .035, windowSlack},
 }
 
 // tierName is the tier a search judges tier as: itself, or balanced when it
@@ -85,22 +101,30 @@ func (f Floor) liftFloor(ref float64) (floor float64, ok bool) {
 	return math.Min(f.Lift, ref-f.LiftDelta), true
 }
 
-// meets reports whether the probe reaches the floors of f and whether its
-// window fits (windowFits); a dark window's lift is held to liftFloor of its
-// ref in refs. A score that is not a number fails, never passes.
+// meets reports whether the probe reaches the floors of f less its Slack
+// and whether its window fits (windowFits); a dark window's lift is held to
+// liftFloor of its ref in refs, less the Slack. A score that is not a number
+// fails, never passes.
 func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
-	quality = p.Score.SSIM >= f.SSIM && p.Score.SSIMP5 >= f.SSIMP5
+	quality = p.Score.SSIM >= f.SSIM-f.Slack && p.Score.SSIMP5 >= f.SSIMP5-f.Slack
 	if p.W.Kind == media.QKindDark {
 		lf, ok := f.liftFloor(refs[p.W.StartMs])
-		quality = quality && ok && p.Score.Lift > 0 && p.Score.Lift >= lf
+		quality = quality && ok && p.Score.Lift > 0 && p.Score.Lift >= lf-f.Slack
 	}
 	return quality, windowFits(p)
 }
 
-// judge reports whether every probe passes on quality and whether every
+// meanMeets reports whether the mean SSIM of probes (Report's: weighted by
+// frames) reaches SSIM itself, the slack aside. No probe has nothing to hold.
+func (f Floor) meanMeets(probes []ProbeResult) bool {
+	return len(probes) == 0 || Report("", "", 0, probes).SSIM >= f.SSIM
+}
+
+// judge reports whether every probe passes on quality (meets, within the
+// Slack) with the mean SSIM at the floor (meanMeets), and whether every
 // probe's window fits (windowFits).
 func (f Floor) judge(probes []ProbeResult, refs LiftRefs) (quality, size bool) {
-	quality, size = true, true
+	quality, size = f.meanMeets(probes), true
 	for _, p := range probes {
 		q, s := f.meets(p, refs)
 		quality = quality && q
@@ -211,20 +235,22 @@ func windowsShrink(probes []ProbeResult) (int64, bool) {
 // SearchRound is one round of a search as its trace hears of it: the value
 // probed, whether every window passed the floors (Quality) and whether the
 // size did (Size: the whole file's and every window's room), Est the whole
-// file's size SizeJudge expects, and Worst the window that decided (worst).
+// file's size SizeJudge expects, Worst the window that decided (worst) and
+// Probes every window measured.
 type SearchRound struct {
 	Value         int
 	Quality, Size bool
 	Est           int64
 	Worst         ProbeResult
+	Probes        []ProbeResult
 }
 
 // Search finds the quality parameter of mode that gives the smallest file
 // still meeting the floors of tier (a tier that is not high, balanced or
 // compact is judged as balanced): for cqp, icq and crf the largest value
 // whose probes all pass, for vbr the smallest bit rate. The quality is held
-// per window: every window has to reach the floors (lift on dark windows
-// only). The size is held on the whole file: size (nil: windowsShrink)
+// per window and on the mean (judge): every window has to reach the floors
+// less their slack (lift on dark windows only), and the mean SSIM the floor. The size is held on the whole file: size (nil: windowsShrink)
 // judges what the whole file would come to; a window is only held to the
 // room verify leaves it (windowFits), not to its source's size.
 //
@@ -330,7 +356,7 @@ func Search(ctx context.Context, mode, tier string, probe Prober, size SizeJudge
 		cache[v] = vd
 		qualityMet = qualityMet || q
 		if trace != nil {
-			trace(SearchRound{Value: v, Quality: vd.quality, Size: vd.size, Est: est, Worst: f.worst(r, refs)})
+			trace(SearchRound{Value: v, Quality: vd.quality, Size: vd.size, Est: est, Worst: f.worst(r, refs), Probes: r})
 		}
 		return vd, nil
 	}
@@ -418,7 +444,8 @@ search:
 }
 
 // worst is the probe of probes that decided a round (SearchRound.Worst):
-// the lowest SSIM among those failing the floors of f, else the one grown
+// the lowest SSIM among those failing the floors of f, else, when the mean
+// SSIM is under the floor, the lowest SSIM of all, else the one grown
 // the most against its source among those whose window does not fit, else
 // the lowest SSIM of all. Zero with no probe.
 func (f Floor) worst(probes []ProbeResult, refs LiftRefs) ProbeResult {
@@ -436,11 +463,13 @@ func (f Floor) worst(probes []ProbeResult, refs LiftRefs) ProbeResult {
 	grownMore := func(a, b ProbeResult) bool {
 		return float64(a.Bytes)*float64(max(b.W.Bytes, 1)) > float64(b.Bytes)*float64(max(a.W.Bytes, 1))
 	}
+	all := func(ProbeResult) bool { return true }
 	if pick(func(p ProbeResult) bool { q, _ := f.meets(p, refs); return !q }, lowerSSIM) ||
+		(!f.meanMeets(probes) && pick(all, lowerSSIM)) ||
 		pick(func(p ProbeResult) bool { return !windowFits(p) }, grownMore) {
 		return w
 	}
-	pick(func(ProbeResult) bool { return true }, lowerSSIM)
+	pick(all, lowerSSIM)
 	return w
 }
 
@@ -616,6 +645,44 @@ type QualityReport struct {
 	// none grew or it was not looked at. Within sceneTolerancePct, or the
 	// result would not be kept.
 	MaxSceneOver float64 `json:"maxSceneOver,omitempty"`
+
+	// Measured is every window as it was measured, in the order of the
+	// probes: what the floors were held to, window by window (WorstSSIM and
+	// the rest are only the lowest of each). Reports stored before it was
+	// kept have none.
+	Measured []WindowMeasure `json:"measured,omitempty"`
+}
+
+// WindowMeasure is one window of a QualityReport: where it starts and its
+// kind, its mean SSIM, 5th-percentile SSIM and lift (0 on a window that is
+// not dark), and its bytes in the source and in the encode.
+type WindowMeasure struct {
+	StartMs  int64   `json:"startMs"`
+	Kind     string  `json:"kind,omitempty"`
+	SSIM     float64 `json:"ssim"`
+	P5       float64 `json:"p5"`
+	Lift     float64 `json:"lift,omitempty"`
+	SrcBytes int64   `json:"srcBytes"`
+	Bytes    int64   `json:"bytes"`
+}
+
+// windowsLine is every window of probes on one line of the log: start (s),
+// kind, ssim, p5, lift, source and encode bytes, "; " between windows.
+func windowsLine(probes []ProbeResult) string {
+	var b strings.Builder
+	for i, p := range probes {
+		if i > 0 {
+			b.WriteString("; ")
+		}
+		fmt.Fprintf(&b, "%ds %s ssim=%s p5=%s lift=%s src=%d got=%d", p.W.StartMs/1000, cmp.Or(p.W.Kind, "-"),
+			score4(p.Score.SSIM), score4(p.Score.SSIMP5), score4(p.Score.Lift), p.W.Bytes, p.Bytes)
+	}
+	return b.String()
+}
+
+// score4 is a score to four places without the leading zero (.9781).
+func score4(v float64) string {
+	return strings.Replace(fmt.Sprintf("%.4f", v), "0.", ".", 1)
 }
 
 // Report sums up the probes of the value an encode was made at.
@@ -626,6 +693,12 @@ func Report(tier, mode string, value int, probes []ProbeResult) QualityReport {
 	worstSet, p5Set, liftSet := false, false, false
 	for _, p := range probes {
 		s := p.Score
+		lift := 0.0
+		if p.W.Kind == media.QKindDark {
+			lift = s.Lift
+		}
+		r.Measured = append(r.Measured, WindowMeasure{StartMs: p.W.StartMs, Kind: p.W.Kind, SSIM: s.SSIM, P5: s.SSIMP5,
+			Lift: lift, SrcBytes: p.W.Bytes, Bytes: p.Bytes})
 		ssimSum += s.SSIM * float64(s.Frames)
 		plainSum += s.SSIM
 		frames += s.Frames

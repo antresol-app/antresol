@@ -205,7 +205,7 @@ func TestVerifyQualityFloor(t *testing.T) {
 	}{
 		{"meets", nil, true},
 		{"ssim under", map[string]float64{"ssim": .975, "lift": .99}, false},
-		{"dark lift under", map[string]float64{"ssim": .99, "lift": .96}, false},
+		{"dark lift under", map[string]float64{"ssim": .99, "lift": .955}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			x := newProbeFx(t)
@@ -285,7 +285,7 @@ func TestVerifyQualityFloor(t *testing.T) {
 					t.Errorf("report %+v", q)
 				}
 			case "dark lift under":
-				if math.Abs(q.WorstLift-.96) > 1e-9 || math.Abs(q.WorstSSIM-.99) > 1e-9 {
+				if math.Abs(q.WorstLift-.955) > 1e-9 || math.Abs(q.WorstSSIM-.99) > 1e-9 {
 					t.Errorf("report %+v", q)
 				}
 			}
@@ -368,7 +368,8 @@ func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 	}{
 		// balanced: .95 - .020 = .93 <= the result's .935, under .965
 		{"within the ref", LiftRefs{3_000_000: .95}, true},
-		{"too far under the ref", LiftRefs{3_000_000: .96}, false},
+		// .97 - .020 = .95, less the slack .945 > .935
+		{"too far under the ref", LiftRefs{3_000_000: .97}, false},
 		{"no ref kept", nil, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

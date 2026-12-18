@@ -400,7 +400,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		w.Log.Info("optimize: probe round", "job", j.ID, "value", r.Value, "quality", r.Quality, "size", r.Size,
 			"worstAt", r.Worst.W.StartMs/1000, "worstKind", r.Worst.W.Kind,
 			"ssim", fmt.Sprintf("%.4f", r.Worst.Score.SSIM), "p5", fmt.Sprintf("%.4f", r.Worst.Score.SSIMP5), "lift", fmt.Sprintf("%.4f", r.Worst.Score.Lift),
-			"grewPct", r.Worst.Bytes*100/max(r.Worst.W.Bytes, 1)-100, "est", r.Est, "estPct", r.Est*100/max(size, 1))
+			"grewPct", r.Worst.Bytes*100/max(r.Worst.W.Bytes, 1)-100, "est", r.Est, "estPct", r.Est*100/max(size, 1), "windows", windowsLine(r.Probes))
 	}
 	q.Choice, err = Search(ctx, q.Mode, j.Params.Quality, probe, judgeSize, trace)
 	if err != nil {

@@ -79,11 +79,11 @@ func (p *fakeProber) probe(ctx context.Context, v int, dark bool) ([]ProbeResult
 			// reached by the search.
 			switch i % 3 {
 			case 0:
-				out[i].Score.SSIM = p.floor.SSIM - 0.003
+				out[i].Score.SSIM = p.floor.SSIM - p.floor.Slack - 0.003
 			case 1:
-				out[i].Score.SSIMP5 = p.floor.SSIMP5 - 0.003
+				out[i].Score.SSIMP5 = p.floor.SSIMP5 - p.floor.Slack - 0.003
 			case 2:
-				out[i].Score.Lift = p.floor.Lift - 0.003
+				out[i].Score.Lift = p.floor.Lift - p.floor.Slack - 0.003
 			}
 		}
 		if !size {
@@ -101,9 +101,9 @@ func qpPasses(qMax, sMin int) func(int) (bool, bool) {
 
 func TestFloorTable(t *testing.T) {
 	want := map[string]Floor{
-		"high":     {.985, .975, .975, .010},
-		"balanced": {.980, .968, .965, .020},
-		"compact":  {.970, .955, .950, .035},
+		"high":     {.985, .975, .975, .010, .005},
+		"balanced": {.980, .968, .965, .020, .005},
+		"compact":  {.970, .955, .950, .035, .005},
 	}
 	for tier, f := range want {
 		if floors[tier] != f {
@@ -119,7 +119,9 @@ func TestFloorTable(t *testing.T) {
 }
 
 func TestFloorMeets(t *testing.T) {
+	// the floors as they stand: the slack is TestFloorSlack's
 	f := floors["balanced"]
+	f.Slack = 0
 	src := int64(1_000_000)
 	at := func(kind string, mut func(*ProbeResult)) ProbeResult {
 		p := ProbeResult{W: qwin(0, src, kind), Bytes: src / 2, Score: media.QScore{
@@ -186,6 +188,7 @@ func TestFloorRelativeLift(t *testing.T) {
 	// Boba 980 s on the AMD box: .949 at QP 14; .937 at QP 16, .933 at 19,
 	// .926 at 22, .918 at 25.
 	refs := LiftRefs{980_000: .949}
+	noSlack := func(tier string) Floor { f := floors[tier]; f.Slack = 0; return f }
 	for _, c := range []struct {
 		tier string
 		lift float64
@@ -199,7 +202,7 @@ func TestFloorRelativeLift(t *testing.T) {
 		{"compact", .918, true},
 		{"compact", .913, false},
 	} {
-		f := floors[c.tier]
+		f := noSlack(c.tier)
 		if c.want && dark(c.lift).Score.Lift >= f.Lift {
 			t.Fatalf("test data: %v passes the absolute %v", c.lift, f.Lift)
 		}
@@ -209,7 +212,7 @@ func TestFloorRelativeLift(t *testing.T) {
 		}
 	}
 	// Failing both: under the absolute floor and under the ref less delta.
-	f := floors["balanced"]
+	f := noSlack("balanced")
 	if q, _ := f.meets(dark(.90), refs); q {
 		t.Error("a lift under both floors passed")
 	}
@@ -731,13 +734,13 @@ func TestSearchLiftRefRound(t *testing.T) {
 		if got.Rounds != len(order) || got.Rounds > tc.rounds+1 {
 			t.Errorf("%s: %d rounds counted, %d run %v, at most %d", tc.mode, got.Rounds, len(order), order, tc.rounds+1)
 		}
-		// passing the relative floor (.929): QP 19 at most (.929), vbr by
-		// its rate
-		if !got.OK || lift(got.Value) < .949-f.LiftDelta-1e-9 {
+		// passing the relative floor less the slack (.924): QP 20 at most
+		// (.925), vbr by its rate
+		if !got.OK || lift(got.Value) < .949-f.LiftDelta-f.Slack-1e-9 {
 			t.Errorf("%s: got %+v", tc.mode, got)
 		}
-		if tc.mode == media.RateCQP && got.Value != 19 {
-			t.Errorf("cqp: chose %d, want 19 (rounds %v)", got.Value, order)
+		if tc.mode == media.RateCQP && got.Value != 20 {
+			t.Errorf("cqp: chose %d, want 20 (rounds %v)", got.Value, order)
 		}
 	}
 
@@ -1115,7 +1118,8 @@ func TestReportJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"tier":"balanced","mode":"cqp","value":27,"ssim":0.5,"worstSsim":0.5,"worstP5":0.25,"worstLift":0.125,` +
-		`"xpsnr":40,"vmaf":90,"worstAtMs":7,"windows":1}`
+		`"xpsnr":40,"vmaf":90,"worstAtMs":7,"windows":1,` +
+		`"measured":[{"startMs":7,"kind":"dark","ssim":0.5,"p5":0.25,"lift":0.125,"srcBytes":1,"bytes":0}]}`
 	if string(b) != want {
 		t.Errorf("json:\n got %s\nwant %s", b, want)
 	}
@@ -1236,18 +1240,19 @@ func mq(kb int, ssim, p5, lift float64) media.QScore {
 // at QP 14, 15 and 16 on QSV (job 85 cd1, job 86 cd2, 2026-12-16), searched
 // with the whole file's estimate (estPct: EstimateBytes over all their 428
 // and 461 windows, dark ones marked, in percent of the source file). Both
-// were skipped as quality_unreachable by the old rule, which held every
-// window to its source's size; both are skipped still, as not worth it,
-// which is what their full encodes showed.
+// were skipped as quality_unreachable by the rule that held every window to
+// its source's size, then as not worth it by the rule that held every window
+// to the floors with no slack. With the slack (windowSlack) and the mean held
+// to the floor, both are taken.
 //
-// cd2: QP 14 meets every floor, three windows grow by 3.6, 1.6 and .2 % (no
-// matter now), but the file is expected at 97 %: the full encode at QP 14
-// came to 98.6 % of the source's picture. QP 15 misses the floors at 4300 s.
+// cd2: QP 14 meets every floor, but the file is expected at 97 %. QP 15
+// misses the floors at 4300 s by .0041 (SSIM) and .0017 (p5), within the
+// slack, with the mean at .984: taken at 15, expected at 76 %. QP 16 misses
+// SSIM there by .0073, past it.
 //
-// cd1: QP 15 meets the floors (16 misses SSIM at 220 s by .0007), but the
-// heavy window at 970 s grows by 19.5 % at 15 and 49 % at 14, past the room
-// verify leaves a stretch: the full encode at QP 15 had 15 stretches over
-// it (worst +32 %) and saved 17 % of the picture.
+// cd1: QP 16 misses SSIM at 220 s by .0007 (within the slack), the mean is
+// .987 and every window fits at 16: taken at 16, expected at 61 %. A value
+// above 16 is lossier still and misses (.97).
 func TestSearchMoscowMeasured(t *testing.T) {
 	type file struct {
 		name   string
@@ -1256,8 +1261,9 @@ func TestSearchMoscowMeasured(t *testing.T) {
 		ok     bool
 		value  int
 		why    string
+		calls  []int
 	}
-	cd1 := file{name: "cd1", ok: false, value: 15, why: reasonNotWorthProbed,
+	cd1 := file{name: "cd1", ok: true, value: 16, calls: []int{25, 19, 16, 17},
 		estPct: map[int]int64{14: 98, 15: 74, 16: 61},
 		ws: []measured{
 			{qwin(130_000, 4_849_097, media.QKindDark), map[int]media.QScore{14: mq(2565, .99542, .99449, .99025), 15: mq(1831, .99511, .99424, .98965), 16: mq(1475, .99494, .9941, .98937)}},
@@ -1267,7 +1273,7 @@ func TestSearchMoscowMeasured(t *testing.T) {
 			{qwin(1_040_000, 18_888_817, media.QKindHeavy), map[int]media.QScore{14: mq(27788, .98836, .98459, 0), 15: mq(21936, .9856, .98098, 0), 16: mq(18837, .98382, .97881, 0)}},
 			{qwin(3_910_000, 4_833_271, media.QKindDark), map[int]media.QScore{14: mq(2998, .99374, .99254, .98317), 15: mq(2224, .9933, .99215, .98221), 16: mq(1809, .993, .99181, .98159)}},
 		}}
-	cd2 := file{name: "cd2", ok: false, value: 15, why: reasonNotWorthProbed,
+	cd2 := file{name: "cd2", ok: true, value: 15, calls: []int{25, 19, 16, 14, 15},
 		estPct: map[int]int64{14: 97, 15: 76, 16: 62},
 		ws: []measured{
 			{qwin(950_000, 15_222_725, media.QKindHeavy), map[int]media.QScore{14: mq(13269, .98319, .97724, 0), 15: mq(9556, .98004, .97249, 0), 16: mq(7721, .97823, .96992, 0)}},
@@ -1327,10 +1333,10 @@ func TestSearchMoscowMeasured(t *testing.T) {
 		if got.OK != fl.ok || got.Value != fl.value || got.Why != fl.why {
 			t.Errorf("%s: got ok %v value %d why %q, want %v %d %q (calls %v)", fl.name, got.OK, got.Value, got.Why, fl.ok, fl.value, fl.why, calls)
 		}
-		if !slices.Equal(calls, []int{25, 19, 16, 14, 15}) {
-			t.Errorf("%s: calls %v", fl.name, calls)
+		if !slices.Equal(calls, fl.calls) {
+			t.Errorf("%s: calls %v, want %v", fl.name, calls, fl.calls)
 		}
-		if got.Rounds != searchRounds+liftRefRounds || len(trace) != len(calls) {
+		if got.Rounds != len(fl.calls)+liftRefRounds || len(trace) != len(calls) {
 			t.Errorf("%s: %d rounds, trace %d", fl.name, got.Rounds, len(trace))
 		}
 	}
@@ -1484,6 +1490,142 @@ func TestWorthProbed(t *testing.T) {
 	} {
 		if got := worthProbed(c.est, c.rest, c.srcVideo, c.size, 15, c.manual); got != c.want {
 			t.Errorf("%+v: %v", c, got)
+		}
+	}
+}
+
+// Every tier lets a window miss its SSIM, p5 and lift floors by windowSlack,
+// as long as the mean SSIM over the windows still reaches the floor: on
+// grainy remuxes a single window short by thousandths threw away 30-40 %
+// savings (2026-12-18).
+func TestFloorSlack(t *testing.T) {
+	if windowSlack != .005 {
+		t.Fatalf("windowSlack = %v, want .005", windowSlack)
+	}
+	for tier, f := range floors {
+		if f.Slack != windowSlack {
+			t.Errorf("%s: Slack %v, want %v", tier, f.Slack, windowSlack)
+		}
+	}
+	f := floors["balanced"]
+	src := int64(1_000_000)
+	win := func(kind string, ssim, p5, lift float64) ProbeResult {
+		return ProbeResult{W: qwin(0, src, kind), Bytes: src / 2, Score: media.QScore{SSIM: ssim, SSIMP5: p5, Lift: lift, Frames: 240}}
+	}
+	refs := LiftRefs{0: 1} // the tier's own Lift is the floor
+	for _, c := range []struct {
+		name string
+		p    ProbeResult
+		want bool
+	}{
+		{"ssim short within the slack", win("heavy", f.SSIM-.004, f.SSIMP5, 0), true},
+		{"ssim short past the slack", win("heavy", f.SSIM-.006, f.SSIMP5, 0), false},
+		{"p5 short within the slack", win("heavy", f.SSIM, f.SSIMP5-.004, 0), true},
+		{"p5 short past the slack", win("heavy", f.SSIM, f.SSIMP5-.006, 0), false},
+		{"lift short within the slack", win("dark", f.SSIM, f.SSIMP5, f.Lift-.004), true},
+		{"lift short past the slack", win("dark", f.SSIM, f.SSIMP5, f.Lift-.006), false},
+	} {
+		if q, _ := f.meets(c.p, refs); q != c.want {
+			t.Errorf("%s: meets %v, want %v", c.name, q, c.want)
+		}
+	}
+
+	// The relative lift floor takes the slack too: ref .949 less .020.
+	dark := win("dark", .99, .985, .949-f.LiftDelta-.004)
+	dark.W.StartMs = 980_000
+	if q, _ := f.meets(dark, LiftRefs{980_000: .949}); !q {
+		t.Error("a lift within the slack of its relative floor failed")
+	}
+
+	// The windows within the slack, the mean under the floor: fails.
+	ws := qwindows()
+	wsRefs := LiftRefs{ws[2].StartMs: 1}
+	short := goodProbes(ws, f)
+	for i := range short {
+		short[i].Score.SSIM = f.SSIM - .001
+	}
+	if q, s := f.judge(short, wsRefs); q || !s {
+		t.Errorf("judge(every window a little short) = %v, %v; want false, true", q, s)
+	}
+	// One window within the slack, the mean over the floor: passes.
+	one := goodProbes(ws, f)
+	one[0].Score.SSIM = f.SSIM - .004
+	if q, s := f.judge(one, wsRefs); !q || !s {
+		t.Errorf("judge(one window within the slack) = %v, %v; want true, true", q, s)
+	}
+	// The mean is weighted by frames, as Report's.
+	heavy := goodProbes(ws, f)
+	heavy[0].Score.SSIM, heavy[0].Score.Frames = f.SSIM-.004, 10_000
+	if q, _ := f.judge(heavy, wsRefs); q {
+		t.Error("a short window that holds most frames passed on the mean")
+	}
+	// A failing mean is shown by the lowest window, ahead of one that does
+	// not fit.
+	short[3].Bytes = 3 * short[3].W.Bytes
+	short[1].Score.SSIM = f.SSIM - .003
+	if w := f.worst(short, wsRefs); w.W.StartMs != ws[1].StartMs {
+		t.Errorf("worst = window at %d, want %d (lowest SSIM)", w.W.StartMs, ws[1].StartMs)
+	}
+	// No probes: nothing to hold.
+	if q, s := f.judge(nil, nil); !q || !s {
+		t.Errorf("judge(nil) = %v, %v", q, s)
+	}
+}
+
+// The report keeps every window's measurement, so a later look at a skip
+// sees each window, not only the worst.
+func TestReportKeepsEveryWindow(t *testing.T) {
+	probes := []ProbeResult{
+		{W: qwin(100_000, 9_000_000, media.QKindHeavy), Bytes: 4_000_000, Score: media.QScore{SSIM: .981, SSIMP5: .97, Frames: 240}},
+		{W: qwin(500_000, 2_000_000, media.QKindDark), Bytes: 900_000, Score: media.QScore{SSIM: .978, SSIMP5: .966, Lift: .96, Frames: 240}},
+	}
+	got := Report("balanced", media.RateCQP, 14, probes).Measured
+	want := []WindowMeasure{
+		{StartMs: 100_000, Kind: media.QKindHeavy, SSIM: .981, P5: .97, SrcBytes: 9_000_000, Bytes: 4_000_000},
+		{StartMs: 500_000, Kind: media.QKindDark, SSIM: .978, P5: .966, Lift: .96, SrcBytes: 2_000_000, Bytes: 900_000},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Measured = %+v\nwant %+v", got, want)
+	}
+	b, err := json.Marshal(Report("balanced", media.RateCQP, 14, probes[1:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"measured":[{"startMs":500000,"kind":"dark","ssim":0.978,"p5":0.966,"lift":0.96,"srcBytes":2000000,"bytes":900000}]`) {
+		t.Errorf("json: %s", b)
+	}
+	// A report stored before the windows were kept still reads.
+	var old QualityReport
+	if err := json.Unmarshal([]byte(`{"tier":"balanced","mode":"cqp","value":14,"ssim":0.98,"worstSsim":0.97,"windows":6}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Value != 14 || old.Windows != 6 || old.Measured != nil {
+		t.Errorf("old report: %+v", old)
+	}
+	// The log line names every window.
+	line := windowsLine(probes)
+	for _, part := range []string{"100s heavy ssim=.9810 p5=.9700 lift=.0000 src=9000000 got=4000000", "500s dark ssim=.9780 p5=.9660 lift=.9600 src=2000000 got=900000"} {
+		if !strings.Contains(line, part) {
+			t.Errorf("windowsLine = %q, lacks %q", line, part)
+		}
+	}
+}
+
+// A search round hands its trace every window it measured.
+func TestSearchTraceCarriesEveryWindow(t *testing.T) {
+	ws := qwindows()
+	f := floors["balanced"]
+	p := &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(20, 0)}
+	var trace []SearchRound
+	if _, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, func(r SearchRound) { trace = append(trace, r) }); err != nil {
+		t.Fatal(err)
+	}
+	if len(trace) == 0 {
+		t.Fatal("no rounds traced")
+	}
+	for _, r := range trace {
+		if len(r.Probes) != len(ws) {
+			t.Errorf("round %d: %d probes, want %d", r.Value, len(r.Probes), len(ws))
 		}
 	}
 }
