@@ -50,6 +50,32 @@ always asks.
 
 ![Sign In on a TV](images/guide/en/pair.png)
 
+## Updates of the apps and "too old"
+
+The server tells the apps two things at `GET /api/about`:
+
+- `androidApp`: the Android apps' latest release, read by the server from the latest GitHub release
+  of `antresol-android` (at most every 6 hours; the devices never ask GitHub themselves):
+  `{"version": "1.0.0", "versionCode": 93, "tvVersionCode": 1000093, "page": "…"}`. An app with an
+  older version code shows **Update available** on Home. The release's text must carry a line
+  `versionCode: 93` (the CI run that built it); a release without it is not offered.
+- `minClientProto`: the lowest client protocol level of each platform
+  (`ios`, `ipados`, `tvos`, `android`, `androidtv`).
+
+Each app sends its level in a header: `X-Antresol-Client: androidtv/1.0.0 proto=1`. An app below
+its platform's level gets `426 Upgrade Required` with
+`{"error": "client_too_old", "platform": "androidtv", "proto": 1, "min": 2}` on every `/api/` call
+(`/api/about` and `/api/health` still answer) and shows a full screen **Update Antresol**. A request
+without the header (a browser, Jellyfin clients, older builds) is never refused.
+
+### When to raise a level
+
+Raise a platform's level in `minClientProto` (`internal/api/client_proto.go`) only when the server
+stops serving something that platform's older apps need: a removed route or field, a changed shape.
+Release the apps that speak the new level first and wait until most devices have updated; then
+release the server. Everything else (a new route, a new field the old apps ignore) needs no change.
+The apps' own level is `CLIENT_PROTO` in each app; raise it together with the server's.
+
 ## Devices
 
 The apps and browsers a profile is signed in on are listed in **Settings → My Settings → Apps &

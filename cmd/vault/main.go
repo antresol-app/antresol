@@ -692,6 +692,11 @@ func run() error {
 	if repo, err := addons.ParseRepoURL("https://" + version.Repo); err == nil {
 		releases := &addons.Resolver{HTTP: &http.Client{Timeout: 15 * time.Second}}
 		deps.CoreRelease = func(ctx context.Context) (string, string, error) { return releases.LatestTag(ctx, repo) }
+		// the Android apps' latest release, for their «Доступно обновление»
+		// (/api/about): the devices never ask GitHub themselves
+		if appRepo, err := addons.ParseRepoURL("https://" + version.Repo + "-android"); err == nil {
+			deps.AppRelease = func(ctx context.Context) (string, string, string, error) { return releases.LatestNotes(ctx, appRepo) }
+		}
 	}
 	// external IPTV playlists and guides in «ТВ» (added by an admin);
 	// their secrets sealed with the server's key

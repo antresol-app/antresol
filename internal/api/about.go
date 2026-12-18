@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 
@@ -12,18 +13,38 @@ import (
 
 // aboutInfo is GET /api/about: what runs here and where its source is
 // (AGPL §13). sourceUrl is left out when the build offers no link.
+//
+// minClientProto and androidApp are for the native apps, which read this
+// at start: the lowest client protocol level of each platform (an app below
+// it shows «Обновите Антресоль») and the Android apps' latest release (left
+// out while unknown), for «Доступно обновление».
 type aboutInfo struct {
-	Version   string `json:"version"`
-	Commit    string `json:"commit"`
-	License   string `json:"license"`
-	SourceURL string `json:"sourceUrl,omitempty"`
+	Version        string         `json:"version"`
+	Commit         string         `json:"commit"`
+	License        string         `json:"license"`
+	SourceURL      string         `json:"sourceUrl,omitempty"`
+	MinClientProto map[string]int `json:"minClientProto"`
+	AndroidApp     *appRelease    `json:"androidApp,omitempty"`
 }
 
 // mountAbout serves the source offer and the licence texts. Public: no
 // session, so the sign-in screens can show the link too.
-func mountAbout(r chi.Router) {
-	info := aboutInfo{Version: version.Version, Commit: version.BuildCommit(), License: antresol.SPDX, SourceURL: version.SourceLink()}
+// appRelease (optional) fetches the Android apps' latest GitHub release.
+func mountAbout(r chi.Router, appRelease func(ctx context.Context) (tag, page, body string, err error)) {
+	base := aboutInfo{Version: version.Version, Commit: version.BuildCommit(), License: antresol.SPDX, SourceURL: version.SourceLink(),
+		MinClientProto: minClientProto}
+	var releases *appReleases
+	if appRelease != nil {
+		releases = &appReleases{fetch: appRelease}
+		releases.refresh() // known before the first app asks
+	}
 	r.Get("/api/about", func(w http.ResponseWriter, _ *http.Request) {
+		info := base
+		if releases != nil {
+			if rel, ok := releases.current(); ok {
+				info.AndroidApp = &rel
+			}
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-cache")
 		json.NewEncoder(w).Encode(info)

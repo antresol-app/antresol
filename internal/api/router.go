@@ -334,6 +334,11 @@ type Deps struct {
 	// check is not available.
 	CoreRelease func(ctx context.Context) (tag, page string, err error)
 
+	// AppRelease answers the latest public release of the Android apps
+	// (its tag, page and text, which carries the version code) for
+	// /api/about; nil: the apps are told none.
+	AppRelease func(ctx context.Context) (tag, page, body string, err error)
+
 	// Addons are the installed addons (usually *addons.Manager): the admin
 	// routes /api/addons*, the proxy /api/addons/{id}/x/…, the web bundles
 	// /addons/{id}/ui/… and the addons' own /api/addon-core/v1/…; nil
@@ -418,6 +423,8 @@ func newRouter(deps Deps, onLib func(*lib)) http.Handler {
 	r.Use(i18n.Middleware)
 	r.Use(csrf)
 	r.Use(clientCaps)
+	// an app below its platform's client protocol level: 426 client_too_old
+	r.Use(clientTooOld)
 	// JSON and the app's own text files, gzipped for a client that takes
 	// it (a 160 KB downloads list is ~15 KB); media, images and the event
 	// stream are left alone
@@ -437,7 +444,7 @@ func newRouter(deps Deps, onLib func(*lib)) http.Handler {
 		json.NewEncoder(w).Encode(map[string]any{"ok": true, "version": version.Version, "serverId": serverID, "bootId": bootID})
 	})
 	// the source offer and the licences (AGPL §13): public
-	mountAbout(r)
+	mountAbout(r, deps.AppRelease)
 	// kids' requests: with the database and a catalog
 	var requests *kidRequests
 	requestsOpen := deps.RequestsOpen

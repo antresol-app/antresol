@@ -273,6 +273,19 @@ func TestLatestTag(t *testing.T) {
 	}
 }
 
+// TestLatestNotes: the release's text comes with its tag (the apps' release
+// says its version code there).
+func TestLatestNotes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"tag_name":"v1.0.0","html_url":"https://github.com/o/r/releases/tag/v1.0.0","body":"Notes\nversionCode: 93"}`)
+	}))
+	defer srv.Close()
+	tag, page, body, err := (&Resolver{API: srv.URL}).LatestNotes(context.Background(), Repo{"o", "r"})
+	if err != nil || tag != "v1.0.0" || page != "https://github.com/o/r/releases/tag/v1.0.0" || body != "Notes\nversionCode: 93" {
+		t.Fatalf("%q %q %q %v", tag, page, body, err)
+	}
+}
+
 func TestVersionLess(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

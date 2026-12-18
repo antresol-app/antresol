@@ -115,8 +115,8 @@ type flight struct {
 }
 
 type cachedTag struct {
-	tag, page string
-	at        time.Time
+	tag, page, body string
+	at              time.Time
 }
 
 func (r *Resolver) client() *http.Client {
@@ -406,24 +406,32 @@ func (r *Resolver) fetchLatest(ctx context.Context, repo Repo) (Release, error) 
 // core's own repository has no addon manifest), cached like Latest: the
 // anonymous GitHub API allows 60 requests an hour.
 func (r *Resolver) LatestTag(ctx context.Context, repo Repo) (tag, page string, err error) {
+	tag, page, _, err = r.LatestNotes(ctx, repo)
+	return tag, page, err
+}
+
+// LatestNotes is LatestTag with the release's text (the apps' release
+// carries its version code there), cached the same way.
+func (r *Resolver) LatestNotes(ctx context.Context, repo Repo) (tag, page, body string, err error) {
 	r.mu.Lock()
 	if c, ok := r.tags[repo]; ok && r.clock().Sub(c.at) < cacheTTL {
 		r.mu.Unlock()
-		return c.tag, c.page, nil
+		return c.tag, c.page, c.body, nil
 	}
 	r.mu.Unlock()
 	u := fmt.Sprintf("%s/repos/%s/%s/releases/latest", r.api(), url.PathEscape(repo.Owner), url.PathEscape(repo.Name))
-	body, err := r.get(ctx, u, 4<<20, "application/vnd.github+json")
+	raw, err := r.get(ctx, u, 4<<20, "application/vnd.github+json")
 	if err != nil {
 		log.Printf("addons: latest release of %s/%s: %v", repo.Owner, repo.Name, err)
-		return "", "", errRelease
+		return "", "", "", errRelease
 	}
 	var gh struct {
 		Tag  string `json:"tag_name"`
 		Page string `json:"html_url"`
+		Body string `json:"body"`
 	}
-	if json.Unmarshal(body, &gh) != nil || gh.Tag == "" {
-		return "", "", errRelease
+	if json.Unmarshal(raw, &gh) != nil || gh.Tag == "" {
+		return "", "", "", errRelease
 	}
 	// the page is shown as a link: only GitHub's own
 	if p, err := url.Parse(gh.Page); err != nil || p.Scheme != "https" || p.Host != "github.com" {
@@ -433,9 +441,9 @@ func (r *Resolver) LatestTag(ctx context.Context, repo Repo) (tag, page string, 
 	if r.tags == nil {
 		r.tags = map[Repo]cachedTag{}
 	}
-	r.tags[repo] = cachedTag{gh.Tag, gh.Page, r.clock()}
+	r.tags[repo] = cachedTag{gh.Tag, gh.Page, gh.Body, r.clock()}
 	r.mu.Unlock()
-	return gh.Tag, gh.Page, nil
+	return gh.Tag, gh.Page, gh.Body, nil
 }
 
 // VersionLess reports a < b for two release versions, a leading "v" aside
