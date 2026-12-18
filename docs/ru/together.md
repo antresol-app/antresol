@@ -142,13 +142,15 @@
 строкой журнала с номером сеанса и номером профиля, без имён:
 
 ```
-INFO together diag session=12 user=3 platform=ios in=MicrophoneBuiltIn out=BluetoothA2DPOutput mode=Default rate=48000 io_ms=5 in_lat_ms=10 out_lat_ms=182 echo_in=true vp=off cand=host proto=udp rtt_ms=13 out_pkts=2500 out_rtt_ms=14 voices="jb=60/40 po=- e2e=150 lost=0 conc=120/480000 emit=480000"
+INFO together diag session=12 user=3 platform=ios in=MicrophoneBuiltIn out=BluetoothA2DPOutput mode=Default rate=48000 eng_out=48000 eng_in=48000 io_ms=5 in_lat_ms=10 out_lat_ms=182 echo_in=true echo_on=false erl=- erle=- vp=off cand=host proto=udp rtt_ms=13 out_pkts=2500 out_rtt_ms=14 voices="jb=60/40 po=- e2e=150 lost=0 conc=120/480000 emit=480000"
 ```
 
 `in`, `out`, `mode`, `rate`, `io_ms`, `in_lat_ms`, `out_lat_ms`: маршрут звука устройства (типы портов
-iOS), режим, частота, буфер ввода-вывода и задержки входа и выхода (браузер даёт частоту, базовую и
+iOS), режим, частота, буфер ввода-вывода и задержки входа и выхода (`eng_out`, `eng_in`: частоты, на которых
+собран граф голосового движка на iOS; отличие от `rate` значит, что граф остался на частоте прежнего маршрута) (браузер даёт частоту, базовую и
 выходную задержку своего аудиоконтекста и задержку микрофона). `echo_in`: запрошен ли вход с подавлением
-эха (iOS) или эхоподавление браузера. `vp`: голосовая обработка платформы (on, off, bypassed). `cand`,
+эха (iOS) или эхоподавление браузера; `echo_on`: действует ли вход с подавлением эха (iOS выключает его на
+гарнитуре); `erl`, `erle`: потери эха и их усиление эхоподавителем в дБ, где известны. `vp`: голосовая обработка платформы (on, off, bypassed). `cand`,
 `proto`, `rtt_ms`: тип кандидата соединения, протокол (`udp`; `tcp` значит, что звук ушёл на TCP) и время
 круга. `out_pkts`, `out_rtt_ms`: отправленные пакеты микрофона и их время круга. Для каждого входящего
 голоса в `voices`: средняя и целевая задержка буфера джиттера за последние 5 с (`jb`), средняя задержка

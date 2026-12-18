@@ -32,6 +32,10 @@ export interface VoiceDiag {
   cand?: string
   proto?: string
   echoIn?: boolean
+  echoOn?: boolean
+  /** The microphone's echo return loss and its enhancement (dB), where the browser gives them. */
+  erl?: number
+  erle?: number
   rate?: number
   ioMs?: number
   inLatMs?: number
@@ -121,11 +125,22 @@ export function inbound(r: StatsLike, prev: InboundTotals | undefined, nowMs: nu
   return { voice, totals }
 }
 
-/** The microphone's sender report: packets sent, and the round trip the far end's receiver reports gave. */
-export function outbound(r: StatsLike): { outPackets?: number; outRttMs?: number } {
+/** The microphone's sender report: packets sent, the round trip the far end's receiver reports gave, and the echo
+ * canceller's return loss and its enhancement (dB, the media source's) where the browser gives them. */
+export function outbound(r: StatsLike): { outPackets?: number; outRttMs?: number; erl?: number; erle?: number } {
   const rtp = all(r, 'outbound-rtp').find((s) => s.kind === 'audio')
   const remote = all(r, 'remote-inbound-rtp').find((s) => s.kind === 'audio')
-  return { outPackets: num(rtp?.packetsSent), outRttMs: secToMs(remote?.roundTripTime) }
+  const source = all(r, 'media-source').find((s) => s.kind === 'audio')
+  const db = (v: unknown) => {
+    const n = num(v)
+    return n === undefined || Math.abs(n) > 200 ? undefined : Math.round(n * 10) / 10
+  }
+  return {
+    outPackets: num(rtp?.packetsSent),
+    outRttMs: secToMs(remote?.roundTripTime),
+    erl: db(source?.echoReturnLoss),
+    erle: db(source?.echoReturnLossEnhancement),
+  }
 }
 
 /** The page's own audio: its context's rate and latencies, the microphone's settings. */

@@ -18,7 +18,7 @@ func captureSlog(t *testing.T) *syncBuf {
 }
 
 const diagIOS = `{"platform":"ios","in":"MicrophoneBuiltIn","out":"BluetoothA2DPOutput","mode":"Default","vp":"off",` +
-	`"cand":"host","proto":"udp","echoIn":true,"rate":48000,"ioMs":5.3,"inLatMs":10.2,"outLatMs":182.4,"rttMs":12.6,` +
+	`"cand":"host","proto":"udp","echoIn":true,"echoOn":false,"engOutRate":48000,"engInRate":24000,"erl":-3.5,"erle":12,"rate":48000,"ioMs":5.3,"inLatMs":10.2,"outLatMs":182.4,"rttMs":12.6,` +
 	`"outPackets":2500,"outRttMs":14,"voices":[{"jbMs":2010.4,"jbTargetMs":40,"e2eMs":2150,"lost":0,"concealed":120,"samples":480000,"emitted":480000}]}`
 
 func TestTogetherDiagLogsOneLine(t *testing.T) {
@@ -39,8 +39,8 @@ func TestTogetherDiagLogsOneLine(t *testing.T) {
 	line := logs.String()
 	for _, want := range []string{
 		`msg="together diag"`, "session=" + itoa(s.ID), "user=" + itoa(mama.ID), "platform=ios",
-		"in=MicrophoneBuiltIn", "out=BluetoothA2DPOutput", "mode=Default", "rate=48000", "io_ms=5", "in_lat_ms=10",
-		"out_lat_ms=182", "echo_in=true", "vp=off", "cand=host", "proto=udp", "rtt_ms=13", "out_pkts=2500", "out_rtt_ms=14",
+		"in=MicrophoneBuiltIn", "out=BluetoothA2DPOutput", "mode=Default", "rate=48000", "eng_out=48000", "eng_in=24000", "io_ms=5", "in_lat_ms=10",
+		"out_lat_ms=182", "echo_in=true", "echo_on=false", "erl=-4", "erle=12", "vp=off", "cand=host", "proto=udp", "rtt_ms=13", "out_pkts=2500", "out_rtt_ms=14",
 		`voices="jb=2010/40 po=- e2e=2150 lost=0 conc=120/480000 emit=480000"`,
 	} {
 		if !strings.Contains(line, want) {
@@ -92,6 +92,7 @@ func TestTogetherDiagRefusesBadReports(t *testing.T) {
 		"a long word":       `{"platform":"ios","mode":"` + strings.Repeat("a", 41) + `"}`,
 		"negative latency":  `{"platform":"ios","outLatMs":-1}`,
 		"huge rtt":          `{"platform":"web","rttMs":1e9}`,
+		"huge erle":         `{"platform":"web","erle":1000}`,
 		"too many voices":   `{"platform":"web","voices":[{},{},{},{}]}`,
 		"negative jb":       `{"platform":"web","voices":[{"jbMs":-5}]}`,
 		"a string number":   `{"platform":"web","rate":"48000"}`,

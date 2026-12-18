@@ -51,9 +51,15 @@ type togetherDiagIn struct {
 // togetherDiag is one report. The audio route (port types), the session's
 // mode and sample rate, its I/O buffer and the input and output latencies
 // are the device's (iOS: AVAudioSession; a browser: its AudioContext);
-// echoIn is iOS's prefersEchoCancelledInput, vp the platform voice
-// processing (on, off, bypassed); cand/proto/rttMs the selected candidate
-// pair; outPackets and outRttMs the outgoing voice.
+// echoIn is iOS's prefersEchoCancelledInput (a browser: the microphone's
+// echoCancellation), echoOn whether the system's echo-cancelled input is in
+// force (iOS: off on a headset route), erl/erle the microphone's echo return
+// loss and its enhancement (dB, the media source's stats), vp the platform
+// voice processing (on, off, bypassed); cand/proto/rttMs the selected candidate
+// pair; outPackets and outRttMs the outgoing voice; engOutRate/engInRate the
+// sample rates the voice engine's graph was connected at (iOS: a graph left at
+// an old route's rate while the session's rate moved on shows as a mismatch
+// with rate).
 type togetherDiag struct {
 	Platform   string           `json:"platform"`
 	In         string           `json:"in"`
@@ -63,7 +69,12 @@ type togetherDiag struct {
 	Cand       string           `json:"cand"`
 	Proto      string           `json:"proto"`
 	EchoIn     *bool            `json:"echoIn"`
+	EchoOn     *bool            `json:"echoOn"`
+	ERL        *float64         `json:"erl"`
+	ERLE       *float64         `json:"erle"`
 	Rate       *float64         `json:"rate"`
+	EngOutRate *float64         `json:"engOutRate"`
+	EngInRate  *float64         `json:"engInRate"`
 	IOMs       *float64         `json:"ioMs"`
 	InLatMs    *float64         `json:"inLatMs"`
 	OutLatMs   *float64         `json:"outLatMs"`
@@ -106,8 +117,9 @@ func (d togetherDiag) valid() bool {
 		}
 	}
 	const ms, count = 600_000.0, 1e12
-	if !diagNum(d.Rate, 0, 768_000) || !diagNum(d.IOMs, 0, ms) || !diagNum(d.InLatMs, 0, ms) || !diagNum(d.OutLatMs, 0, ms) ||
-		!diagNum(d.RTTMs, 0, ms) || !diagNum(d.OutPackets, 0, count) || !diagNum(d.OutRTTMs, 0, ms) {
+	if !diagNum(d.Rate, 0, 768_000) || !diagNum(d.EngOutRate, 0, 768_000) || !diagNum(d.EngInRate, 0, 768_000) || !diagNum(d.IOMs, 0, ms) || !diagNum(d.InLatMs, 0, ms) || !diagNum(d.OutLatMs, 0, ms) ||
+		!diagNum(d.RTTMs, 0, ms) || !diagNum(d.OutPackets, 0, count) || !diagNum(d.OutRTTMs, 0, ms) ||
+		!diagNum(d.ERL, -200, 200) || !diagNum(d.ERLE, -200, 200) {
 		return false
 	}
 	for _, v := range d.Voices {
@@ -216,9 +228,9 @@ func (t *togetherAPI) diag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("together diag", "session", s.ID, "user", u.ID, "platform", d.Platform,
-		"in", diagS(d.In), "out", diagS(d.Out), "mode", diagS(d.Mode), "rate", diagF(d.Rate),
+		"in", diagS(d.In), "out", diagS(d.Out), "mode", diagS(d.Mode), "rate", diagF(d.Rate), "eng_out", diagF(d.EngOutRate), "eng_in", diagF(d.EngInRate),
 		"io_ms", diagF(d.IOMs), "in_lat_ms", diagF(d.InLatMs), "out_lat_ms", diagF(d.OutLatMs),
-		"echo_in", diagB(d.EchoIn), "vp", diagS(d.VP),
+		"echo_in", diagB(d.EchoIn), "echo_on", diagB(d.EchoOn), "erl", diagF(d.ERL), "erle", diagF(d.ERLE), "vp", diagS(d.VP),
 		"cand", diagS(d.Cand), "proto", diagS(d.Proto), "rtt_ms", diagF(d.RTTMs),
 		"out_pkts", diagF(d.OutPackets), "out_rtt_ms", diagF(d.OutRTTMs),
 		"voices", d.voicesLine())

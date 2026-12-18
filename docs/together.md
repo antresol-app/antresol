@@ -142,13 +142,15 @@ forward ports, only people on the home network can use voice; a VPN into the hom
 as one line with the session's id and the profile's id, never a name:
 
 ```
-INFO together diag session=12 user=3 platform=ios in=MicrophoneBuiltIn out=BluetoothA2DPOutput mode=Default rate=48000 io_ms=5 in_lat_ms=10 out_lat_ms=182 echo_in=true vp=off cand=host proto=udp rtt_ms=13 out_pkts=2500 out_rtt_ms=14 voices="jb=60/40 po=- e2e=150 lost=0 conc=120/480000 emit=480000"
+INFO together diag session=12 user=3 platform=ios in=MicrophoneBuiltIn out=BluetoothA2DPOutput mode=Default rate=48000 eng_out=48000 eng_in=48000 io_ms=5 in_lat_ms=10 out_lat_ms=182 echo_in=true echo_on=false erl=- erle=- vp=off cand=host proto=udp rtt_ms=13 out_pkts=2500 out_rtt_ms=14 voices="jb=60/40 po=- e2e=150 lost=0 conc=120/480000 emit=480000"
 ```
 
 `in`, `out`, `mode`, `rate`, `io_ms`, `in_lat_ms`, `out_lat_ms`: the device's audio route (iOS port types),
-its mode, sample rate, I/O buffer and input and output latency (a browser gives its audio context's rate,
+its mode, sample rate, I/O buffer and input and output latency (`eng_out`, `eng_in`: the rates the voice
+engine's graph was connected at on iOS; one that differs from `rate` is a graph left at an old route's rate) (a browser gives its audio context's rate,
 base and output latency and the microphone's latency). `echo_in`: the echo-cancelled input asked for (iOS)
-or the browser's echo cancelling. `vp`: the platform's voice processing (on, off, bypassed). `cand`,
+or the browser's echo cancelling; `echo_on`: the system's echo-cancelled input in force (iOS turns it off on a
+headset route); `erl`, `erle`: the echo canceller's return loss and its enhancement in dB, where given. `vp`: the platform's voice processing (on, off, bypassed). `cand`,
 `proto`, `rtt_ms`: the connection's candidate type and protocol (`udp`; `tcp` means the media fell back to
 TCP) and its round trip. `out_pkts`, `out_rtt_ms`: the microphone's packets sent and their round trip. Each
 incoming voice in `voices`: the jitter buffer's mean and target delay over the last 5 s (`jb`), the

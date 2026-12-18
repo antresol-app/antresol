@@ -51,8 +51,12 @@ describe('voiceDiag', () => {
     // no transport: the nominated pair
     expect(selectedPair(report(pair, { ...local, candidateType: 'relay', protocol: 'tcp' }))).toEqual({ cand: 'relay', proto: 'tcp', rttMs: 12.4 })
     expect(selectedPair(report())).toEqual({})
-    const sender = report({ id: 'O', type: 'outbound-rtp', kind: 'audio', packetsSent: 2500 }, { id: 'R', type: 'remote-inbound-rtp', kind: 'audio', roundTripTime: 0.015 })
-    expect(outbound(sender)).toEqual({ outPackets: 2500, outRttMs: 15 })
+    const sender = report(
+      { id: 'O', type: 'outbound-rtp', kind: 'audio', packetsSent: 2500 },
+      { id: 'R', type: 'remote-inbound-rtp', kind: 'audio', roundTripTime: 0.015 },
+      { id: 'S', type: 'media-source', kind: 'audio', echoReturnLoss: -3.04, echoReturnLossEnhancement: 18.26 },
+    )
+    expect(outbound(sender)).toEqual({ outPackets: 2500, outRttMs: 15, erl: -3, erle: 18.3 })
   })
 
   it('readsThePagesAudio', () => {
