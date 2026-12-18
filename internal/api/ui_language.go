@@ -8,13 +8,15 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/antresol-app/antresol/internal/auth"
+	"github.com/antresol-app/antresol/internal/i18n"
 )
 
 // The interface language of a profile in the apps:
 //   - GET /api/me/ui-language: {"language": the profile's choice ("" none),
-//     "effective": what the apps show (the choice, else the first of the
-//     profile's audio languages the apps speak, else the household's; ""
-//     only when none of them is one)}
+//     "effective": what the apps show: the choice; "" without one, and the
+//     apps follow the device's language}
 //   - PUT /api/me/ui-language {"language": "ru" | "en" | ""}: "" goes back to
 //     the profile's language.
 func mountUILanguage(r chi.Router, h *lib) {
@@ -43,11 +45,22 @@ func (h *lib) uiLanguageIfAny(ctx context.Context, uid int64) (string, error) {
 	return h.chosenUILanguage(ctx, uid)
 }
 
-// effectiveUILanguage is the language the apps show profile uid in.
+// effectiveUILanguage is the language profile uid is spoken to in: its
+// choice, else its device's (the request's own when uid makes it, else the
+// one its devices last stated), else, with no device heard from since the
+// start, the first of its audio languages the apps speak.
 func (h *lib) effectiveUILanguage(ctx context.Context, uid int64) (chosen, effective string, err error) {
 	chosen, err = h.chosenUILanguage(ctx, uid)
 	if err != nil || chosen != "" {
 		return chosen, chosen, err
+	}
+	if l, ok := i18n.Stated(ctx); ok {
+		if u, signed := auth.UserFrom(ctx); signed && u.ID == uid {
+			return "", l, nil
+		}
+	}
+	if l, ok := h.DeviceLanguages.Of(uid); ok {
+		return "", l, nil
 	}
 	p, err := h.prefsFor(ctx, uid)
 	if err != nil {
@@ -69,12 +82,14 @@ func firstUILanguage(langs []string) string {
 
 func (h *lib) myUILanguage(w http.ResponseWriter, r *http.Request) {
 	u := userOf(r)
-	chosen, eff, err := h.effectiveUILanguage(r.Context(), u.ID)
+	chosen, err := h.chosenUILanguage(r.Context(), u.ID)
 	if err != nil {
 		internalErr(w, r, "ui language", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"language": chosen, "effective": eff})
+	// without a choice the apps follow the device («» — not the audio
+	// languages: an English iPhone shows English)
+	writeJSON(w, http.StatusOK, map[string]string{"language": chosen, "effective": chosen})
 }
 
 func (h *lib) putMyUILanguage(w http.ResponseWriter, r *http.Request) {

@@ -931,9 +931,10 @@ func (b languageBook) user(u auth.User) addonkit.User {
 
 // profileLanguages is, in one query, the interface language of each
 // profile that has one of its own, as effectiveUILanguage: its choice,
-// else the first of its own audio languages the apps speak (profiles
-// without either are left out: householdLanguages), and each profile's
-// own audio languages, in order (those with none are left out).
+// else its devices' last stated one, else the first of its own audio
+// languages the apps speak (profiles without any are left out:
+// householdLanguages), and each profile's own audio languages, in order
+// (those with none are left out).
 func (a *addonsAPI) profileLanguages(ctx context.Context) (map[int64]string, map[int64][]string, error) {
 	out, lists := map[int64]string{}, map[int64][]string{}
 	if a.db == nil {
@@ -957,9 +958,12 @@ func (a *addonsAPI) profileLanguages(ctx context.Context) (map[int64]string, map
 				lists[id] = append(lists[id], c)
 			}
 		}
+		device, heard := a.seen.Of(id)
 		switch {
 		case chosen != "":
 			out[id] = chosen
+		case heard:
+			out[id] = device
 		case custom:
 			// a profile with its own audio languages keeps them, even
 			// when none is an interface language (then the server's)

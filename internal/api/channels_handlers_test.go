@@ -352,10 +352,12 @@ func TestChannelsProgrammeTracks(t *testing.T) {
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
+	// an English device of a profile that chose no language: the names
+	// follow it too
 	json.Unmarshal(e.do("GET", "/api/channels", "", e.admin, "Accept-Language", "en").Body.Bytes(), &l)
 	for _, p := range []*programJSON{l.Channels[0].Now, l.Channels[0].Next} {
 		if p != nil && p.ItemID == m1 && (p.Audio[1].Label != "Russian — Кураж-Бамбей (external)" || p.Audio[1].Name != "Кураж-Бамбей" || p.Subtitles[0].Label != "Russian" ||
-			p.Audio[2].Label != "Original (Français)" || p.Audio[2].Name != "Оригинал (Français)") {
+			p.Audio[2].Label != "Original (Français)" || p.Audio[2].Name != "Original (Français)") {
 			t.Fatalf("english %+v", p)
 		}
 	}

@@ -176,6 +176,11 @@ type Deps struct {
 	// /api/ratings/{imdbId} (nil: none, the answer is {}).
 	Ratings Ratings
 
+	// DeviceLanguages: the language each profile's devices last stated
+	// (made by the router when nil); a profile that chose no interface
+	// language speaks it in work done without its request.
+	DeviceLanguages *i18n.Seen
+
 	// ServerID tells apps which server they talk to (GET /api/health);
 	// "": loaded from DB (LoadServerID), none without DB.
 	ServerID string
@@ -404,6 +409,9 @@ func newRouter(deps Deps, onLib func(*lib)) http.Handler {
 	if deps.Live == nil {
 		deps.Live = &LiveWork{}
 	}
+	if deps.DeviceLanguages == nil {
+		deps.DeviceLanguages = &i18n.Seen{}
+	}
 	r := chi.NewRouter()
 	r.Use(securityHeaders)
 	// the request's interface language (ru | en) for everything below
@@ -440,7 +448,7 @@ func newRouter(deps Deps, onLib func(*lib)) http.Handler {
 		requestsOpen = nil
 	}
 	// the one session check of every authenticated route
-	guard := &auth.Guard{Sessions: deps.Sessions, Network: deps.Network, Keys: deps.MediaKeys}
+	guard := &auth.Guard{Sessions: deps.Sessions, Network: deps.Network, Keys: deps.MediaKeys, Languages: deps.DeviceLanguages}
 	mcp := mountAccountRoutes(r, deps, guard, requestsOpen)
 	h := mountLibraryRoutes(r, deps, guard, requests, onLib)
 	if deps.Notify != nil {

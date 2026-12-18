@@ -181,3 +181,33 @@ func TestVerbs(t *testing.T) {
 		}
 	}
 }
+
+func TestStatedAndSeen(t *testing.T) {
+	var got context.Context
+	h := Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Context() }))
+	r := httptest.NewRequest("GET", "/", nil)
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if _, ok := Stated(got); ok {
+		t.Fatal("no header: stated")
+	}
+	r = httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept-Language", "de-DE,en;q=0.5")
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if l, ok := Stated(got); !ok || l != EN {
+		t.Fatalf("stated %q %v", l, ok)
+	}
+	var s *Seen
+	s.Note(1, EN) // nil: knows nothing, no panic
+	if _, ok := s.Of(1); ok {
+		t.Fatal("nil Seen knows")
+	}
+	s = &Seen{}
+	s.Note(1, "de")
+	if _, ok := s.Of(1); ok {
+		t.Fatal("unsupported noted")
+	}
+	s.Note(1, RU)
+	if l, _ := s.Of(1); l != RU {
+		t.Fatalf("seen %q", l)
+	}
+}

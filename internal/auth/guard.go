@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
+
+	"github.com/antresol-app/antresol/internal/i18n"
 )
 
 // MsgRemotePasswordless: a profile without a password used from outside
@@ -27,6 +29,9 @@ type Guard struct {
 	// APIKeys: the profiles' personal API keys (Bearer antresol_…); nil:
 	// none accepted.
 	APIKeys *APIKeys
+	// Languages, if set, learns the language each profile's devices state
+	// (i18n.Stated) from its signed-in requests.
+	Languages *i18n.Seen
 }
 
 type sessionKey struct{}
@@ -149,6 +154,9 @@ func (g *Guard) Require(next http.Handler) http.Handler {
 		}
 		ctx := WithUser(r.Context(), u)
 		ctx = WithSession(ctx, s)
+		if l, ok := i18n.Stated(ctx); ok && mk == "" {
+			g.Languages.Note(u.ID, l)
+		}
 		if mk != "" {
 			ctx = context.WithValue(ctx, mediaKeyKey{}, mk)
 		} else {

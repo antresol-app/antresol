@@ -138,6 +138,8 @@ type addonsAPI struct {
 	// origin: the scheme and host the request reached the server at, as the
 	// server believes them (auth.Network.Origin); the proxy tells the addon
 	origin func(*http.Request) string
+	// seen: the language each profile's devices last stated (nil: none known)
+	seen *i18n.Seen
 }
 
 func newAddonsAPI(deps Deps) *addonsAPI {
@@ -146,6 +148,7 @@ func newAddonsAPI(deps Deps) *addonsAPI {
 		inputs: deps.AddonInputs, notify: deps.Notify, imports: deps.PlaylistImport}
 	a.maxHeight = func(r *http.Request) int { return remoteMaxHeight(&deps, r) }
 	a.public = deps.PublicAddress
+	a.seen = deps.DeviceLanguages
 	a.hooks = deps.AddonHooks
 	a.origin = deps.Network.Origin
 	if deps.Tracking != nil && deps.Tracking.Store != nil {
