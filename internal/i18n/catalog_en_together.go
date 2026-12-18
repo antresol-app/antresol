@@ -18,6 +18,7 @@ func init() {
 		"Можно перейти только к соседней серии":           "Only the next or the previous episode can be started",
 		"Эту серию нельзя включить: «%s» — %s":            "This episode can’t be started: “%s” — %s",
 		"Вы уже в сеансе":                                 "You are already in the session",
+		"Слишком часто":                                   "Too often",
 		"Вы не в сеансе":                                  "You are not in the session",
 		"Неверное состояние просмотра":                    "Invalid playback state",
 		"Смотреть вместе":                                 "Watch Together",

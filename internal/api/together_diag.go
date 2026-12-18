@@ -218,7 +218,7 @@ func (t *togetherAPI) diag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.valid() {
-		writeErr(w, r, http.StatusBadRequest, "Неверный отчёт")
+		writeErr(w, r, http.StatusBadRequest, "Неверный запрос")
 		return
 	}
 	u := userOf(r)
