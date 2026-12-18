@@ -137,6 +137,25 @@ func TestSendMessageIsPlainTextWithoutPreview(t *testing.T) {
 	}
 }
 
+// A button is one inline URL button under the text; none: no reply_markup.
+func TestSendMessageWithAButton(t *testing.T) {
+	f, c := newFake(t)
+	f.body["sendMessage"] = `{"ok":true,"result":{"message_id":1}}`
+	if err := c.SendMessage(context.Background(), testToken, 7, "hi", Button{Text: "Join", URL: "https://example.org/together/1"}); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(f.got["sendMessage"]["reply_markup"])
+	if string(b) != `{"inline_keyboard":[[{"text":"Join","url":"https://example.org/together/1"}]]}` {
+		t.Fatalf("reply_markup: %s", b)
+	}
+	if err := c.SendMessage(context.Background(), testToken, 7, "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.got["sendMessage"]["reply_markup"]; ok {
+		t.Fatalf("a plain message has a keyboard: %v", f.got["sendMessage"])
+	}
+}
+
 func TestTransportErrorsNeverCarryTheToken(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	base := srv.URL

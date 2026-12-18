@@ -245,9 +245,21 @@ func (c *Client) GetUpdates(ctx context.Context, token string, offset int64, tim
 	return out, err
 }
 
-// SendMessage sends plain text (no formatting, no link preview) to a chat.
-func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, text string) error {
-	return c.call(ctx, token, "sendMessage", map[string]any{
+// Button is an inline button that opens URL (http or https: Telegram refuses
+// any other scheme).
+type Button struct {
+	Text string `json:"text"`
+	URL  string `json:"url"`
+}
+
+// SendMessage sends plain text (no formatting, no link preview) to a chat,
+// with the buttons in one row under it (none: no keyboard).
+func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, text string, buttons ...Button) error {
+	params := map[string]any{
 		"chat_id": chatID, "text": text, "link_preview_options": map[string]any{"is_disabled": true},
-	}, nil)
+	}
+	if len(buttons) > 0 {
+		params["reply_markup"] = map[string]any{"inline_keyboard": [][]Button{buttons}}
+	}
+	return c.call(ctx, token, "sendMessage", params, nil)
 }
