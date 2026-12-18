@@ -8,6 +8,7 @@ import type { TogetherMessage } from '../protocol'
 import type { RoomHandlers } from '../roomClient'
 import { ApiError } from '../../api/client'
 import { FakeVideo } from './fakes'
+import type { VoiceDiag } from '../voiceDiag'
 
 const ME = { id: 1, name: 'Мама' }
 const member = (id: number, name: string, status: TogetherMember['status'] = 'joined'): TogetherMember => ({ id, name, avatar: 'grad-1', status })
@@ -38,6 +39,8 @@ interface Rig {
   /** The room and the server as the test controls them. */
   ctl: { room: 'now' | 'late' | 'down'; open: () => void; sendOk: boolean; session: TogetherSession; gets: number; joins: number; getFails: boolean }
   hear: (m: TogetherMessage, name?: string, identity?: string) => void
+  /** The voice's diagnostics that went to the server: the session's id and the report. */
+  diags: [number, VoiceDiag][]
 }
 
 async function rig(over: RigOptions = {}): Promise<Rig> {
@@ -64,7 +67,11 @@ async function rig(over: RigOptions = {}): Promise<Rig> {
   }
   const join: TogetherJoin = { session, rtc: { url: 'https://x/api/together/rtc', token: 't' } }
   const ctl: Rig['ctl'] = { room: over.room ?? 'now', open: () => undefined, sendOk: true, session, gets: 0, joins: 0, getFails: false }
+  const diags: [number, VoiceDiag][] = []
   const api: TogetherApi = {
+    diag: async (id, d) => {
+      diags.push([id, d])
+    },
     putState: async (_id, s) => {
       puts.push(s)
       return put.next(s)
@@ -104,7 +111,7 @@ async function rig(over: RigOptions = {}): Promise<Rig> {
   // the clock pings (5 of them, 150 ms apart) are in
   await vi.advanceTimersByTimeAsync(800)
   if (!over.keepSent) sent.length = 0
-  return { engine, video, sent, puts, handlers, setMic, put, mic, ctl, hear: (m, name = 'Саша', identity = 'u' + name) => handlers.onMessage(m, { identity, name }) }
+  return { engine, video, sent, puts, handlers, setMic, put, mic, ctl, diags, hear: (m, name = 'Саша', identity = 'u' + name) => handlers.onMessage(m, { identity, name }) }
 }
 
 beforeEach(() => {
@@ -1034,5 +1041,15 @@ describe('a room that is not listed yet', () => {
     r.handlers.onParticipants([{ identity: 'uПапа', name: 'Папа' }])
     expect(r.sent).toEqual([])
     r.engine.stop()
+  })
+})
+
+describe('voice diagnostics', () => {
+  it('aRoomReportGoesToTheServerUnderTheSessionsId', async () => {
+    const r = await rig()
+    expect(r.handlers.onDiag).toBeTypeOf('function')
+    r.handlers.onDiag?.({ platform: 'web', voices: [{ jbMs: 40 }] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.diags).toEqual([[5, { platform: 'web', voices: [{ jbMs: 40 }] }]])
   })
 })

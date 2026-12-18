@@ -131,10 +131,29 @@ Proxy Manager and Traefik pass it as it is; for nginx add to the `location /` bl
 | Joining works but there is no sound from one person | Their microphone is not allowed to the app or the browser; the film still plays together. |
 | The film comes back from the speakers | Use headphones. |
 | Not in step | A person's connection cannot keep the video up; the others wait for it, and after 20 seconds can carry on without them. |
+| The voices come late | Every device in the voice reports its audio every 5 s; the server's log has one `together diag` line per report (below). |
 
 If your internet provider gives the computer no public address of its own (CGNAT) or you cannot
 forward ports, only people on the home network can use voice; a VPN into the home network (see
 [Public address and remote access](public-address.md)) puts the others on it.
+
+**The `together diag` line.** While a device is in the voice it posts its audio's state to
+`POST /api/me/together/{id}/diag` (a joined member only, one report every 4 s at most), and the server logs it
+as one line with the session's id and the profile's id, never a name:
+
+```
+INFO together diag session=12 user=3 platform=ios in=MicrophoneBuiltIn out=BluetoothA2DPOutput mode=Default rate=48000 io_ms=5 in_lat_ms=10 out_lat_ms=182 echo_in=true vp=off cand=host proto=udp rtt_ms=13 out_pkts=2500 out_rtt_ms=14 voices="jb=60/40 po=- e2e=150 lost=0 conc=120/480000 emit=480000"
+```
+
+`in`, `out`, `mode`, `rate`, `io_ms`, `in_lat_ms`, `out_lat_ms`: the device's audio route (iOS port types),
+its mode, sample rate, I/O buffer and input and output latency (a browser gives its audio context's rate,
+base and output latency and the microphone's latency). `echo_in`: the echo-cancelled input asked for (iOS)
+or the browser's echo cancelling. `vp`: the platform's voice processing (on, off, bypassed). `cand`,
+`proto`, `rtt_ms`: the connection's candidate type and protocol (`udp`; `tcp` means the media fell back to
+TCP) and its round trip. `out_pkts`, `out_rtt_ms`: the microphone's packets sent and their round trip. Each
+incoming voice in `voices`: the jitter buffer's mean and target delay over the last 5 s (`jb`), the
+playout's mean delay (`po`, where the platform gives it), the estimated mouth-to-ear by the sender's clock
+(`e2e`), the packets lost, the concealed samples of all received, and the samples played. `-`: not known.
 
 ## For app developers: the data channel
 

@@ -23,6 +23,7 @@ import { DUCK_LEVEL_THRESHOLD, DUCK_REMOTE_SUSTAIN_MS, Ducker } from './ducking'
 import { REACTION_MS, type Reaction, type TogetherMessage } from './protocol'
 import { SYNC_BUFFER_WAIT_SEC, SYNC_IGNORE_DRIFT_SEC, SYNC_SEEK_DRIFT_SEC, SYNC_START_WITHOUT_MS, correction, expectedPosition } from './sync'
 import type { RoomHandle, RoomHandlers } from './roomClient'
+import type { VoiceDiag } from './voiceDiag'
 
 /** What the engine does to the local video; VideoPlayer supplies it. */
 export interface PlayerPort {
@@ -68,6 +69,8 @@ export interface TogetherApi {
   clock(): Promise<{ serverMs: number }>
   /** A fresh voice token after the room was lost. */
   join(id: number): Promise<TogetherJoin>
+  /** The voice's diagnostics (POST …/diag): one report every few seconds while in the room; absent: none go. */
+  diag?(id: number, d: VoiceDiag): Promise<void>
 }
 
 /** Joins the voice room; the microphone is not asked for (RoomHandle.setMic does that). */
@@ -278,6 +281,7 @@ export class TogetherEngine {
       onLevels: (self, others) => this.onLevels(self, others),
       onParticipants: (list) => this.onParticipants(list),
       onLink: (s) => this.onLink(s),
+      onDiag: this.api.diag ? (d) => void this.api.diag?.(this.sessionId, d).catch(() => undefined) : undefined,
     }
   }
 

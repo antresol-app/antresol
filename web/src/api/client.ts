@@ -395,6 +395,8 @@ export const leaveTogether = (id: number, keepalive = false) => request<void>('P
 export const declineTogether = (id: number) => request<void>('POST', `/api/me/together/${id}/decline`)
 export const inviteTogether = (id: number, users: number[]) => request<void>('POST', `/api/me/together/${id}/invite`, { users })
 /** The server's clock (ms), for the estimate of this device's offset from it. */
+/** The voice's diagnostics (together/voiceDiag.ts): the server logs one line per report, at most one every few seconds. */
+export const postTogetherDiag = (id: number, d: object) => request<void>('POST', `/api/me/together/${id}/diag`, d)
 export const getTogetherClock = (signal?: AbortSignal) => request<{ serverMs: number }>('GET', '/api/me/together/clock', undefined, signal)
 /**
  * Puts the session's place. A state whose seq is not above the server's is answered 409 with the state the server

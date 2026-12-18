@@ -57,6 +57,8 @@ type togetherAPI struct {
 	probeAt time.Time
 	probeOK bool
 	flight  *probeFlight // the probe on its way, nil when there is none
+
+	diagLimit togetherDiagLimit // POST …/diag: one report per profile and session every few seconds
 }
 
 // probeFlight is a probe of the voice service that is under way: the ones
@@ -114,6 +116,7 @@ func mountTogether(r chi.Router, h *lib) {
 	r.Post("/api/me/together/{id}/decline", t.decline)
 	r.Post("/api/me/together/{id}/invite", t.invite)
 	r.Put("/api/me/together/{id}/state", t.putState)
+	r.Post("/api/me/together/{id}/diag", t.diag)
 }
 
 // available says whether the voice service answered GET / lately (asked

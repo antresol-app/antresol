@@ -2,7 +2,7 @@
 // server's together.* events, and says what the screen shows. Everything that talks to the voice room is behind a
 // dynamic import, so the library for it loads only when somebody joins.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getTogetherClock, getTogetherSession, joinTogether, leaveTogether, putTogetherState } from '../api/client'
+import { getTogetherClock, getTogetherSession, joinTogether, leaveTogether, postTogetherDiag, putTogetherState } from '../api/client'
 import { useEvents } from '../api/events'
 import type { TogetherEventData, TogetherJoin } from '../api/types'
 import { TogetherEngine, type Announce, type PlayerPort, type RoomConnector, type TogetherApi, type TogetherView, type Transport } from './engine'
@@ -13,6 +13,7 @@ const api: TogetherApi = {
   getSession: (id) => getTogetherSession(id),
   clock: () => getTogetherClock(),
   join: (id) => joinTogether(id),
+  diag: (id, d) => postTogetherDiag(id, d),
 }
 
 const connectLazily: RoomConnector = async (...args) => (await import('./roomClient')).connectRoom(...args)

@@ -5,8 +5,9 @@
 // (only when asked: the room is usable before the microphone's prompt is answered), plays the others' voices and
 // reads their level (RMS of the incoming track, not the server's active-speaker news: that lags by ~300 ms) for the
 // film's ducking.
-import { ConnectionState, Room, RoomEvent, Track, type RemoteParticipant, type RemoteTrack } from 'livekit-client'
+import { ConnectionState, Room, RoomEvent, Track, type LocalTrack, type RemoteParticipant, type RemoteTrack } from 'livekit-client'
 import { decodeMessage, encodeMessage, type TogetherMessage } from './protocol'
+import { compact, device, DIAG_EVERY_MS, inbound, outbound, selectedPair, type InboundTotals, type VoiceDiag, type VoiceDiagIn } from './voiceDiag'
 
 /** How often the voices' levels are read (ms). */
 const LEVEL_EVERY_MS = 50
@@ -21,6 +22,8 @@ export interface RoomHandlers {
   /** Who else is in the room now (profile names, identities). */
   onParticipants: (others: { identity: string; name: string }[]) => void
   onLink: (s: RoomLink) => void
+  /** The voice's diagnostics (voiceDiag.ts), every DIAG_EVERY_MS while the room is joined; absent: none are read. */
+  onDiag?: (d: VoiceDiag) => void
 }
 
 export interface RoomHandle {
@@ -75,7 +78,10 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
   document.body.appendChild(speakers)
   const meters = new Map<string, Meter>() // by track sid
   const owner = new Map<string, string>() // track sid → room identity
+  const voices = new Map<string, RemoteTrack>() // by track sid: their receivers' stats
+  const totals = new Map<string, InboundTotals>() // by track sid: the last report's counters
   let selfMeter: Meter | undefined
+  let micTrack: LocalTrack | undefined
 
   const others = (): RemoteParticipant[] => [...room.remoteParticipants.values()]
   const announce = () => h.onParticipants(others().map((p) => ({ identity: p.identity, name: p.name ?? '' })))
@@ -84,6 +90,8 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
     meters.get(sid)?.close()
     meters.delete(sid)
     owner.delete(sid)
+    voices.delete(sid)
+    totals.delete(sid)
   }
   room
     .on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub, p) => {
@@ -92,6 +100,7 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
       speakers.appendChild(track.attach())
       meters.set(track.sid ?? p.identity, new Meter(ctx, track.mediaStreamTrack))
       owner.set(track.sid ?? p.identity, p.identity)
+      voices.set(track.sid ?? p.identity, track)
     })
     .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
       track.detach().forEach((el) => el.remove())
@@ -125,6 +134,38 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
     h.onLevels(selfMeter?.read() ?? 0, byIdentity)
   }, LEVEL_EVERY_MS)
 
+  // the stats of the voices' receivers (the subscriber's connection) and of the microphone's sender
+  const readDiag = async (): Promise<VoiceDiag> => {
+    const now = Date.now()
+    const ins: VoiceDiagIn[] = []
+    let pair: ReturnType<typeof selectedPair> = {}
+    for (const [sid, track] of voices) {
+      if (ins.length >= 3) break
+      const r = await track.getRTCStatsReport().catch(() => undefined)
+      if (!r) continue
+      const got = inbound(r, totals.get(sid), now)
+      if (!got) continue
+      totals.set(sid, got.totals)
+      ins.push(compact(got.voice))
+      if (!pair.cand) pair = selectedPair(r)
+    }
+    const r = await micTrack?.getRTCStatsReport().catch(() => undefined)
+    const out = r ? outbound(r) : {}
+    if (r && !pair.cand) pair = selectedPair(r)
+    return compact({ platform: 'web' as const, ...device(ctx, micTrack?.mediaStreamTrack), ...pair, ...out, voices: ins })
+  }
+  let diagBusy = false
+  const diagTimer = h.onDiag
+    ? window.setInterval(() => {
+        if (diagBusy || room.state !== ConnectionState.Connected) return
+        diagBusy = true
+        void readDiag()
+          .then((d) => h.onDiag?.(d))
+          .catch(() => undefined)
+          .finally(() => (diagBusy = false))
+      }, DIAG_EVERY_MS)
+    : undefined
+
   const setMic = async (on: boolean): Promise<boolean> => {
     // a press is a tap: the page's audio may start now (Safari keeps it suspended until one)
     void ctx.resume().catch(() => undefined)
@@ -133,6 +174,7 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
       const pub = await room.localParticipant.setMicrophoneEnabled(on)
       selfMeter?.close()
       selfMeter = undefined
+      micTrack = on ? pub?.track : undefined
       const track = pub?.track?.mediaStreamTrack
       if (on && track) selfMeter = new Meter(ctx, track)
       return on ? Boolean(pub) : true
@@ -146,6 +188,7 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
     if (closed) return
     closed = true
     window.clearInterval(timer)
+    if (diagTimer !== undefined) window.clearInterval(diagTimer)
     document.removeEventListener('pointerdown', wake)
     document.removeEventListener('keydown', wake)
     void room.disconnect()
