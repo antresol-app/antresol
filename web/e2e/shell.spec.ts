@@ -116,8 +116,14 @@ test('an expired session goes back to «Кто смотрит?»', async ({ page
   await expect(page.getByRole('navigation', { name: 'Разделы' })).toBeVisible()
   // Revoke the session server-side, then make the app talk to the API again.
   await page.request.post('/api/logout')
-  // «Фильмы» loads /api/items, which now answers 401.
-  await page.getByRole('navigation', { name: 'Разделы' }).getByRole('link', { name: 'Фильмы', exact: true }).click()
+  // «Фильмы» loads /api/items, which now answers 401. Главная may have requests of its own still on their way (its
+  // rails, the addons list): the first 401 of any of them sends the page to the picker, and then the link is gone
+  // before the click gets to it. Either request is the proof; the heading below is the check.
+  await page
+    .getByRole('navigation', { name: 'Разделы' })
+    .getByRole('link', { name: 'Фильмы', exact: true })
+    .click({ timeout: 2_000 })
+    .catch(() => undefined)
   await expect(page.getByRole('heading', { name: 'Кто смотрит?' })).toBeVisible()
   await expect(page).toHaveURL(/\/profiles$/)
   await signInFromPicker(page)
