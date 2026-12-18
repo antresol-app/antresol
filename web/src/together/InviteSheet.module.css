@@ -20,12 +20,18 @@
   font: var(--t-subhead);
   color: var(--label);
 }
+/* on a wide screen the title is 14 px bold: the line under it is smaller than that, so the title leads */
+@media (min-width: 700px) {
+  .line {
+    font: var(--t-footnote);
+  }
+}
 .from {
   margin: 0;
   font: var(--t-footnote);
   color: var(--label-2);
 }
-/* The faces: a tile each (the face and the name under it, 72 wide), the tiles a group on the sheet's centre axis;
+/* The faces: a tile each (the face and its one-line name under it, 72 wide), the tiles a group on the sheet's centre axis;
    when they do not fit in a row they wrap into rows that are centred too, 16 apart. */
 .row {
   display: flex;
@@ -81,18 +87,15 @@
   box-shadow: 0 0 0 var(--s-0) var(--bg-elevated);
   pointer-events: none;
 }
-/* the name: centred under the face, two lines at most, then an ellipsis */
+/* the name: one line under the face, centred, an ellipsis at the end when it is longer than the tile */
 .name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
   max-width: 100%;
   overflow: hidden;
-  overflow-wrap: anywhere;
   font: var(--t-caption);
   color: var(--label);
   text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .empty {
   margin: var(--s-3) 0;

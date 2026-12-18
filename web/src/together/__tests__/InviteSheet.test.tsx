@@ -163,10 +163,12 @@ describe('InviteSheet', () => {
     const cell = rule('.cell')
     expect(cell).toMatch(/width:/)
     expect(cell).toMatch(/flex:\s*none/)
-    // a name takes two lines at most, centred, then an ellipsis
+    // a name is one centred line with an ellipsis at its end
     const name = rule('.name')
-    expect(name).toMatch(/line-clamp:\s*2/)
+    expect(name).toMatch(/white-space:\s*nowrap/)
+    expect(name).toMatch(/text-overflow:\s*ellipsis/)
     expect(name).toMatch(/text-align:\s*center/)
+    expect(name).not.toMatch(/line-clamp/)
   })
 
   it('peopleAlreadyInTheSessionAreNotOffered', async () => {
