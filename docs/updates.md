@@ -91,6 +91,20 @@ while someone is watching, and the tasks pressed after it wait too. A restart of
 What each task does is set up where it belongs: in **Library**, **Processing** and **AI
 Assistant**.
 
+### How compression judges the picture
+
+Before it compresses a video, the server encodes a few short stretches of it (the heaviest, the
+darkest and an ordinary one) at several settings and compares them with the source. The quality
+you pick says how alike they must be: for **Balanced**, at least 98% on average over the checked
+stretches, and no single stretch under 97.5% (**High**: 98.5% and 98%; **Compact**: 97% and
+96.5%). A file is left as it is when the picture would lose more than that at every setting the
+encoder allows; the compression page lists it as **The quality would drop at every allowed
+setting**.
+
+When an update changes how the picture is judged, the files skipped under the old rule are looked
+at again by themselves: the skips go with the update, so they are offered again, and with
+**Compress the Library Automatically** on, the next window queues them.
+
 ## Go back
 
 Put the version you want in `compose.yml` instead of `latest`, for example
