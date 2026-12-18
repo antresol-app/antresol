@@ -26,6 +26,14 @@ server finds the service, in **Settings → Server → External Services → Wat
 5. Anyone can leave without stopping the others. The session closes two minutes after the last
    person has left.
 
+Being in a session means being in its voice room. Whoever closes the app, or loses the connection,
+without pressing **Leave** drops out of the room; after a minute and a half out of it (two minutes
+after joining at the earliest) the server counts them as gone, as if they had left, and the others
+see it. When nobody is left in the room the session ends at once. A short blink, a switch to
+another app or a reconnect does not count. While the server cannot ask the voice service who is in
+the room, nobody is counted out. Whoever was counted out can come back through the invitation or
+the banner as long as the session lives.
+
 Kid profiles take part like the rest: a kid can ask only the profiles of its own Families, and is
 never asked to a title its profile may not watch. Age limits and screen time work during the
 session as they do otherwise.

@@ -39,6 +39,10 @@ type togetherEnv struct {
 	seen []seenRequest
 	up   bool          // the stand-in answers GET /
 	hold chan struct{} // not nil: GET / waits until it is closed
+	// the room service: who is in each room (a room not there: not_found),
+	// and whether it fails
+	rooms     map[string][]string
+	roomsFail bool
 }
 
 type seenRequest struct {
@@ -84,6 +88,8 @@ func newTogetherEnvWith(t *testing.T, on bool) *togetherEnv {
 				return
 			}
 			io.WriteString(w, "OK")
+		case r.URL.Path == "/twirp/livekit.RoomService/ListParticipants":
+			e.listParticipants(w, r)
 		case r.URL.Path == "/rtc/validate":
 			// what a voice service has no business setting on the core's origin
 			w.Header().Set("Set-Cookie", "lk=1; Path=/")

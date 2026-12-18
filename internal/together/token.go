@@ -47,15 +47,44 @@ func RoomToken(key, secret, room, identity, name string, ttl time.Duration, now 
 	if ttl <= 0 {
 		return "", errors.New("together: a room token needs a positive lifetime")
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	err := enc.Encode(roomClaims{
+	return sign(secret, roomClaims{
 		Iss: key, Sub: identity, Name: name,
 		Nbf: now.Add(-nbfSkew).Unix(), Exp: now.Add(ttl).Unix(),
 		Video: videoGrant{Room: room, RoomJoin: true, CanPublish: true, CanSubscribe: true, CanPublishData: true},
 	})
-	if err != nil {
+}
+
+// adminGrant is the grant of the core's own token for the voice service's
+// room API: the list of rooms, and the running of one room (who is in it).
+type adminGrant struct {
+	Room      string `json:"room"`
+	RoomAdmin bool   `json:"roomAdmin"`
+	RoomList  bool   `json:"roomList"`
+}
+
+type adminClaims struct {
+	Iss   string     `json:"iss"`
+	Nbf   int64      `json:"nbf"`
+	Exp   int64      `json:"exp"`
+	Video adminGrant `json:"video"`
+}
+
+// AdminToken is the core's token (HS256, the same key and secret) for the
+// voice service's RoomService on room: it lists the rooms and the
+// participants of that room, and joins none. It works for ttl.
+func AdminToken(key, secret, room string, ttl time.Duration, now time.Time) (string, error) {
+	if key == "" || secret == "" || room == "" || ttl <= 0 {
+		return "", errors.New("together: an admin token needs a key, a secret, a room and a lifetime")
+	}
+	return sign(secret, adminClaims{Iss: key, Nbf: now.Add(-nbfSkew).Unix(), Exp: now.Add(ttl).Unix(),
+		Video: adminGrant{Room: room, RoomAdmin: true, RoomList: true}})
+}
+
+func sign(secret string, claims any) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(claims); err != nil {
 		return "", err
 	}
 	signing := jwtHeader + "." + base64.RawURLEncoding.EncodeToString(bytes.TrimRight(buf.Bytes(), "\n"))

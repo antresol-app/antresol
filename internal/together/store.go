@@ -70,6 +70,7 @@ type Member struct {
 	Status    string
 	InvitedBy int64     // 0: unknown (the inviter's profile is gone)
 	InvitedAt time.Time // when the invitation was made
+	JoinedAt  time.Time // when it last came in; zero: never
 }
 
 // Session is a session and its members, host first. ItemID is the title now
@@ -89,6 +90,9 @@ type Store struct {
 	DB  *sql.DB
 	Now func() time.Time
 }
+
+// Clock is the store's time now (Now, or the system's).
+func (s *Store) Clock() time.Time { return s.now() }
 
 func (s *Store) now() time.Time {
 	if s.Now != nil {
@@ -178,20 +182,23 @@ func load(ctx context.Context, q queryer, id int64) (Session, error) {
 	}
 	out.Ended = ended.Valid
 	out.Room = "t" + strconv.FormatInt(out.ID, 10)
-	rows, err := q.QueryContext(ctx, `SELECT user_id,status,invited_by,invited_at FROM together_members WHERE session_id=? ORDER BY rowid`, id)
+	rows, err := q.QueryContext(ctx, `SELECT user_id,status,invited_by,invited_at,joined_at FROM together_members WHERE session_id=? ORDER BY rowid`, id)
 	if err != nil {
 		return Session{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var m Member
-		var by sql.NullInt64
+		var by, joined sql.NullInt64
 		var at int64
-		if err := rows.Scan(&m.UserID, &m.Status, &by, &at); err != nil {
+		if err := rows.Scan(&m.UserID, &m.Status, &by, &at, &joined); err != nil {
 			return Session{}, err
 		}
 		m.InvitedBy = by.Int64
 		m.InvitedAt = time.UnixMilli(at).UTC()
+		if joined.Valid {
+			m.JoinedAt = time.UnixMilli(joined.Int64).UTC()
+		}
 		out.Members = append(out.Members, m)
 	}
 	return out, rows.Err()
@@ -432,6 +439,87 @@ func (s *Store) Active(ctx context.Context, userID int64) ([]Session, error) {
 		out = append(out, cur)
 	}
 	return out, nil
+}
+
+// Present is the live sessions with somebody joined, for the check of who is
+// really in the voice room.
+func (s *Store) Present(ctx context.Context) ([]Session, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT s.id FROM together_sessions s WHERE s.ended_at IS NULL
+		AND EXISTS (SELECT 1 FROM together_members m WHERE m.session_id=s.id AND m.status='joined') ORDER BY s.id`)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []Session
+	for _, id := range ids {
+		cur, err := s.Get(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cur)
+	}
+	return out, nil
+}
+
+// Depart marks users of session id left, as their own leave would, when they
+// are still joined and came in no later than since (one who came back after
+// the check began stays). When nobody joined remains the session ends at
+// once (ended): its members have been away long enough already. It returns
+// the users it marked left; a missing or ended session: ErrNotFound.
+func (s *Store) Depart(ctx context.Context, id int64, users []int64, since time.Time) (left []int64, ended bool, err error) {
+	now := s.now()
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	defer tx.Rollback()
+	cur, err := open(ctx, tx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, u := range distinct(users, 0) {
+		m, ok := find(cur, u)
+		if !ok || m.Status != StatusJoined || m.JoinedAt.After(since) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE together_members SET status=? WHERE session_id=? AND user_id=? AND status='joined'`,
+			StatusLeft, id, u); err != nil {
+			return nil, false, err
+		}
+		left = append(left, u)
+	}
+	if len(left) == 0 {
+		return nil, false, nil
+	}
+	if err := s.touch(ctx, tx, id, now); err != nil {
+		return nil, false, err
+	}
+	var joined int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM together_members WHERE session_id=? AND status='joined'`, id).Scan(&joined); err != nil {
+		return nil, false, err
+	}
+	if joined == 0 {
+		if _, err := tx.ExecContext(ctx, `UPDATE together_sessions SET ended_at=? WHERE id=?`, ms(now), id); err != nil {
+			return nil, false, err
+		}
+		ended = true
+	}
+	return left, ended, tx.Commit()
 }
 
 // Sweep drops the invitations older than InviteTTL, ends the sessions with

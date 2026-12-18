@@ -670,11 +670,7 @@ func (t *togetherAPI) join(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "together join", err)
 		return
 	}
-	identity := u.UID
-	if identity == "" {
-		identity = "u" + strconv.FormatInt(u.ID, 10)
-	}
-	token, err := together.RoomToken(t.key, t.secret, s.Room, identity, u.Name, togetherTokenTTL, togetherNow())
+	token, err := together.RoomToken(t.key, t.secret, s.Room, togetherIdentity(u), u.Name, togetherTokenTTL, togetherNow())
 	if err != nil {
 		internalErr(w, r, "together token", err)
 		return
@@ -880,8 +876,9 @@ func (t *togetherAPI) neighbours(ctx context.Context, a, b int64) (bool, error) 
 
 // RunTogetherSweep ends the sessions nobody is in any more and forgets the
 // old invitations, every period until ctx is done; the members of a session
-// it ended are told (together.ended).
-func RunTogetherSweep(ctx context.Context, st *together.Store, bus *events.Bus, every time.Duration) {
+// it ended are told (together.ended). With presence, each round first lets go
+// the members who are no longer in the voice room (TogetherPresence).
+func RunTogetherSweep(ctx context.Context, st *together.Store, bus *events.Bus, presence *TogetherPresence, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -889,6 +886,9 @@ func RunTogetherSweep(ctx context.Context, st *together.Store, bus *events.Bus, 
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if presence != nil {
+				presence.Check(ctx, st, bus)
+			}
 			SweepTogether(ctx, st, bus)
 		}
 	}
@@ -908,14 +908,20 @@ func SweepTogether(ctx context.Context, st *together.Store, bus *events.Bus) {
 		if err != nil || bus == nil {
 			continue
 		}
-		var ids []int64
-		for _, m := range s.Members {
-			if m.Status != together.StatusDeclined {
-				ids = append(ids, m.UserID)
-			}
+		publishTogetherEnded(bus, s)
+	}
+}
+
+// publishTogetherEnded tells the members of ended session s (all but those
+// who declined) that it is over.
+func publishTogetherEnded(bus *events.Bus, s together.Session) {
+	var ids []int64
+	for _, m := range s.Members {
+		if m.Status != together.StatusDeclined {
+			ids = append(ids, m.UserID)
 		}
-		if len(ids) > 0 {
-			bus.Publish(events.Event{Type: events.TogetherEnded, Data: events.Together{SessionID: id, UserIDs: ids}})
-		}
+	}
+	if len(ids) > 0 {
+		bus.Publish(events.Event{Type: events.TogetherEnded, Data: events.Together{SessionID: s.ID, UserIDs: ids}})
 	}
 }

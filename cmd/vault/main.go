@@ -1013,8 +1013,14 @@ func run() error {
 	// «Смотреть вместе»: sessions nobody is in end, old invitations go; a
 	// server without the voice service has none and starts nothing
 	if cfg.TogetherRTCURL != "" {
+		// and whoever is no longer in the voice room (an app closed without
+		// leaving) is let go
+		presence, err := api.NewTogetherPresence(ctx, database, users, cfg.TogetherRTCURL)
+		if err != nil {
+			log.Printf("together presence: %v", err)
+		}
 		wg.Add(1)
-		go func() { defer wg.Done(); api.RunTogetherSweep(ctx, togetherStore, bus, 30*time.Second) }()
+		go func() { defer wg.Done(); api.RunTogetherSweep(ctx, togetherStore, bus, presence, 30*time.Second) }()
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.Run(ctx) }()
