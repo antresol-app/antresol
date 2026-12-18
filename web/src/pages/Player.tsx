@@ -16,6 +16,7 @@ import { clock, durationSec, playbackParts, resumeSec } from '../player/timeline
 import { VideoPlayer, type UpNext } from '../player/VideoPlayer'
 import { asTrackPrefs } from '../player/trackPrefs'
 import { rememberSettled } from '../player/rememberQueue'
+import { togetherLine } from '../together/itemLine'
 import { expectedPosition } from '../together/sync'
 import styles from './Player.module.css'
 import { audio } from '../player/audio/engine'
@@ -269,7 +270,7 @@ export function Player() {
       // «Продолжить на TV»: this movie or episode, from where it is now
       sendTo={{ item: { id: item.id } }}
       // «Смотреть вместе»: this movie or episode, in the session the address names (if it does)
-      together={{ notice: togetherNotice, join: together?.join, joinedAt: together?.joinedAt, onSession: (sid) => setOwn({ key: location.key, id: sid }), goToItem: (to) => navigate(`/watch/${to}${sessionQs}`, { replace: true, state: chosen(location.state) }) }}
+      together={{ line: togetherLine(item, ep, series?.title), notice: togetherNotice, join: together?.join, joinedAt: together?.joinedAt, onSession: (sid) => setOwn({ key: location.key, id: sid }), goToItem: (to) => navigate(`/watch/${to}${sessionQs}`, { replace: true, state: chosen(location.state) }) }}
     />
   )
 }

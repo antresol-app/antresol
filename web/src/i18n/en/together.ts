@@ -31,6 +31,7 @@ export default {
   'wt.sheet.loadFailed': 'Couldn’t load the list',
   'wt.sheet.invite': 'Invite ({count})',
   'wt.sheet.inviteNone': 'Invite',
+  'wt.sheet.from': 'from {time}',
   'wt.sheet.nobody': 'There is nobody to invite: no one else is in this server’s Family',
   'wt.sheet.allHere': 'Everyone you can invite is already here',
   'wt.sheet.failed': 'Couldn’t invite',

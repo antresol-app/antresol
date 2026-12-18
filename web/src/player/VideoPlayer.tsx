@@ -131,6 +131,8 @@ export interface VideoPlayerProps {
    * another title (the next episode).
    */
   together?: {
+    /** What the invitation sheet names under its title: «С1, Э5 · Хорошая жизнь · Миллиарды», or the movie's title (together/itemLine). */
+    line?: string
     /** Why the session of the address could not be joined: the title plays alone and says so. */
     notice?: string
     join?: TogetherJoin
@@ -402,6 +404,8 @@ export function VideoPlayer({
 
   // «Смотреть вместе»: the sheet of people is open
   const [togetherSheet, setTogetherSheet] = useState<'invite' | null>(null)
+  // where the sheet says the session goes on from: the place when it was opened (the picture keeps playing under it)
+  const [inviteAt, setInviteAt] = useState(0)
   const shown =
     visible || !p.playing || menuOpen || scrubbing || Boolean(p.error) || p.needsTap || findingSubs || trackSheetOpen || overlayOpen || Boolean(ret.back) || togetherSheet !== null
 
@@ -956,7 +960,10 @@ export function VideoPlayer({
                 label={t('wt.button')}
                 size="sm"
                 material="clear"
-                onClick={() => setTogetherSheet('invite')}
+                onClick={() => {
+                  setInviteAt(p.time)
+                  setTogetherSheet('invite')
+                }}
               />
             )}
             {sendTo && (
@@ -1095,7 +1102,7 @@ export function VideoPlayer({
         />
       )}
       {togetherSheet === 'invite' && (
-        <InviteSheet itemId={itemId} container={rootRef.current} exclude={inSession} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
+        <InviteSheet itemId={itemId} itemLine={together?.line} position={inviteAt} container={rootRef.current} exclude={inSession} onInvite={inviteMore} onClose={() => setTogetherSheet(null)} />
       )}
       {note && (
         <Toast container={rootRef.current} messageKey={note.key} className={styles.togetherToast}>

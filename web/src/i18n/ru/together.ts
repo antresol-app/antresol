@@ -28,6 +28,7 @@ export default {
   'wt.sheet.loadFailed': 'Не удалось загрузить список',
   'wt.sheet.invite': 'Позвать ({count})',
   'wt.sheet.inviteNone': 'Позвать',
+  'wt.sheet.from': 'с {time}',
   'wt.sheet.nobody': 'Звать некого: в Семье этого сервера больше никого нет',
   'wt.sheet.allHere': 'Все, кого можно позвать, уже здесь',
   'wt.sheet.failed': 'Не удалось позвать',

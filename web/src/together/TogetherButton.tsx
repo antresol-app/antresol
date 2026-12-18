@@ -8,13 +8,21 @@ import { IconButton } from '../ui/IconButton'
 import { useTogetherConfig } from './access'
 import { InviteSheet } from './InviteSheet'
 
-export function TogetherButton({ itemId }: { itemId: number }) {
-  const cfg = useTogetherConfig()
-  if (!cfg?.available) return null
-  return <Starter itemId={itemId} />
+export interface TogetherButtonProps {
+  itemId: number
+  /** What the sheet names under its title (togetherLine): the episode or the movie. */
+  line?: string
+  /** Where the session goes on from, seconds: the place «Продолжить» would start at. */
+  position?: number
 }
 
-function Starter({ itemId }: { itemId: number }) {
+export function TogetherButton(props: TogetherButtonProps) {
+  const cfg = useTogetherConfig()
+  if (!cfg?.available) return null
+  return <Starter {...props} />
+}
+
+function Starter({ itemId, line, position }: TogetherButtonProps) {
   const t = useT()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -24,6 +32,8 @@ function Starter({ itemId }: { itemId: number }) {
       {open && (
         <InviteSheet
           itemId={itemId}
+          itemLine={line}
+          position={position}
           onClose={() => setOpen(false)}
           onInvite={async (ids) => {
             const s = await createTogether(itemId, ids)

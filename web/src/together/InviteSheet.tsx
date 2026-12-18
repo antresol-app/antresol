@@ -1,13 +1,17 @@
-// «Смотреть вместе»: whom to ask (the owner's variant B). The server's profiles as faces, three to a row, the name
-// under each: a tap marks one with a blue tick, «Позвать (N)» asks the marked. A grey face is somebody who may not
-// watch this title; a tap on it says why, in a line under the faces (inside the sheet, clear of the button). Those
-// already in the session are not offered again. The sheet only chooses: the caller opens the session.
+// «Смотреть вместе»: whom to ask (the owner's variant B). Under the title, centred: the line of what is on («С1, Э5 ·
+// Хорошая жизнь · Миллиарды», two lines at most) and the place it goes on from («с 5:07»). Then the server's profiles
+// as faces, a tile each with the name under it, the tiles centred as a group and wrapping into centred rows. Nobody is
+// marked when it opens and «Позвать» waits for somebody; a tap marks a face with a blue tick, «Позвать (N)» asks the
+// marked. A grey face is somebody who may not watch this title; a tap on it says why, in a line under the faces
+// (inside the sheet, clear of the button). Those already in the session are not offered again. The sheet only
+// chooses: the caller opens the session.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { errorText, getTogetherPeople } from '../api/client'
 import type { TogetherPerson } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
 import { useT } from '../i18n'
+import { clock } from '../player/timeline'
 import { IconButton } from '../ui/IconButton'
 import { InlineError } from '../ui/InlineError'
 import { Sheet } from '../ui/Sheet'
@@ -16,7 +20,8 @@ import styles from './InviteSheet.module.css'
 
 /** How long the reason of a grey face stays. */
 const NOTE_MS = 4000
-const FACE = 64
+/** The face's diameter: 56, in a 72 wide tile with the name (InviteSheet.module.css). */
+const FACE = 56
 
 export interface InviteSheetProps {
   /** The title the session is on: the server says for each profile whether it may watch it. */
@@ -28,9 +33,13 @@ export interface InviteSheetProps {
   container?: HTMLElement | null
   /** Profiles already in the session (joined, or asked and not answered): not offered again. */
   exclude?: readonly number[]
+  /** What is on, in one line: «С1, Э5 · Хорошая жизнь · Миллиарды», or a movie's title (togetherLine). */
+  itemLine?: string
+  /** Where the session goes on from, seconds; named as «с 5:07» when past the start. */
+  position?: number
 }
 
-export function InviteSheet({ itemId, onInvite, onClose, container, exclude }: InviteSheetProps) {
+export function InviteSheet({ itemId, onInvite, onClose, container, exclude, itemLine, position }: InviteSheetProps) {
   const t = useT()
   const [all, setAll] = useState<TogetherPerson[] | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -82,6 +91,8 @@ export function InviteSheet({ itemId, onInvite, onClose, container, exclude }: I
     }
   }
 
+  const from = position !== undefined && Math.floor(position) > 0 ? t('wt.sheet.from', { time: clock(position) }) : ''
+
   return (
     <Sheet
       title={t('wt.sheet.title')}
@@ -95,6 +106,12 @@ export function InviteSheet({ itemId, onInvite, onClose, container, exclude }: I
       cornerAction={{ label: t('common.cancel'), run: onClose }}
       actions={[{ label: chosen.length > 0 ? t('wt.sheet.invite', { count: chosen.length }) : t('wt.sheet.inviteNone'), kind: 'primary', disabled: chosen.length === 0 || busy, run: () => void submit() }]}
     >
+      {(itemLine || from) && (
+        <div className={styles.item}>
+          {itemLine && <p className={styles.line}>{itemLine}</p>}
+          {from && <p className={styles.from}>{from}</p>}
+        </div>
+      )}
       {people === null && !loadError && <Spinner track label={t('common.loading')} />}
       {loadError && <InlineError>{loadError}</InlineError>}
       {all && people && people.length === 0 && <p className={styles.empty}>{all.length === 0 ? t('wt.sheet.nobody') : t('wt.sheet.allHere')}</p>}

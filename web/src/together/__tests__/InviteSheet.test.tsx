@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TogetherPerson } from '../../api/types'
+import { setLanguagePref } from '../../i18n'
 import { InviteSheet } from '../InviteSheet'
 import { json } from './fakes'
 
@@ -74,6 +78,95 @@ describe('InviteSheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Позвать: Саша' }))
     expect(cell.querySelector('[class*="tick"]')).not.toBeNull()
     expect(cell).toHaveAttribute('data-selected')
+  })
+
+  it('opensWithNobodyMarkedAndTheButtonWaitsForSomebody', async () => {
+    stub()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    for (const name of ['Позвать: Саша', 'Позвать: Папа']) expect(screen.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false')
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.querySelectorAll('[aria-pressed="true"]')).toHaveLength(0)
+    expect(dialog.querySelector('[data-selected]')).toBeNull()
+    const cta = screen.getByRole('button', { name: 'Позвать' })
+    expect(cta).toBeDisabled()
+    expect(cta).toHaveTextContent(/^Позвать$/)
+  })
+
+  it('theButtonCountsFromOneAndIsDisabledAgainWhenTheLastMarkGoes', async () => {
+    stub()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать: Саша' }))
+    expect(screen.getByRole('button', { name: 'Позвать (1)' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать: Саша' }))
+    const cta = screen.getByRole('button', { name: 'Позвать' })
+    expect(cta).toBeDisabled()
+    expect(cta).toHaveTextContent(/^Позвать$/)
+  })
+
+  it('theEnglishButtonReadsInviteAndCountsTheSameWay', async () => {
+    setLanguagePref('en')
+    stub()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Invite Саша' }))
+    expect(screen.getByRole('button', { name: 'Invite (1)' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Invite Саша' }))
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeDisabled()
+  })
+
+  it('namesTheEpisodeAndWhereItGoesOnFromUnderTheTitle', async () => {
+    stub()
+    render(<InviteSheet itemId={7} itemLine="С1, Э5 · Хорошая жизнь · Миллиарды" position={307} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    const dialog = screen.getByRole('dialog')
+    const line = within(dialog).getByText('С1, Э5 · Хорошая жизнь · Миллиарды')
+    const from = within(dialog).getByText('с 5:07')
+    // the line, then the place, both before the faces
+    const faces = within(dialog).getByRole('list', { name: 'Смотреть вместе' })
+    expect(line.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(from.compareDocumentPosition(faces) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('theEnglishPlaceReadsFromWithTheHoursWhenThereAreAny', async () => {
+    setLanguagePref('en')
+    stub()
+    render(<InviteSheet itemId={7} itemLine="S1, E5 · The Good Life · Billions" position={3725} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    expect(screen.getByText('from 1:02:05')).toBeInTheDocument()
+  })
+
+  it('leavesOutWhatItDoesNotKnow', async () => {
+    stub()
+    render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    expect(screen.queryByText(/^с \d/)).toBeNull()
+    // a title from its start has no place worth naming
+    cleanup()
+    render(<InviteSheet itemId={7} itemLine="Фильм" position={0} onInvite={async () => {}} onClose={() => {}} />)
+    await screen.findByText('Саша')
+    expect(screen.getByText('Фильм')).toBeInTheDocument()
+    expect(screen.queryByText(/^с \d/)).toBeNull()
+  })
+
+  it('theFacesAreOneFixedWidthTileEachInCentredWrappingRows', () => {
+    // jsdom lays nothing out: the stylesheet itself is what the spec is held to
+    const css = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../InviteSheet.module.css'), 'utf8')
+    const rule = (sel: string) => new RegExp(`(?:^|\\n)${sel.replace('.', '\\.')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? ''
+    const row = rule('.row')
+    expect(row).toMatch(/display:\s*flex/)
+    expect(row).toMatch(/flex-wrap:\s*wrap/)
+    expect(row).toMatch(/justify-content:\s*center/)
+    expect(row).not.toMatch(/grid/)
+    const cell = rule('.cell')
+    expect(cell).toMatch(/width:/)
+    expect(cell).toMatch(/flex:\s*none/)
+    // a name takes two lines at most, centred, then an ellipsis
+    const name = rule('.name')
+    expect(name).toMatch(/line-clamp:\s*2/)
+    expect(name).toMatch(/text-align:\s*center/)
   })
 
   it('peopleAlreadyInTheSessionAreNotOffered', async () => {

@@ -23,6 +23,7 @@ import { MenuItem, MenuSeparator, Menu } from '../ui/Menu'
 import { TrailerSheet } from './TrailerSheet'
 import { WatchButton, type WatchWay } from './WatchButton'
 import { discardProgress } from '../offline/store'
+import { togetherLine } from '../together/itemLine'
 import { TogetherButton } from '../together/TogetherButton'
 import { useIsCompact } from '../state/useMediaQuery'
 import styles from './ActionBar.module.css'
@@ -324,7 +325,7 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
             />
           )}
           {/* «Смотреть вместе»: the movie, the episode, or the one «Смотреть» would start in a series */}
-          {item.id > 0 && item.actions.play && (item.kind === 'movie' || item.kind === 'episode' || ep) && <TogetherButton itemId={isShow ? ep!.id : item.id} />}
+          {item.id > 0 && item.actions.play && (item.kind === 'movie' || item.kind === 'episode' || ep) && <TogetherButton itemId={isShow ? ep!.id : item.id} line={togetherLine(item, ep)} position={resume} />}
           <AddonItemActions item={item} onProblem={setAddonProblem} onNotice={setAddonNotice} onBroken={() => setAddonBroken(true)} />
           {hasMore && (
             <Menu
