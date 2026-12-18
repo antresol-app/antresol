@@ -1,8 +1,7 @@
 // The interface language: what the person picked («Язык интерфейса», per
 // browser), else the profile's language from the server
-// (GET /api/me/ui-language `effective`: its own choice, its audio
-// languages, the household's — so a Russian profile on an English phone
-// sees Russian), else the browser's preferred languages by the shared rule
+// (GET /api/me/ui-language `effective`: its own choice; '' without one),
+// else the browser's preferred languages by the shared rule
 // (the first ru*/en* wins; none → en). One store for the tab;
 // components re-render through useT()/useLang().
 //
