@@ -583,3 +583,33 @@ func TestSkippedIsOnePassAtATimeAndKeptForAMinute(t *testing.T) {
 		t.Errorf("the kept list was written to: %+v", again.Files[0])
 	}
 }
+
+// A file the worker skipped as interlaced on its own fresh probe, while the
+// cached probe has no field order (rows made before it was recorded), is
+// tried: Decide on the cache would take it, and it was offered again and
+// again. Once the cache knows the order, Decide says interlaced itself.
+func TestSuggestInterlacedFromAFreshProbeIsTried(t *testing.T) {
+	x := newSvcFx(t)
+	x.settings(nil)
+	st, _ := Load(context.Background(), x.db)
+	id, p := x.video("fields.mkv", 8*gib, time.Hour)
+	fi, _ := os.Stat(p)
+	if err := x.svc.Store.Skip(context.Background(), id, Stamp(fi.Size(), fi.ModTime(), ParamsFor(st, "video")), "interlaced"); err != nil {
+		t.Fatal(err)
+	}
+	got := x.suggest()
+	if len(got.Files) != 0 || got.Skipped["tried"] != 1 {
+		t.Fatalf("files %v, skipped %v; want it tried", suggestedIDs(got), got.Skipped)
+	}
+	if f := x.skipped(nil, 0).Files; len(f) != 1 || f[0].Detail != "interlaced" {
+		t.Errorf("skipped %+v", f)
+	}
+	// the cache says progressive now: the old verdict is no longer the file's
+	x.setProbe(id, media.ProbeResult{DurationMs: time.Hour.Milliseconds(),
+		Video: &media.VideoStream{Codec: "h264", Width: 1920, Height: 1080, BitDepth: 8, FieldOrder: "progressive"},
+		Audio: []media.AudioStream{{Codec: "ac3", Channels: 2}}})
+	x.svc.forgetSkipped()
+	if got := x.suggest(); len(got.Files) != 1 {
+		t.Errorf("progressive in the cache: files %v, skipped %v", suggestedIDs(got), got.Skipped)
+	}
+}

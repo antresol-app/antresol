@@ -77,6 +77,15 @@ func attemptReason(code string) bool {
 	return code != ""
 }
 
+// freshInterlaced says whether a skip row's code is the worker's own
+// verdict on a fresh probe: "interlaced" while the cached probe pr has no
+// field order (a row made before it was recorded). Decide on that cache takes
+// the file, so the row is the only one that knows; without this the file was
+// offered, queued and skipped again and again.
+func freshInterlaced(code string, pr media.ProbeResult) bool {
+	return code == "interlaced" && pr.Video != nil && pr.Video.FieldOrder == ""
+}
+
 // skipQueued is counted for the files a job is already queued or running for.
 const skipQueued = "queued"
 
@@ -272,8 +281,8 @@ func (s *Service) suggest(ctx context.Context, list func(reason string) bool) (S
 					return Suggestions{}, nil, err
 				}
 			}
-			if attemptReason(reasons[pl.FileID]) {
-				leave(pl.Candidate, "tried", reasons[pl.FileID])
+			if r := reasons[pl.FileID]; attemptReason(r) || freshInterlaced(r, pl.Probe) {
+				leave(pl.Candidate, "tried", r)
 				continue
 			}
 		}
