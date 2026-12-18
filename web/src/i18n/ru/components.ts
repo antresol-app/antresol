@@ -263,6 +263,16 @@ export default {
   'comp.notify.push.remove': 'Удалить',
   'comp.notify.push.removeDevice': 'Удалить устройство: {name}',
   'comp.notify.push.removeFailed': 'Не удалось удалить устройство',
+  // «Сразу»: приглашения смотреть вместе, детские запросы, проблемы сервера — в приложения и в Telegram без ожидания
+  'comp.notify.instant.title': 'Сразу, без ожидания',
+  'comp.notify.instant.appsAndTg': 'Приходят сразу в приложения и в Telegram, а не раз в час.',
+  'comp.notify.instant.tg': 'Приходят сразу в Telegram, а не раз в час.',
+  'comp.notify.instant.appsTgOff': 'Приходят сразу в приложения. Включите «Присылать в Telegram» — придут и туда.',
+  'comp.notify.instant.tgOff': 'Включите «Присылать в Telegram» — и они будут приходить туда сразу.',
+  'comp.notify.instant.appsConnect': 'Приходят сразу в приложения. Подключите Telegram — придут и туда.',
+  'comp.notify.instant.connect': 'Подключите Telegram — и они будут приходить туда сразу.',
+  'comp.notify.instant.apps': 'Приходят сразу в приложения.',
+  'comp.notify.instant.night': 'Приглашения смотреть вместе — даже ночью.',
   'comp.profile.settings': 'Настройки',
   'comp.profile.switch': 'Сменить профиль',
   // «О сервере»: version, licence, the source offer (AGPL §13), the TMDB notice

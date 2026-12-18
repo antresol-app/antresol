@@ -15,6 +15,11 @@
 // the profile has touched, each as the screen shows it now (so a switch turned
 // and turned back while a save is on its way still ends as shown), and no
 // other: the rest keep following the server's defaults.
+// «Сразу»: the topics someone is waiting on (an invitation to watch together,
+// a kid's request, server trouble; instantTopics) come at once, to the apps and
+// to the linked Telegram chat. Their switches are push's, shown apart from the
+// apps' section whenever something can carry them — a device, or Telegram —
+// with a line that says where they arrive.
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PUBLIC_ADDRESS_PATH } from '../pages/manage/PublicAddressSettings'
@@ -86,6 +91,16 @@ function pushChanges(p: NotifyPrefs, touched: ReadonlySet<string>): NotifyPrefsI
   return topics.length > 0 ? { topics } : undefined
 }
 
+/** Where the instant topics arrive, by what the profile has. */
+function instantWhere(p: NotifyPrefs, ownSheet: boolean): Key {
+  const devices = (p.push?.devices.length ?? 0) > 0
+  const chat = Boolean(p.telegramLinked) && p.telegramOn !== false
+  if (chat) return devices ? 'comp.notify.instant.appsAndTg' : 'comp.notify.instant.tg'
+  if (p.telegramLinked) return devices ? 'comp.notify.instant.appsTgOff' : 'comp.notify.instant.tgOff'
+  if (ownSheet && p.telegramReady) return devices ? 'comp.notify.instant.appsConnect' : 'comp.notify.instant.connect'
+  return 'comp.notify.instant.apps'
+}
+
 export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   const t = useT()
   const isAdmin = Boolean(useSession().user?.isAdmin)
@@ -115,6 +130,13 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
   }, [userId, t])
 
   const prefs = state.status === 'ready' ? state.prefs : null
+  // the topics told at once have a section of their own, shown while something can carry them (a device, Telegram)
+  const instant = prefs?.instantTopics ?? []
+  const pushTopics = prefs?.push?.topics ?? []
+  const carried =
+    (prefs?.push?.devices.length ?? 0) > 0 || Boolean(prefs?.telegramLinked) || (userId === undefined && Boolean(prefs?.telegramReady))
+  const instantRows = carried ? pushTopics.filter((x) => instant.includes(x.topic)) : []
+  const appRows = pushTopics.filter((x) => !instant.includes(x.topic))
   const change = (patch: Partial<NotifyPrefs>) => setState((s) => (s.status === 'ready' ? { status: 'ready', prefs: { ...s.prefs, ...patch } } : s))
   const failed = (e: unknown, fallback: Key) => setError(errorText(e, t(fallback)))
 
@@ -371,11 +393,29 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
                 <Toggle label={t('comp.notify.quiet')} checked={prefs.quietHours} onChange={(quietHours) => flip({ quietHours })} />
               </ListRow>
             </GroupedSection>
+            {instantRows.length > 0 && (
+              <GroupedSection
+                id={`${id}-instant`}
+                title={t('comp.notify.instant.title')}
+                footer={
+                  <>
+                    {t(instantWhere(prefs, userId === undefined))}
+                    {instantRows.some((x) => x.topic === 'together') && <> {t('comp.notify.instant.night')}</>}
+                  </>
+                }
+              >
+                {instantRows.map((x) => (
+                  <ListRow key={x.topic} label={x.title}>
+                    <Toggle label={x.title} checked={x.on} onChange={(on) => flipPush(x.topic, on)} />
+                  </ListRow>
+                ))}
+              </GroupedSection>
+            )}
             {prefs.push && prefs.push.devices.length > 0 && (
               <>
-                {prefs.push.topics.length > 0 && (
+                {appRows.length > 0 && (
                   <GroupedSection id={`${id}-push`} title={t('comp.notify.push.title')}>
-                    {prefs.push.topics.map((x) => (
+                    {appRows.map((x) => (
                       <ListRow key={x.topic} label={x.title}>
                         <Toggle label={x.title} checked={x.on} onChange={(on) => flipPush(x.topic, on)} />
                       </ListRow>

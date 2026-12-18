@@ -349,4 +349,61 @@ describe('NotifySheet', () => {
       expect(screen.getByRole('button', { name: 'Remove device: Ann’s iPhone' })).toHaveTextContent('Remove')
     })
   })
+  describe('right away (an invitation to watch together, a kid’s request, server trouble)', () => {
+    const topics = [
+      { topic: 'episodes', title: 'Новые серии', on: true },
+      { topic: 'together', title: 'Смотреть вместе', on: true },
+      { topic: 'request_pending', title: 'Запросы детей', on: true },
+    ]
+    const instant = (p: Record<string, unknown>) =>
+      (state = { ...empty, instantTopics: ['together', 'request_pending'], push: { devices: [], topics }, telegramReady: true, telegramBot: 'home_bot', ...p } as unknown as typeof empty)
+    const section = () => screen.queryByRole('heading', { name: 'Сразу, без ожидания' })
+
+    it('without push, with Telegram linked: they come to Telegram, nothing says push', async () => {
+      instant({ telegramLinked: true, telegramOn: true, telegramName: '@anya' })
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByRole('heading', { name: 'Сразу, без ожидания' })).toBeInTheDocument()
+      expect(screen.getByRole('switch', { name: 'Смотреть вместе' })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('switch', { name: 'Запросы детей' })).toBeInTheDocument()
+      expect(screen.getByText(/Приходят сразу в Telegram, а не раз в час\./)).toHaveTextContent('Приглашения смотреть вместе — даже ночью.')
+      expect(screen.queryByText('Уведомления в приложениях')).toBeNull()
+      expect(screen.queryByRole('switch', { name: 'Новые серии' })).toBeNull()
+    })
+
+    it('a switch saves the topic as push does', async () => {
+      instant({ telegramLinked: true, telegramOn: true })
+      render(<NotifySheet onClose={() => {}} />)
+      await userEvent.click(await screen.findByRole('switch', { name: 'Смотреть вместе' }))
+      await waitFor(() => expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1))
+      expect((calls.find((c) => c.method === 'PUT')!.body as { push: unknown }).push).toEqual({ topics: [{ topic: 'together', on: false }] })
+    })
+
+    it('a bot but no chat yet: says to connect Telegram', async () => {
+      instant({})
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByText(/Подключите Telegram — и они будут приходить туда сразу\./)).toBeInTheDocument()
+    })
+
+    it('the chat turned off: says to turn it on', async () => {
+      instant({ telegramLinked: true, telegramOn: false })
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByText(/Включите «Присылать в Telegram»/)).toBeInTheDocument()
+    })
+
+    it('with apps: they leave the apps’ section for their own, which names both', async () => {
+      instant({ telegramLinked: true, telegramOn: true, push: { devices: [{ kid: 'k1', name: 'iPhone', model: '', lastSeen: '' }], topics } })
+      render(<NotifySheet onClose={() => {}} />)
+      expect(await screen.findByText(/Приходят сразу в приложения и в Telegram/)).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Уведомления в приложениях' })).toBeInTheDocument()
+      expect(screen.getAllByRole('switch', { name: 'Смотреть вместе' })).toHaveLength(1)
+      expect(screen.getByRole('switch', { name: 'Новые серии' })).toBeInTheDocument()
+    })
+
+    it('nothing could carry them (no bot, no app): no section', async () => {
+      instant({ telegramReady: false })
+      render(<NotifySheet onClose={() => {}} />)
+      await screen.findByRole('switch', { name: 'Новые серии сериалов, которые я смотрю' })
+      expect(section()).toBeNull()
+    })
+  })
 })

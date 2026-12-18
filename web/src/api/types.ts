@@ -422,6 +422,11 @@ export interface NotifyPrefs {
   telegramName?: string
   /** Push for the apps; absent from an older server. */
   push?: PushPrefs
+  /**
+   * The push topics (push.topics, their switches) that also come to the linked Telegram chat at once, not in the
+   * digest: an invitation to watch together, a kid's request, server trouble. Absent from an older server.
+   */
+  instantTopics?: string[]
 }
 
 /** «Подключить Telegram»: a one-time code and the link that carries it (POST /api/me/notify/telegram/link). */

@@ -59,7 +59,7 @@ export default {
   'settings.tg.step1': 'In Telegram, open the bot @BotFather, send it /newbot and pick a name for your bot.',
   'settings.tg.step1Link': 'Open @BotFather',
   'settings.tg.step2': 'BotFather sends a token — a long string like 123456:ABC…. Paste it below and press Check: the bot’s name appears under the field.',
-  'settings.tg.step3': 'Done. Now each person connects their own Telegram in Settings → Notifications. The server waits for messages to the bot itself: no public address or open ports needed.',
+  'settings.tg.step3': 'Done. Now each person connects their own Telegram in Settings → Notifications. The server waits for messages to the bot itself: no public address or open ports needed. Watch Together invitations and kids’ requests arrive there right away; the Join button needs the server’s public address.',
   'settings.tg.token': 'Bot token',
   'settings.tg.tokenHint': 'It comes from @BotFather. The server keeps the token to itself and never shows it again.',
   'settings.tg.tokenSet': 'Token saved. Enter a new one to replace it.',
