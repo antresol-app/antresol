@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1030,11 +1031,93 @@ func TestTogetherRTCProxyUpgrade(t *testing.T) {
 	}
 }
 
+// The Swift client library takes {origin}/api/together/rtc as a server whose
+// address already ends in its own "rtc" and cuts that off, so it asks for
+// {prefix}, {prefix}/validate, {prefix}/v1 and {prefix}/v1/validate; and it
+// sends the voice token in Authorization, never in the query. Those paths
+// reach the service's signalling, the token in the query where the service
+// reads it too; a bearer that is no voice token (the core's own session)
+// still goes nowhere.
+func TestTogetherRTCProxySwiftClient(t *testing.T) {
+	e := newTogetherEnv(t)
+	srv := httptest.NewServer(e.h)
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1MSJ9.c2ln"
+
+	// the v0 upgrade at the prefix itself
+	resp, _, _ := rtcUpgrade(t, addr, "/api/together/rtc?protocol=16&sdk=swift", "Authorization", "Bearer "+jwt)
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("v0 upgrade: %d %s", resp.StatusCode, b)
+	}
+	for _, c := range []struct{ in, want string }{
+		{"/api/together/rtc/v1?join_request=CAES", "/rtc/v1?access_token=" + jwt + "&join_request=CAES"},
+		{"/api/together/rtc/v1/validate?join_request=CAES", "/rtc/v1/validate?access_token=" + jwt + "&join_request=CAES"},
+		{"/api/together/rtc/validate?protocol=16", "/rtc/validate?access_token=" + jwt + "&protocol=16"},
+		// the canonical paths with the header are the same request
+		{"/api/together/rtc/rtc/v1?join_request=CAES", "/rtc/v1?access_token=" + jwt + "&join_request=CAES"},
+	} {
+		req, _ := http.NewRequest("GET", srv.URL+c.in, nil)
+		req.Header.Set("Authorization", "Bearer "+jwt)
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode == 404 && r.Header.Get("Content-Type") == "application/json" {
+			t.Errorf("%s: the core refused it", c.in)
+		}
+	}
+	seen := map[string]seenRequest{}
+	for _, r := range e.requests() {
+		seen[r.URI] = r
+	}
+	for _, want := range []string{
+		"/rtc?access_token=" + jwt + "&protocol=16&sdk=swift",
+		"/rtc/v1?access_token=" + jwt + "&join_request=CAES",
+		"/rtc/v1/validate?access_token=" + jwt + "&join_request=CAES",
+		"/rtc/validate?access_token=" + jwt + "&protocol=16",
+	} {
+		r, ok := seen[want]
+		if !ok {
+			t.Errorf("the service never saw %q (saw %v)", want, slices.Collect(maps.Keys(seen)))
+			continue
+		}
+		if r.Authorization != "" {
+			t.Errorf("%s: Authorization reached the service: %q", want, r.Authorization)
+		}
+	}
+
+	// a token in the query stands; the header does not add a second one
+	before := len(e.requests())
+	req, _ := http.NewRequest("GET", srv.URL+"/api/together/rtc/rtc/validate?access_token=q.q.q", nil)
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	if r, err := http.DefaultClient.Do(req); err == nil {
+		r.Body.Close()
+	}
+	if got := e.requests()[before:]; len(got) != 1 || got[0].URI != "/rtc/validate?access_token=q.q.q" {
+		t.Errorf("query token: %+v", got)
+	}
+	// the core's own session token is no voice token: it goes nowhere
+	before = len(e.requests())
+	req, _ = http.NewRequest("GET", srv.URL+"/api/together/rtc/v1/validate?join_request=CAES", nil)
+	req.Header.Set("Authorization", "Bearer core-session-token")
+	if r, err := http.DefaultClient.Do(req); err == nil {
+		r.Body.Close()
+	}
+	if got := e.requests()[before:]; len(got) != 1 || got[0].URI != "/rtc/v1/validate?join_request=CAES" || got[0].Authorization != "" {
+		t.Errorf("core session token: %+v", got)
+	}
+}
+
 func TestTogetherRTCProxyOtherPaths404(t *testing.T) {
 	e := newTogetherEnv(t)
 	for _, c := range []struct{ method, path string }{
-		{"GET", "/api/together/rtc"},
 		{"GET", "/api/together/rtc/"},
+		{"GET", "/api/together/rtc/v1/"},
+		{"GET", "/api/together/rtc/v1/x"},
+		{"GET", "/api/together/rtc/validate/x"},
 		{"GET", "/api/together/rtc/rtc/"},
 		{"GET", "/api/together/rtc/rtc/extra"},
 		{"GET", "/api/together/rtc/rtc/validate/x"},

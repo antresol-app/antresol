@@ -33,6 +33,47 @@ var togetherRTCPaths = map[string]bool{
 	"/rtc/v1": true, "/rtc/v1/validate": true,
 }
 
+// togetherRTCShort are the same paths as a client library asks for them when
+// it takes the address it was given ({origin}/api/together/rtc) for one that
+// already ends in its own "rtc" and cuts that off (the Swift library does):
+// {prefix}, {prefix}/validate, {prefix}/v1, {prefix}/v1/validate.
+var togetherRTCShort = map[string]string{
+	"": "/rtc", "/validate": "/rtc/validate",
+	"/v1": "/rtc/v1", "/v1/validate": "/rtc/v1/validate",
+}
+
+// togetherRTCPath is the voice service's path for what follows the prefix;
+// false for a path that is not forwarded.
+func togetherRTCPath(rest string) (string, bool) {
+	if togetherRTCPaths[rest] {
+		return rest, true
+	}
+	p, ok := togetherRTCShort[rest]
+	return p, ok
+}
+
+// togetherBearerToken is the voice token a client library sent in
+// Authorization (the Swift one does, never in the query): a Bearer whose
+// value has a JWT's three parts. Anything else there (the core's own session,
+// which an app's HTTP stack may add) is not one and goes nowhere.
+func togetherBearerToken(h http.Header) (string, bool) {
+	v := h.Get("Authorization")
+	if len(v) < 7 || !strings.EqualFold(v[:7], "Bearer ") {
+		return "", false
+	}
+	tok := strings.TrimSpace(v[7:])
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return "", false
+	}
+	for _, p := range parts {
+		if p == "" || strings.Trim(p, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+			return "", false
+		}
+	}
+	return tok, true
+}
+
 // togetherRTCHeader says whether a request header goes on to the voice
 // service: what a WebSocket upgrade and its client library need (the
 // upgrade itself, Sec-WebSocket-*, Origin, User-Agent, Accept*) and nothing
@@ -83,20 +124,30 @@ func mountTogetherRTC(r chi.Router, deps Deps) {
 		log.Printf("api: together: %q is not an http(s) address: no voice proxy", deps.TogetherRTC)
 		return
 	}
-	r.Handle(togetherRTCPrefix+"/*", togetherRTCProxy(target, deps.Network))
+	h := togetherRTCProxy(target, deps.Network)
+	r.Handle(togetherRTCPrefix, h)
+	r.Handle(togetherRTCPrefix+"/*", h)
 }
 
-// togetherRTCProxy forwards GET {prefix}/rtc… to the voice service, the
-// prefix cut off and the query kept (the token travels in it); a WebSocket
-// upgrade is handed over by the reverse proxy. Anything else: 404.
+// togetherRTCProxy forwards GET {prefix}/rtc… (or its short form) to the
+// voice service, the prefix cut off and the query kept (the token travels in
+// it; a voice token that came in Authorization joins it there when the query
+// has none); a WebSocket upgrade is handed over by the reverse proxy.
+// Anything else: 404.
 func togetherRTCProxy(target *url.URL, network *auth.Network) http.Handler {
 	rp := &httputil.ReverseProxy{
 		Transport:     togetherTransport,
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			rest := strings.TrimPrefix(pr.In.URL.Path, togetherRTCPrefix)
+			rest, _ := togetherRTCPath(strings.TrimPrefix(pr.In.URL.Path, togetherRTCPrefix))
 			pr.Out.URL.Scheme, pr.Out.URL.Host = target.Scheme, target.Host
 			pr.Out.URL.Path, pr.Out.URL.RawPath = path.Join("/", target.Path, rest), ""
+			if tok, ok := togetherBearerToken(pr.In.Header); ok {
+				if q := pr.Out.URL.Query(); q.Get("access_token") == "" {
+					q.Set("access_token", tok)
+					pr.Out.URL.RawQuery = q.Encode()
+				}
+			}
 			pr.Out.Host = target.Host
 			// the core's session is not the voice service's business, nor is
 			// any other header the client's HTTP stack adds
@@ -118,7 +169,7 @@ func togetherRTCProxy(target *url.URL, network *auth.Network) http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !togetherRTCPaths[strings.TrimPrefix(r.URL.Path, togetherRTCPrefix)] {
+		if _, ok := togetherRTCPath(strings.TrimPrefix(r.URL.Path, togetherRTCPrefix)); r.Method != http.MethodGet || !ok {
 			writeErr(w, r, http.StatusNotFound, "Не найдено")
 			return
 		}
