@@ -923,3 +923,70 @@ func TestAutoLibraryEnqueueBacksOffAfterAnError(t *testing.T) {
 		t.Errorf("the record %+v (%v)", last, err)
 	}
 }
+
+// After the update that changed the quality rule (migration 0135), a file
+// skipped under the old rule is offered again and the daily library pass
+// queues it in its next window, with nobody asking: the skip row is gone and
+// the pass forgot that it ran less than a day ago.
+func TestRuleChangeMigrationOffersSkippedFilesAgain(t *testing.T) {
+	ctx := context.Background()
+	x := newSvcFx(t)
+	now := t0
+	x.svc.Now = func() time.Time { return now }
+	x.svc.Store.Now = func() time.Time { return now }
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	id, _ := x.video("grain.mkv", 8*gib, 2*time.Hour)
+	queued := func() []int64 {
+		t.Helper()
+		jobs, err := x.svc.Store.InState(ctx, StateQueued)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []int64
+		for _, j := range jobs {
+			ids = append(ids, j.FileID)
+		}
+		return ids
+	}
+	run := func() {
+		t.Helper()
+		if err := x.svc.AutoLibraryEnqueue(ctx, anytime, never); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run()
+	jobs, err := x.svc.Store.InState(ctx, StateQueued)
+	if err != nil || len(jobs) != 1 || jobs[0].FileID != id {
+		t.Fatalf("first pass: %+v, %v", jobs, err)
+	}
+	// the worker skipped it under the old rule, and remembered so
+	x.exec(`UPDATE optimize_jobs SET state=?, reason=? WHERE id=?`, StateSkipped, WhyUnreachable, jobs[0].ID)
+	if err := x.svc.Store.Skip(ctx, id, jobs[0].Stamp, WhyUnreachable); err != nil {
+		t.Fatal(err)
+	}
+	x.svc.forgetSkipped()
+	now = now.Add(25 * time.Hour)
+	run()
+	if got := queued(); len(got) != 0 {
+		t.Fatalf("a remembered skip was queued again: %v", got)
+	}
+	if got := x.suggest(); len(got.Files) != 0 || got.Skipped["tried"] != 1 {
+		t.Fatalf("before the update: files %v, skipped %v", suggestedIDs(got), got.Skipped)
+	}
+
+	// the update runs the migration; an hour later, inside the day
+	body, err := os.ReadFile(filepath.Join("..", "db", "migrations", "0135_optimize_window_slack.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(string(body))
+	x.svc.forgetSkipped()
+	now = now.Add(time.Hour)
+	if got := x.suggest(); len(got.Files) != 1 || got.Files[0].FileID != id {
+		t.Fatalf("after the update: files %v, skipped %v", suggestedIDs(got), got.Skipped)
+	}
+	run()
+	if got := queued(); len(got) != 1 || got[0] != id {
+		t.Fatalf("the pass after the update queued %v, want [%d]", got, id)
+	}
+}
