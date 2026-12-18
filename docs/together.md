@@ -50,6 +50,7 @@ follows is the same block:
           tcp_port: 7881
           udp_port: 7882
           use_external_ip: true
+          advertise_internal_ip: true
         keys:
           "API_KEY": "API_SECRET"
     mem_limit: 512m
@@ -70,6 +71,12 @@ says **Found**) and the button appears. The key and secret are made
 by the server and kept in its settings; the voice service and the server must hold the same pair,
 so always paste the block the server shows rather than writing your own. When a new server
 version names a newer voice service, it shows the block again; change the image line.
+
+Many home routers do not loop a device on the home network back to the home's public address (no
+"hairpin" NAT). On such a router the voice service cannot check its own public address and logs
+`could not validate external IP`; that is harmless. Without `advertise_internal_ip: true` it would
+then offer only the public address, which devices at home cannot reach; with it, both the public and
+the LAN address are offered, so voice works at home and away.
 
 There is no default address: without `VAULT_TOGETHER_RTC_URL` (or with it empty or `off`) Watch
 Together is off. See [All .env settings](configuration.md).

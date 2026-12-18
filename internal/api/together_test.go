@@ -831,7 +831,7 @@ func TestTogetherConfigBlockAdminOnly(t *testing.T) {
 		t.Fatalf("%+v", admin)
 	}
 	for _, want := range []string{"image: livekit/livekit-server:v1.", "network_mode: host", "LIVEKIT_CONFIG", "tcp_port: 7881", "udp_port: 7882",
-		"use_external_ip: true", `"` + key + `": "` + secret + `"`, "mem_limit: 512m", "restart: unless-stopped",
+		"use_external_ip: true", "advertise_internal_ip: true", `"` + key + `": "` + secret + `"`, "mem_limit: 512m", "restart: unless-stopped",
 		"VAULT_TOGETHER_RTC_URL: http://host.docker.internal:7880", `"host.docker.internal:host-gateway"`} {
 		if !strings.Contains(admin.Admin.Block, want) {
 			t.Errorf("the block lacks %q:\n%s", want, admin.Admin.Block)

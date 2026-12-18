@@ -186,6 +186,12 @@ func (t *togetherAPI) on(w http.ResponseWriter, r *http.Request) bool {
 // composeBlock is what an admin adds to the compose file: the voice service
 // and the two lines the server itself takes. The keys are quoted: a hex
 // string of digits and one e would be a number to YAML.
+//
+// advertise_internal_ip: many home routers do not loop a LAN client back to
+// the public address (no hairpin NAT). The voice service checks its public
+// address from the inside, the check fails there, and without this setting it
+// then advertises only the public address, which devices at home cannot
+// reach. With it both the public and the LAN address are offered.
 func (t *togetherAPI) composeBlock() string {
 	return fmt.Sprintf(`# The voice service, beside the Antresol service in the compose file:
   together-voice:
@@ -198,6 +204,7 @@ func (t *togetherAPI) composeBlock() string {
           tcp_port: 7881
           udp_port: 7882
           use_external_ip: true
+          advertise_internal_ip: true
         keys:
           %q: %q
     mem_limit: 512m
