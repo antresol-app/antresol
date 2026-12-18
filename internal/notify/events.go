@@ -46,6 +46,8 @@ type Data struct {
 	Body    map[string]string `json:"body,omitempty"`
 	// RequestID: the kid's request a request_pending event is about.
 	RequestID int64 `json:"requestId,omitempty"`
+	// From: who asks to watch together (a Together event).
+	From string `json:"from,omitempty"`
 }
 
 // tmdbImageHost: the only pictures a letter shows.
@@ -130,6 +132,9 @@ func (s *Service) insert(ctx context.Context, e Event) (bool, error) {
 	n, _ := res.RowsAffected()
 	if n > 0 && pushOn {
 		s.badgeQueued(e.UserID, e.ItemID, e.GroupID)
+	}
+	if n > 0 && tgInstant[e.Topic] && chatDone == nil {
+		s.instantKick()
 	}
 	return n > 0, nil
 }

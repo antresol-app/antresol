@@ -187,9 +187,10 @@ func TestKidNeverGetsServerTopics(t *testing.T) {
 	}
 }
 
-// request_pending and server_health are told by push only: no letters, no
-// Telegram, not among the topics of a letter.
-func TestServerTopicsPushOnly(t *testing.T) {
+// request_pending and server_health are told by push and by Telegram at
+// once (telegram_instant.go), never by a letter: they are not among the
+// topics of a letter. Their switches are the push ones, for Telegram too.
+func TestServerTopicsNoLetters(t *testing.T) {
 	f, _ := pushFixture(t)
 	for _, topic := range AllTopics {
 		if topic == RequestPending || topic == ServerHealth {
@@ -197,10 +198,10 @@ func TestServerTopicsPushOnly(t *testing.T) {
 		}
 	}
 	admin := f.user(t, "Аня", true, false)
-	mailOnly := f.user(t, "Боря", true, false)
+	noApp := f.user(t, "Боря", true, false)
 	f.subscribe(t, admin, "anya@example.com", Prefs{Episodes: true, Available: true, QuietHours: false})
-	f.subscribe(t, mailOnly, "borya@example.com", Prefs{Episodes: true, Available: true, QuietHours: false})
-	for i, u := range []auth.User{admin, mailOnly} {
+	f.subscribe(t, noApp, "borya@example.com", Prefs{Episodes: true, Available: true, QuietHours: false})
+	for i, u := range []auth.User{admin, noApp} {
 		if _, err := f.db.Exec(`UPDATE notify_prefs SET telegram_chat=?, telegram_on=1 WHERE user_id=?`, 555+i, u.ID); err != nil {
 			t.Fatal(err)
 		}
@@ -212,11 +213,14 @@ func TestServerTopicsPushOnly(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, ok := w[admin.ID]; !ok || len(w) != 1 {
-			t.Errorf("%s: wanted by %v, want only the admin with an app", topic, w)
+		// request_pending is on by default (the admin without an app hears it in
+		// Telegram), server_health only where it was turned on
+		_, other := w[noApp.ID]
+		if _, ok := w[admin.ID]; !ok || other != (topic == RequestPending) {
+			t.Errorf("%s: wanted by %v", topic, w)
 		}
 		p, _ := f.svc.Prefs(f.ctx, admin.ID)
-		if p.On(topic) || p.mailWants(topic) || p.chatWants(topic) || !p.pushWants(topic) {
+		if p.On(topic) || p.mailWants(topic) || !p.chatWants(topic) || !p.pushWants(topic) {
 			t.Errorf("%s: mail %v chat %v push %v", topic, p.mailWants(topic), p.chatWants(topic), p.pushWants(topic))
 		}
 	}
@@ -229,12 +233,15 @@ func TestServerTopicsPushOnly(t *testing.T) {
 	}
 	for _, key := range []string{"reqp:3", "health:disk_warn:2026-11-02"} {
 		m, ok := f.eventMarks(t, admin.ID, key)
-		if !ok || m.mail || m.chat || !m.push {
-			t.Errorf("%s: marks %+v (found %v), want only push waiting", key, m, ok)
+		if !ok || m.mail || !m.chat || !m.push {
+			t.Errorf("%s: marks %+v (found %v), want push and Telegram waiting", key, m, ok)
 		}
-		if _, ok := f.eventMarks(t, mailOnly.ID, key); ok {
-			t.Errorf("%s was queued for a profile with no app", key)
-		}
+	}
+	if m, ok := f.eventMarks(t, noApp.ID, "reqp:3"); !ok || m.mail || !m.chat || m.push {
+		t.Errorf("reqp:3 for the admin without an app: marks %+v (found %v), want Telegram alone", m, ok)
+	}
+	if _, ok := f.eventMarks(t, noApp.ID, "health:disk_warn:2026-11-02"); ok {
+		t.Error("server_health was queued where it is off")
 	}
 	f.flush(t)
 	if len(f.out.all()) != 0 {

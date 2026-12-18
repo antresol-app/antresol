@@ -12,11 +12,12 @@ import (
 	"github.com/antresol-app/antresol/internal/i18n"
 )
 
-// Two topics are the admins' own and are told by push only: a kid's request
-// waiting for an answer, and trouble with the server (a disk that fills up,
-// an addon that has stopped working). They are not among AllTopics, so no
-// letter and no Telegram message carries them: an event of these topics is
-// done for mail and Telegram when it is queued. A kid, and an adult who is
+// Two topics are the admins' own and are told by push and, at once, in a
+// linked Telegram chat (telegram_instant.go): a kid's request waiting for an
+// answer, and trouble with the server (a disk that fills up, an addon that
+// has stopped working). They are not among AllTopics, so no letter and no
+// digest carries them: an event of these topics is done for mail when it is
+// queued. Their switches are the push ones, for Telegram too. A kid, and an adult who is
 // no admin, never hear them. RequestPending is on for push by default,
 // ServerHealth off (pushDefault).
 const (
@@ -31,7 +32,7 @@ func init() {
 	pushRenderers[ServerHealth] = pushServerHealth
 }
 
-// pushOnly: topic is told by push alone, and to an admin only.
+// pushOnly: topic is an admins' own (push and Telegram at once, never a letter).
 func pushOnly(topic string) bool { return pushAdminOnly[topic] }
 
 // hearsPushOnly: u may hear the topics of pushOnly.

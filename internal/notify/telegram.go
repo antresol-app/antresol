@@ -814,6 +814,11 @@ func (s *Service) pace(ctx context.Context) error {
 // in force (the error says for how long), sends are spaced, and a 429 of its
 // own blocks the rest.
 func (s *Service) tgSend(ctx context.Context, token string, chat int64, text string) error {
+	return s.tgSendButton(ctx, token, chat, text, nil)
+}
+
+// tgSendButton is tgSend with an inline button under the text (nil: none).
+func (s *Service) tgSendButton(ctx context.Context, token string, chat int64, text string, button *telegram.Button) error {
 	if until := s.tgBlockedUntil(); s.now().Before(until) {
 		return &telegram.Error{Method: "sendMessage", Code: http.StatusTooManyRequests, Description: "blocked until the retry_after has passed",
 			RetryAfter: until.Sub(s.now())}
@@ -823,7 +828,11 @@ func (s *Service) tgSend(ctx context.Context, token string, chat int64, text str
 	}
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	err := s.tg().SendMessage(sctx, token, chat, text)
+	var buttons []telegram.Button
+	if button != nil {
+		buttons = append(buttons, *button)
+	}
+	err := s.tg().SendMessage(sctx, token, chat, text, buttons...)
 	if d, limited := telegram.RetryAfter(err); limited {
 		s.tgBlock(d)
 	}

@@ -9,10 +9,11 @@ import (
 )
 
 // Together is the invitation to watch a title together («Смотреть вместе»):
-// someone is waiting for the answer, so it is told by push alone (no letter,
-// no Telegram) and at once (pushFast), to an adult and to a kid. It is on
-// by default, and offered at all only where Watch Together is set up
-// (Service.TogetherOn).
+// someone is waiting for the answer, so it is told at once — by push
+// (pushFast) and in a linked Telegram chat (telegram_instant.go), never by a
+// letter or in a digest — to an adult and to a kid (who has no Telegram).
+// Its one switch is the push one; it is on by default, and offered at all
+// only where Watch Together is set up (Service.TogetherOn).
 const Together = "together"
 
 // pushFast are the topics told at once: no settling, no quiet hours, not
@@ -52,7 +53,7 @@ func (s *Service) TogetherInvited(ctx context.Context, in Invitation) error {
 		return i18n.TL(lang, "%s зовёт смотреть «%s»", in.From, in.Title)
 	}
 	_, err := s.Enqueue(ctx, Event{UserID: in.UserID, Topic: Together, Key: TogetherKey(in.SessionID, in.UserID, in.InvitedAt),
-		Data: Data{Title: in.Title, Path: "/together/" + strconv.FormatInt(in.SessionID, 10),
+		Data: Data{Title: in.Title, From: in.From, Path: "/together/" + strconv.FormatInt(in.SessionID, 10),
 			Subject: map[string]string{i18n.RU: line(i18n.RU), i18n.EN: line(i18n.EN)}}})
 	return err
 }

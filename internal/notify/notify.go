@@ -63,9 +63,9 @@ const legacyDownloads = "downloads"
 var AllTopics = []string{Episodes, Available, Requests}
 
 // TopicsFor are the topics u may turn on: the shared ones, Together (push
-// only, for a kid too) wherever Watch Together is set up (TogetherOn), for a
+// and Telegram at once, for a kid too) wherever Watch Together is set up (TogetherOn), for a
 // kid Requests wherever kids' requests are open (RequestsOpen), for an admin
-// RequestPending and ServerHealth (push only, not among AllTopics), and the
+// RequestPending and ServerHealth (push and Telegram at once, not among AllTopics), and the
 // addons' topics whose audience admits u ("addon:<id>:<topic>", by addon id;
 // a kid none).
 func (s *Service) TopicsFor(ctx context.Context, u auth.User) []string {
@@ -276,6 +276,8 @@ type Service struct {
 	badges badgeState
 	// pushStart: the push sender's first round marks the devices' badges
 	pushStart sync.Once
+	// tgInstantWake: an instant topic's event was queued (telegram_instant.go)
+	tgInstantWake instantWake
 }
 
 func (s *Service) now() time.Time {
@@ -613,8 +615,10 @@ func (s *Service) dropOff(ctx context.Context, uid int64, p Prefs) error {
 // Service profiles are never among them.
 func (s *Service) wanting(ctx context.Context, topic string) (map[int64]Prefs, error) {
 	col := map[string]string{Episodes: "episodes", Available: "available", Requests: "requests"}[topic]
-	letters := `0` // a topic no letter tells (push only: the admins' topics)
-	if _, _, ok := ParseAddonTopic(topic); ok {
+	letters := `0` // a topic no letter tells
+	if tgInstant[topic] {
+		letters = `telegram_chat<>0 AND telegram_on=1` // Telegram tells it at once
+	} else if _, _, ok := ParseAddonTopic(topic); ok {
 		letters = `1` // a row, or the fixed column: Prefs.wants below decides
 	} else if col != "" {
 		letters = col + `=1`

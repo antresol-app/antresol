@@ -104,7 +104,13 @@ func (p Prefs) pushStored(topic string) (on bool, since int64) {
 // mailWants, chatWants and pushWants: the channel works for the profile
 // and has topic on.
 func (p Prefs) mailWants(topic string) bool { return p.emailActive() && p.On(topic) }
-func (p Prefs) chatWants(topic string) bool { return p.telegramActive() && p.On(topic) }
+func (p Prefs) chatWants(topic string) bool {
+	if tgInstant[topic] {
+		// told at once, on the switch it shares with push (telegram_instant.go)
+		return p.telegramActive() && p.instantOn(topic)
+	}
+	return p.telegramActive() && p.On(topic)
+}
 func (p Prefs) pushWants(topic string) bool { return p.PushOn(topic) }
 
 // wants: some channel of the profile would tell it of topic.

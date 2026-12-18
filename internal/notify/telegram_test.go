@@ -30,8 +30,9 @@ const (
 )
 
 type tgMsg struct {
-	Chat int64
-	Text string
+	Chat   int64
+	Text   string
+	Button telegram.Button // the inline button under it (none: zero)
 }
 
 type tgFailure struct {
@@ -102,9 +103,12 @@ func (g *fakeTG) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	g.mu.Unlock()
 	var in struct {
-		ChatID int64  `json:"chat_id"`
-		Text   string `json:"text"`
-		Offset int64  `json:"offset"`
+		ChatID      int64  `json:"chat_id"`
+		Text        string `json:"text"`
+		Offset      int64  `json:"offset"`
+		ReplyMarkup struct {
+			Keyboard [][]telegram.Button `json:"inline_keyboard"`
+		} `json:"reply_markup"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	switch method {
@@ -112,7 +116,11 @@ func (g *fakeTG) handle(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, `{"ok":true,"result":`+me+`}`)
 	case "sendMessage":
 		g.mu.Lock()
-		g.sent = append(g.sent, tgMsg{in.ChatID, in.Text})
+		m := tgMsg{Chat: in.ChatID, Text: in.Text}
+		if k := in.ReplyMarkup.Keyboard; len(k) > 0 && len(k[0]) > 0 {
+			m.Button = k[0][0]
+		}
+		g.sent = append(g.sent, m)
 		g.mu.Unlock()
 		reply(w, 200, `{"ok":true,"result":{"message_id":1}}`)
 	case "getUpdates":

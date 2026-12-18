@@ -105,6 +105,9 @@ type notifyView struct {
 	// (TelegramBot: its @name, without the @).
 	TelegramReady bool   `json:"telegramReady"`
 	TelegramBot   string `json:"telegramBot"`
+	// InstantTopics: the topics of Topics (their switches are push's) that a
+	// linked Telegram chat is told at once, not in the digest.
+	InstantTopics []string `json:"instantTopics"`
 }
 
 func (h *lib) kidLockedNotify(next func(http.ResponseWriter, *http.Request, int64)) http.HandlerFunc {
@@ -136,7 +139,7 @@ func (h *lib) notifyOut(w http.ResponseWriter, r *http.Request, uid int64) {
 	bot := h.Notify.TelegramBot(ctx)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, notifyView{Prefs: p, Topics: h.Notify.TopicsFor(ctx, u), MailReady: ready, PublicLinks: h.Notify.Links(),
-		TelegramReady: bot.Set && bot.Username != "", TelegramBot: bot.Username})
+		TelegramReady: bot.Set && bot.Username != "", TelegramBot: bot.Username, InstantTopics: h.Notify.InstantTopics(ctx, u)})
 }
 
 func (h *lib) saveNotify(w http.ResponseWriter, r *http.Request, uid int64) {

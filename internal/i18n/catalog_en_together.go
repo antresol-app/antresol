@@ -22,5 +22,7 @@ func init() {
 		"Неверное состояние просмотра":                    "Invalid playback state",
 		"Смотреть вместе":                                 "Watch Together",
 		"%s зовёт смотреть «%s»":                          "%s invites you to watch “%s”",
+		"%s зовёт смотреть вместе: %s":                    "%s invites you to watch together: %s",
+		"Присоединиться":                                  "Join",
 	})
 }

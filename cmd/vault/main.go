@@ -1044,6 +1044,10 @@ func run() error {
 	// while a token is set; idle otherwise
 	wg.Add(1)
 	go func() { defer wg.Done(); notifier.RunTelegram(ctx) }()
+	// Telegram at once: the invitations to watch together, a kid's request
+	// waiting, trouble with the server (a round without a bot costs one read)
+	wg.Add(1)
+	go func() { defer wg.Done(); notifier.RunTelegramInstant(ctx) }()
 	if trackSvc.Skeleton != nil { // episode lists need TMDB
 		wg.Add(1)
 		go func() { defer wg.Done(); trackSvc.Run(ctx) }()

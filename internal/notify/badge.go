@@ -454,7 +454,10 @@ func (s *Service) SeenKeyAll(ctx context.Context, key string) error {
 		s.forgetUnseen(uid)
 		s.badgeDirty(uid)
 	}
-	return nil
+	// Telegram, which tells these at once, has nothing more to say of it
+	// (one already on its way goes)
+	_, err = s.DB.ExecContext(ctx, `UPDATE notify_events SET tg_sent_at=? WHERE key=? AND tg_sent_at IS NULL AND tg_sending_at IS NULL`, now, key)
+	return err
 }
 
 // personOf is the person a history belongs to: the owner of a managed
