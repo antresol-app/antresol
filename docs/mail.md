@@ -55,6 +55,26 @@ press "Start" in Telegram.
 Telegram needs no public address and no open port. For links to films in the messages, set a
 [public address](public-address.html).
 
+### What arrives in Telegram right away
+
+News (new episodes, a film you wanted) comes as a digest, at most once an hour. Three things
+someone is waiting on come right away instead, as a message of their own:
+
+- **Watch Together** invitations ("Mom invites you to watch together: Dune"), with a **Join**
+  button. They come at night too, and one that could not be delivered within 30 minutes (as long
+  as the invitation stands) is dropped. An invitation already answered is not sent.
+- **Kids' requests** waiting for an answer, to administrators, about a minute after the kid asks
+  (several asked in a row come as one message).
+- **Server status** (a disk filling up, an extension that stopped), to administrators who turned it
+  on.
+
+The last two wait for the morning when "Not at night" is on. They are switched in
+**Notifications → Right Away**; the same switches hold for the apps' notifications.
+
+**Join** opens the invitation on the phone: the app if it is installed, otherwise the web player
+(after signing in, if needed). The button needs a [public address](public-address.html); without
+one the message comes without it.
+
 ## Which notifications arrive
 
 Each person chooses in **Settings → My Settings → Notifications**, and confirms their e-mail

@@ -16,7 +16,9 @@ server finds the service, in **Settings → Server → External Services → Wat
 1. On a film or episode, or in the player, press **Watch Together**.
 2. Tick the family members to ask and press the button that counts them. A profile that may not
    watch this title (its age limit, for a kid) is grey; tap it to see why.
-3. They get a notification ("Mom invites you to watch Dune") and a banner if the app is open. The
+3. They get a notification ("Mom invites you to watch Dune") and a banner if the app is open; whoever
+   [linked Telegram](mail.html#telegram) gets the invitation there right away, with a **Join**
+   button that opens the app, or the web player where there is no app. The
    invitation stands for 30 minutes. Whoever accepts lands in the player at the place the others
    are at, not at the start.
 4. Pause, seeking and the next episode are shared. Each person keeps their own audio track,
