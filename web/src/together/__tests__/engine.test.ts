@@ -412,7 +412,8 @@ describe('voices', () => {
   it('anotherMembersSpeechDucksTheFilmAndLightsTheirName', async () => {
     const r = await rig()
     r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
-    for (let i = 0; i < 4; i++) {
+    // a voice ducks the film once it has lasted 200 ms at the threshold (the readings come every 50 ms)
+    for (let i = 0; i < 6; i++) {
       r.handlers.onLevels(0, { uСаша: 0.3 })
       await vi.advanceTimersByTimeAsync(50)
     }
@@ -424,6 +425,19 @@ describe('voices', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(r.video.gain).toBe(1)
     expect(r.engine.view.speaking).toEqual([])
+    r.engine.stop()
+  })
+
+  it('aShortBurstOfAnotherVoiceDoesNotDuckTheFilm', async () => {
+    const r = await rig()
+    r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
+    // 150 ms loud (a leak of the film through a microphone), then quiet
+    for (let i = 0; i < 4; i++) {
+      r.handlers.onLevels(0, { uСаша: i < 3 ? 0.3 : 0 })
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(r.video.gain).toBe(1)
     r.engine.stop()
   })
 
@@ -449,8 +463,12 @@ describe('voices', () => {
 
   it('stoppingGivesTheFilmItsVolumeAndSpeedBack', async () => {
     const r = await rig()
-    r.handlers.onLevels(0, { uСаша: 0.3 })
-    await vi.advanceTimersByTimeAsync(300)
+    for (let i = 0; i < 6; i++) {
+      r.handlers.onLevels(0, { uСаша: 0.3 })
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    await vi.advanceTimersByTimeAsync(100)
+    expect(r.video.gain).toBeCloseTo(0.251, 2)
     r.engine.stop()
     expect(r.video.gain).toBe(1)
   })

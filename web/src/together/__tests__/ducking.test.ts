@@ -1,6 +1,16 @@
 // The film's volume while somebody speaks: −12 dB for another member, −6 dB for this device's own voice.
 import { beforeEach, describe, expect, it } from 'vitest'
-import { DUCK_ATTACK_MS, DUCK_GAIN, DUCK_HOLD_MS, DUCK_LEVEL_THRESHOLD, DUCK_RELEASE_MS, DUCK_SELF_GAIN, DUCK_SILENCE_MS, Ducker } from '../ducking'
+import {
+  DUCK_ATTACK_MS,
+  DUCK_GAIN,
+  DUCK_HOLD_MS,
+  DUCK_LEVEL_THRESHOLD,
+  DUCK_RELEASE_MS,
+  DUCK_REMOTE_SUSTAIN_MS,
+  DUCK_SELF_GAIN,
+  DUCK_SILENCE_MS,
+  Ducker,
+} from '../ducking'
 
 const FULL = 1.0
 const DUCKED = 0.251
@@ -125,5 +135,82 @@ describe('Ducker', () => {
     expect(DUCK_ATTACK_MS).toBe(150)
     expect(DUCK_SILENCE_MS).toBe(800)
     expect(DUCK_RELEASE_MS).toBe(600)
+    expect(DUCK_REMOTE_SUSTAIN_MS).toBe(200)
+  })
+
+  // A voice has to last 200 ms at the threshold before it ducks: a short leak of the film through a microphone is
+  // not speech. The same cases, number for number, as the iPhone port's.
+  describe('with the remote sustain', () => {
+    let sustained: Ducker
+    beforeEach(() => {
+      sustained = new Ducker((g) => applied.push(g), DUCK_REMOTE_SUSTAIN_MS)
+    })
+
+    it('aShortLeakDoesNotDuckButASustainedVoiceDoes', () => {
+      // 150 ms loud (readings every 50 ms), then quiet: nothing was ever applied
+      for (let t = 0; t <= 150; t += 50) sustained.remoteLevel(0.2, t)
+      sustained.remoteLevel(0.0, 200)
+      sustained.tick(2_000)
+      expect(sustained.gain).toBe(FULL)
+      expect(applied).toEqual([])
+
+      // loud for 200 ms without a gap: it counts from the reading that completes the 200 ms, and the ramp starts there
+      for (let t = 3_000; t <= 3_200; t += 50) sustained.remoteLevel(0.2, t)
+      sustained.tick(3_350)
+      expect(sustained.gain).toBeCloseTo(DUCKED, 9)
+    })
+    it('theRampStartsAtTheReadingThatCompletesTheSustain', () => {
+      for (let t = 0; t <= 200; t += 50) sustained.remoteLevel(0.2, t)
+      expect(sustained.gain).toBe(FULL)
+      sustained.tick(275)
+      expect(sustained.gain).toBeCloseTo(1 - (0.749 * 75) / 150, 9)
+    })
+    it('aGapRestartsTheSustainOfAVoiceThatDidNotCountYet', () => {
+      sustained.remoteLevel(0.2, 0)
+      sustained.remoteLevel(0.2, 100)
+      sustained.remoteLevel(0.0, 150)
+      sustained.remoteLevel(0.2, 200)
+      sustained.remoteLevel(0.2, 300)
+      sustained.tick(1_000)
+      expect(sustained.gain).toBe(FULL)
+    })
+    it('aVoiceThatCountsIsHeldThroughAShortGap', () => {
+      for (let t = 0; t <= 200; t += 50) sustained.remoteLevel(0.2, t)
+      // a breath between words, shorter than the hold: the next loud reading goes on at once
+      sustained.remoteLevel(0.0, 250)
+      sustained.remoteLevel(0.2, 300)
+      sustained.remoteLevel(0.0, 350)
+      sustained.tick(1_000)
+      expect(sustained.gain).toBeCloseTo(DUCKED, 9)
+    })
+    it('aVoiceThatCountedHasToLastAgainOnceItsHoldRanOut', () => {
+      for (let t = 0; t <= 200; t += 50) sustained.remoteLevel(0.2, t)
+      // quiet past the hold and the silence, the film is back; a new short burst does not duck it
+      sustained.remoteLevel(0.0, 250)
+      sustained.tick(2_000)
+      expect(sustained.gain).toBe(FULL)
+      sustained.remoteLevel(0.2, 2_000)
+      sustained.remoteLevel(0.2, 2_050)
+      sustained.tick(2_500)
+      expect(sustained.gain).toBe(FULL)
+    })
+    it('ownVoiceNeverWaitsForTheSustain', () => {
+      sustained.selfLevel(0.2, 0)
+      sustained.tick(150)
+      expect(sustained.gain).toBe(DUCK_SELF_GAIN)
+    })
+    it('withoutASustainASingleLoudReadingDucks', () => {
+      // the default, as in every case above this block
+      ducker.remoteLevel(0.2, 0)
+      expect(gainAt(150)).toBeCloseTo(DUCKED, 9)
+    })
+    it('theHoldCountsAsSpeechAndTheSilenceStartsAfterIt', () => {
+      // the last loud reading at 200 keeps the film down to 200 + 200 + 800 = 1200 ms and no rise has begun at 1199
+      for (let t = 0; t <= 200; t += 50) sustained.remoteLevel(0.5, t)
+      sustained.tick(1_199)
+      expect(sustained.gain).toBeCloseTo(DUCKED, 9)
+      sustained.tick(1_201)
+      expect(sustained.gain).toBeGreaterThan(DUCKED)
+    })
   })
 })

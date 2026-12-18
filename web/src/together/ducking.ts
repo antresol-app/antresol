@@ -3,7 +3,10 @@
 // tick now and then (a frame, a timer) so a ramp runs on while nobody speaks; `apply` gets the new gain (1.0 = the
 // film as the viewer set it, so multiply it into the player's own volume) whenever it changes.
 //
-// - A reading at DUCK_LEVEL_THRESHOLD or more is speech, kept for DUCK_HOLD_MS after it.
+// - A reading at DUCK_LEVEL_THRESHOLD or more is speech, kept for DUCK_HOLD_MS after it (the hold counts as speech,
+//   and the silence below starts after it). With a remoteSustainMs above 0 another member's voice starts to count
+//   only after it has been at the threshold, without a gap, for that long (a voice that is already counted goes on
+//   with every reading at the threshold); this device's own voice never waits.
 // - Another member's speech: gain goes to DUCK_GAIN in DUCK_ATTACK_MS; this device's own: to DUCK_SELF_GAIN; both:
 //   the lower one.
 // - After DUCK_SILENCE_MS without speech (counted from the end of the hold) the gain goes back to 1.0 in
@@ -16,6 +19,11 @@
 export const DUCK_LEVEL_THRESHOLD = 0.04
 /** Speech is kept for this long (ms) after the last loud reading, so the gaps between words do not end it. */
 export const DUCK_HOLD_MS = 200
+/**
+ * How long another member's voice has to stay at DUCK_LEVEL_THRESHOLD or more, without a gap, before it ducks the
+ * film (ms): a short leak of the film through somebody's microphone is not speech. The session gives it to the Ducker.
+ */
+export const DUCK_REMOTE_SUSTAIN_MS = 200
 /** The film's gain while another member speaks (−12 dB). */
 export const DUCK_GAIN = 0.251
 /** The film's gain while this device's own voice speaks (−6 dB). */
@@ -34,13 +42,25 @@ export class Ducker {
   private applied = 1.0
   private cursor: number | null = null
   private remoteLoudAt: number | null = null
+  /** Since when the incoming voice has been at the threshold without a gap; null while it is under it. */
+  private remoteAboveSince: number | null = null
   private selfLoudAt: number | null = null
 
-  constructor(private readonly apply: (gain: number) => void) {}
+  constructor(
+    private readonly apply: (gain: number) => void,
+    private readonly remoteSustainMs = 0,
+  ) {}
 
   remoteLevel(level: number, nowMs: number): void {
     const now = this.advance(nowMs)
-    if (level >= DUCK_LEVEL_THRESHOLD) this.remoteLoudAt = now
+    if (level >= DUCK_LEVEL_THRESHOLD) {
+      const since = this.remoteAboveSince ?? now
+      this.remoteAboveSince = since
+      // a voice that counts goes on with every loud reading; a new one has to last
+      if (speaking(this.remoteLoudAt, now) || now - since >= this.remoteSustainMs) this.remoteLoudAt = now
+    } else {
+      this.remoteAboveSince = null
+    }
     this.publish()
   }
 

@@ -237,5 +237,6 @@ follow the room (a pause for a wait, a seek, a play) is not.
 ### Ducking
 
 The film is turned down by 12 dB (a gain of 0.251) within 150 ms while another voice is louder than 0.04 (RMS
-of the incoming track, 0 to 1, held 200 ms), and back within 600 ms after 0.8 s of quiet. Your own voice
-turns your own film down by 6 dB (0.5). Nothing pauses while people talk.
+of the incoming track, 0 to 1, held 200 ms) and has stayed so for 200 ms without a gap (a short leak of the
+film through somebody's microphone is not speech), and back within 600 ms after 0.8 s of quiet. Your own
+voice turns your own film down by 6 dB (0.5) at once. Nothing pauses while people talk.

@@ -19,7 +19,7 @@
 import { ApiError } from '../api/client'
 import type { TogetherJoin, TogetherMember, TogetherSession, TogetherState } from '../api/types'
 import { estimateOffset } from './clock'
-import { DUCK_LEVEL_THRESHOLD, Ducker } from './ducking'
+import { DUCK_LEVEL_THRESHOLD, DUCK_REMOTE_SUSTAIN_MS, Ducker } from './ducking'
 import { REACTION_MS, type Reaction, type TogetherMessage } from './protocol'
 import { SYNC_BUFFER_WAIT_SEC, SYNC_IGNORE_DRIFT_SEC, SYNC_SEEK_DRIFT_SEC, SYNC_START_WITHOUT_MS, correction, expectedPosition } from './sync'
 import type { RoomHandle, RoomHandlers } from './roomClient'
@@ -230,7 +230,7 @@ export class TogetherEngine {
     // the join's own clock reading until the pings give a better one
     this.offset = o.join.session.serverMs - (o.joinedAt ?? this.now())
     this.members = o.join.session.members
-    this.ducker = new Ducker((g) => this.port.setGain(g))
+    this.ducker = new Ducker((g) => this.port.setGain(g), DUCK_REMOTE_SUSTAIN_MS)
     this.view = this.makeView({ link: 'connecting', micOn: false, micDenied: false, micHint: 0 })
   }
 
