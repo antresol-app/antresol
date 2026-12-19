@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TogetherMember } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
-import { useT } from '../i18n'
+import { formatPercent, useT } from '../i18n'
 import { GLYPH_STROKE } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuSlider } from '../ui/Menu'
@@ -39,6 +39,10 @@ export interface TogetherCapsuleProps {
 const AVATAR = 34
 /** The capsule's glyphs: a size up from the kit's small button's 18, as the owner's mock draws them. */
 const GLYPH = 22
+
+const percent = (b: number) => formatPercent(Math.round(b * 100))
+// a dot and a word at every quarter of the balance
+const BALANCE_MARKS = [0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: percent(value) }))
 
 const glyph = (name: IconName) => <Icon name={name} size={GLYPH} strokeWidth={GLYPH_STROKE} />
 
@@ -78,10 +82,11 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
           label={t('wt.sound')}
           placement="bottom"
           anchor={capsuleAnchor}
+          fit
           focusItem={false}
           pickList={false}
           onOpenChange={setTuning}
-          trigger={(p) => <IconButton {...p} icon={glyph('speakerWave')} label={t('wt.sound')} size="sm" variant="plain" className={styles.btn} toggled={tuning} />}
+          trigger={(p) => <IconButton {...p} icon={glyph('speakerWave')} label={t('wt.sound')} size="sm" variant="plain" className={`${styles.btn} ${styles.sound}`} toggled={tuning} />}
         >
           {() => (
             <MenuSlider
@@ -89,9 +94,10 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
               title={t('wt.balance.title')}
               value={balance}
               onChange={onBalance}
-              ends={[t('wt.balance.film'), t('wt.balance.voices')]}
-              footnote={t('wt.balance.hint')}
-              valueText={`${Math.round(balance * 100)}%`}
+              valueLabel={percent(balance)}
+              ends={['film', 'voices']}
+              marks={BALANCE_MARKS}
+              valueText={percent(balance)}
             />
           )}
         </Menu>

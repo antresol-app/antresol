@@ -104,13 +104,44 @@ describe('TogetherCapsule sound', () => {
     const slider = screen.getByRole('slider', { name: 'Баланс фильма и голосов' })
     expect(slider).toHaveValue('0.5')
     expect(screen.getByText('Баланс')).toBeInTheDocument()
-    expect(screen.getByText('Фильм')).toBeInTheDocument()
-    expect(screen.getByText('Голоса')).toBeInTheDocument()
-    expect(screen.getByText('Вправо — голоса громче и фильм тише, пока говорят')).toBeInTheDocument()
+    // the value, live, at the head's end; the slider says it too
+    expect(screen.getAllByText('50 %').length).toBeGreaterThan(0)
+    expect(slider).toHaveAttribute('aria-valuetext', '50\u00a0%')
+    // the glyphs at its ends replace the words «Фильм» / «Голоса» (and there is no footnote)
+    const panel = screen.getByRole('menu')
+    expect(panel.querySelector('[data-icon="film"]')).not.toBeNull()
+    expect(panel.querySelector('[data-icon="voices"]')).not.toBeNull()
+    expect(panel.querySelectorAll('svg[aria-hidden="true"]').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('Фильм')).toBeNull()
+    expect(screen.queryByText('Голоса')).toBeNull()
+    expect(screen.queryByText(/Вправо/)).toBeNull()
+    // a dot and a word at every quarter
+    expect(panel.querySelectorAll('i')).toHaveLength(5)
+    for (const w of ['0 %', '25 %', '50 %', '75 %', '100 %']) expect(screen.getAllByText(w).length).toBeGreaterThan(0)
     // the player keeps its controls while the panel is open
     expect(props.onOpenChange).toHaveBeenLastCalledWith(true)
     fireEvent.change(slider, { target: { value: '0.8' } })
     expect(props.onBalance).toHaveBeenCalledWith(0.8)
+  })
+
+  it('thePanelIsAsWideAndAsRoundAsTheCapsuleAndHangsEightBelowIt', async () => {
+    capsule()
+    const group = screen.getByTestId('together-capsule')
+    group.getBoundingClientRect = () => ({ x: 100, y: 20, left: 100, top: 20, right: 435, bottom: 74, width: 335, height: 54, toJSON: () => ({}) })
+    await userEvent.click(screen.getByRole('button', { name: 'Звук' }))
+    const panel = screen.getByRole('menu')
+    expect(panel.style.width).toBe('335px')
+    expect(panel.style.borderRadius).toBe('27px')
+    expect(panel).toHaveClass('glass')
+    expect(panel).not.toHaveClass('glass-strong')
+  })
+
+  it('theValueFollowsTheSlider', () => {
+    const { rerender, props } = capsule({ balance: 0.5 })
+    fireEvent.click(screen.getByRole('button', { name: 'Звук' }))
+    rerender(<TogetherCapsule {...props} balance={0.25} />)
+    expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '25\u00a0%')
+    expect(screen.getAllByText('25 %').length).toBe(2)
   })
 
   it('aPressOutsideClosesThePanel', async () => {

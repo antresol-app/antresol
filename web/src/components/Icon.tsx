@@ -257,6 +257,14 @@ const paths = {
       <path d="M15.6 9.2a4.1 4.1 0 0 1 0 5.6M18.4 6.6a7.9 7.9 0 0 1 0 10.8" />
     </>
   ),
+  // the voices of the others: a head and shoulders with sound waves leaving it (the sound panel's right end)
+  voices: (
+    <>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3.5 19a5.5 5.5 0 0 1 11 0" />
+      <path d="M17 7.5a3.5 3.5 0 0 1 0 5M19.6 5.2a7 7 0 0 1 0 9.6" />
+    </>
+  ),
   speakerMute: (
     <>
       <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="none" />

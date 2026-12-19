@@ -304,29 +304,60 @@
   color: var(--label-2);
 }
 
-/* MenuSlider: a title, the slider with the words under its ends, a footnote. Padded by the labels' inset, and the
-   menu's own 250 wide (the footnote wraps; it does not widen the panel). */
+/* fit: a panel that hangs from its anchor as a second layer of it (the Watch Together capsule's sound panel): the
+   anchor's width and corner (written by Menu), the anchor's own glass (.glass, not a menu's) and shadow. */
+.menu.fit {
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  --glass-lift: initial;
+}
+
+/* MenuSlider: a head (title, value), the slider between its two glyphs, the words under the track. */
 .sliderRow {
   display: flex;
-  width: calc(var(--menu-width) - 2 * var(--menu-pad));
-  max-width: 100%;
+  width: 100%;
   flex-direction: column;
-  padding: var(--s-1) var(--menu-inset) var(--s-1h);
+  gap: var(--s-3h);
+  padding: var(--s-3h) var(--s-4) var(--s-3);
+}
+.sliderHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font: var(--t-body);
+  /* the head's line, as the glyphs are tall */
+  line-height: var(--s-5);
 }
 .sliderTitle {
   font: var(--t-headline);
-  line-height: var(--menu-line);
+  line-height: var(--s-5);
   color: var(--label);
 }
-.sliderEnds {
-  display: flex;
-  justify-content: space-between;
-  font: var(--t-footnote);
-  color: var(--menu-label-2);
+.sliderValue {
+  font-variant-numeric: tabular-nums;
+  color: var(--label-on-glass);
 }
-.sliderNote {
-  margin: var(--s-2) 0 0;
-  font: var(--t-footnote);
-  color: var(--menu-label-2);
-  text-wrap: pretty;
+.sliderBody {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+}
+/* a glyph at a slider's end, level with the track (the strip's height; the words hang under the strip) */
+.sliderEnd {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--slider-lg-h);
+  color: var(--white);
+}
+/* a finger's strip is taller than the drawn track: it grows into the room above, the panel keeps its size */
+@media (pointer: coarse) {
+  .sliderEnd {
+    height: var(--touch-target);
+  }
+  .sliderBody {
+    margin-top: calc((var(--slider-lg-h) - var(--touch-target)) / 2);
+  }
 }

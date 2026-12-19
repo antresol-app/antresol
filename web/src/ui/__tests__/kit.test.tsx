@@ -86,6 +86,20 @@ describe('Slider', () => {
     render(<Slider label="Скорость" min={50} max={150} step={10} value={200} onChange={() => {}} />)
     expect(screen.getByRole('slider').style.getPropertyValue('--v')).toBe('1')
   })
+
+  it('marks put a dot on the track and a word under it, each at its fraction; the dots up to the thumb are marked on', () => {
+    render(<Slider label="Баланс" size="large" value={0.5} onChange={() => {}} marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: `${value * 100} %` }))} />)
+    const input = screen.getByRole('slider', { name: 'Баланс' })
+    const box = input.parentElement!
+    const dots = [...box.querySelectorAll('i')]
+    expect(dots.map((d) => (d as HTMLElement).style.getPropertyValue('--f'))).toEqual(['0', '0.25', '0.5', '0.75', '1'])
+    expect(dots.map((d) => d.hasAttribute('data-on'))).toEqual([true, true, true, false, false])
+    const words = [...box.querySelectorAll('span[aria-hidden] > span')]
+    expect(words.map((w) => [w.textContent, (w as HTMLElement).style.getPropertyValue('--f')])).toEqual([['0 %', '0'], ['25 %', '0.25'], ['50 %', '0.5'], ['75 %', '0.75'], ['100 %', '1']])
+    // the words and dots are not read: the slider's own value text is
+    expect(box.querySelectorAll('[aria-hidden]').length).toBe(2)
+    expect(input).not.toHaveAttribute('aria-hidden')
+  })
 })
 
 describe('ListRow, as iOS 26 Settings draws it', () => {

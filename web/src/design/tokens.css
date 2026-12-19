@@ -90,6 +90,8 @@
   --label-on-tint: var(--white);
   /* an unselected item on a glass bar (the top pill): brighter than label-2 */
   --label-on-glass: rgba(235, 235, 245, 0.78);
+  /* a round button of a glass capsule while its panel is open: a lighter disc, the glyph stays white */
+  --glass-fill-pressed: rgba(255, 255, 255, 0.26);
 
   /* ---------- Separators ---------- */
   --separator: rgba(255, 255, 255, 0.1);
@@ -303,6 +305,7 @@
   --t-footnote-em: 600 13px / 1.38 var(--font-text);
   --t-caption: 500 12px / 1.33 var(--font-text);
   --t-caption-2: 600 11px / 1.2 var(--font-text);
+  --t-caption-2-regular: 400 11px / 1.2 var(--font-text);
   /* control labels: buttons, pop-up buttons, segments, fields */
   --t-control-sm: 600 15px / 1 var(--font-text);
   --t-control: 600 17px / 1 var(--font-text);
@@ -596,6 +599,18 @@
   --slider-track-h: 4px;
   --slider-track-h-active: 6px;
   --slider-thumb-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  /* size="large": a panel's slider (the Watch Together balance): a thicker track under a pill of a thumb, on a
+     28 pt strip (44 to a finger), with marks (a dot on the track and its word under it) */
+  --slider-lg-track-h: 6px;
+  --slider-lg-thumb-w: 38px;
+  --slider-lg-thumb-h: 24px;
+  --slider-lg-h: 28px;
+  --slider-lg-fill: var(--white);
+  --slider-lg-track: rgba(255, 255, 255, 0.25);
+  --slider-lg-thumb-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  --slider-mark-size: 4px;
+  --slider-mark-on: rgba(0, 0, 0, 0.35);
+  --slider-mark-off: rgba(255, 255, 255, 0.6);
 
   /* ---------- Layers ---------- */
   /* behind its parent's content, inside the parent's own stacking context (a hero's scrim) */

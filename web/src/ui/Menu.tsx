@@ -15,7 +15,8 @@ import { pointBox, portalHost, positionFloating, revealChosen, type Placement } 
 import { usePresence } from './presence'
 import styles from './Menu.module.css'
 import { useT } from '../i18n'
-import { Slider } from './Slider'
+import { Slider, type SliderMark } from './Slider'
+import { Icon, type IconName } from '../components/Icon'
 
 export interface TriggerProps {
   ref: Ref<HTMLButtonElement>
@@ -36,6 +37,8 @@ export interface MenuProps {
   anchor?: () => HTMLElement | null
   className?: string
   onOpenChange?: (open: boolean) => void
+  /** A second layer of its anchor: the anchor's width and corner, its glass, not a menu's (a panel under a capsule). */
+  fit?: boolean
   /** Focus the checked (else the first) item on opening; false: the content focuses itself (a field). */
   focusItem?: boolean
   /** The tallest it gets with room (px); default FLOAT_CAP. */
@@ -69,7 +72,7 @@ export function recentMenuTrigger(): HTMLElement | null {
   return c && performance.now() - c.at < 1000 && c.trigger.isConnected ? c.trigger : null
 }
 
-export function Menu({ label, trigger, children, placement = 'bottom-start', anchor, className, onOpenChange, focusItem = true, maxHeight, pickList = true }: MenuProps) {
+export function Menu({ label, trigger, children, placement = 'bottom-start', anchor, fit = false, className, onOpenChange, focusItem = true, maxHeight, pickList = true }: MenuProps) {
   const [open, setOpenState] = useState(false)
   const id = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -118,7 +121,15 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
     const m = menuRef.current
     if (!open || !t || !m) return
     triggers.set(m, t)
-    const place = () => positionFloating(anchor?.() ?? t, m, placement, maxHeight)
+    const hung = anchor?.() ?? t
+    const place = () => {
+      if (fit) {
+        const a = hung.getBoundingClientRect()
+        m.style.width = `${a.width}px`
+        m.style.borderRadius = `${a.height / 2}px`
+      }
+      positionFloating(hung, m, placement, maxHeight)
+    }
     place()
     if (pickList) revealChosen(m, m.querySelector<HTMLElement>('[aria-checked="true"]'))
     let frame = 0
@@ -134,13 +145,14 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
     // at once, so a shorter menu above its trigger stays against it
     const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null
     ro?.observe(m)
+    if (fit) ro?.observe(hung)
     return () => {
       ro?.disconnect()
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', again)
       window.removeEventListener('scroll', again, true)
     }
-  }, [open, placement, anchor, maxHeight, pickList])
+  }, [open, placement, anchor, fit, maxHeight, pickList])
 
   useEffect(() => {
     if (!open || !focusItem) return
@@ -185,7 +197,7 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
               aria-hidden={leaving || undefined}
               inert={leaving || undefined}
               aria-label={label}
-              className={[styles.menu, 'glass-strong', className].filter(Boolean).join(' ')}
+              className={[styles.menu, fit ? `${styles.fit} glass` : 'glass-strong', className].filter(Boolean).join(' ')}
               onKeyDown={onKey}
             >
               {shown.current}
@@ -479,34 +491,41 @@ export function MenuStepper({ label, value, less, more }: MenuStepperProps) {
 export interface MenuSliderProps {
   /** The slider's accessible name. */
   label: string
-  /** What the row shows over the slider («Баланс»); the slider's name when absent. */
+  /** What the head shows («Баланс»); the slider's name when absent. */
   title?: string
+  /** The value, written out at the head's end («50 %»). */
+  valueLabel?: string
   value: number
   onChange: (v: number) => void
   min?: number
   max?: number
   step?: number
-  /** The words under the slider's two ends («Фильм», «Голоса»). */
-  ends?: [string, string]
-  /** A line of what moving it does, under the ends. */
-  footnote?: string
+  /** Glyphs at the slider's two ends (decorative: the slider's name says what it is). */
+  ends?: [IconName, IconName]
+  /** Dots on the track and the words under them. */
+  marks?: SliderMark[]
   /** What the value reads as for assistive tech. */
   valueText?: string
 }
 
-/** One value out of a range inside a menu (the together capsule's balance): a title, the slider, the words under its ends, a footnote. The slider is the one control; Escape closes the menu. */
-export function MenuSlider({ label, title, value, onChange, min, max, step, ends, footnote, valueText }: MenuSliderProps) {
+/** One value out of a range inside a menu panel (the together capsule's balance): a head with the title and the value, the slider between two glyphs, the words under its track. The slider is the one control; Escape closes the menu. */
+export function MenuSlider({ label, title, valueLabel, value, onChange, min, max, step, ends, marks, valueText }: MenuSliderProps) {
+  const glyph = (name: IconName) => (
+    <span className={styles.sliderEnd} aria-hidden>
+      <Icon name={name} size={20} strokeWidth={1.6} />
+    </span>
+  )
   return (
     <div className={styles.sliderRow}>
-      <div className={styles.sliderTitle}>{title ?? label}</div>
-      <Slider label={label} value={value} onChange={onChange} min={min} max={max} step={step} valueText={valueText} thumb="always" autoFocus />
-      {ends && (
-        <div className={styles.sliderEnds} aria-hidden>
-          <span>{ends[0]}</span>
-          <span>{ends[1]}</span>
-        </div>
-      )}
-      {footnote && <p className={styles.sliderNote}>{footnote}</p>}
+      <div className={styles.sliderHead}>
+        <span className={styles.sliderTitle}>{title ?? label}</span>
+        {valueLabel && <span className={styles.sliderValue}>{valueLabel}</span>}
+      </div>
+      <div className={styles.sliderBody}>
+        {ends && glyph(ends[0])}
+        <Slider label={label} value={value} onChange={onChange} min={min} max={max} step={step} valueText={valueText} thumb="always" size="large" marks={marks} autoFocus />
+        {ends && glyph(ends[1])}
+      </div>
     </div>
   )
 }

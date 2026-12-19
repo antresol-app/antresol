@@ -87,6 +87,12 @@
 .reactions .btn {
   color: var(--white);
 }
+/* the sound button while its panel is open: the mock's lighter disc, not the kit's white one */
+.capsule .sound[aria-pressed='true'],
+.capsule .sound[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--glass-fill-pressed);
+  color: var(--white);
+}
 /* the way out is red, as the end of a call is */
 .capsule .leave,
 .capsule .leave:hover:not(:disabled) {
@@ -103,4 +109,8 @@
   .person + .person {
     margin-left: calc(var(--s-2h) * -1);
   }
+}
+/* the door's glyph is heavier on its left (the frame), so its box centre reads too far left: nudged right by eye */
+.capsule .leave svg {
+  transform: translateX(1.5px); /* ds-allow: an optical shift of one glyph */
 }

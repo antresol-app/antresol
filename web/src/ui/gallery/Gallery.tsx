@@ -3,7 +3,7 @@
 // check a change against before it ships. Developer tooling: its own
 // headings are plain English, never translated; the components' strings
 // come from the catalogs as everywhere else.
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { BadgeGlyph } from '../../components/NavBadges'
@@ -100,9 +100,32 @@ function Swatch({ name }: { name: string }) {
   )
 }
 
+/** Menu `fit`: a panel under a pill (a capsule) as wide and as round as the pill, in its glass. */
+function FitMenuDemo() {
+  const [balance, setBalance] = useState(0.5)
+  const pill = useRef<HTMLDivElement>(null)
+  return (
+    <div ref={pill} className={`${styles.fitPill} glass`}>
+      <Menu label="Звук" placement="bottom" anchor={() => pill.current} fit focusItem={false} pickList={false} trigger={(p) => <IconButton {...p} icon="speakerWave" label="Звук" />}>
+        {() => (
+          <MenuSlider
+            label="Баланс фильма и голосов"
+            title="Баланс"
+            valueLabel={`${Math.round(balance * 100)} %`}
+            value={balance}
+            onChange={setBalance}
+            ends={['film', 'voices']}
+            marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: `${value * 100} %` }))}
+            valueText={`${Math.round(balance * 100)} %`}
+          />
+        )}
+      </Menu>
+    </div>
+  )
+}
+
 export function Gallery() {
   const [seg, setSeg] = useState('1080')
-  const [balance, setBalance] = useState(0.5)
   const [sorted, setSorted] = useState(SORTABLE)
   const [scope, setScope] = useState('all')
   const [on, setOn] = useState(true)
@@ -566,9 +589,7 @@ export function Gallery() {
               </>
             )}
           </Menu>
-          <Menu label="Звук" placement="bottom-end" focusItem={false} pickList={false} trigger={(p) => <IconButton {...p} icon="speakerWave" label="Звук" />}>
-            {() => <MenuSlider label="Баланс фильма и голосов" title="Баланс" value={balance} onChange={setBalance} ends={['Фильм', 'Голоса']} footnote="Вправо — голоса громче и фильм тише, пока говорят" valueText={`${Math.round(balance * 100)}%`} />}
-          </Menu>
+          <FitMenuDemo />
         </div>
       </Section>
 
@@ -929,11 +950,12 @@ export function Gallery() {
         </div>
       </Section>
 
-      <Section title="Slider" note="One value out of a range, the video bars' volume slider as a kit part: a thin track filled in white, a white thumb under the pointer and the focus (thumb=&quot;always&quot;: always there), the accent ring round the thumb for the keyboard, a 44 pt strip to the finger.">
+      <Section title="Slider" note="One value out of a range, the video bars' volume slider as a kit part: a thin track filled in white, a white thumb under the pointer and the focus (thumb=&quot;always&quot;: always there), the accent ring round the thumb for the keyboard, a 44 pt strip to the finger. size=&quot;large&quot; (a panel's: a 6 pt track, a pill of a thumb) with marks: a dot on the track and its word under it, where the thumb's centre stands at that value.">
         <div className={styles.sliders}>
           <Slider label="Громкость" value={volume} onChange={setVolume} valueText={`${Math.round(volume * 100)}%`} />
           <Slider label="Громкость" value={volume} onChange={setVolume} thumb="always" />
           <Slider label="Громкость" value={0.3} onChange={() => {}} disabled />
+          <Slider label="Баланс" size="large" thumb="always" value={volume} onChange={setVolume} marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: `${value * 100} %` }))} valueText={`${Math.round(volume * 100)} %`} />
         </div>
       </Section>
 

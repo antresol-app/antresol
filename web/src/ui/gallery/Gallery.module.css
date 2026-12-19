@@ -335,3 +335,11 @@
   flex-direction: column;
   max-width: 320px;
 }
+
+/* Menu fit: a capsule-shaped pill the panel hangs from */
+.fitPill {
+  display: inline-flex;
+  min-width: 335px;
+  padding: var(--s-1h);
+  border-radius: var(--r-pill);
+}

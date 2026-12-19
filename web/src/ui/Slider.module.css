@@ -1,12 +1,39 @@
 /* ui/Slider: the volume slider of the video bars, as a kit part. The track and
    the thumb are drawn by the engines' own pseudo-elements, so every rule is
    written twice (WebKit and Gecko) and only here. */
-.slider {
+.slider,
+.marked {
   /* the value as a part of the range, 0–1 (set by the component) */
   --v: 0;
+  --thumb-w: var(--slider-thumb-size);
+  --thumb-h: var(--slider-thumb-size);
+  --track-h: var(--slider-track-h);
+  --track-h-active: var(--slider-track-h-active);
+  --box-h: var(--control-h-md);
+  --fill-color: var(--slider-fill);
+  --track-color: var(--slider-track);
+  --thumb-shadow: var(--slider-thumb-shadow);
   /* the fill ends under the thumb's centre, which stays a half thumb inside the ends */
-  --fill: calc(var(--slider-thumb-size) / 2 + (100% - var(--slider-thumb-size)) * var(--v));
-  --track: linear-gradient(90deg, var(--slider-fill) var(--fill), var(--slider-track) var(--fill));
+  --fill: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--v));
+  --track: linear-gradient(90deg, var(--fill-color) var(--fill), var(--track-color) var(--fill));
+}
+/* size="large": a thicker track under a pill of a thumb */
+.large {
+  --thumb-w: var(--slider-lg-thumb-w);
+  --thumb-h: var(--slider-lg-thumb-h);
+  --track-h: var(--slider-lg-track-h);
+  --track-h-active: var(--slider-lg-track-h);
+  --box-h: var(--slider-lg-h);
+  --fill-color: var(--slider-lg-fill);
+  --track-color: var(--slider-lg-track);
+  --thumb-shadow: var(--slider-lg-thumb-shadow);
+}
+@media (pointer: coarse) {
+  .large {
+    --box-h: var(--touch-target);
+  }
+}
+.slider {
   width: 100%;
   min-width: 0;
   /* the hit area is a button's height; the thin track is drawn in its middle */
@@ -22,35 +49,39 @@
   opacity: 0.45;
   cursor: default;
 }
+/* the large one's strip: 28, a finger's 44 */
+.slider.large {
+  height: var(--box-h);
+}
 /* the ring goes round the thumb, not round the whole strip */
 .slider:focus-visible {
   outline: none;
 }
 .slider::-webkit-slider-runnable-track {
-  height: var(--slider-track-h);
-  border-radius: calc(var(--slider-track-h) / 2);
+  height: var(--track-h);
+  border-radius: calc(var(--track-h) / 2);
   background: var(--track);
   transition: height var(--d-fast) var(--ease-out);
 }
 .slider::-moz-range-track {
-  height: var(--slider-track-h);
-  border-radius: calc(var(--slider-track-h) / 2);
+  height: var(--track-h);
+  border-radius: calc(var(--track-h) / 2);
   background: var(--track);
 }
 .slider:hover::-webkit-slider-runnable-track,
 .slider:active::-webkit-slider-runnable-track {
-  height: var(--slider-track-h-active);
+  height: var(--track-h-active);
 }
 .slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: var(--slider-thumb-size);
-  height: var(--slider-thumb-size);
+  width: var(--thumb-w);
+  height: var(--thumb-h);
   /* centred on the track: half the difference of their heights, up */
-  margin-top: calc((var(--slider-track-h) - var(--slider-thumb-size)) / 2);
+  margin-top: calc((var(--track-h) - var(--thumb-h)) / 2);
   border: 0;
-  border-radius: 50%;
+  border-radius: calc(var(--thumb-h) / 2);
   background: var(--slider-thumb);
-  box-shadow: var(--slider-thumb-shadow);
+  box-shadow: var(--thumb-shadow);
   opacity: 0;
   transform: scale(0.6);
   transition:
@@ -59,12 +90,12 @@
 }
 .slider::-moz-range-thumb {
   box-sizing: border-box;
-  width: var(--slider-thumb-size);
-  height: var(--slider-thumb-size);
+  width: var(--thumb-w);
+  height: var(--thumb-h);
   border: 0;
-  border-radius: 50%;
+  border-radius: calc(var(--thumb-h) / 2);
   background: var(--slider-thumb);
-  box-shadow: var(--slider-thumb-shadow);
+  box-shadow: var(--thumb-shadow);
   opacity: 0;
   transform: scale(0.6);
   transition:
@@ -89,10 +120,71 @@
 .slider:focus-visible::-webkit-slider-thumb {
   box-shadow:
     0 0 0 var(--focus-ring-width) var(--focus-ring),
-    var(--slider-thumb-shadow);
+    var(--thumb-shadow);
 }
 .slider:focus-visible::-moz-range-thumb {
   box-shadow:
     0 0 0 var(--focus-ring-width) var(--focus-ring),
-    var(--slider-thumb-shadow);
+    var(--thumb-shadow);
+}
+
+/* marks: the track is drawn under the input (so the dots sit between it and the thumb), the words under it. Both
+   stand where the thumb's centre stands at that value: a half thumb in from the track's ends. */
+.marked {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+}
+.marked .slider::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.marked .slider::-moz-range-track {
+  background: transparent;
+}
+.marked .slider {
+  position: relative;
+  /* a block, or the line's descender space opens under it */
+  display: block;
+}
+.rail {
+  position: absolute;
+  top: calc((var(--box-h) - var(--track-h)) / 2);
+  right: 0;
+  left: 0;
+  height: var(--track-h);
+  border-radius: calc(var(--track-h) / 2);
+  background: var(--track);
+  pointer-events: none;
+}
+.mark {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--f));
+  width: var(--slider-mark-size);
+  height: var(--slider-mark-size);
+  margin: calc(var(--slider-mark-size) / -2) 0 0 calc(var(--slider-mark-size) / -2);
+  border-radius: 50%;
+  background: var(--slider-mark-off);
+}
+.mark[data-on] {
+  background: var(--slider-mark-on);
+}
+.words {
+  position: relative;
+  display: block;
+  /* the gap under the track, whatever the strip's height (a finger's strip is taller than the drawn one) */
+  margin-top: calc(var(--s-1) + (var(--slider-lg-h) - var(--box-h)) / 2);
+  /* as tall as a glyph at the slider's end, so the row of words stands level with it */
+  height: var(--icon-md);
+  font: var(--t-caption-2-regular);
+}
+.word {
+  position: absolute;
+  top: 0;
+  left: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--f));
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+  color: var(--label-on-glass);
+  white-space: nowrap;
 }
