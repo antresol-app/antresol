@@ -50,6 +50,12 @@ describe('placeFloating', () => {
     expect(r.left + 260).toBe(720)
   })
 
+  it('a plain bottom placement centres it on the anchor, and still clamps inside the window', () => {
+    // anchor 600..720, centre 660: a 260 wide panel stands at 530..790
+    expect(placeFloating(base({ placement: 'bottom' })).left).toBe(530)
+    expect(placeFloating(base({ anchor: anchor(200, 10), placement: 'bottom' })).left).toBe(8)
+  })
+
   it('clamps horizontally inside the window', () => {
     expect(placeFloating(base({ anchor: anchor(200, 1400) })).left).toBe(1440 - 8 - 260)
     expect(placeFloating(base({ anchor: anchor(200, -40), placement: 'bottom-end', size: { width: 260, height: 100 } })).left).toBe(8)

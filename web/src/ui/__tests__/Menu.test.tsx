@@ -2,10 +2,10 @@
 // inside the window — between the top bar and the tab bar — on the side
 // where it fits, else the roomier one, shortened, the choice in view.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
-import { Menu, MenuItem, MenuSegments, MenuStepper } from '../Menu'
+import { Menu, MenuItem, MenuSegments, MenuSlider, MenuStepper } from '../Menu'
 import { Sheet } from '../Sheet'
 
 const rect = (top: number, height: number, left = 600, width = 120) =>
@@ -340,5 +340,27 @@ describe('MenuSegments and MenuStepper', () => {
     expect(onStep).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('menuitem', { name: 'Больше' }))
     expect(onStep).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('MenuSlider', () => {
+  it('isASliderInAMenuThatKeepsItsArrowsAndShowsTheWordsUnderItsEnds', async () => {
+    const onChange = vi.fn()
+    render(
+      <Menu label="Звук" focusItem={false} pickList={false} trigger={(p) => <button {...p}>Звук</button>}>
+        {() => <MenuSlider label="Баланс фильма и голосов" title="Баланс" value={0.5} onChange={onChange} ends={['Фильм', 'Голоса']} footnote="Вправо — громче" />}
+      </Menu>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Звук' }))
+    const slider = screen.getByRole('slider', { name: 'Баланс фильма и голосов' })
+    expect(slider).toHaveFocus()
+    expect(screen.getByText('Фильм')).toBeInTheDocument()
+    expect(screen.getByText('Вправо — громче')).toBeInTheDocument()
+    // up and down are the slider's own: the menu does not take them for a move between items
+    const notTaken = fireEvent.keyDown(slider, { key: 'ArrowUp' })
+    expect(notTaken).toBe(true)
+    // Escape still closes the menu
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull())
   })
 })

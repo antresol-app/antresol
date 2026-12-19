@@ -2,13 +2,14 @@
 // speaking has a soft ring), the microphone, the reactions and the way out. It hides with the player's other
 // controls. A microphone that is not allowed shows crossed out, and pressing it says how to allow it. While the voice
 // room is not there it says «Нет связи», quietly, and the microphone waits.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TogetherMember } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Icon, type IconName } from '../components/Icon'
 import { useT } from '../i18n'
 import { GLYPH_STROKE } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
+import { Menu, MenuSlider } from '../ui/Menu'
 import type { TogetherView } from './engine'
 import { REACTIONS, type Reaction } from './protocol'
 import styles from './TogetherCapsule.module.css'
@@ -25,10 +26,13 @@ export interface TogetherCapsuleProps {
   micDenied: boolean
   /** The player's controls are hidden: so is the capsule. */
   hidden: boolean
+  /** The film/voices balance (0..1) of this device. */
+  balance: number
+  onBalance: (b: number) => void
   onMic: () => void
   onReact: (e: Reaction) => void
   onLeave: () => void
-  /** The reactions are open: the player keeps its controls on screen. */
+  /** The reactions or the sound panel are open: the player keeps its controls on screen. */
   onOpenChange?: (open: boolean) => void
 }
 
@@ -38,21 +42,24 @@ const GLYPH = 22
 
 const glyph = (name: IconName) => <Icon name={name} size={GLYPH} strokeWidth={GLYPH_STROKE} />
 
-export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidden, onMic, onReact, onLeave, onOpenChange }: TogetherCapsuleProps) {
+export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidden, balance, onBalance, onMic, onReact, onLeave, onOpenChange }: TogetherCapsuleProps) {
   const t = useT()
   const [picking, setPicking] = useState(false)
+  const [tuning, setTuning] = useState(false)
+  const capsuleRef = useRef<HTMLDivElement>(null)
+  const capsuleAnchor = useCallback(() => capsuleRef.current, [])
   useEffect(() => {
     if (hidden) setPicking(false)
   }, [hidden])
   useEffect(() => {
-    onOpenChange?.(picking)
+    onOpenChange?.(picking || tuning)
     return () => onOpenChange?.(false)
-  }, [picking, onOpenChange])
+  }, [picking, tuning, onOpenChange])
   const crossed = !micOn
   const offline = link === 'reconnecting' || link === 'lost'
   return (
     <div className={styles.wrap} data-hidden={hidden || undefined}>
-      <div className={`${styles.capsule} glass`} role="group" aria-label={t('wt.capsule.aria')} data-testid="together-capsule">
+      <div ref={capsuleRef} className={`${styles.capsule} glass`} role="group" aria-label={t('wt.capsule.aria')} data-testid="together-capsule">
         <ul className={styles.people}>
           {people.map((m) => (
             <li key={m.id} className={styles.person} data-speaking={speaking.includes(m.id) || undefined} aria-label={speaking.includes(m.id) ? t('wt.speaking', { name: m.name }) : m.name}>
@@ -66,6 +73,28 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
           </span>
         )}
         <span className={styles.sep} aria-hidden />
+        {/* the balance of the film and the voices: a small panel under the capsule; the slider acts at once */}
+        <Menu
+          label={t('wt.sound')}
+          placement="bottom"
+          anchor={capsuleAnchor}
+          focusItem={false}
+          pickList={false}
+          onOpenChange={setTuning}
+          trigger={(p) => <IconButton {...p} icon={glyph('speakerWave')} label={t('wt.sound')} size="sm" variant="plain" className={styles.btn} toggled={tuning} />}
+        >
+          {() => (
+            <MenuSlider
+              label={t('wt.balance.aria')}
+              title={t('wt.balance.title')}
+              value={balance}
+              onChange={onBalance}
+              ends={[t('wt.balance.film'), t('wt.balance.voices')]}
+              footnote={t('wt.balance.hint')}
+              valueText={`${Math.round(balance * 100)}%`}
+            />
+          )}
+        </Menu>
         {/* its label says what a press does, so it is no toggle (aria-pressed would say it twice, the other way round) */}
         <IconButton
           icon={glyph(crossed ? 'micSlash' : 'mic')}

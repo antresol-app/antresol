@@ -20,10 +20,12 @@ function setup() {
   const sent: TogetherMessage[] = []
   let handlers!: RoomHandlers
   const disconnect = vi.fn()
+  const setBalance = vi.fn()
   const connect: RoomConnector = vi.fn(async (_url, _token, h) => {
     handlers = h
     return {
       setMic: async () => true,
+      setBalance,
       disconnect,
       send: (m: TogetherMessage) => {
         sent.push(m)
@@ -44,7 +46,7 @@ function setup() {
     join: async () => join,
   }
   const onEnd = vi.fn()
-  return { sent, handlers: () => handlers, disconnect, connect, video, port, join, server, onEnd }
+  return { sent, handlers: () => handlers, setBalance, disconnect, connect, video, port, join, server, onEnd }
 }
 
 const hear = (h: RoomHandlers, m: TogetherMessage) => act(() => h.onMessage(m, { identity: 'u2', name: 'Саша' }))
@@ -70,6 +72,19 @@ describe('useTogether', () => {
     })
     return { ...s, hook }
   }
+
+  it('theBalanceIsLoadedFromThisDevicesStorageGivenToTheRoomAndSavedWhenMoved', async () => {
+    localStorage.setItem('together.balance', '0.8')
+    const s = await mount()
+    expect(s.hook.result.current.balance).toBe(0.8)
+    expect(s.handlers().balance).toBe(0.8)
+    act(() => s.hook.result.current.setBalance(0.2))
+    expect(s.hook.result.current.balance).toBe(0.2)
+    expect(s.setBalance).toHaveBeenLastCalledWith(0.2)
+    expect(localStorage.getItem('together.balance')).toBe('0.2')
+    s.hook.unmount()
+    localStorage.clear()
+  })
 
   it('joinsTheRoomWithTheJoinsAddressAndTokenAndIsActive', async () => {
     const s = await mount()

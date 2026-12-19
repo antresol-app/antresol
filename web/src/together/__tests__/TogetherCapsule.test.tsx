@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { TogetherMember } from '../../api/types'
 import { TogetherCapsule, type TogetherCapsuleProps } from '../TogetherCapsule'
@@ -8,7 +8,7 @@ const m = (id: number, name: string): TogetherMember => ({ id, name, avatar: `gr
 const people = [m(1, 'Мама'), m(2, 'Саша'), m(3, 'Папа')]
 
 function capsule(over: Partial<TogetherCapsuleProps> = {}) {
-  const props: TogetherCapsuleProps = { people, speaking: [], link: 'connected', micOn: true, micDenied: false, hidden: false, onMic: vi.fn(), onReact: vi.fn(), onLeave: vi.fn(), onOpenChange: vi.fn(), ...over }
+  const props: TogetherCapsuleProps = { people, speaking: [], link: 'connected', micOn: true, micDenied: false, hidden: false, balance: 0.5, onBalance: vi.fn(), onMic: vi.fn(), onReact: vi.fn(), onLeave: vi.fn(), onOpenChange: vi.fn(), ...over }
   const view = render(<TogetherCapsule {...props} />)
   return { props, ...view }
 }
@@ -90,5 +90,35 @@ describe('TogetherCapsule', () => {
     const { props } = capsule()
     await userEvent.click(screen.getByRole('button', { name: 'Выйти' }))
     expect(props.onLeave).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('TogetherCapsule sound', () => {
+  it('theSoundButtonIsBeforeTheMicrophoneAndOpensAPanelWithTheBalanceSlider', async () => {
+    const { props } = capsule({ balance: 0.5 })
+    const sound = screen.getByRole('button', { name: 'Звук' })
+    const mic = screen.getByRole('button', { name: 'Выключить микрофон' })
+    expect(sound.compareDocumentPosition(mic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('slider')).toBeNull()
+    await userEvent.click(sound)
+    const slider = screen.getByRole('slider', { name: 'Баланс фильма и голосов' })
+    expect(slider).toHaveValue('0.5')
+    expect(screen.getByText('Баланс')).toBeInTheDocument()
+    expect(screen.getByText('Фильм')).toBeInTheDocument()
+    expect(screen.getByText('Голоса')).toBeInTheDocument()
+    expect(screen.getByText('Вправо — голоса громче и фильм тише, пока говорят')).toBeInTheDocument()
+    // the player keeps its controls while the panel is open
+    expect(props.onOpenChange).toHaveBeenLastCalledWith(true)
+    fireEvent.change(slider, { target: { value: '0.8' } })
+    expect(props.onBalance).toHaveBeenCalledWith(0.8)
+  })
+
+  it('aPressOutsideClosesThePanel', async () => {
+    const { props } = capsule()
+    await userEvent.click(screen.getByRole('button', { name: 'Звук' }))
+    expect(screen.getByRole('slider')).toBeInTheDocument()
+    await userEvent.click(document.body)
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull())
+    expect(props.onOpenChange).toHaveBeenLastCalledWith(false)
   })
 })

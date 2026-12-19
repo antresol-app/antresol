@@ -6,6 +6,7 @@ import { getTogetherClock, getTogetherSession, joinTogether, leaveTogether, post
 import { useEvents } from '../api/events'
 import type { TogetherEventData, TogetherJoin } from '../api/types'
 import { TogetherEngine, type Announce, type PlayerPort, type RoomConnector, type TogetherApi, type TogetherView, type Transport } from './engine'
+import { loadBalance, saveBalance } from './balance'
 import type { Reaction } from './protocol'
 
 const api: TogetherApi = {
@@ -47,6 +48,9 @@ export interface TogetherHandle {
   announceItem: (id: number) => Promise<Announce>
   react: (e: Reaction) => void
   toggleMic: () => void
+  /** The film/voices balance (0..1, this device's own, kept in the browser). */
+  balance: number
+  setBalance: (b: number) => void
   startWithout: () => void
   /** Leaves the session: the room, and the server's roster. The film plays on. */
   leave: () => void
@@ -59,6 +63,8 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
   endRef.current = onEnd
   const engineRef = useRef<TogetherEngine | null>(null)
   const [view, setView] = useState<TogetherView | null>(null)
+  const [balance, setBalanceState] = useState(loadBalance)
+  const latestBalance = useRef(balance)
   const sessionId = join?.session.id ?? 0
   const token = join?.rtc.token ?? ''
 
@@ -87,7 +93,7 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
       setGain: (g) => portRef.current.setGain(g),
       goToItem: (i) => portRef.current.goToItem(i),
     }
-    const engine = new TogetherEngine({ join, me, port: proxy, connect, api: server, joinedAt })
+    const engine = new TogetherEngine({ join, me, port: proxy, connect, api: server, joinedAt, balance: latestBalance.current })
     engineRef.current = engine
     setView(engine.view)
     const off = engine.subscribe(() => setView(engine.view))
@@ -147,6 +153,12 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
   const announceItem = useCallback((id: number): Promise<Announce> => engineRef.current?.announceItem(id) ?? Promise.resolve({ go: true }), [])
   const react = useCallback((e: Reaction) => engineRef.current?.react(e), [])
   const toggleMic = useCallback(() => void engineRef.current?.toggleMic(), [])
+  const setBalance = useCallback((b: number) => {
+    latestBalance.current = b
+    setBalanceState(b)
+    saveBalance(b)
+    engineRef.current?.setBalance(b)
+  }, [])
   const startWithout = useCallback(() => engineRef.current?.startWithout(), [])
   const leave = useCallback(() => {
     const engine = engineRef.current
@@ -157,5 +169,5 @@ export function useTogether({ join, joinedAt, me, port, onEnd, connect = connect
     endRef.current('left')
   }, [sessionId])
 
-  return { active: Boolean(join && me && view), view, transport, announceItem, react, toggleMic, startWithout, leave }
+  return { active: Boolean(join && me && view), view, transport, announceItem, react, toggleMic, balance, setBalance, startWithout, leave }
 }

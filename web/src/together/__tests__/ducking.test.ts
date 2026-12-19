@@ -1,19 +1,22 @@
-// The film's volume while somebody speaks: −12 dB for another member, −6 dB for this device's own voice.
+// The film's volume while somebody speaks: at the default balance −20 dB for another member, −10 dB for this device's own voice; the balance moves both.
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   DUCK_ATTACK_MS,
-  DUCK_GAIN,
   DUCK_HOLD_MS,
   DUCK_LEVEL_THRESHOLD,
   DUCK_RELEASE_MS,
   DUCK_REMOTE_SUSTAIN_MS,
-  DUCK_SELF_GAIN,
   DUCK_SILENCE_MS,
   Ducker,
 } from '../ducking'
+import { duckGain, selfDuckGain } from '../balance'
 
 const FULL = 1.0
-const DUCKED = 0.251
+/** At the default balance (0.5): −20 dB and −10 dB. */
+const DUCKED = duckGain(0.5)
+const SELF = selfDuckGain(0.5)
+/** How far the full ramp falls. */
+const SWING = 1 - DUCKED
 
 let applied: number[]
 let ducker: Ducker
@@ -38,9 +41,9 @@ describe('Ducker', () => {
     expect(ducker.gain).toBe(FULL)
     expect(applied).toEqual([])
   })
-  it('anotherMembersSpeechDucksTheFilmTo251InOneHundredFiftyMs', () => {
+  it('anotherMembersSpeechDucksTheFilmTo20DbInOneHundredFiftyMs', () => {
     ducker.remoteLevel(0.5, 0)
-    expect(Math.abs(gainAt(75) - 0.6255)).toBeLessThan(1e-3)
+    expect(gainAt(75)).toBeCloseTo(1 - SWING / 2, 9)
     expect(gainAt(150)).toBeCloseTo(DUCKED, 9)
     expect(applied.at(-1)).toBeCloseTo(DUCKED, 9)
   })
@@ -77,31 +80,31 @@ describe('Ducker', () => {
   })
   it('theAttackIsALineFromWhereTheGainIs', () => {
     ducker.remoteLevel(0.5, 0)
-    expect(gainAt(100)).toBeCloseTo(1 - (0.749 * 100) / 150, 9)
+    expect(gainAt(100)).toBeCloseTo(1 - (SWING * 100) / 150, 9)
   })
   it('aSparseTickSeesTheWholeStoryBetween', () => {
     // Speech 0..200, silence to 1000, then up over 600 ms: 300 ms into the way up at 1300.
     ducker.remoteLevel(0.5, 0)
-    expect(gainAt(1_300)).toBeCloseTo(DUCKED + 0.749 * 0.5, 9)
+    expect(gainAt(1_300)).toBeCloseTo(DUCKED + SWING * 0.5, 9)
     expect(gainAt(1_600)).toBeCloseTo(FULL, 9)
   })
   it('speechThatReturnsDuringTheReleaseDucksFromWhereTheGainIs', () => {
     ducker.remoteLevel(0.5, 0)
-    expect(gainAt(1_300)).toBeCloseTo(0.6255, 9)
+    expect(gainAt(1_300)).toBeCloseTo(1 - SWING / 2, 9)
     ducker.remoteLevel(0.5, 1_300)
-    // 40 ms of the 150 ms swing, then the 0.3745 left takes 75 ms in all.
-    expect(gainAt(1_340)).toBeCloseTo(0.6255 - (0.749 * 40) / 150, 9)
+    // 40 ms of the 150 ms swing, then the half swing left takes 75 ms in all.
+    expect(gainAt(1_340)).toBeCloseTo(1 - SWING / 2 - (SWING * 40) / 150, 9)
     expect(gainAt(1_375)).toBeCloseTo(DUCKED, 9)
   })
-  it('ownVoiceHalvesTheFilm', () => {
+  it('ownVoiceTurnsTheFilmDownByHalfTheDecibels', () => {
     ducker.selfLevel(0.2, 0)
-    expect(Math.abs(gainAt(100) - 0.5)).toBeLessThan(1e-3)
-    expect(gainAt(150)).toBeCloseTo(0.5, 9)
-    expect(gainAt(199)).toBeCloseTo(0.5, 9)
+    expect(gainAt(100)).toBeCloseTo(1 - (SWING * 100) / 150, 9)
+    expect(gainAt(150)).toBeCloseTo(SELF, 9)
+    expect(gainAt(199)).toBeCloseTo(SELF, 9)
   })
   it('ownVoiceComesBackLikeTheOthers', () => {
     ducker.selfLevel(0.2, 0)
-    expect(gainAt(1_000)).toBeCloseTo(0.5, 9)
+    expect(gainAt(1_000)).toBeCloseTo(SELF, 9)
     expect(gainAt(1_600)).toBeCloseTo(1.0, 9)
   })
   it('whenBothSpeakTheLowerGainWins', () => {
@@ -112,7 +115,7 @@ describe('Ducker', () => {
   it('whenOthersStopWhileOwnVoiceGoesOnTheGainRisesToOwnLevel', () => {
     ducker.remoteLevel(0.5, 0)
     speak(0.2, 0, 2_000, 'self')
-    expect(gainAt(2_000)).toBeCloseTo(0.5, 9)
+    expect(gainAt(2_000)).toBeCloseTo(SELF, 9)
   })
   it('aReadingFromThePastIsReadAsNow', () => {
     ducker.tick(1_000)
@@ -130,8 +133,6 @@ describe('Ducker', () => {
   it('theThresholdsAreThePlansNumbers', () => {
     expect(DUCK_LEVEL_THRESHOLD).toBe(0.04)
     expect(DUCK_HOLD_MS).toBe(200)
-    expect(DUCK_GAIN).toBe(0.251)
-    expect(DUCK_SELF_GAIN).toBe(0.5)
     expect(DUCK_ATTACK_MS).toBe(150)
     expect(DUCK_SILENCE_MS).toBe(800)
     expect(DUCK_RELEASE_MS).toBe(600)
@@ -163,7 +164,7 @@ describe('Ducker', () => {
       for (let t = 0; t <= 200; t += 50) sustained.remoteLevel(0.2, t)
       expect(sustained.gain).toBe(FULL)
       sustained.tick(275)
-      expect(sustained.gain).toBeCloseTo(1 - (0.749 * 75) / 150, 9)
+      expect(sustained.gain).toBeCloseTo(1 - (SWING * 75) / 150, 9)
     })
     it('aGapRestartsTheSustainOfAVoiceThatDidNotCountYet', () => {
       sustained.remoteLevel(0.2, 0)
@@ -197,7 +198,7 @@ describe('Ducker', () => {
     it('ownVoiceNeverWaitsForTheSustain', () => {
       sustained.selfLevel(0.2, 0)
       sustained.tick(150)
-      expect(sustained.gain).toBe(DUCK_SELF_GAIN)
+      expect(sustained.gain).toBeCloseTo(SELF, 9)
     })
     it('withoutASustainASingleLoudReadingDucks', () => {
       // the default, as in every case above this block
@@ -211,6 +212,65 @@ describe('Ducker', () => {
       expect(sustained.gain).toBeCloseTo(DUCKED, 9)
       sustained.tick(1_201)
       expect(sustained.gain).toBeGreaterThan(DUCKED)
+    })
+  })
+
+  // The viewer's balance moves where the film goes while somebody speaks (balance.ts); timings stay as they are.
+  describe('with a balance', () => {
+    const at = (b: number) => {
+      const d = new Ducker((g) => applied.push(g))
+      d.setBalance(b)
+      return d
+    }
+    it('theBalanceSetsHowFarAnotherMembersSpeechDucksTheFilm', () => {
+      for (const [b, db] of [
+        [0, -6],
+        [0.5, -20],
+        [1, -34],
+      ] as const) {
+        const d = at(b)
+        d.remoteLevel(0.5, 0)
+        d.tick(150)
+        expect(d.gain).toBeCloseTo(10 ** (db / 20), 9)
+      }
+    })
+    it('theBalanceSetsHowFarOwnVoiceDucksTheFilmHalfTheDecibels', () => {
+      for (const [b, db] of [
+        [0, -3],
+        [0.5, -10],
+        [1, -17],
+      ] as const) {
+        const d = at(b)
+        d.selfLevel(0.5, 0)
+        d.tick(150)
+        expect(d.gain).toBeCloseTo(10 ** (db / 20), 9)
+      }
+    })
+    it('theAttackAndReleaseTimesDoNotMoveWithTheBalance', () => {
+      const d = at(1)
+      d.remoteLevel(0.5, 0)
+      d.tick(75)
+      expect(d.gain).toBeCloseTo(1 - (1 - duckGain(1)) / 2, 9)
+      d.tick(150)
+      expect(d.gain).toBeCloseTo(duckGain(1), 9)
+      // the one reading at 0: held to 200, 800 ms of silence, back to full 600 ms after (1600)
+      d.tick(1_000 + 600)
+      expect(d.gain).toBeCloseTo(1, 9)
+    })
+    it('movingTheSliderWhileTheFilmIsDuckedMakesItHeadForTheNewLevel', () => {
+      const d = at(0.5)
+      for (let t = 0; t <= 1_000; t += 50) d.remoteLevel(0.5, t)
+      expect(d.gain).toBeCloseTo(duckGain(0.5), 9)
+      d.setBalance(1, 1_000)
+      for (let t = 1_050; t <= 1_400; t += 50) d.remoteLevel(0.5, t)
+      expect(d.gain).toBeCloseTo(duckGain(1), 9)
+      // a higher level is reached at the release's pace, not with a jump
+      d.setBalance(0, 1_400)
+      d.remoteLevel(0.5, 1_450)
+      expect(d.gain).toBeGreaterThan(duckGain(1))
+      expect(d.gain).toBeLessThan(duckGain(0))
+      for (let t = 1_500; t <= 2_500; t += 50) d.remoteLevel(0.5, t)
+      expect(d.gain).toBeCloseTo(duckGain(0), 9)
     })
   })
 })

@@ -822,6 +822,8 @@ export function VideoPlayer({
             micOn={tg.view.micOn}
             micDenied={tg.view.micDenied}
             hidden={!shown}
+            balance={tg.balance}
+            onBalance={tg.setBalance}
             onMic={tg.toggleMic}
             onReact={tg.react}
             onLeave={tg.leave}

@@ -19,6 +19,7 @@
 import { ApiError } from '../api/client'
 import type { TogetherJoin, TogetherMember, TogetherSession, TogetherState } from '../api/types'
 import { estimateOffset } from './clock'
+import { BALANCE_DEFAULT } from './balance'
 import { DUCK_LEVEL_THRESHOLD, DUCK_REMOTE_SUSTAIN_MS, Ducker } from './ducking'
 import { REACTION_MS, type Reaction, type TogetherMessage } from './protocol'
 import { SYNC_BUFFER_WAIT_SEC, SYNC_IGNORE_DRIFT_SEC, SYNC_SEEK_DRIFT_SEC, SYNC_START_WITHOUT_MS, correction, expectedPosition } from './sync'
@@ -119,6 +120,8 @@ export interface EngineOptions {
   now?: () => number
   /** When (wall clock, ms) the join's answer came in; its `serverMs` was the server's clock then. Default: now. */
   joinedAt?: number
+  /** The viewer's film/voices balance (balance.ts) at the start; default BALANCE_DEFAULT. */
+  balance?: number
 }
 
 /** A corrective seek is made at most this often (ms). */
@@ -207,6 +210,7 @@ export class TogetherEngine {
   private lastPlayTryAt = -Infinity
 
   private readonly ducker: Ducker
+  private balance: number
   private readonly speakUntil = new Map<number, number>()
   private nextKey = 1
   private captionUntil = 0
@@ -233,7 +237,9 @@ export class TogetherEngine {
     // the join's own clock reading until the pings give a better one
     this.offset = o.join.session.serverMs - (o.joinedAt ?? this.now())
     this.members = o.join.session.members
+    this.balance = o.balance ?? BALANCE_DEFAULT
     this.ducker = new Ducker((g) => this.port.setGain(g), DUCK_REMOTE_SUSTAIN_MS)
+    this.ducker.setBalance(this.balance)
     this.view = this.makeView({ link: 'connecting', micOn: false, micDenied: false, micHint: 0 })
   }
 
@@ -242,6 +248,13 @@ export class TogetherEngine {
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn)
     return () => this.listeners.delete(fn)
+  }
+
+  /** The viewer moved the balance slider: the voices' gain and the film's ducking take it now, no reconnect. */
+  setBalance(b: number) {
+    this.balance = b
+    this.ducker.setBalance(b, this.now())
+    this.room?.setBalance(b)
   }
 
   setPort(port: PlayerPort) {
@@ -281,6 +294,7 @@ export class TogetherEngine {
       onLevels: (self, others) => this.onLevels(self, others),
       onParticipants: (list) => this.onParticipants(list),
       onLink: (s) => this.onLink(s),
+      balance: this.balance,
       onDiag: this.api.diag ? (d) => void this.api.diag?.(this.sessionId, d).catch(() => undefined) : undefined,
     }
   }

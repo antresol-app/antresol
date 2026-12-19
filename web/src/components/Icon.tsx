@@ -250,6 +250,13 @@ const paths = {
       <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />
     </>
   ),
+  // the sound panel's glyph: an outlined speaker with two waves, drawn on the microphone's 18-unit height and weight
+  speakerWave: (
+    <>
+      <path d="M3.5 9.5h3.3L12 5v14l-5.2-4.5H3.5z" />
+      <path d="M15.6 9.2a4.1 4.1 0 0 1 0 5.6M18.4 6.6a7.9 7.9 0 0 1 0 10.8" />
+    </>
+  ),
   speakerMute: (
     <>
       <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" fill="currentColor" stroke="none" />

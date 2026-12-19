@@ -25,6 +25,8 @@ interface RigOptions {
   room?: 'now' | 'late' | 'down'
   /** Keep what went out while the rig started (the default drops it). */
   keepSent?: boolean
+  /** The viewer's balance at the start (default: the middle). */
+  balance?: number
 }
 
 interface Rig {
@@ -34,6 +36,8 @@ interface Rig {
   puts: TogetherState[]
   handlers: RoomHandlers
   setMic: ReturnType<typeof vi.fn>
+  /** The room's balance setter. */
+  roomBalance: ReturnType<typeof vi.fn>
   put: { next: (s: TogetherState) => Promise<{ state: TogetherState; stale: boolean }> }
   mic: { allowed: boolean | 'pending'; answer: ((ok: boolean) => void) | null }
   /** The room and the server as the test controls them. */
@@ -51,6 +55,7 @@ async function rig(over: RigOptions = {}): Promise<Rig> {
   const put = { next: async (s: TogetherState) => ({ state: s, stale: false }) }
   const mic: Rig['mic'] = { allowed: over.mic ?? true, answer: null }
   let handlers!: RoomHandlers
+  const roomBalance = vi.fn()
   const setMic = vi.fn((on: boolean): Promise<boolean> => {
     if (!on) return Promise.resolve(true)
     if (mic.allowed === 'pending') return new Promise<boolean>((res) => (mic.answer = res))
@@ -92,12 +97,14 @@ async function rig(over: RigOptions = {}): Promise<Rig> {
     me: ME,
     port: video.port(),
     api,
+    balance: over.balance,
     connect: async (_url, _token, h) => {
       handlers = h
       if (ctl.room === 'down') throw new Error('the voice service is out of reach')
       if (ctl.room === 'late') await new Promise<void>((res) => (ctl.open = res))
       return {
         setMic,
+        setBalance: roomBalance,
         disconnect: vi.fn(),
         send: (m) => {
           if (!ctl.sendOk) return false
@@ -111,7 +118,7 @@ async function rig(over: RigOptions = {}): Promise<Rig> {
   // the clock pings (5 of them, 150 ms apart) are in
   await vi.advanceTimersByTimeAsync(800)
   if (!over.keepSent) sent.length = 0
-  return { engine, video, sent, puts, handlers, setMic, put, mic, ctl, diags, hear: (m, name = 'Саша', identity = 'u' + name) => handlers.onMessage(m, { identity, name }) }
+  return { engine, video, sent, puts, handlers, setMic, roomBalance, put, mic, ctl, diags, hear: (m, name = 'Саша', identity = 'u' + name) => handlers.onMessage(m, { identity, name }) }
 }
 
 beforeEach(() => {
@@ -426,7 +433,7 @@ describe('voices', () => {
     }
     expect(r.video.gain).toBeLessThan(0.7)
     await vi.advanceTimersByTimeAsync(100)
-    expect(r.video.gain).toBeCloseTo(0.251, 2)
+    expect(r.video.gain).toBeCloseTo(0.1, 2)
     expect(r.engine.view.speaking).toEqual([2])
     // silence: the film comes back
     await vi.advanceTimersByTimeAsync(2_000)
@@ -453,7 +460,7 @@ describe('voices', () => {
     r.handlers.onLevels(0.2, {})
     expect(r.engine.view.speaking).toEqual([1])
     await vi.advanceTimersByTimeAsync(250)
-    expect(r.video.gain).toBeCloseTo(0.5, 1)
+    expect(r.video.gain).toBeCloseTo(0.316, 2)
     r.engine.stop()
   })
 
@@ -475,9 +482,40 @@ describe('voices', () => {
       await vi.advanceTimersByTimeAsync(50)
     }
     await vi.advanceTimersByTimeAsync(100)
-    expect(r.video.gain).toBeCloseTo(0.251, 2)
+    expect(r.video.gain).toBeCloseTo(0.1, 2)
     r.engine.stop()
     expect(r.video.gain).toBe(1)
+  })
+})
+
+describe('the balance', () => {
+  const speakFor = async (r: Rig, ms: number) => {
+    for (let t = 0; t < ms; t += 50) {
+      r.handlers.onLevels(0, { uСаша: 0.3 })
+      await vi.advanceTimersByTimeAsync(50)
+    }
+  }
+
+  it('theRoomStartsAtTheBalanceTheViewerSetAndTheFilmDucksByIt', async () => {
+    const r = await rig({ balance: 1 })
+    expect(r.handlers.balance).toBe(1)
+    r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
+    await speakFor(r, 500)
+    expect(r.video.gain).toBeCloseTo(10 ** (-34 / 20), 3)
+    r.engine.stop()
+  })
+
+  it('movingTheSliderWhileSomebodySpeaksMovesTheFilmAndTheVoicesAtOnceWithoutReconnecting', async () => {
+    const r = await rig()
+    r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
+    await speakFor(r, 500)
+    expect(r.video.gain).toBeCloseTo(0.1, 3)
+    r.engine.setBalance(0)
+    expect(r.roomBalance).toHaveBeenLastCalledWith(0)
+    await speakFor(r, 700)
+    expect(r.video.gain).toBeCloseTo(0.5, 2)
+    expect(r.ctl.joins).toBe(0)
+    r.engine.stop()
   })
 })
 

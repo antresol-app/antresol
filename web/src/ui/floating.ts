@@ -7,7 +7,8 @@
 // to the tab bar (`data-bottom-bar`), or the window's edges; inside a sheet
 // (a dialog covers both bars) only the window counts.
 
-export type Placement = 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
+/** `bottom` and `top` centre the floating element on its anchor (a panel under a capsule); the rest line an edge up with it. */
+export type Placement = 'bottom' | 'top' | 'bottom-start' | 'bottom-end' | 'top-start' | 'top-end'
 
 export interface Box {
   top: number
@@ -62,7 +63,7 @@ export function placeFloating({ anchor, size, viewport, ceiling, floor, placemen
   const maxHeight = Math.max(0, Math.min(room, cap))
   const shown = Math.min(h, maxHeight)
   const top = side === 'top' ? anchor.top - gap - shown : anchor.bottom + gap
-  const wanted = placement.endsWith('end') ? anchor.right - size.width : anchor.left
+  const wanted = placement.endsWith('end') ? anchor.right - size.width : placement.endsWith('start') ? anchor.left : anchor.left + (anchor.width - size.width) / 2
   const start = Math.max(margin, insets?.left ?? 0)
   const end = viewport.width - Math.max(margin, insets?.right ?? 0)
   const left = Math.max(start, Math.min(wanted, end - size.width))
@@ -176,7 +177,7 @@ export function positionFloating(trigger: HTMLElement | Box, el: HTMLElement, pl
   el.style.top = `${r.top - o.y}px`
   el.style.left = `${r.left - o.x}px`
   el.style.maxHeight = `${r.maxHeight}px`
-  el.style.transformOrigin = `${placement.endsWith('end') ? 'right' : 'left'} ${r.side === 'top' ? 'bottom' : 'top'}`
+  el.style.transformOrigin = `${placement.endsWith('end') ? 'right' : placement.endsWith('start') ? 'left' : 'center'} ${r.side === 'top' ? 'bottom' : 'top'}`
   el.dataset.side = r.side
   return r
 }

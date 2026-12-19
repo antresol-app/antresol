@@ -7,13 +7,16 @@
 //   and the silence below starts after it). With a remoteSustainMs above 0 another member's voice starts to count
 //   only after it has been at the threshold, without a gap, for that long (a voice that is already counted goes on
 //   with every reading at the threshold); this device's own voice never waits.
-// - Another member's speech: gain goes to DUCK_GAIN in DUCK_ATTACK_MS; this device's own: to DUCK_SELF_GAIN; both:
-//   the lower one.
+// - Another member's speech: gain goes to duckGain(balance) in DUCK_ATTACK_MS; this device's own: to
+//   selfDuckGain(balance); both: the lower one. The balance (balance.ts) is the viewer's film/voices slider, and may
+//   change at any time (setBalance): the gain then heads for the new level.
 // - After DUCK_SILENCE_MS without speech (counted from the end of the hold) the gain goes back to 1.0 in
 //   DUCK_RELEASE_MS; before that it stays where it is.
 // - A ramp is as steep as the full one, so a short step takes proportionally less; time is in milliseconds on any
 //   monotonic clock, and a reading or tick from the past is read as now.
 // The same rules, number for number, as the Android and iPhone ports.
+
+import { BALANCE_DEFAULT, duckGain, selfDuckGain } from './balance'
 
 /** The incoming voice's level (RMS, 0..1) from which somebody counts as speaking. */
 export const DUCK_LEVEL_THRESHOLD = 0.04
@@ -24,15 +27,11 @@ export const DUCK_HOLD_MS = 200
  * film (ms): a short leak of the film through somebody's microphone is not speech. The session gives it to the Ducker.
  */
 export const DUCK_REMOTE_SUSTAIN_MS = 200
-/** The film's gain while another member speaks (−12 dB). */
-export const DUCK_GAIN = 0.251
-/** The film's gain while this device's own voice speaks (−6 dB). */
-export const DUCK_SELF_GAIN = 0.5
-/** The film goes from full to DUCK_GAIN in this time (ms). */
+/** The film goes from full to the ducked gain in this time (ms). */
 export const DUCK_ATTACK_MS = 150
 /** The film comes back this long (ms) after speech ended… */
 export const DUCK_SILENCE_MS = 800
-/** …and goes from DUCK_GAIN to full in this time (ms). */
+/** …and goes from the ducked gain to full in this time (ms). */
 export const DUCK_RELEASE_MS = 600
 
 export class Ducker {
@@ -45,11 +44,19 @@ export class Ducker {
   /** Since when the incoming voice has been at the threshold without a gap; null while it is under it. */
   private remoteAboveSince: number | null = null
   private selfLoudAt: number | null = null
+  private balance = BALANCE_DEFAULT
 
   constructor(
     private readonly apply: (gain: number) => void,
     private readonly remoteSustainMs = 0,
   ) {}
+
+  /** The viewer moved the balance slider: the ducked levels follow, from the next reading or tick. */
+  setBalance(b: number, nowMs?: number): void {
+    if (nowMs !== undefined) this.advance(nowMs)
+    this.balance = b
+    if (nowMs !== undefined) this.publish()
+  }
 
   remoteLevel(level: number, nowMs: number): void {
     const now = this.advance(nowMs)
@@ -93,7 +100,7 @@ export class Ducker {
     let t = from
     while (t < nowMs) {
       const next = Math.min(nowMs, this.nextChangeAfter(t))
-      this.gain = approach(this.gain, this.targetAt(t), next - t)
+      this.gain = approach(this.gain, this.targetAt(t), next - t, this.balance)
       t = next
     }
     this.cursor = nowMs
@@ -108,8 +115,8 @@ export class Ducker {
 
   /** Where the gain heads at `t`; the gain itself while it waits out the silence. */
   private targetAt(t: number): number {
-    if (speaking(this.remoteLoudAt, t)) return DUCK_GAIN
-    if (speaking(this.selfLoudAt, t)) return DUCK_SELF_GAIN
+    if (speaking(this.remoteLoudAt, t)) return duckGain(this.balance)
+    if (speaking(this.selfLoudAt, t)) return selfDuckGain(this.balance)
     const since = this.silentSince()
     return since === null || t >= since + DUCK_SILENCE_MS ? 1.0 : this.gain
   }
@@ -128,7 +135,8 @@ export class Ducker {
 
 const speaking = (loudAt: number | null, t: number) => loudAt !== null && t < loudAt + DUCK_HOLD_MS
 
-function approach(from: number, to: number, dtMs: number): number {
-  const swing = 1.0 - DUCK_GAIN
+/** A ramp is as steep as the full one (to the other members' ducked gain). */
+function approach(from: number, to: number, dtMs: number, balance: number): number {
+  const swing = 1.0 - duckGain(balance)
   return to < from ? Math.max(to, from - (swing / DUCK_ATTACK_MS) * dtMs) : Math.min(to, from + (swing / DUCK_RELEASE_MS) * dtMs)
 }

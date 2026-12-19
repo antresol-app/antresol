@@ -6,6 +6,7 @@
 // reads their level (RMS of the incoming track, not the server's active-speaker news: that lags by ~300 ms) for the
 // film's ducking.
 import { ConnectionState, Room, RoomEvent, Track, type LocalTrack, type RemoteParticipant, type RemoteTrack } from 'livekit-client'
+import { BALANCE_DEFAULT, voiceGain } from './balance'
 import { decodeMessage, encodeMessage, type TogetherMessage } from './protocol'
 import { compact, device, DIAG_EVERY_MS, inbound, outbound, selectedPair, type InboundTotals, type VoiceDiag, type VoiceDiagIn } from './voiceDiag'
 
@@ -24,6 +25,8 @@ export interface RoomHandlers {
   onLink: (s: RoomLink) => void
   /** The voice's diagnostics (voiceDiag.ts), every DIAG_EVERY_MS while the room is joined; absent: none are read. */
   onDiag?: (d: VoiceDiag) => void
+  /** The balance (balance.ts) the voices start at; absent: the default. */
+  balance?: number
 }
 
 export interface RoomHandle {
@@ -31,6 +34,8 @@ export interface RoomHandle {
   send: (m: TogetherMessage) => boolean
   /** Turns the microphone on or off; false when it could not be turned on (not allowed, none). */
   setMic: (on: boolean) => Promise<boolean>
+  /** The viewer moved the balance slider: the others' voices take the new gain at once (no reconnect). */
+  setBalance: (b: number) => void
   disconnect: () => void
 }
 
@@ -61,6 +66,21 @@ class Meter {
 }
 
 /**
+ * The peak limiter the voices pass after their gain (it is above 1 from the middle of the slider up): a fast attack,
+ * a high ratio and no knee, set a little under full scale, so a loud voice is held down and not clipped. One for the
+ * mix of every voice. (The browser's compressor adds a little make-up gain of its own to a threshold below 0 dB.)
+ */
+export function createVoiceLimiter(ctx: BaseAudioContext): DynamicsCompressorNode {
+  const limiter = ctx.createDynamicsCompressor()
+  limiter.threshold.value = -2
+  limiter.knee.value = 0
+  limiter.ratio.value = 20
+  limiter.attack.value = 0.003
+  limiter.release.value = 0.1
+  return limiter
+}
+
+/**
  * Joins the room at `url` (the address under this server) with the token a join gave. Resolves as soon as the room is
  * joined, with the microphone still off: the caller asks for it (`setMic`) and the browser's prompt may stay open
  * for as long as it likes without holding the data channel back.
@@ -73,6 +93,11 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   })
   const ctx = new AudioContext()
+  // the voices play through the page's audio graph: a gain per voice (the balance), then one limiter, then the speakers
+  const limiter = createVoiceLimiter(ctx)
+  limiter.connect(ctx.destination)
+  let gain = voiceGain(h.balance ?? BALANCE_DEFAULT)
+  const gains = new Map<string, { source: MediaStreamAudioSourceNode; node: GainNode }>() // by track sid
   const speakers = document.createElement('div')
   speakers.hidden = true
   document.body.appendChild(speakers)
@@ -87,6 +112,10 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
   const announce = () => h.onParticipants(others().map((p) => ({ identity: p.identity, name: p.name ?? '' })))
 
   const dropTrack = (sid: string) => {
+    const heard = gains.get(sid)
+    heard?.source.disconnect()
+    heard?.node.disconnect()
+    gains.delete(sid)
     meters.get(sid)?.close()
     meters.delete(sid)
     owner.delete(sid)
@@ -96,11 +125,21 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
   room
     .on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _pub, p) => {
       if (track.kind !== Track.Kind.Audio) return
-      // an element in the page: the browser plays the voice (and, in Chrome, only then feeds it to the meter)
-      speakers.appendChild(track.attach())
-      meters.set(track.sid ?? p.identity, new Meter(ctx, track.mediaStreamTrack))
-      owner.set(track.sid ?? p.identity, p.identity)
-      voices.set(track.sid ?? p.identity, track)
+      const key = track.sid ?? p.identity
+      // an element in the page, silent: Chrome feeds a remote voice to the audio graph only while one holds it
+      const el = track.attach()
+      el.muted = true
+      speakers.appendChild(el)
+      // what is heard comes out of the graph: the voice at the balance's gain, through the limiter
+      const g = ctx.createGain()
+      g.gain.value = gain
+      const source = ctx.createMediaStreamSource(new MediaStream([track.mediaStreamTrack]))
+      source.connect(g)
+      g.connect(limiter)
+      gains.set(key, { source, node: g })
+      meters.set(key, new Meter(ctx, track.mediaStreamTrack))
+      owner.set(key, p.identity)
+      voices.set(key, track)
     })
     .on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
       track.detach().forEach((el) => el.remove())
@@ -194,6 +233,12 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
     void room.disconnect()
     meters.forEach((m) => m.close())
     meters.clear()
+    gains.forEach((g) => {
+      g.source.disconnect()
+      g.node.disconnect()
+    })
+    gains.clear()
+    limiter.disconnect()
     selfMeter?.close()
     speakers.remove()
     void ctx.close().catch(() => undefined)
@@ -209,6 +254,11 @@ export async function connectRoom(url: string, token: string, h: RoomHandlers): 
   announce()
   return {
     setMic,
+    setBalance: (b) => {
+      gain = voiceGain(b)
+      // a short ramp: a step in the gain of a voice that is being heard clicks
+      for (const g of gains.values()) g.node.gain.setTargetAtTime(gain, ctx.currentTime, 0.02)
+    },
     disconnect,
     send: (m) => {
       if (closed || room.state !== ConnectionState.Connected) return false

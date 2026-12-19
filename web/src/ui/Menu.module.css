@@ -303,3 +303,30 @@
   font-variant-numeric: tabular-nums;
   color: var(--label-2);
 }
+
+/* MenuSlider: a title, the slider with the words under its ends, a footnote. Padded by the labels' inset, and the
+   menu's own 250 wide (the footnote wraps; it does not widen the panel). */
+.sliderRow {
+  display: flex;
+  width: calc(var(--menu-width) - 2 * var(--menu-pad));
+  max-width: 100%;
+  flex-direction: column;
+  padding: var(--s-1) var(--menu-inset) var(--s-1h);
+}
+.sliderTitle {
+  font: var(--t-headline);
+  line-height: var(--menu-line);
+  color: var(--label);
+}
+.sliderEnds {
+  display: flex;
+  justify-content: space-between;
+  font: var(--t-footnote);
+  color: var(--menu-label-2);
+}
+.sliderNote {
+  margin: var(--s-2) 0 0;
+  font: var(--t-footnote);
+  color: var(--menu-label-2);
+  text-wrap: pretty;
+}

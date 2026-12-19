@@ -22,7 +22,7 @@ import { Slider } from '../Slider'
 import { Spinner } from '../Spinner'
 import { SETTINGS_GLYPHS, SETTINGS_TINTS, SettingsIcon } from '../SettingsIcon'
 import { ToggleChips } from '../ToggleChips'
-import { Menu, MenuHeading, MenuItem, MenuSegments, MenuSeparator, MenuStepper } from '../Menu'
+import { Menu, MenuHeading, MenuItem, MenuSegments, MenuSeparator, MenuSlider, MenuStepper } from '../Menu'
 import { NumberField } from '../NumberField'
 import { PlayerBar, PlayerBarButton } from '../PlayerBar'
 import { ProgressBar } from '../ProgressBar'
@@ -102,6 +102,7 @@ function Swatch({ name }: { name: string }) {
 
 export function Gallery() {
   const [seg, setSeg] = useState('1080')
+  const [balance, setBalance] = useState(0.5)
   const [sorted, setSorted] = useState(SORTABLE)
   const [scope, setScope] = useState('all')
   const [on, setOn] = useState(true)
@@ -506,7 +507,7 @@ export function Gallery() {
       </Section>
 
       <Section
-        title="Select · MultiSelect · Menu"
+        title="Select · MultiSelect · Menu (MenuSegments, MenuStepper, MenuSlider)"
         note="One floating primitive: a portal, flipped by the room above and below, clamped in the window, the height capped with the chosen item scrolled into view. It is an iOS 26 menu on every screen: 250 pt of glass, 42 pt rows of 17 pt text, icons leading, a check column only when the menu checks something, a capsule under the highlighted row, hairlines between groups; it grows out of its button and shrinks back into it."
       >
         <div className={styles.row}>
@@ -564,6 +565,9 @@ export function Gallery() {
                 />
               </>
             )}
+          </Menu>
+          <Menu label="Звук" placement="bottom-end" focusItem={false} pickList={false} trigger={(p) => <IconButton {...p} icon="speakerWave" label="Звук" />}>
+            {() => <MenuSlider label="Баланс фильма и голосов" title="Баланс" value={balance} onChange={setBalance} ends={['Фильм', 'Голоса']} footnote="Вправо — голоса громче и фильм тише, пока говорят" valueText={`${Math.round(balance * 100)}%`} />}
           </Menu>
         </div>
       </Section>

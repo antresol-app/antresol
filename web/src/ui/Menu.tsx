@@ -15,6 +15,7 @@ import { pointBox, portalHost, positionFloating, revealChosen, type Placement } 
 import { usePresence } from './presence'
 import styles from './Menu.module.css'
 import { useT } from '../i18n'
+import { Slider } from './Slider'
 
 export interface TriggerProps {
   ref: Ref<HTMLButtonElement>
@@ -31,6 +32,8 @@ export interface MenuProps {
   children: (close: (refocus?: boolean) => void) => ReactNode
   /** The side and edge it prefers; it flips when that side has no room. */
   placement?: Placement
+  /** What it hangs from when that is not the trigger (the capsule a button sits in); default: the trigger. */
+  anchor?: () => HTMLElement | null
   className?: string
   onOpenChange?: (open: boolean) => void
   /** Focus the checked (else the first) item on opening; false: the content focuses itself (a field). */
@@ -66,7 +69,7 @@ export function recentMenuTrigger(): HTMLElement | null {
   return c && performance.now() - c.at < 1000 && c.trigger.isConnected ? c.trigger : null
 }
 
-export function Menu({ label, trigger, children, placement = 'bottom-start', className, onOpenChange, focusItem = true, maxHeight, pickList = true }: MenuProps) {
+export function Menu({ label, trigger, children, placement = 'bottom-start', anchor, className, onOpenChange, focusItem = true, maxHeight, pickList = true }: MenuProps) {
   const [open, setOpenState] = useState(false)
   const id = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -115,7 +118,7 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', cla
     const m = menuRef.current
     if (!open || !t || !m) return
     triggers.set(m, t)
-    const place = () => positionFloating(t, m, placement, maxHeight)
+    const place = () => positionFloating(anchor?.() ?? t, m, placement, maxHeight)
     place()
     if (pickList) revealChosen(m, m.querySelector<HTMLElement>('[aria-checked="true"]'))
     let frame = 0
@@ -137,7 +140,7 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', cla
       window.removeEventListener('resize', again)
       window.removeEventListener('scroll', again, true)
     }
-  }, [open, placement, maxHeight, pickList])
+  }, [open, placement, anchor, maxHeight, pickList])
 
   useEffect(() => {
     if (!open || !focusItem) return
@@ -203,6 +206,11 @@ function useMenuKeys(menuRef: RefObject<HTMLDivElement | null>, close: (refocus?
     const i = els.indexOf(document.activeElement as HTMLElement)
     // a field in the menu (a studio's name) keeps its own editing keys
     const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement
+    // a slider in the menu keeps all its own arrows (up and down move it, as the right and left do)
+    if (e.target instanceof HTMLInputElement && e.target.type === 'range' && e.key !== 'Escape' && e.key !== 'Tab') {
+      e.stopPropagation()
+      return
+    }
     const go = (n: number) => {
       e.preventDefault()
       e.stopPropagation()
@@ -464,6 +472,41 @@ export function MenuStepper({ label, value, less, more }: MenuStepperProps) {
         {value}
       </span>
       {step(more)}
+    </div>
+  )
+}
+
+export interface MenuSliderProps {
+  /** The slider's accessible name. */
+  label: string
+  /** What the row shows over the slider («Баланс»); the slider's name when absent. */
+  title?: string
+  value: number
+  onChange: (v: number) => void
+  min?: number
+  max?: number
+  step?: number
+  /** The words under the slider's two ends («Фильм», «Голоса»). */
+  ends?: [string, string]
+  /** A line of what moving it does, under the ends. */
+  footnote?: string
+  /** What the value reads as for assistive tech. */
+  valueText?: string
+}
+
+/** One value out of a range inside a menu (the together capsule's balance): a title, the slider, the words under its ends, a footnote. The slider is the one control; Escape closes the menu. */
+export function MenuSlider({ label, title, value, onChange, min, max, step, ends, footnote, valueText }: MenuSliderProps) {
+  return (
+    <div className={styles.sliderRow}>
+      <div className={styles.sliderTitle}>{title ?? label}</div>
+      <Slider label={label} value={value} onChange={onChange} min={min} max={max} step={step} valueText={valueText} thumb="always" autoFocus />
+      {ends && (
+        <div className={styles.sliderEnds} aria-hidden>
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </div>
+      )}
+      {footnote && <p className={styles.sliderNote}>{footnote}</p>}
     </div>
   )
 }
