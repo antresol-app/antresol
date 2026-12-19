@@ -115,9 +115,12 @@ describe('TogetherCapsule sound', () => {
     expect(screen.queryByText('Фильм')).toBeNull()
     expect(screen.queryByText('Голоса')).toBeNull()
     expect(screen.queryByText(/Вправо/)).toBeNull()
-    // a dot and a word at every quarter
+    // a stroke at every quarter and no row of words under the track: the value is only at the head's end
     expect(panel.querySelectorAll('i')).toHaveLength(5)
-    for (const w of ['0 %', '25 %', '50 %', '75 %', '100 %']) expect(screen.getAllByText(w).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('50 %')).toHaveLength(1)
+    for (const w of ['0 %', '25 %', '75 %', '100 %']) expect(screen.queryByText(w)).toBeNull()
+    // the slider stops at the quarters
+    expect(slider).toHaveAttribute('step', '0.25')
     // the player keeps its controls while the panel is open
     expect(props.onOpenChange).toHaveBeenLastCalledWith(true)
     fireEvent.change(slider, { target: { value: '0.8' } })
@@ -141,7 +144,7 @@ describe('TogetherCapsule sound', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Звук' }))
     rerender(<TogetherCapsule {...props} balance={0.25} />)
     expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', '25\u00a0%')
-    expect(screen.getAllByText('25 %').length).toBe(2)
+    expect(screen.getAllByText('25 %')).toHaveLength(1)
   })
 
   it('aPressOutsideClosesThePanel', async () => {

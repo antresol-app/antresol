@@ -502,13 +502,13 @@ export interface MenuSliderProps {
   step?: number
   /** Glyphs at the slider's two ends (decorative: the slider's name says what it is). */
   ends?: [IconName, IconName]
-  /** Dots on the track and the words under them. */
+  /** Strokes across the track. */
   marks?: SliderMark[]
   /** What the value reads as for assistive tech. */
   valueText?: string
 }
 
-/** One value out of a range inside a menu panel (the together capsule's balance): a head with the title and the value, the slider between two glyphs, the words under its track. The slider is the one control; Escape closes the menu. */
+/** One value out of a range inside a menu panel (the together capsule's balance): a head with the title and the value, the slider between two glyphs, strokes across its track. The slider is the one control; Escape closes the menu. */
 export function MenuSlider({ label, title, valueLabel, value, onChange, min, max, step, ends, marks, valueText }: MenuSliderProps) {
   const glyph = (name: IconName) => (
     <span className={styles.sliderEnd} aria-hidden>

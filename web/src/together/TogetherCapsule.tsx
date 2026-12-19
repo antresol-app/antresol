@@ -41,8 +41,8 @@ const AVATAR = 34
 const GLYPH = 22
 
 const percent = (b: number) => formatPercent(Math.round(b * 100))
-// a dot and a word at every quarter of the balance
-const BALANCE_MARKS = [0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: percent(value) }))
+// a stroke at every quarter of the balance, where the slider stops
+const BALANCE_MARKS = [0, 0.25, 0.5, 0.75, 1].map((value) => ({ value }))
 
 const glyph = (name: IconName) => <Icon name={name} size={GLYPH} strokeWidth={GLYPH_STROKE} />
 
@@ -96,6 +96,7 @@ export function TogetherCapsule({ people, speaking, link, micOn, micDenied, hidd
               onChange={onBalance}
               valueLabel={percent(balance)}
               ends={['film', 'voices']}
+              step={0.25}
               marks={BALANCE_MARKS}
               valueText={percent(balance)}
             />

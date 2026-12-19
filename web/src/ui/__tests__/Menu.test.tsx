@@ -344,19 +344,18 @@ describe('MenuSegments and MenuStepper', () => {
 })
 
 describe('MenuSlider', () => {
-  it('isASliderInAMenuThatKeepsItsArrowsAndShowsItsValueAndTheWordsUnderItsTrack', async () => {
+  it('isASliderInAMenuThatKeepsItsArrowsAndShowsItsValueAndStrokesAcrossItsTrack', async () => {
     const onChange = vi.fn()
     render(
       <Menu label="Звук" focusItem={false} pickList={false} trigger={(p) => <button {...p}>Звук</button>}>
-        {() => <MenuSlider label="Баланс фильма и голосов" title="Баланс" valueLabel="50 %" value={0.5} onChange={onChange} ends={['film', 'voices']} marks={[{ value: 0, label: '0 %' }, { value: 1, label: '100 %' }]} />}
+        {() => <MenuSlider label="Баланс фильма и голосов" title="Баланс" valueLabel="50 %" value={0.5} onChange={onChange} ends={['film', 'voices']} marks={[{ value: 0 }, { value: 1 }]} />}
       </Menu>,
     )
     await userEvent.click(screen.getByRole('button', { name: 'Звук' }))
     const slider = screen.getByRole('slider', { name: 'Баланс фильма и голосов' })
     expect(slider).toHaveFocus()
     expect(screen.getByText('50 %')).toBeInTheDocument()
-    expect(screen.getByText('0 %')).toBeInTheDocument()
-    expect(screen.getByText('100 %')).toBeInTheDocument()
+    expect(screen.queryByText('0 %')).toBeNull()
     // up and down are the slider's own: the menu does not take them for a move between items
     const notTaken = fireEvent.keyDown(slider, { key: 'ArrowUp' })
     expect(notTaken).toBe(true)

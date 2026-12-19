@@ -128,8 +128,8 @@
     var(--thumb-shadow);
 }
 
-/* marks: the track is drawn under the input (so the dots sit between it and the thumb), the words under it. Both
-   stand where the thumb's centre stands at that value: a half thumb in from the track's ends. */
+/* marks: the track is drawn under the input (so the strokes sit between it and the thumb, which is drawn over them).
+   A stroke stands where the thumb's centre stands at that value: a half thumb in from the track's ends. */
 .marked {
   position: relative;
   flex: 1 1 0;
@@ -161,30 +161,12 @@
   position: absolute;
   top: 50%;
   left: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--f));
-  width: var(--slider-mark-size);
-  height: var(--slider-mark-size);
-  margin: calc(var(--slider-mark-size) / -2) 0 0 calc(var(--slider-mark-size) / -2);
-  border-radius: 50%;
+  width: var(--slider-mark-w);
+  height: var(--slider-mark-h);
+  margin: calc(var(--slider-mark-h) / -2) 0 0 calc(var(--slider-mark-w) / -2);
+  border-radius: var(--slider-mark-r);
   background: var(--slider-mark-off);
 }
 .mark[data-on] {
   background: var(--slider-mark-on);
-}
-.words {
-  position: relative;
-  display: block;
-  /* the gap under the track, whatever the strip's height (a finger's strip is taller than the drawn one) */
-  margin-top: calc(var(--s-1) + (var(--slider-lg-h) - var(--box-h)) / 2);
-  /* as tall as a glyph at the slider's end, so the row of words stands level with it */
-  height: var(--icon-md);
-  font: var(--t-caption-2-regular);
-}
-.word {
-  position: absolute;
-  top: 0;
-  left: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--f));
-  transform: translateX(-50%);
-  font-variant-numeric: tabular-nums;
-  color: var(--label-on-glass);
-  white-space: nowrap;
 }

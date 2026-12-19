@@ -115,7 +115,8 @@ function FitMenuDemo() {
             value={balance}
             onChange={setBalance}
             ends={['film', 'voices']}
-            marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: `${value * 100} %` }))}
+            step={0.25}
+            marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value }))}
             valueText={`${Math.round(balance * 100)} %`}
           />
         )}
@@ -950,12 +951,12 @@ export function Gallery() {
         </div>
       </Section>
 
-      <Section title="Slider" note="One value out of a range, the video bars' volume slider as a kit part: a thin track filled in white, a white thumb under the pointer and the focus (thumb=&quot;always&quot;: always there), the accent ring round the thumb for the keyboard, a 44 pt strip to the finger. size=&quot;large&quot; (a panel's: a 6 pt track, a pill of a thumb) with marks: a dot on the track and its word under it, where the thumb's centre stands at that value.">
+      <Section title="Slider" note="One value out of a range, the video bars' volume slider as a kit part: a thin track filled in white, a white thumb under the pointer and the focus (thumb=&quot;always&quot;: always there), the accent ring round the thumb for the keyboard, a 44 pt strip to the finger. size=&quot;large&quot; (a panel's: a 6 pt track, a pill of a thumb) with marks: a short stroke across the track, white on the filled part and translucent on the rest, where the thumb's centre stands at that value (the thumb is drawn over them).">
         <div className={styles.sliders}>
           <Slider label="Громкость" value={volume} onChange={setVolume} valueText={`${Math.round(volume * 100)}%`} />
           <Slider label="Громкость" value={volume} onChange={setVolume} thumb="always" />
           <Slider label="Громкость" value={0.3} onChange={() => {}} disabled />
-          <Slider label="Баланс" size="large" thumb="always" value={volume} onChange={setVolume} marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value, label: `${value * 100} %` }))} valueText={`${Math.round(volume * 100)} %`} />
+          <Slider label="Баланс" size="large" thumb="always" value={volume} onChange={setVolume} step={0.25} marks={[0, 0.25, 0.5, 0.75, 1].map((value) => ({ value }))} valueText={`${Math.round(volume * 100)} %`} />
         </div>
       </Section>
 
