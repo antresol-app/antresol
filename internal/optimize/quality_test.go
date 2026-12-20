@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -58,12 +59,11 @@ type fakeProber struct {
 func (p *fakeProber) probe(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
 	if dark {
 		p.refCalls = append(p.refCalls, v)
-		var out []ProbeResult
-		for _, r := range goodProbes(p.ws, p.floor) {
-			if r.W.Kind == media.QKindDark {
-				r.Score.Lift = 1
-				out = append(out, r)
-			}
+		// the ref round: every window at its best (refs that leave the
+		// tier's floors as they are)
+		out := goodProbes(p.ws, p.floor)
+		for i := range out {
+			out[i].Score.SSIM, out[i].Score.SSIMP5, out[i].Score.Lift = 1, 1, 1
 		}
 		return out, nil
 	}
@@ -101,19 +101,19 @@ func qpPasses(qMax, sMin int) func(int) (bool, bool) {
 
 func TestFloorTable(t *testing.T) {
 	want := map[string]Floor{
-		"high":     {.985, .975, .975, .010, .005},
-		"balanced": {.980, .968, .965, .020, .005},
-		"compact":  {.970, .955, .950, .035, .005},
+		"high":     {SSIM: .985, SSIMP5: .975, Lift: .975, LiftDelta: .010, Slack: .005, SSIMDelta: .005},
+		"balanced": {SSIM: .980, SSIMP5: .968, Lift: .965, LiftDelta: .020, Slack: .005, SSIMDelta: .010},
+		"compact":  {SSIM: .970, SSIMP5: .955, Lift: .950, LiftDelta: .035, Slack: .005, SSIMDelta: .020},
 	}
 	for tier, f := range want {
-		if floors[tier] != f {
+		if !reflect.DeepEqual(floors[tier], f) {
 			t.Errorf("floors[%q] = %+v, want %+v", tier, floors[tier], f)
 		}
-		if floorFor(tier) != f {
+		if !reflect.DeepEqual(floorFor(tier), f) {
 			t.Errorf("floorFor(%q) = %+v", tier, floorFor(tier))
 		}
 	}
-	if floorFor("") != want["balanced"] || floorFor("lossless") != want["balanced"] {
+	if !reflect.DeepEqual(floorFor(""), want["balanced"]) || !reflect.DeepEqual(floorFor("lossless"), want["balanced"]) {
 		t.Errorf("an unknown tier is not balanced: %+v %+v", floorFor(""), floorFor("lossless"))
 	}
 }
@@ -631,8 +631,18 @@ func TestSearchErrors(t *testing.T) {
 func TestSearchUnknownTierIsBalanced(t *testing.T) {
 	ws := qwindows()
 	// Between the balanced floors and the high ones.
-	between := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+	// the ref round's best is perfect: the tiers' floors as they stand
+	perfect := func(out []ProbeResult) []ProbeResult {
+		for i := range out {
+			out[i].Score.SSIM, out[i].Score.SSIMP5, out[i].Score.Lift = 1, 1, 1
+		}
+		return out
+	}
+	between := func(ctx context.Context, v int, ref bool) ([]ProbeResult, error) {
 		out := goodProbes(ws, floors["balanced"])
+		if ref {
+			return perfect(out), nil
+		}
 		return out, nil
 	}
 	for _, tier := range []string{"balanced", "", "ultra"} {
@@ -646,7 +656,10 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 		t.Errorf("tier high: got %+v, %v, want unreachable", got, err)
 	}
 	// Compact is the loosest.
-	loose := func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
+	loose := func(ctx context.Context, v int, ref bool) ([]ProbeResult, error) {
+		if ref {
+			return perfect(goodProbes(ws, floors["compact"])), nil
+		}
 		return goodProbes(ws, floors["compact"]), nil
 	}
 	if got, err := Search(context.Background(), media.RateCQP, "compact", loose, nil, nil); err != nil || !got.OK {
@@ -744,11 +757,12 @@ func TestSearchLiftRefRound(t *testing.T) {
 		}
 	}
 
-	// No dark window: the round asks, gets nothing, and is not counted.
+	// No dark window: the ref round still gives every window its best
+	// (BestRefs) and is counted; no lift ref.
 	plain := ws[:2]
 	p := &fakeProber{t: t, ws: plain, floor: f, passes: qpPasses(27, 14)}
 	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
-	if err != nil || !got.OK || got.LiftRefs != nil || got.Rounds != len(p.calls) {
+	if err != nil || !got.OK || got.LiftRefs != nil || len(got.BestRefs) != 2 || got.Rounds != len(p.calls)+1 {
 		t.Errorf("no dark window: %+v, %v, calls %v", got, err, p.calls)
 	}
 
@@ -1627,5 +1641,43 @@ func TestSearchTraceCarriesEveryWindow(t *testing.T) {
 		if len(r.Probes) != len(ws) {
 			t.Errorf("round %d: %d probes, want %d", r.Value, len(r.Probes), len(ws))
 		}
+	}
+}
+
+// A grainy remux's windows (The Sopranos, 2026-12-20: .9775 worst, .9816
+// mean at QP 14) are held to their best less SSIMDelta; a window or a mean
+// short of that fails, and no best brings a floor under the tier's less
+// twice SSIMDelta. A clean source's best leaves the floors as they are.
+func TestRelativeSSIMFloors(t *testing.T) {
+	f := floorFor("balanced")
+	win := func(start int64, ssim, p5 float64) ProbeResult {
+		return ProbeResult{W: media.QWindow{StartMs: start, Bytes: 1 << 20, Kind: media.QKindHeavy}, Bytes: 1 << 19,
+			Score: media.QScore{SSIM: ssim, SSIMP5: p5, Frames: 240}}
+	}
+	grainy := f.withBest(BestRefs{0: {.9775, .9713}, 10: {.9855, .978}})
+	// at a lossier value: .9775-.010 = .9675 the window's floor, less the slack
+	if q, _ := grainy.judge([]ProbeResult{win(0, .9630, .9610), win(10, .9810, .9700)}, nil); !q {
+		t.Error("a grainy window within its best less the delta fails")
+	}
+	if q, _ := grainy.judge([]ProbeResult{win(0, .9620, .9610), win(10, .9810, .9700)}, nil); q {
+		t.Error("a grainy window past the slack passes")
+	}
+	// the mean: best's mean .9815 less .010
+	if q, _ := grainy.judge([]ProbeResult{win(0, .9680, .9650), win(10, .9680, .9650)}, nil); q {
+		t.Error("a mean under the best's mean less the delta passes")
+	}
+	// no best: the tier's floors
+	if q, _ := f.judge([]ProbeResult{win(0, .9680, .9650), win(10, .9760, .9700)}, nil); q {
+		t.Error("absolute floors relaxed without a best")
+	}
+	// a poor source: the floor stops at .980 - .020
+	poor := f.withBest(BestRefs{0: {.940, .930}})
+	if s, p5 := poor.ssimFloors(0); math.Abs(s-.960) > 1e-9 || math.Abs(p5-.948) > 1e-9 {
+		t.Errorf("poor floors %v %v", s, p5)
+	}
+	// a clean source: unchanged
+	clean := f.withBest(BestRefs{0: {.996, .990}})
+	if s, p5 := clean.ssimFloors(0); s != f.SSIM || p5 != f.SSIMP5 {
+		t.Errorf("clean floors %v %v", s, p5)
 	}
 }

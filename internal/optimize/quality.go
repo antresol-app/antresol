@@ -36,7 +36,90 @@ import (
 // been 30-40 % smaller, and the full encodes verify re-measured were thrown
 // away for misses of .0003-.0012. Past the slack a window still fails, and
 // the mean keeps "the film as a whole looks as the tier says".
-type Floor struct{ SSIM, SSIMP5, Lift, LiftDelta, Slack float64 }
+//
+// SSIM and SSIMP5 are relative too, by SSIMDelta, where the window's best
+// is known (BestRefs: every window encoded at the best quality end): a
+// window passes when it reaches the floor or its own best less SSIMDelta,
+// whichever is lower, and the mean the floor or the best's mean less
+// SSIMDelta; neither under the floor less twice SSIMDelta (relaxed). Film grain keeps SSIM low at any value: grainy 1080p remuxes
+// (The Sopranos, 2026-12-20) measured .9775 in their worst window at QP 14,
+// under balanced's .980 at the best end, with XPSNR 40.4; 90 files of the
+// owner's library (597 GB) were skipped as quality_unreachable so. A clean
+// source reaches .99 and more at the best end: its floors stay as they are.
+type Floor struct {
+	SSIM, SSIMP5, Lift, LiftDelta, Slack, SSIMDelta float64
+	// best: the windows' scores at the best quality end, by StartMs (withBest);
+	// nil: the floors as they stand
+	best BestRefs
+}
+
+// BestRef is a window's mean and 5th-percentile SSIM encoded at the best
+// quality end of the range.
+type BestRef struct {
+	SSIM float64 `json:"ssim"`
+	P5   float64 `json:"p5"`
+}
+
+// BestRefs are BestRef by the window's StartMs.
+type BestRefs map[int64]BestRef
+
+// bestRefsOf are the sane scores of probes (encoded at the best end) as BestRefs; nil with none.
+func bestRefsOf(probes []ProbeResult) BestRefs {
+	var out BestRefs
+	for _, p := range probes {
+		if p.Score.SSIM > 0 && p.Score.SSIMP5 > 0 && !math.IsInf(p.Score.SSIM, 0) {
+			if out == nil {
+				out = BestRefs{}
+			}
+			out[p.W.StartMs] = BestRef{p.Score.SSIM, p.Score.SSIMP5}
+		}
+	}
+	return out
+}
+
+// withBest is f holding its windows to refs as well (Floor's SSIMDelta).
+func (f Floor) withBest(refs BestRefs) Floor {
+	f.best = refs
+	return f
+}
+
+// ssimFloors are the SSIM and SSIMP5 a window starting at start has to
+// reach: the tier's, or the window's best less SSIMDelta when that is lower.
+func (f Floor) ssimFloors(start int64) (ssim, p5 float64) {
+	ssim, p5 = f.SSIM, f.SSIMP5
+	if b, ok := f.best[start]; ok {
+		ssim = f.relaxed(f.SSIM, b.SSIM)
+		p5 = f.relaxed(f.SSIMP5, b.P5)
+	}
+	return ssim, p5
+}
+
+// relaxed is the floor abs of a window whose best is best: abs, or best
+// less SSIMDelta when that is lower, but never under abs less twice
+// SSIMDelta (a source that poor at the best end stays unreachable).
+func (f Floor) relaxed(abs, best float64) float64 {
+	return math.Max(math.Min(abs, best-f.SSIMDelta), abs-2*f.SSIMDelta)
+}
+
+// meanFloor is the mean SSIM probes have to reach: the tier's, or, when
+// every window has its best, the mean of those (weighted by the probes'
+// frames) less SSIMDelta when that is lower.
+func (f Floor) meanFloor(probes []ProbeResult) float64 {
+	if len(f.best) == 0 || len(probes) == 0 {
+		return f.SSIM
+	}
+	var sum, n float64
+	for _, p := range probes {
+		b, ok := f.best[p.W.StartMs]
+		if !ok {
+			return f.SSIM
+		}
+		w := float64(max(p.Score.Frames, 1))
+		sum += b.SSIM * w
+		n += w
+	}
+	return f.relaxed(f.SSIM, sum/n)
+}
 
 // windowSlack is every tier's Floor.Slack.
 const windowSlack = 0.005
@@ -46,9 +129,9 @@ const windowSlack = 0.005
 // and that figure less windowSlack (optimize.quality.<tier>.hint in
 // web/src/i18n/{ru,en}/optimize.ts): a change here is made there too.
 var floors = map[string]Floor{
-	"high":     {.985, .975, .975, .010, windowSlack},
-	"balanced": {.980, .968, .965, .020, windowSlack},
-	"compact":  {.970, .955, .950, .035, windowSlack},
+	"high":     {SSIM: .985, SSIMP5: .975, Lift: .975, LiftDelta: .010, Slack: windowSlack, SSIMDelta: .005},
+	"balanced": {SSIM: .980, SSIMP5: .968, Lift: .965, LiftDelta: .020, Slack: windowSlack, SSIMDelta: .010},
+	"compact":  {SSIM: .970, SSIMP5: .955, Lift: .950, LiftDelta: .035, Slack: windowSlack, SSIMDelta: .020},
 }
 
 // tierName is the tier a search judges tier as: itself, or balanced when it
@@ -106,7 +189,8 @@ func (f Floor) liftFloor(ref float64) (floor float64, ok bool) {
 // liftFloor of its ref in refs, less the Slack. A score that is not a number
 // fails, never passes.
 func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
-	quality = p.Score.SSIM >= f.SSIM-f.Slack && p.Score.SSIMP5 >= f.SSIMP5-f.Slack
+	ssim, p5 := f.ssimFloors(p.W.StartMs)
+	quality = p.Score.SSIM >= ssim-f.Slack && p.Score.SSIMP5 >= p5-f.Slack
 	if p.W.Kind == media.QKindDark {
 		lf, ok := f.liftFloor(refs[p.W.StartMs])
 		quality = quality && ok && p.Score.Lift > 0 && p.Score.Lift >= lf-f.Slack
@@ -117,7 +201,7 @@ func (f Floor) meets(p ProbeResult, refs LiftRefs) (quality, size bool) {
 // meanMeets reports whether the mean SSIM of probes (Report's: weighted by
 // frames) reaches SSIM itself, the slack aside. No probe has nothing to hold.
 func (f Floor) meanMeets(probes []ProbeResult) bool {
-	return len(probes) == 0 || Report("", "", 0, probes).SSIM >= f.SSIM
+	return len(probes) == 0 || Report("", "", 0, probes).SSIM >= f.meanFloor(probes)
 }
 
 // judge reports whether every probe passes on quality (meets, within the
@@ -134,10 +218,10 @@ func (f Floor) judge(probes []ProbeResult, refs LiftRefs) (quality, size bool) {
 }
 
 // Prober encodes every probe window at value (a quality parameter, or kbit/s
-// for RateVBR) and measures it; with darkOnly only the dark windows (none
-// when there is no dark window). A window measured before at the same value
+// for RateVBR) and measures it, every window. ref marks the round at the
+// best quality end that gives the windows their refs (LiftRefs, BestRefs). A window measured before at the same value
 // may be given again without encoding it again.
-type Prober func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, error)
+type Prober func(ctx context.Context, value int, ref bool) ([]ProbeResult, error)
 
 // Choice is what Search settled on. When OK, Value is the chosen quality
 // parameter and Probes are the measurements at it. Otherwise Why says why
@@ -155,6 +239,7 @@ type Choice struct {
 	Why      string // "", "quality_unreachable", "not_worth_probed"
 	Est      int64
 	LiftRefs LiftRefs
+	BestRefs BestRefs
 	Rounds   int
 }
 
@@ -303,6 +388,8 @@ func Search(ctx context.Context, mode, tier string, probe Prober, size SizeJudge
 	if err := saneAtBest(mode, sp.best(), dark); err != nil {
 		return Choice{}, err
 	}
+	bestRefs := bestRefsOf(dark)
+	f = f.withBest(bestRefs)
 	var refs LiftRefs
 	refRounds := 0
 	for _, p := range dark {
@@ -310,14 +397,17 @@ func Search(ctx context.Context, mode, tier string, probe Prober, size SizeJudge
 			continue
 		}
 		if refs == nil {
-			refs, refRounds = LiftRefs{}, liftRefRounds
+			refs = LiftRefs{}
 		}
 		if l := p.Score.Lift; l > 0 && !math.IsInf(l, 0) {
 			refs[p.W.StartMs] = l
 		}
 	}
+	if len(dark) > 0 {
+		refRounds = liftRefRounds
+	}
 	done := func(c Choice) Choice {
-		c.LiftRefs, c.Rounds = refs, c.Rounds+refRounds
+		c.LiftRefs, c.BestRefs, c.Rounds = refs, bestRefs, c.Rounds+refRounds
 		return c
 	}
 
@@ -638,6 +728,7 @@ type QualityReport struct {
 	RestAfter     int64  `json:"restAfter,omitempty"`
 
 	LiftRefs     LiftRefs        `json:"liftRefs,omitempty"`
+	BestRefs     BestRefs        `json:"bestRefs,omitempty"`
 	ProbeWindows []media.QWindow `json:"probeWindows,omitempty"`
 
 	// MaxSceneOver: of the result, how much its 30 s stretch that grew the

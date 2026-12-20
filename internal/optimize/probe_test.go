@@ -106,7 +106,8 @@ func TestProbeChoosesAndEncodes(t *testing.T) {
 		t.Fatalf("job %+v; log %s", got, x.log)
 	}
 	probes, encode := x.probeRuns()
-	// 25 passes, 31 fails, 28 fails, 26 passes, 27 fails: 26
+	// the ref round at 14 (every window's best), then 25 passes, 31 fails,
+	// 28 fails, 26 passes, 27 fails: 26
 	var tried []string
 	for _, p := range probes {
 		f := strings.Fields(p)
@@ -116,7 +117,7 @@ func TestProbeChoosesAndEncodes(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(tried, ",") != "25,31,28,26,27" {
+	if strings.Join(tried, ",") != "14,25,31,28,26,27" {
 		t.Errorf("probed %v", tried)
 	}
 	if !strings.Contains(encode, "-rc_mode CQP -qp:0 26") || x.encodes() != 1 {
@@ -340,9 +341,9 @@ func TestDarkWindowLiftUnmeasuredFails(t *testing.T) {
 	if got.Quality == nil || got.Quality.WorstLift != 0 || got.Quality.Windows < 2 || len(got.Quality.LiftRefs) != 0 {
 		t.Errorf("quality %+v", got.Quality)
 	}
-	// the lift refs' round came first: the dark window alone at the best
-	// end; the search's own round there (its last, nothing passing) did
-	// not encode it again
+	// the refs' round came first: every window at the best end; the
+	// search's own round there (its last, nothing passing) did not encode
+	// the dark window again
 	probes, _ := x.probeRuns()
 	darkAtBest := 0
 	for _, r := range probes {
@@ -350,7 +351,7 @@ func TestDarkWindowLiftUnmeasuredFails(t *testing.T) {
 			darkAtBest++
 		}
 	}
-	if len(probes) == 0 || !strings.Contains(probes[0], "-ss 3000.") || probeValue(strings.Fields(probes[0])) != "14" || darkAtBest != 1 {
+	if len(probes) == 0 || probeValue(strings.Fields(probes[0])) != "14" || darkAtBest != 1 {
 		t.Errorf("%d encodes of the dark window at 14; probes %q", darkAtBest, probes)
 	}
 	x.noProbeFiles()

@@ -340,16 +340,13 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		w.removeProbe(t.name)
 		return r, err
 	}
-	probe := func(ctx context.Context, value int, darkOnly bool) ([]ProbeResult, error) {
+	probe := func(ctx context.Context, value int, _ bool) ([]ProbeResult, error) {
 		ov.Rate = probeRate(q.Mode, value, heaviest)
 		if measured[value] == nil {
 			measured[value] = map[int64]ProbeResult{}
 		}
 		var tasks []task
 		for _, win := range q.Windows {
-			if darkOnly && win.Kind != media.QKindDark {
-				continue
-			}
 			if _, ok := measured[value][win.StartMs]; ok {
 				continue
 			}
@@ -380,9 +377,6 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		}
 		var out []ProbeResult
 		for _, win := range q.Windows {
-			if darkOnly && win.Kind != media.QKindDark {
-				continue
-			}
 			out = append(out, measured[value][win.StartMs])
 		}
 		return out, nil
@@ -419,7 +413,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	q.Est = EstimateBytes(q.All, q.Choice.Probes, rest)
 	q.Report.CropRight, q.Report.CropBottom, q.Report.SrcVideoBytes, q.Report.RestAfter = q.CropRight, q.CropBottom, inWindows, rest
 	q.Report.Encoder = encoderKey(enc)
-	q.Report.LiftRefs, q.Report.ProbeWindows = q.Choice.LiftRefs, q.Windows
+	q.Report.LiftRefs, q.Report.BestRefs, q.Report.ProbeWindows = q.Choice.LiftRefs, q.Choice.BestRefs, q.Windows
 	if q.Mode == media.RateVBR {
 		q.Report.MaxRate = q.Rate.MaxRate
 	}

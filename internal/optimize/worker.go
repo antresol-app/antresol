@@ -2222,13 +2222,14 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	}
 	r := Report(pc.tier, pc.report.Mode, pc.report.Value, probes)
 	r.Encoder, r.CropRight, r.CropBottom, r.MaxRate = pc.report.Encoder, pc.report.CropRight, pc.report.CropBottom, pc.report.MaxRate
-	r.SrcVideoBytes, r.RestAfter, r.LiftRefs, r.ProbeWindows = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs, pc.report.ProbeWindows
+	r.SrcVideoBytes, r.RestAfter, r.LiftRefs, r.BestRefs, r.ProbeWindows = pc.report.SrcVideoBytes, pc.report.RestAfter, pc.report.LiftRefs, pc.report.BestRefs, pc.report.ProbeWindows
 	r.MaxSceneOver = pc.sceneOver
 	pc.result = &r
 	w.Log.Info("optimize: the result measured", "job", pc.jobID, "windows", len(probes), "ssim", r.SSIM, "worst", r.WorstSSIM,
 		"p5", r.WorstP5, "lift", r.WorstLift)
 	// the dark windows are held to the lift refs the probes measured
-	if quality, _ := floorFor(pc.tier).judge(probes, pc.report.LiftRefs); !quality {
+	// and every window to its best (BestRefs; none in a report made before them)
+	if quality, _ := floorFor(pc.tier).withBest(pc.report.BestRefs).judge(probes, pc.report.LiftRefs); !quality {
 		f := floorFor(pc.tier)
 		// a verdict on the file, as a stretch bigger than the source's:
 		// remembered, not offered to «retry all»
