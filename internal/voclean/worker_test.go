@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -638,6 +639,52 @@ func TestWorkerDecoderMemoryNotRetried(t *testing.T) {
 	fx.pass()
 	if c := fx.takeCalls(); len(c) != 0 {
 		t.Fatalf("tried again: %v", c)
+	}
+}
+
+// A track cleaned before tailOK was stored is looked at once: longer than
+// its video (the silent tail of the first_pts padding), it is made again;
+// as long, it is marked and not looked at again. A new cleaning is marked
+// at once.
+func TestWorkerSilentTailCleanedAgain(t *testing.T) {
+	fx := newWFix(t)
+	a := fx.file("a", fx.item("movie", 0, "A", 1, 0, 0), probeOf(lfEng, "eng:"))
+	b := fx.file("b", fx.item("movie", 0, "B", 2, 0, 0), probeOf(lfEng, "eng:"))
+	probed := map[string]int{}
+	lengths := map[string]int64{}
+	fx.w.OutDuration = func(_ context.Context, path string) (int64, error) {
+		probed[path]++
+		return lengths[path], nil
+	}
+	fx.pass()
+	fx.takeCalls()
+	if len(probed) != 0 {
+		t.Fatalf("new cleanings probed: %v", probed)
+	}
+	// as made before v0.8.82: no tailOK; a's track runs 47 min past its video
+	fx.exec(`UPDATE cleaned_audio SET measure_json=json_remove(measure_json, '$.tailOK')`)
+	var pa, pb string
+	if err := fx.d.QueryRow(`SELECT path FROM cleaned_audio WHERE file_id=?`, a).Scan(&pa); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.d.QueryRow(`SELECT path FROM cleaned_audio WHERE file_id=?`, b).Scan(&pb); err != nil {
+		t.Fatal(err)
+	}
+	lengths[pa], lengths[pb] = 3_600_000+2_850_000, 3_600_500
+	fx.pass()
+	c := fx.takeCalls()
+	if !slices.Contains(c, "clean a/1") || slices.Contains(c, "clean b/1") {
+		t.Fatalf("calls %v", c)
+	}
+	if st, _, _ := fx.state("a", 1); st != "done" {
+		t.Fatalf("a: %q", st)
+	}
+	fx.pass()
+	if c := fx.takeCalls(); len(c) != 0 {
+		t.Fatalf("again: %v", c)
+	}
+	if probed[pb] != 1 || probed[pa] != 1 {
+		t.Fatalf("probed %v", probed)
 	}
 }
 

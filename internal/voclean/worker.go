@@ -95,6 +95,8 @@ type Worker struct {
 	// Disk: false while the disk is full or the media disk is away (nil:
 	// always fine); a pass then does nothing.
 	Disk func() bool
+	// OutDuration overrides the probe of a cleaned track's length (tests).
+	OutDuration func(ctx context.Context, path string) (int64, error)
 	// MaxDecoderRSS: a decoding ffmpeg is killed past this many bytes of
 	// resident memory (Input.MaxRSS, ErrDecoderMemory); 0: no limit.
 	MaxDecoderRSS int64
@@ -275,6 +277,9 @@ func (w *Worker) Pass(ctx context.Context) error {
 	// louder than its original kept a third of the English
 	if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', retry_at=NULL
 		WHERE state='done' AND json_extract(measure_json, '$.frontGain') IS NULL`); err != nil {
+		return err
+	}
+	if err := w.checkTails(ctx); err != nil {
 		return err
 	}
 	tried := map[string]bool{}
@@ -504,7 +509,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		made++
 		w.log().Info("voclean: cleaned", "file", j.path, "track", t.Vo.Index, "studio", t.studio,
 			"lag_ms", cleanMs[i].LagMs, "took", time.Since(start).Round(time.Second))
-		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=?, start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
+		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=json_set(?, '$.tailOK', 1), start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
 			WHERE file_id=? AND vo_index=?`, jobs[i].Out, MethodSubtraction, measureJSON(cleanMs[i]), offset, w.stamp(), j.fileID, t.Vo.Index); err != nil {
 			return made, err
 		}
@@ -536,6 +541,77 @@ func (w *Worker) notEligible(ctx context.Context, j job, tracks []track, cause e
 		}
 	}
 	return nil
+}
+
+// tailSlackMs: a cleaned track may run this much past its video.
+const tailSlackMs = 2000
+
+// checkTails looks once at each track cleaned before tailOK was stored:
+// before v0.8.82 a stream whose last frame changed format (many DTS tracks)
+// got its whole length of silence padded at its end (see timeline), so
+// its cleaned track runs on silent for up to the film's length again. One
+// longer than its video by more than tailSlackMs is made again; the
+// others are marked tailOK. A track whose file or video length cannot be
+// read is left for the next pass.
+func (w *Worker) checkTails(ctx context.Context) error {
+	rows, err := w.DB.QueryContext(ctx, `SELECT c.file_id, c.vo_index, c.path,
+		  COALESCE(NULLIF(f.duration_ms, 0), json_extract(f.probe_json, '$.DurationMs'), 0)
+		FROM cleaned_audio c JOIN files f ON f.id=c.file_id
+		WHERE c.state='done' AND c.path<>'' AND json_extract(c.measure_json, '$.tailOK') IS NULL`)
+	if err != nil {
+		return err
+	}
+	type row struct {
+		file, vo int64
+		path     string
+		srcMs    int64
+	}
+	var todo []row
+	for rows.Next() {
+		var r row
+		if err := rows.Scan(&r.file, &r.vo, &r.path, &r.srcMs); err != nil {
+			rows.Close()
+			return err
+		}
+		todo = append(todo, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range todo {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if r.srcMs <= 0 {
+			continue
+		}
+		outMs, err := w.outDuration(ctx, r.path)
+		if err != nil || outMs <= 0 {
+			continue
+		}
+		if outMs > r.srcMs+tailSlackMs {
+			w.log().Info("voclean: silent tail, cleaned again", "file_id", r.file, "track", r.vo, "track_ms", outMs, "video_ms", r.srcMs)
+			_, err = w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', fails=0, retry_at=NULL, updated_at=?
+				WHERE file_id=? AND vo_index=? AND state='done'`, w.stamp(), r.file, r.vo)
+		} else {
+			_, err = w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET measure_json=json_set(CASE WHEN json_valid(measure_json) THEN measure_json ELSE '{}' END, '$.tailOK', 1)
+				WHERE file_id=? AND vo_index=?`, r.file, r.vo)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// outDuration is a cleaned track's length (ms).
+func (w *Worker) outDuration(ctx context.Context, path string) (int64, error) {
+	if w.OutDuration != nil {
+		return w.OutDuration(ctx, path)
+	}
+	p, err := media.ProbeAudioFile(ctx, w.FFprobe, path)
+	return p.DurationMs, err
 }
 
 // failed counts a failure of tracks: retried after an hour doubling to a
