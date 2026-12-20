@@ -106,7 +106,7 @@ func TestDecodeOverMemoryLimitIsKilled(t *testing.T) {
 		t.Skip("the decoder's RSS is read from /proc")
 	}
 	ff := ffmpegPath(t)
-	path := reinitFile(t, ff, 360) // long enough to be running at the watchdog's first look
+	path := reinitFile(t, ff, 360)                                    // long enough to be running at the watchdog's first look
 	_, err := readFramesOf(t, ff, Input{Path: path, MaxRSS: 1 << 20}) // 1 MB: below any ffmpeg
 	if !errors.Is(err, ErrDecoderMemory) {
 		t.Fatalf("err %v, want ErrDecoderMemory", err)
