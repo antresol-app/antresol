@@ -38,6 +38,8 @@ type wfix struct {
 	// oneThread records, per "name", whether it was cleaned with one thread
 	// (beside a viewer)
 	oneThread map[string]bool
+	// lastIn: the Input of the last fake cleaning
+	lastIn Input
 }
 
 // probeOf: a video file's probe, its audio tracks given as lang:title
@@ -95,6 +97,7 @@ func newWFix(t *testing.T) *wfix {
 				fx.record("clean " + k)
 				fx.mu.Lock()
 				fx.oneThread[strings.Split(k, "/")[0]] = in.OneThread
+				fx.lastIn = in
 				fx.mu.Unlock()
 				errs[i] = fx.cleanErr[k]
 			}
@@ -611,6 +614,30 @@ func TestWorkerStallIsFailure(t *testing.T) {
 	st, fails, retry := fx.state("m", 1)
 	if st != "failed" || fails != 1 || retry.String != fx.now.Add(time.Hour).Format(time.RFC3339) {
 		t.Fatalf("%q %d %v", st, fails, retry)
+	}
+}
+
+// A decoder over its memory limit (or killed by the kernel's OOM killer)
+// is not tried the same way again: given up at once, not retried after
+// the backoff only to be killed again.
+func TestWorkerDecoderMemoryNotRetried(t *testing.T) {
+	fx := newWFix(t)
+	fx.w.MaxDecoderRSS = 512 << 20
+	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
+	fx.cleanErr["m/1"] = fmt.Errorf("%w (600 MB)", ErrDecoderMemory)
+	fx.pass()
+	st, fails, retry := fx.state("m", 1)
+	if st != "failed" || fails != maxFails || retry.Valid {
+		t.Fatalf("%q %d %v", st, fails, retry)
+	}
+	if got := fx.lastIn.MaxRSS; got != 512<<20 {
+		t.Fatalf("decoder limit %d, want %d", got, 512<<20)
+	}
+	fx.takeCalls()
+	fx.now = fx.now.Add(30 * 24 * time.Hour)
+	fx.pass()
+	if c := fx.takeCalls(); len(c) != 0 {
+		t.Fatalf("tried again: %v", c)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,13 +27,16 @@ const (
 	// formatWhitelist: the containers a library video can be (a file named
 	// .mkv could be anything else).
 	formatWhitelist = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts"
-	// timeline puts every decoded stream on the file's timeline from 0:
-	// a stream that starts late (a container delay) is padded with silence,
-	// a gap in its timestamps filled, so sample i of every stream is the
-	// same instant — the same in the measurement (input -ss trims on that
-	// timeline) and the cleaning (from the start). Only hard compensation
-	// (silence in, samples out past 5 ms); no stretching.
-	timeline = "aresample=min_comp=0.001:min_hard_comp=0.005:first_pts=0"
+	// timeline fills a gap in a decoded stream's timestamps with silence
+	// (and drops an overlap), so its samples stay on its own timestamps.
+	// Only hard compensation (silence in, samples out past 5 ms); no
+	// stretching. Where the stream starts on the file's timeline is the
+	// lead's (probeLeads): not aresample's first_pts=0, which a filter graph
+	// built anew mid-stream (ffmpeg does that when the frames change format
+	// or layout, as the last frame of many DTS tracks does) took as a new
+	// start, padding the stream's whole length of silence there at once —
+	// gigabytes of memory, and a silent tail as long as the film.
+	timeline = "aresample=min_comp=0.001:min_hard_comp=0.005"
 	// readFrames: frames per block handed from a pipe to the DSP.
 	readFrames = 4096
 	// pipeBlocks: blocks buffered per stream, so the streams' interleaving
@@ -55,6 +59,10 @@ var (
 	ErrBadlyInterleaved = errors.New("badly interleaved: the streams cannot be read in step")
 	// ErrStalled: the read made no progress, for no reason of the file's.
 	ErrStalled = errors.New("read stalled: no progress")
+	// ErrDecoderMemory: the decoding ffmpeg grew past Input.MaxRSS, or was
+	// killed by a signal nobody here sent (the kernel's OOM killer): not
+	// retried the same way.
+	ErrDecoderMemory = errors.New("decoder memory over its limit")
 )
 
 // source is a stream to decode: its input (0: the file, k: its external
@@ -81,12 +89,21 @@ type decoder struct {
 	// interleaved: the stall was the file's interleaving
 	waiting     atomic.Int32
 	interleaved atomic.Bool
+	// killed: this side killed ffmpeg (a stall, the time limit, an abort,
+	// the memory limit); overMemory: for the memory limit
+	killed     atomic.Bool
+	overMemory atomic.Bool
+	maxRSS     int64
 }
 
 // pcmStream is one decoded stream, read by its own goroutine into a
 // bounded queue of blocks.
 type pcmStream struct {
-	ch     int
+	ch int
+	// lead: frames of silence before the stream's first (positive), or of
+	// its first frames dropped (negative): where it starts on the read's
+	// timeline (probeLeads)
+	lead   int
 	blocks chan []float32
 	cur    []float32
 	err    error // set before blocks closes
@@ -99,6 +116,57 @@ type pcmStream struct {
 // uses one thread (media.SingleThread, which limits the last output; the
 // others are plain PCM).
 func startDecoder(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64) (*decoder, error) {
+	leads, err := probeLeads(ctx, ffmpeg, in, srcs, startMs, durMs)
+	if err != nil {
+		return nil, err
+	}
+	args := inputArgs(in, startMs, durMs)
+	var readers, writers []*os.File
+	closeAll := func() {
+		for _, f := range append(readers, writers...) {
+			f.Close()
+		}
+	}
+	for k, s := range srcs {
+		r, w, err := os.Pipe()
+		if err != nil {
+			closeAll()
+			return nil, err
+		}
+		readers, writers = append(readers, r), append(writers, w)
+		args = append(args, "-map", mapArg(s), "-vn", "-sn", "-dn", "-af", timeline,
+			"-f", "f32le", "-ac", strconv.Itoa(s.ch), "-ar", strconv.Itoa(rate), "pipe:"+strconv.Itoa(3+k))
+	}
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	d := &decoder{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}, quit: make(chan struct{}), exited: make(chan struct{}),
+		stall: make(chan struct{}), readers: readers, maxRSS: in.MaxRSS}
+	d.waiting.Store(-1)
+	cmd.Stderr = d.stderr
+	cmd.ExtraFiles = writers
+	media.LowPriority(cmd)
+	if in.OneThread {
+		media.SingleThread(cmd)
+	}
+	if err := cmd.Start(); err != nil {
+		closeAll()
+		return nil, err
+	}
+	for _, w := range writers {
+		w.Close() // the child holds them
+	}
+	go func() { d.werr = cmd.Wait(); close(d.exited) }()
+	for k, s := range srcs {
+		st := &pcmStream{ch: s.ch, lead: leads[k], blocks: make(chan []float32, pipeBlocks)}
+		d.outs = append(d.outs, st)
+		go st.pump(readers[k], d.quit)
+	}
+	go d.yield(in.Busy, in.Limit, in.MaxRSS)
+	return d, nil
+}
+
+// inputArgs: ffmpeg's options and inputs for a read of in from startMs for
+// durMs (0: to the end), reading only a local file of a video container.
+func inputArgs(in Input, startMs, durMs int64) []string {
 	args := []string{"-hide_banner", "-nostats", "-nostdin", "-loglevel", "error",
 		"-protocol_whitelist", "file", "-format_whitelist", formatWhitelist}
 	window := func() {
@@ -120,51 +188,87 @@ func startDecoder(ctx context.Context, ffmpeg string, in Input, srcs []source, s
 		window()
 		args = append(args, "-protocol_whitelist", "file", "-format_whitelist", media.AudioFormats, "-i", "file:"+e.Path)
 	}
-	var readers, writers []*os.File
-	closeAll := func() {
-		for _, f := range append(readers, writers...) {
-			f.Close()
-		}
+	return args
+}
+
+// mapArg is the -map of a source.
+func mapArg(s source) string {
+	if s.input > 0 {
+		return strconv.Itoa(s.input) + ":a:0"
 	}
-	for k, s := range srcs {
-		r, w, err := os.Pipe()
-		if err != nil {
-			closeAll()
-			return nil, err
-		}
-		readers, writers = append(readers, r), append(writers, w)
-		m := "0:" + strconv.Itoa(s.idx)
-		if s.input > 0 {
-			m = strconv.Itoa(s.input) + ":a:0"
-		}
-		args = append(args, "-map", m, "-vn", "-sn", "-dn", "-af", timeline,
-			"-f", "f32le", "-ac", strconv.Itoa(s.ch), "-ar", strconv.Itoa(rate), "pipe:"+strconv.Itoa(3+k))
-	}
-	cmd := exec.CommandContext(ctx, ffmpeg, args...)
-	d := &decoder{cmd: cmd, stderr: &tailBuffer{max: 8 << 10}, quit: make(chan struct{}), exited: make(chan struct{}),
-		stall: make(chan struct{}), readers: readers}
-	d.waiting.Store(-1)
-	cmd.Stderr = d.stderr
-	cmd.ExtraFiles = writers
-	media.LowPriority(cmd)
-	if in.OneThread {
-		media.SingleThread(cmd)
-	}
-	if err := cmd.Start(); err != nil {
-		closeAll()
+	return "0:" + strconv.Itoa(s.idx)
+}
+
+// probeLeads says where each source's first decoded frame stands on the
+// read's timeline (0: the window's start, the file's timeline for a read
+// from the start), in frames at rate: positive, a stream that starts late
+// (a container delay, an external track's fit; an input -ss that lands
+// inside a frame) is led by that much silence; negative, the samples
+// before 0 are dropped. It decodes the first frame of each, with the same
+// inputs as the read, one output per source (one output with several
+// streams ends at its first packet).
+func probeLeads(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64) ([]int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "voclean-leads-")
+	if err != nil {
 		return nil, err
 	}
-	for _, w := range writers {
-		w.Close() // the child holds them
-	}
-	go func() { d.werr = cmd.Wait(); close(d.exited) }()
+	defer os.RemoveAll(dir)
+	args := inputArgs(in, startMs, durMs)
+	outs := make([]string, len(srcs))
 	for k, s := range srcs {
-		st := &pcmStream{ch: s.ch, blocks: make(chan []float32, pipeBlocks)}
-		d.outs = append(d.outs, st)
-		go st.pump(readers[k], d.quit)
+		outs[k] = filepath.Join(dir, strconv.Itoa(k)+".crc")
+		args = append(args, "-map", mapArg(s), "-vn", "-sn", "-dn", "-c:a", "pcm_f32le", "-frames:a", "1",
+			"-f", "framecrc", "file:"+outs[k])
 	}
-	go d.yield(in.Busy, in.Limit)
-	return d, nil
+	cmd := exec.CommandContext(ctx, ffmpeg, args...)
+	stderr := &tailBuffer{max: 8 << 10}
+	cmd.Stderr = stderr
+	media.LowPriority(cmd)
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg first frames: %w: %s", err, stderr.last())
+	}
+	leads := make([]int, len(srcs))
+	for k, o := range outs {
+		b, err := os.ReadFile(o)
+		if err != nil {
+			continue // no packet (an empty stream): no lead
+		}
+		if leads[k], err = parseLead(b); err != nil {
+			return nil, err
+		}
+	}
+	return leads, nil
+}
+
+// parseLead reads framecrc's first packet: its pts in the stream's time
+// base, as frames at rate (no packet: 0).
+func parseLead(out []byte) (int, error) {
+	var num, den int64
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if rest, ok := strings.CutPrefix(line, "#tb 0:"); ok { // #tb 0: 1/48000
+			n, d, _ := strings.Cut(strings.TrimSpace(rest), "/")
+			num, _ = strconv.ParseInt(n, 10, 64)
+			den, _ = strconv.ParseInt(d, 10, 64)
+			continue
+		}
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		// stream_index, dts, pts, duration, size, hash
+		f := strings.Split(line, ",")
+		if len(f) < 3 || num <= 0 || den <= 0 {
+			return 0, fmt.Errorf("ffmpeg first frames: unreadable %q", line)
+		}
+		pts, err := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("ffmpeg first frames: unreadable %q", line)
+		}
+		return int(math.Round(float64(pts) * float64(num) * rate / float64(den))), nil
+	}
+	return 0, nil
 }
 
 // pump reads the pipe into blocks until its end (or quit).
@@ -172,6 +276,20 @@ func (s *pcmStream) pump(r *os.File, quit <-chan struct{}) {
 	defer r.Close()
 	defer close(s.blocks)
 	br := bufio.NewReaderSize(r, 64<<10)
+	for left := s.lead; left > 0; { // a late stream: silence up to its start
+		b := make([]float32, min(left, readFrames)*s.ch)
+		left -= len(b) / s.ch
+		select {
+		case s.blocks <- b:
+		case <-quit:
+			return
+		}
+	}
+	if s.lead < 0 { // an early one: what comes before 0 is dropped
+		if _, err := br.Discard(-s.lead * s.ch * 4); err != nil {
+			return
+		}
+	}
 	raw := make([]byte, readFrames*s.ch*4)
 	for {
 		n, err := io.ReadFull(br, raw)
@@ -261,9 +379,9 @@ func (d *decoder) stalled() bool {
 }
 
 // yield holds ffmpeg stopped while busy, kills it past limit of running
-// (not stopped) time, and ends a read that makes no progress for
-// stallAfter of running time.
-func (d *decoder) yield(busy func() bool, limit time.Duration) {
+// (not stopped) time or past maxRSS bytes of resident memory (0: none),
+// and ends a read that makes no progress for stallAfter of running time.
+func (d *decoder) yield(busy func() bool, limit time.Duration, maxRSS int64) {
 	tick := time.NewTicker(min(yieldEvery, stallAfter/4))
 	defer tick.Stop()
 	paused := false
@@ -293,14 +411,19 @@ func (d *decoder) yield(busy func() bool, limit time.Duration) {
 		if idle > stallAfter {
 			d.interleaved.Store(d.lockstepStall())
 			d.stallOnce.Do(func() { close(d.stall) })
-			_ = media.ResumeProcess(d.cmd.Process)
-			_ = d.cmd.Process.Kill()
+			d.kill()
 			return
 		}
 		if limit > 0 && ran > limit {
-			_ = media.ResumeProcess(d.cmd.Process)
-			_ = d.cmd.Process.Kill()
+			d.kill()
 			return
+		}
+		if maxRSS > 0 {
+			if rss, err := media.ProcessRSS(d.cmd.Process.Pid); err == nil && rss > maxRSS {
+				d.overMemory.Store(true)
+				d.kill()
+				return
+			}
 		}
 		if busy == nil {
 			continue
@@ -324,16 +447,30 @@ func (d *decoder) wait() error {
 	if d.stalled() {
 		return d.stallErr()
 	}
+	if d.overMemory.Load() {
+		return fmt.Errorf("%w (%d MB)", ErrDecoderMemory, d.maxRSS>>20)
+	}
 	if d.werr != nil {
+		// killed by nobody here: the kernel's OOM killer
+		if media.KilledBySignal(d.werr) && !d.killed.Load() {
+			return fmt.Errorf("%w: ffmpeg decode: %w: %s", ErrDecoderMemory, d.werr, d.stderr.last())
+		}
 		return fmt.Errorf("ffmpeg decode: %w: %s", d.werr, d.stderr.last())
 	}
 	return nil
 }
 
-// abort kills ffmpeg and waits for it.
-func (d *decoder) abort() {
+// kill ends ffmpeg from this side (resumed first: a stopped process is
+// killed only once it runs).
+func (d *decoder) kill() {
+	d.killed.Store(true)
 	_ = media.ResumeProcess(d.cmd.Process)
 	_ = d.cmd.Process.Kill()
+}
+
+// abort kills ffmpeg and waits for it.
+func (d *decoder) abort() {
+	d.kill()
 	d.stop()
 	<-d.exited
 }

@@ -95,6 +95,9 @@ type Worker struct {
 	// Disk: false while the disk is full or the media disk is away (nil:
 	// always fine); a pass then does nothing.
 	Disk func() bool
+	// MaxDecoderRSS: a decoding ffmpeg is killed past this many bytes of
+	// resident memory (Input.MaxRSS, ErrDecoderMemory); 0: no limit.
+	MaxDecoderRSS int64
 	// Busy: someone watches (nil: never). Only a worker without a Queue asks.
 	Busy func() bool
 	// Queue gives each file its turn (nil: heavy.Free(Busy), no queue).
@@ -425,7 +428,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 			return 0, err
 		}
 	}
-	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext, Busy: turn.Hold}
+	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext, Busy: turn.Hold, MaxRSS: w.MaxDecoderRSS}
 	pairs := make([]Pair, len(j.tracks))
 	for i, t := range j.tracks {
 		pairs[i] = t.Pair
@@ -536,7 +539,9 @@ func (w *Worker) notEligible(ctx context.Context, j job, tracks []track, cause e
 }
 
 // failed counts a failure of tracks: retried after an hour doubling to a
-// week, given up on (retry_at NULL) after maxFails. The pass's own end
+// week, given up on (retry_at NULL) after maxFails — at once for a decoder
+// over its memory (ErrDecoderMemory: the same read would end the same
+// way, or take the container's memory with it). The pass's own end
 // (ctx), a missing ffmpeg and a full disk (errDiskFull: the pass ends)
 // are not failures of the tracks.
 func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure, cause error) error {
@@ -561,6 +566,9 @@ func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure
 			return err
 		}
 		fails++
+		if errors.Is(cause, ErrDecoderMemory) {
+			fails = max(fails, maxFails)
+		}
 		var retry any
 		if fails < maxFails {
 			d := retryBase << min(fails-1, 20)

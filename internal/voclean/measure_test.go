@@ -401,7 +401,7 @@ func TestRefineLag(t *testing.T) {
 func fakeFFmpeg(t *testing.T, script string) string {
 	t.Helper()
 	fake := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\n# the first frames' probe (probeLeads): nothing, no lead\ncase \"$*\" in *framecrc*) exit 0 ;; esac\n"+script+"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return fake

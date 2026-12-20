@@ -194,3 +194,23 @@ func TestTogetherRTCURL(t *testing.T) {
 		}
 	}
 }
+
+// VAULT_VOCLEAN_DECODER_MEMORY: the decoder's share of memory, 10 % unset.
+func TestVocleanDecoderMemory(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want int
+	}{{"", 10}, {"25", 25}, {"5%", 5}} {
+		t.Setenv("VAULT_VOCLEAN_DECODER_MEMORY", c.env)
+		cfg, err := Load()
+		if err != nil || cfg.VocleanDecoderMemoryPct != c.want {
+			t.Fatalf("%q: %d %v", c.env, cfg.VocleanDecoderMemoryPct, err)
+		}
+	}
+	for _, bad := range []string{"0", "95", "a lot"} {
+		t.Setenv("VAULT_VOCLEAN_DECODER_MEMORY", bad)
+		if _, err := Load(); err == nil {
+			t.Fatalf("%q accepted", bad)
+		}
+	}
+}

@@ -99,6 +99,9 @@ type Input struct {
 	// External: the voice-overs beside the video the pairs take from
 	// (Pair.VoInput k is External[k-1]).
 	External []ExternalTrack
+	// MaxRSS: the decoding ffmpeg is killed once its resident memory
+	// passes this many bytes (ErrDecoderMemory); 0: no limit.
+	MaxRSS int64
 }
 
 // Measure is what Eligible found: the voice-over's lag behind the

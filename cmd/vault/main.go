@@ -496,7 +496,7 @@ func run() error {
 	// the lowest priority; held while the media disk is away or DataDir's
 	// disk is short of room
 	vocWorker := &voclean.Worker{DB: database, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, DataDir: cfg.DataDir, Log: slog.Default(),
-		Studios: releaseprefs.Store{DB: database}.Studios, Busy: segWorker.Busy,
+		Studios: releaseprefs.Store{DB: database}.Studios, Busy: segWorker.Busy, MaxDecoderRSS: decoderMemory(cfg.VocleanDecoderMemoryPct),
 		// «Обработать всю медиатеку»: the old files whenever nobody watches,
 		// not only in the queue's window
 		Backfill: func(ctx context.Context) bool { return api.LoadVocleanBackfill(ctx, database) },
@@ -1728,4 +1728,16 @@ func fitRuns(db *sql.DB, ffmpeg string) bool {
 	}
 	_, err := exec.LookPath(ffmpeg)
 	return err == nil
+}
+
+// decoderMemory: the resident memory a decoding ffmpeg of voice-over
+// cleaning may reach, pct of what this server may use (at least 512 MB;
+// unknown off Linux: 2 GB).
+func decoderMemory(pct int) int64 {
+	const floor = 512 << 20
+	limit, err := media.MemoryLimit()
+	if err != nil {
+		return 2 << 30
+	}
+	return max(floor, limit/100*int64(pct))
 }

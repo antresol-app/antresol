@@ -182,6 +182,12 @@ type Config struct {
 	// is off, which is what unset, blank and "off" mean: nothing of it runs
 	// on a server that has not been given the address.
 	TogetherRTCURL string
+	// VocleanDecoderMemoryPct: the share of the memory this server may use
+	// (its cgroup's limit, else the machine's) a decoding ffmpeg of
+	// voice-over cleaning may grow to before it is killed
+	// (VAULT_VOCLEAN_DECODER_MEMORY, percent 1–90, default 10; at least
+	// 512 MB). A decoder needs some 70 MB.
+	VocleanDecoderMemoryPct int
 
 	// The apps find the server on the home network (internal/discovery):
 	// MDNS (VAULT_MDNS, on unless "off") advertises _antresol._tcp, and
@@ -448,6 +454,14 @@ func Load() (Config, error) {
 			return c, errors.New("VAULT_TOGETHER_RTC_URL: need an http(s) address or off")
 		}
 		c.TogetherRTCURL = v
+	}
+	c.VocleanDecoderMemoryPct = 10
+	if v := strings.TrimSpace(os.Getenv("VAULT_VOCLEAN_DECODER_MEMORY")); v != "" {
+		n, err := strconv.Atoi(strings.TrimSuffix(v, "%"))
+		if err != nil || n < 1 || n > 90 {
+			return c, errors.New("VAULT_VOCLEAN_DECODER_MEMORY: need a percent from 1 to 90")
+		}
+		c.VocleanDecoderMemoryPct = n
 	}
 	c.SegmentsOnline = true
 	switch v := strings.ToLower(strings.TrimSpace(os.Getenv("VAULT_SEGMENTS_ONLINE"))); v {
