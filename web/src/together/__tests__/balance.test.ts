@@ -1,10 +1,34 @@
 // The film/voices balance: the same anchor points on every platform.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { BALANCE_DEFAULT, BALANCE_KEY, duckGain, loadBalance, saveBalance, selfDuckGain, voiceGain } from '../balance'
+import {
+  BALANCE_DEFAULT,
+  BALANCE_KEY,
+  duckGain,
+  elementDuckGain,
+  elementVoiceVolume,
+  loadBalance,
+  saveBalance,
+  selfDuckGain,
+  voiceGain,
+} from '../balance'
 
 const lin = (db: number) => 10 ** (db / 20)
 
 describe('balance functions', () => {
+  // the web plays a voice through its media element (so Chrome cancels its echo): no gain above 1 there, and what the
+  // voice cannot gain the film loses while somebody speaks, so the voice stands as far above the film as elsewhere
+  it('onTheWebTheVoiceStopsAtFullVolumeAndTheFilmGoesDownByTheRest', () => {
+    expect(elementVoiceVolume(0)).toBeCloseTo(lin(-2), 9)
+    expect(elementVoiceVolume(1 / 6)).toBeCloseTo(1, 9)
+    expect(elementVoiceVolume(0.5)).toBe(1)
+    expect(elementVoiceVolume(1)).toBe(1)
+    expect(elementDuckGain(0)).toBeCloseTo(duckGain(0), 9)
+    expect(elementDuckGain(0.5)).toBeCloseTo(lin(-24), 9)
+    expect(elementDuckGain(1)).toBeCloseTo(lin(-44), 9)
+    for (const b of [0, 0.2, 0.5, 0.9, 1])
+      expect(elementVoiceVolume(b) / elementDuckGain(b)).toBeCloseTo(voiceGain(b) / duckGain(b), 6)
+  })
+
   it('voiceGainIsMinus2At0Plus4At05AndPlus10At1Db', () => {
     expect(voiceGain(0)).toBeCloseTo(lin(-2), 9)
     expect(voiceGain(0.5)).toBeCloseTo(lin(4), 9)

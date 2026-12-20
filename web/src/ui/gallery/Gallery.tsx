@@ -699,6 +699,21 @@ export function Gallery() {
         </Notice>
         <Notice tone="accent">Новые каналы источника скрыты: в плейлисте больше 300 каналов.</Notice>
         <Notice tone="destructive">Последнее обновление не удалось.</Notice>
+        <div className="glass" style={{ borderRadius: 'var(--r-sheet)', maxWidth: 420 }}>
+          <Notice
+            tone="plain"
+            icon="together"
+            title="Саша зовёт смотреть «Дюна»"
+            actions={
+              <>
+                <Button size="small">Смотреть</Button>
+                <Button variant="plain" size="small">
+                  Позже
+                </Button>
+              </>
+            }
+          />
+        </div>
       </Section>
 
       <Section title="InlineError" note="A failure in a line or two where it happened (a save that did not go through): small type in --destructive-text, role=alert. A failed page is LoadFailed; a problem to answer is a Notice.">

@@ -22,6 +22,10 @@ li.notice {
 .destructive {
   background: var(--destructive-fill);
 }
+/* plain: no ground of its own, it stands on its container's (a glass card over the film) */
+.plain {
+  background: none;
+}
 .glyph {
   flex: none;
   display: grid;
@@ -32,7 +36,8 @@ li.notice {
 .warning .glyph {
   color: var(--warning);
 }
-.accent .glyph {
+.accent .glyph,
+.plain .glyph {
   color: var(--accent);
 }
 .destructive .glyph {

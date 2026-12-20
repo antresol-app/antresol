@@ -1,15 +1,14 @@
-/* A card under the top navigation (the nav stays whole), in the top right corner on a wide screen and centred on a
-   phone, on an opaque ground (the notice's tint alone would let the picture through), above the page: an invitation
-   is for now, whatever is on. */
+/* A glass card, like the rest of watching together (the capsule, the wait, the notes over the film), under the top
+   navigation (the nav stays whole), in the top right corner on a wide screen and centred on a phone, above the page:
+   an invitation is for now, whatever is on. */
 .banner {
   position: fixed;
   z-index: var(--z-top);
   top: calc(var(--nav-height) + var(--s-2));
   right: var(--gutter);
   width: min(420px, calc(100vw - 2 * var(--gutter)));
-  border-radius: var(--r-control);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-card);
+  border-radius: var(--r-sheet);
+  --glass-lift: var(--shadow-pop);
 }
 @media (max-width: 699px) {
   .banner {

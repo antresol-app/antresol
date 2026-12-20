@@ -433,7 +433,7 @@ describe('voices', () => {
     }
     expect(r.video.gain).toBeLessThan(0.7)
     await vi.advanceTimersByTimeAsync(100)
-    expect(r.video.gain).toBeCloseTo(0.1, 2)
+    expect(r.video.gain).toBeCloseTo(10 ** (-24 / 20), 2)
     expect(r.engine.view.speaking).toEqual([2])
     // silence: the film comes back
     await vi.advanceTimersByTimeAsync(2_000)
@@ -482,7 +482,7 @@ describe('voices', () => {
       await vi.advanceTimersByTimeAsync(50)
     }
     await vi.advanceTimersByTimeAsync(100)
-    expect(r.video.gain).toBeCloseTo(0.1, 2)
+    expect(r.video.gain).toBeCloseTo(10 ** (-24 / 20), 2)
     r.engine.stop()
     expect(r.video.gain).toBe(1)
   })
@@ -501,7 +501,7 @@ describe('the balance', () => {
     expect(r.handlers.balance).toBe(1)
     r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
     await speakFor(r, 500)
-    expect(r.video.gain).toBeCloseTo(10 ** (-34 / 20), 3)
+    expect(r.video.gain).toBeCloseTo(10 ** (-44 / 20), 3)
     r.engine.stop()
   })
 
@@ -509,7 +509,7 @@ describe('the balance', () => {
     const r = await rig()
     r.handlers.onParticipants([{ identity: 'uСаша', name: 'Саша' }])
     await speakFor(r, 500)
-    expect(r.video.gain).toBeCloseTo(0.1, 3)
+    expect(r.video.gain).toBeCloseTo(10 ** (-24 / 20), 3)
     r.engine.setBalance(0)
     expect(r.roomBalance).toHaveBeenLastCalledWith(0)
     await speakFor(r, 700)

@@ -1,4 +1,4 @@
-// The film's volume while somebody speaks: at the default balance −20 dB for another member, −10 dB for this device's own voice; the balance moves both.
+// The film's volume while somebody speaks: at the default balance −24 dB for another member (−20 dB, and the 4 dB the web's voice cannot gain), −10 dB for this device's own voice; the balance moves both.
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   DUCK_ATTACK_MS,
@@ -9,10 +9,10 @@ import {
   DUCK_SILENCE_MS,
   Ducker,
 } from '../ducking'
-import { duckGain, selfDuckGain } from '../balance'
+import { elementDuckGain as duckGain, selfDuckGain } from '../balance'
 
 const FULL = 1.0
-/** At the default balance (0.5): −20 dB and −10 dB. */
+/** At the default balance (0.5): −24 dB and −10 dB. */
 const DUCKED = duckGain(0.5)
 const SELF = selfDuckGain(0.5)
 /** How far the full ramp falls. */
@@ -41,7 +41,7 @@ describe('Ducker', () => {
     expect(ducker.gain).toBe(FULL)
     expect(applied).toEqual([])
   })
-  it('anotherMembersSpeechDucksTheFilmTo20DbInOneHundredFiftyMs', () => {
+  it('anotherMembersSpeechDucksTheFilmTo24DbInOneHundredFiftyMs', () => {
     ducker.remoteLevel(0.5, 0)
     expect(gainAt(75)).toBeCloseTo(1 - SWING / 2, 9)
     expect(gainAt(150)).toBeCloseTo(DUCKED, 9)
@@ -225,8 +225,8 @@ describe('Ducker', () => {
     it('theBalanceSetsHowFarAnotherMembersSpeechDucksTheFilm', () => {
       for (const [b, db] of [
         [0, -6],
-        [0.5, -20],
-        [1, -34],
+        [0.5, -24],
+        [1, -44],
       ] as const) {
         const d = at(b)
         d.remoteLevel(0.5, 0)

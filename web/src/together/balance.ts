@@ -5,6 +5,11 @@
 // - voice gain, dB: −2 + 12·b            (b = 0: −2 dB, 0.5: +4 dB = ×1.585, 1: +10 dB)
 // - film while another member speaks, dB: −6 − 28·b         (0: −6 dB = ×0.5, 0.5: −20 dB = ×0.1, 1: −34 dB)
 // - film while only this device speaks: half of that in dB  (0.5: −10 dB = ×0.316)
+//
+// The web plays a voice through its media element, never above full volume: Chrome cancels the echo only of a remote
+// voice an element plays (one played through the page's audio graph comes back from the speakers into the
+// microphone, and the others hear themselves as a reverb). What the voice cannot gain there the film loses while
+// another member speaks, so the voice stands as far above the film as on the phones (0.5: voice 0 dB, film −24 dB).
 
 export const BALANCE_KEY = 'together.balance'
 export const BALANCE_DEFAULT = 0.5
@@ -17,6 +22,12 @@ export const voiceGain = (b: number): number => linear(-2 + 12 * clamp(b))
 
 /** The film's gain while another member speaks. */
 export const duckGain = (b: number): number => linear(-6 - 28 * clamp(b))
+
+/** The web's voice volume (its media element's, 0..1) at balance `b`. */
+export const elementVoiceVolume = (b: number): number => Math.min(1, voiceGain(b))
+
+/** The web's film gain while another member speaks: duckGain, lower by what the voice could not gain. */
+export const elementDuckGain = (b: number): number => duckGain(b) / Math.max(1, voiceGain(b))
 
 /** The film's gain while only this device's own voice speaks. */
 export const selfDuckGain = (b: number): number => linear((-6 - 28 * clamp(b)) / 2)

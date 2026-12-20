@@ -7,7 +7,7 @@
 //   and the silence below starts after it). With a remoteSustainMs above 0 another member's voice starts to count
 //   only after it has been at the threshold, without a gap, for that long (a voice that is already counted goes on
 //   with every reading at the threshold); this device's own voice never waits.
-// - Another member's speech: gain goes to duckGain(balance) in DUCK_ATTACK_MS; this device's own: to
+// - Another member's speech: gain goes to elementDuckGain(balance) (the web's: the voice stops at full volume) in DUCK_ATTACK_MS; this device's own: to
 //   selfDuckGain(balance); both: the lower one. The balance (balance.ts) is the viewer's film/voices slider, and may
 //   change at any time (setBalance): the gain then heads for the new level.
 // - After DUCK_SILENCE_MS without speech (counted from the end of the hold) the gain goes back to 1.0 in
@@ -16,7 +16,7 @@
 //   monotonic clock, and a reading or tick from the past is read as now.
 // The same rules, number for number, as the Android and iPhone ports.
 
-import { BALANCE_DEFAULT, duckGain, selfDuckGain } from './balance'
+import { BALANCE_DEFAULT, elementDuckGain as duckGain, selfDuckGain } from './balance'
 
 /** The incoming voice's level (RMS, 0..1) from which somebody counts as speaking. */
 export const DUCK_LEVEL_THRESHOLD = 0.04

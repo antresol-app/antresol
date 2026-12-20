@@ -92,9 +92,9 @@ export function InviteBanner({ over = 'page' }: { over?: 'page' | 'window' }) {
   if (!first) return null
   const drop = () => setAsked((a) => a.filter((x) => x.sessionId !== first.sessionId))
   const banner = (
-    <div className={styles.banner} data-over={over} data-testid="together-invite">
+    <div className={`${styles.banner} glass`} data-over={over} data-testid="together-invite">
       <Notice
-        tone="accent"
+        tone="plain"
         icon="together"
         title={t('wt.banner.title', { name: first.from, title: first.title })}
         actions={

@@ -122,32 +122,34 @@ describe('connectRoom', () => {
       return el
     }
 
-    it('playThroughAGainAtTheBalanceAndALimiterBeforeTheSpeakersWhileTheElementIsSilent', async () => {
-      const handle = await connectRoom('http://x', 't', { ...handlers, balance: 1 })
+    // Chrome cancels the echo only of a remote voice a media element plays: one played through the audio graph comes
+    // back from the speakers into the microphone, and the others hear themselves (a reverb)
+    it('playThroughTheMediaElementSoTheBrowserCancelsTheirEcho', async () => {
+      const handle = await connectRoom('http://x', 't', { ...handlers, balance: 0 })
       const el = subscribe()
-      expect(el.muted).toBe(true)
-      const [limiter] = nodes.limiters
-      expect(limiter!.connect).toHaveBeenCalledWith({ id: 'speakers' })
-      expect(limiter!.ratio.value).toBeGreaterThanOrEqual(10)
-      expect(limiter!.attack.value).toBeLessThanOrEqual(0.01)
-      const voice = nodes.gains.find((g) => g.gain.value > 0)!
-      expect(voice.gain.value).toBeCloseTo(10 ** (10 / 20), 6)
-      expect(voice.connect).toHaveBeenCalledWith(limiter)
+      expect(el.muted).toBe(false)
+      expect(el.volume).toBeCloseTo(10 ** (-2 / 20), 6)
+      expect(nodes.limiters).toHaveLength(0)
+      expect(nodes.gains).toHaveLength(0)
+      handle.disconnect()
+    })
+
+    it('neverGoAboveFullVolumeTheRestOfTheBalanceIsTheFilmsDuck', async () => {
+      const handle = await connectRoom('http://x', 't', { ...handlers, balance: 1 })
+      expect(subscribe().volume).toBe(1)
       handle.disconnect()
     })
 
     it('takeANewBalanceAtOnceWithoutReconnectingAndAVoiceThatComesLaterStartsAtIt', async () => {
-      const handle = await connectRoom('http://x', 't', handlers)
+      const handle = await connectRoom('http://x', 't', { ...handlers, balance: 0.5 })
       const joins = room.connect.mock.calls.length
-      subscribe()
-      const first = nodes.gains.find((g) => g.gain.value > 0)!
-      expect(first.gain.value).toBeCloseTo(10 ** (4 / 20), 6)
+      const first = subscribe()
+      expect(first.volume).toBe(1)
       handle.setBalance(0)
-      expect(first.gain.setTargetAtTime).toHaveBeenLastCalledWith(expect.closeTo(10 ** (-2 / 20), 6), 0, expect.any(Number))
+      expect(first.volume).toBeCloseTo(10 ** (-2 / 20), 6)
       expect(room.connect.mock.calls.length).toBe(joins)
-      subscribe()
-      const later = nodes.gains.filter((g) => g.gain.value > 0).at(-1)!
-      expect(later.gain.value).toBeCloseTo(10 ** (-2 / 20), 6)
+      const later = subscribe()
+      expect(later.volume).toBeCloseTo(10 ** (-2 / 20), 6)
       handle.disconnect()
     })
   })
