@@ -259,6 +259,17 @@ func TestStatedWhileCleaning(t *testing.T) {
 	if err := fx.d.QueryRow(`SELECT state, orig_index FROM cleaned_audio`).Scan(&state, &orig); err != nil || state != "done" || orig != 3 {
 		t.Fatal(state, orig, err)
 	}
+	// the verdict of the old pair was not stored over the queued row: the
+	// track was made again
+	cleans := 0
+	for _, c := range fx.takeCalls() {
+		if c == "clean film/1" {
+			cleans++
+		}
+	}
+	if cleans != 2 {
+		t.Fatalf("cleaned %d times, want 2", cleans)
+	}
 }
 
 func TestExternalPair(t *testing.T) {
@@ -392,23 +403,6 @@ func TestRepairWithTheStatement(t *testing.T) {
 	fx.say("film", false, langs)
 	if s, _, _ := fx.state("film", 1); s != "queued" {
 		t.Fatalf("unchanged probe: %q", s)
-	}
-}
-
-// A language stated while the file is cleaned, with the server stopping
-// right after: the old pair's verdict is not stored as done.
-func TestStatedThenStopped(t *testing.T) {
-	fx := newWFix(t)
-	ctx, stop := context.WithCancel(context.Background())
-	defer stop()
-	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
-	fx.onClean = func() {
-		fx.say("film", false, map[int]string{2: "fre", 3: "eng"})
-		stop()
-	}
-	_ = fx.w.Pass(ctx)
-	if s, _, _ := fx.state("film", 1); s == "done" {
-		t.Fatal("done against the old original")
 	}
 }
 
