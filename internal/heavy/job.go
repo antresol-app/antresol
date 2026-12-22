@@ -104,7 +104,8 @@ type Job struct {
 	// follow it.
 	Window *schedule.Schedule
 	// Yields: the job stands still while someone watches even as class Viewer
-	// or Hurried (the one video encoder: compression).
+	// or Hurried, and goes on from there after (the one video encoder:
+	// compression; the speech model of voclean).
 	Yields bool
 	// Need: a backlog job starts only if this much of the window is left
 	// (0: any).

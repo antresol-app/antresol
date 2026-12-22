@@ -125,7 +125,7 @@ type prober func(ctx context.Context, path string) (media.AudioStream, error)
 // the household's favourite studios first, all of a file's from one read.
 // The ffmpeg children run at the lowest CPU and I/O priority and are held
 // stopped while the turn says so; only the playing title's go on while
-// someone watches, with one thread. With Backfill, «Обработать всю
+// someone watches, with one thread, and never the speech model's (job). With Backfill, «Обработать всю
 // медиатеку», on the old files count as asked for: they run whenever nobody
 // watches, not only in the queue's window. A failure is retried after an hour, doubling to a week, and given up on
 // after maxFails; a track that is not eligible is never measured again
@@ -286,13 +286,16 @@ type job struct {
 	tracks       []track
 	order        int // the queue's order as the rows came
 	// detect: listen for the languages of its tracks (hear); ml: a track of
-	// it needs the speech model, which is far slower than subtraction
+	// it needs the speech model, which is far slower than subtraction (its
+	// original is stereo: subtraction cleans none of the file's others)
 	detect, ml bool
 }
 
-// job is what the file's cleaning asks the queue.
+// job is what the file's cleaning asks the queue. The speech model never runs
+// beside a viewer: with one thread it would not be ready before the title
+// ends, so it stands still and goes on, with all threads, when nobody watches.
 func (j job) job() heavy.Job {
-	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked}
+	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked, Yields: j.ml}
 }
 
 // key names the work, so a pass does it once: the file and its tracks due
@@ -495,7 +498,8 @@ func (w *Worker) urgent(q heavy.Gate, current int64, tried map[string]bool) func
 			return false
 		}
 		return slices.ContainsFunc(jobs, func(j job) bool {
-			if j.fileID == current || tried[j.key()] {
+			// the model's work waits for the end of the watching itself
+			if j.fileID == current || j.ml || tried[j.key()] {
 				return false
 			}
 			_, err := os.Stat(j.path)
@@ -1071,14 +1075,13 @@ func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 	for i := range order {
 		order[i] = i
 	}
-	slow := func(i int) int {
-		if jobs[i].ml {
-			return 1
-		}
-		return 0
+	// the model's work goes after the cheap one, by what is watched next
+	soon, err := w.soon(ctx, jobs, watched)
+	if err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(order, func(a, b int) int {
-		return cmp.Or(cmp.Compare(places[a].Class, places[b].Class), slow(a)-slow(b))
+		return cmp.Or(cmp.Compare(places[a].Class, places[b].Class), cmp.Compare(soon(jobs[a]), soon(jobs[b])))
 	})
 	out := make([]job, len(jobs))
 	for k, i := range order {
@@ -1256,11 +1259,72 @@ func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, prob
 	return jobs, nil
 }
 
+// soon ranks jobs of one class (jobs: those there are) by how soon the speech
+// model's work is of use, the lowest first: any other work; a title about to
+// be watched (the next episode, a film begun); the later episodes of a series
+// being watched, in their order; other titles; and last the episodes begun or
+// before those, which are not likely to be watched again.
+func (w *Worker) soon(ctx context.Context, jobs []job, watched map[int64]watch) (func(job) int, error) {
+	const cheap, next, later, other, seen = 0, 1, 2, 1 << 30, 1<<30 + 1
+	ranks := map[int64]int{}
+	if slices.ContainsFunc(jobs, func(j job) bool { return j.ml }) {
+		// the latest watched episode of each series
+		from := map[int64]int64{}
+		for id, e := range watched {
+			if cur, ok := from[e.series]; e.series != 0 && e.begun && (!ok || e.rank < watched[cur].rank) {
+				from[e.series] = id
+			}
+		}
+		for series, id := range from {
+			rows, err := w.DB.QueryContext(ctx, `SELECT e.id FROM items e JOIN items s ON s.id=e.parent_id
+				WHERE s.parent_id=? AND e.kind='episode' ORDER BY COALESCE(e.season_no,0), COALESCE(e.episode_no,0), e.id`, series)
+			if err != nil {
+				return nil, err
+			}
+			rank := seen
+			for rows.Next() {
+				var ep int64
+				if err := rows.Scan(&ep); err != nil {
+					rows.Close()
+					return nil, err
+				}
+				ranks[ep] = rank
+				if ep == id {
+					rank = later
+				} else if rank != seen {
+					rank++
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return nil, err
+			}
+		}
+		for id, e := range watched {
+			if e.series == 0 || !e.begun {
+				ranks[id] = next
+			}
+		}
+	}
+	return func(j job) int {
+		if !j.ml {
+			return cheap
+		}
+		if r, ok := ranks[j.itemID]; ok {
+			return r
+		}
+		return other
+	}, nil
+}
+
 // watch is an item someone is about to watch: its place in the order, and
-// when they watched.
+// when they watched; its series (0: a film), and whether it was begun itself
+// (an episode; else it is the one after).
 type watch struct {
-	rank int
-	at   time.Time
+	rank   int
+	at     time.Time
+	series int64
+	begun  bool
 }
 
 // watching are the items being watched: every profile's «Продолжить» entries
@@ -1294,13 +1358,13 @@ func (w *Worker) watching(ctx context.Context) (map[int64]watch, error) {
 	}
 	sort.SliceStable(entries, func(a, b int) bool { return entries[a].UpdatedAt.After(entries[b].UpdatedAt) })
 	out := map[int64]watch{}
-	add := func(id int64, at time.Time) {
+	add := func(id int64, e progress.Entry, begun bool) {
 		if _, ok := out[id]; !ok {
-			out[id] = watch{len(out), at}
+			out[id] = watch{len(out), e.UpdatedAt, e.SeriesID, begun}
 		}
 	}
 	for _, e := range entries {
-		add(e.ItemID, e.UpdatedAt)
+		add(e.ItemID, e, e.PositionMs > 0)
 		if e.SeriesID == 0 {
 			continue
 		}
@@ -1309,7 +1373,7 @@ func (w *Worker) watching(ctx context.Context) (map[int64]watch, error) {
 			return nil, err
 		}
 		if ok {
-			add(next, e.UpdatedAt)
+			add(next, e, false)
 		}
 	}
 	return out, nil

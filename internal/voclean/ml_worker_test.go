@@ -8,11 +8,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/audioml"
+	"github.com/antresol-app/antresol/internal/heavy"
 )
 
 // fakeModels are the local audio models of a test.
@@ -404,5 +406,89 @@ func TestWorkerTakesModelsOnlyToClean(t *testing.T) {
 	fx.pass()
 	if s, _, _ := fx.state("stereo", 1); s != "done" || !slices.Equal(during, []int{0, 1}) || m.inUse != 0 {
 		t.Fatal(s, during, m.inUse)
+	}
+}
+
+// The model's work never goes on beside a viewer, not even for what plays: it
+// stands before it starts and in the middle, and goes on where it was, with
+// all threads.
+func TestWorkerModelStandsWhileWatched(t *testing.T) {
+	fx := stereoFix(t, newFakeModels(true))
+	movie := fx.item("movie", 0, "Stereo", 1, 0, 0)
+	fx.file("stereo", movie, probeOf(stereoVo, stereoOrig))
+	var busy atomic.Bool
+	busy.Store(true)
+	sched := quickScheduler()
+	sched.Busy, sched.Players = busy.Load, &heavy.Players{}
+	fx.w.Queue = sched
+	sched.Players.Touch(movie)
+	var held, resumed, oneThread atomic.Bool
+	clean := fx.w.Clean
+	fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+		oneThread.Store(in.OneThread)
+		busy.Store(true) // someone starts it again
+		held.Store(in.Busy() && ctx.Err() == nil)
+		busy.Store(false)
+		resumed.Store(!in.Busy() && ctx.Err() == nil)
+		return clean(ctx, in, jobs)
+	}
+	done := fx.start(t)
+	fx.waitState(t, sched, "playback", 0)
+	busy.Store(false)
+	ended(t, done)
+	if got := fx.takeCalls(); !slices.Equal(got, []string{"measure stereo/1", "clean stereo/1"}) {
+		t.Fatal(got)
+	}
+	if !held.Load() || !resumed.Load() || oneThread.Load() {
+		t.Fatalf("held %v, went on %v, one thread %v", held.Load(), resumed.Load(), oneThread.Load())
+	}
+}
+
+// A model's job under way is not set aside for more of its own kind.
+func TestWorkerModelNotUrgent(t *testing.T) {
+	fx := stereoFix(t, newFakeModels(true))
+	movie := fx.item("movie", 0, "Stereo", 1, 0, 0)
+	fx.file("stereo", movie, probeOf(stereoVo, stereoOrig))
+	cheap := fx.item("movie", 0, "Surround", 2, 0, 0)
+	fx.file("surround", cheap, probeOf(lfEng, "eng:"))
+	players := &heavy.Players{}
+	sched := quickScheduler()
+	sched.Players = players
+	players.Touch(movie)
+	fx.w.init()
+	urgent := fx.w.urgent(sched, 0, nil)
+	if urgent(context.Background()) {
+		t.Fatal("the model's work is urgent")
+	}
+	players.Touch(cheap)
+	if !urgent(context.Background()) {
+		t.Fatal("the playing title's cheap work is not urgent")
+	}
+}
+
+// The next episode first, then the later ones, other titles, and the episode
+// watched and those before it last.
+func TestWorkerModelNextEpisodeFirst(t *testing.T) {
+	fx := stereoFix(t, newFakeModels(true))
+	fx.w.Backfill = func(context.Context) bool { return true }
+	show := fx.item("series", 0, "S", 1, 0, 0)
+	s1 := fx.item("season", show, "S1", 1, 1, 0)
+	eps := map[string]int64{}
+	for i, name := range []string{"e1", "e2", "e3", "e4", "e5"} {
+		eps[name] = fx.item("episode", s1, name, 1+i, 1, i+1)
+		fx.file(name, eps[name], probeOf(stereoVo, stereoOrig))
+	}
+	fx.file("film", fx.item("movie", 0, "Film", 20, 0, 0), probeOf(stereoVo, stereoOrig))
+	fx.progress(1, eps["e1"], true, fx.now.Add(-3*time.Hour))
+	fx.progress(1, eps["e2"], false, fx.now.Add(-time.Hour))
+	fx.pass()
+	var cleaned []string
+	for _, c := range fx.takeCalls() {
+		if n, ok := strings.CutPrefix(c, "clean "); ok {
+			cleaned = append(cleaned, strings.TrimSuffix(n, "/1"))
+		}
+	}
+	if want := []string{"e3", "e4", "e5", "film"}; len(cleaned) != 6 || !slices.Equal(cleaned[:4], want) {
+		t.Fatalf("%v, want %v and then e1, e2", cleaned, want)
 	}
 }

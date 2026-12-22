@@ -1294,3 +1294,30 @@ func TestNoDeadlockUnderLoad(t *testing.T) {
 	close(stop)
 	<-stopped
 }
+
+// A viewer's job that yields (the speech model for what plays) stands while
+// someone watches, keeps no other waiting meanwhile, and goes on with all
+// threads after, never set aside.
+func TestYieldingViewerKeepsNobodyWaiting(t *testing.T) {
+	b := newBench(t)
+	b.s.Players = &Players{}
+	b.s.Players.Touch(7)
+	turn := b.take(Job{Task: Voclean, Item: 7, Yields: true})
+	if turn.Class() != Viewer || turn.OneThread() || turn.Hold() {
+		t.Fatalf("class %d one thread %v held %v", turn.Class(), turn.OneThread(), turn.Hold())
+	}
+	b.busy.set(true)
+	if !turn.Hold() || turn.Context().Err() != nil {
+		t.Fatal("goes on beside the viewer")
+	}
+	b.runNow(Loudness)
+	other := b.take(old(Loudness, time.Hour))
+	if other.Hold() {
+		t.Fatal("«Run Now» waits for work that stands")
+	}
+	b.end(other, Loudness)
+	b.busy.set(false)
+	if turn.Hold() || turn.Context().Err() != nil || turn.OneThread() {
+		t.Fatal("does not go on after")
+	}
+}

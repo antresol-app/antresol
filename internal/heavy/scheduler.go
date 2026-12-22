@@ -350,10 +350,11 @@ func (s *Scheduler) leftLocked(task string, r Resource) {
 	s.left[claim{task, r}] = s.now().Add(orDefault(s.Settle, 10*time.Second))
 }
 
-// viewerRunsLocked: a Viewer job is under way, so no other goes on.
+// viewerRunsLocked: a Viewer job is under way, so no other goes on. One that
+// stands while someone watches keeps nobody waiting.
 func (s *Scheduler) viewerRunsLocked(v view) bool {
 	for _, t := range s.turns {
-		if t.ctx.Err() == nil && s.classOf(t, v) == Viewer {
+		if t.ctx.Err() == nil && s.classOf(t, v) == Viewer && !(t.job.Yields && v.busy) {
 			return true
 		}
 	}
@@ -631,12 +632,13 @@ func (t *turn) Class() Class {
 
 // OneThread implements Turn. A job of what plays is watched from the play's
 // start, before the first media read: started with all threads then, it would
-// only be set aside a moment later.
+// only be set aside a moment later. A job that yields never runs beside a
+// viewer: it has all threads.
 func (t *turn) OneThread() bool {
 	v := t.s.look()
 	t.s.mu.Lock()
 	defer t.s.mu.Unlock()
-	one := t.s.classOf(t, v) <= Hurried && (v.watching || plays(t.job, v))
+	one := !t.job.Yields && t.s.classOf(t, v) <= Hurried && (v.watching || plays(t.job, v))
 	if !one {
 		t.allThreads = true
 	}
