@@ -246,7 +246,7 @@ export default {
   'settings.voclean.lang.change': 'Изменить',
   'settings.voclean.lang.changeName': 'Изменить язык: {title}',
   'settings.voclean.lang.setName': 'Указать язык: {title}',
-  'settings.voclean.lang.hint': 'Сервер запомнит язык дорожек, файл от этого не изменится. Если позже его перезапишет оптимизация, язык останется в новом файле: его можно будет поменять, но не убрать.',
+  'settings.voclean.lang.hint': 'Сервер запомнит язык дорожек, файл от этого не изменится. Если позже файл перезапишет оптимизация, указанный вами язык запишется в новый файл как его собственный: тогда файл пропадёт из этого списка и поменять язык здесь будет нельзя.',
   'settings.voclean.lang.track': 'Дорожка {n}',
   'settings.voclean.lang.none': 'Не указан',
   'settings.voclean.lang.asFile': 'Как в файле ({language})',

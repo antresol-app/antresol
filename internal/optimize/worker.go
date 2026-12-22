@@ -1456,11 +1456,13 @@ func optimizeVideo(pr media.ProbeResult, d Decision) media.OptimizeVideo {
 }
 
 // statedLangs are the languages an admin stated for pr's audio tracks, by
-// stream index; nil when there are none.
+// stream index; nil when there are none. A heard one is a guess: it is never
+// written into a file, and one that arrives later discards no encode (the new
+// file is heard again where the guess does not lie over it).
 func statedLangs(pr media.ProbeResult) map[int]string {
 	var out map[int]string
 	for _, a := range pr.Audio {
-		if !a.Stated {
+		if !a.Stated || a.Detected {
 			continue
 		}
 		if out == nil {

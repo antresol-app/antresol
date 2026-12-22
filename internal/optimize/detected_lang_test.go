@@ -2,9 +2,12 @@ package optimize
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
+	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -51,5 +54,74 @@ func TestKeptTracksAndStatedLanguages(t *testing.T) {
 	keep := keptTracks(heard(audiolang.Manual, []string{"", "", ""}, map[int]string{1: "rus", 2: "eng", 3: "ger"}), TracksRuOrig, "en", nil)
 	if !keep[1] || !keep[2] || keep[3] {
 		t.Errorf("all stated: %v", keep)
+	}
+}
+
+// heardFilm is statedFilm with the language only heard.
+func heardFilm(x *wfx) (int64, Job) {
+	id, _, j := statedFilm(x, "")
+	if _, err := x.svc.DB.Exec(`UPDATE audio_lang SET source='detected' WHERE file_id=?`, id); err != nil {
+		x.t.Fatal(err)
+	}
+	return id, j
+}
+
+// A heard language is not written into the new file, and the encode without it
+// takes the source's place; the guess is kept for the file in its place.
+func TestWorkerHeardLanguageNotWritten(t *testing.T) {
+	x := newWfx(t)
+	id, j := heardFilm(x)
+	x.cycle()
+	if got := x.job(j.ID); got.State != StateDone {
+		t.Fatalf("job %+v; log %s", got, x.log)
+	}
+	if runs := strings.Join(x.runs(), "\n"); strings.Contains(runs, "language=") {
+		t.Errorf("runs %s", runs)
+	}
+	// the streams map one to one: the guess lies over the new file too, and
+	// stays when the original goes
+	after := media.ProbeResult{Audio: []media.AudioStream{{Index: 1, Codec: "aac", Channels: 2}}}
+	b, _ := json.Marshal(after)
+	if err := library.NewRepo(x.svc.DB).SetProbe(t.Context(), id, string(b), 0); err != nil {
+		t.Fatal(err)
+	}
+	x.setNow(t0.AddDate(0, 0, 30))
+	if _, err := x.svc.DeleteOriginals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var js string
+	var rows int
+	if err := x.svc.DB.QueryRow(`SELECT f.probe_json, (SELECT COUNT(*) FROM audio_lang WHERE file_id=f.id) FROM files f WHERE id=?`, id).Scan(&js, &rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 || !strings.Contains(js, `"Detected":true`) {
+		t.Fatalf("%d rows, %s", rows, js)
+	}
+}
+
+// A language heard while the encode ran does not throw the encode away.
+func TestWorkerHeardDuringEncode(t *testing.T) {
+	x := newWfx(t)
+	id, j := heardFilm(x)
+	changed := false
+	x.onBusy = func() {
+		if !changed && x.encodes() > 0 {
+			changed = true
+			if err := audiolang.Put(t.Context(), x.svc.DB, id, 1, audiolang.Statement{Source: audiolang.Detected, Lang: "ukr",
+				Layout: audiolang.Layout(x.probe.Audio), At: t0.Add(time.Minute)}); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	x.w.init()
+	turn, err := x.w.gate().Acquire(t.Context(), Pending{Job: j}.ask(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turn.Release()
+	st, _ := Load(t.Context(), x.svc.DB)
+	x.w.run(t.Context(), turn, j, st)
+	if got := x.job(j.ID); !changed || got.State != StateDone {
+		t.Fatalf("changed %v, job %+v; log %s", changed, got, x.log)
 	}
 }

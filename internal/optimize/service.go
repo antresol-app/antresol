@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/disk"
 	"github.com/antresol-app/antresol/internal/heavy"
@@ -587,11 +588,13 @@ func (s *Service) dropOriginal(ctx context.Context, j Job) (int64, error) {
 	if _, err = s.DB.ExecContext(ctx, `UPDATE optimize_jobs SET orig_until=NULL WHERE id=?`, j.ID); err != nil {
 		return freed, err
 	}
-	// the languages stated for the original go with it: the file in its place
-	// says them itself, and they matched it only (a Revert could have brought
-	// it back until now). Those stated since the swap are the new file's.
+	// the languages an admin stated for the original go with it: the file in
+	// its place says them itself (a Revert could have brought the original back
+	// until now). Those stated since the swap are the new file's, and heard
+	// ones stay: they are not written into it, and lie over it where its
+	// streams are the same.
 	if j.FinishedAt != nil {
-		_, err = s.DB.ExecContext(ctx, `DELETE FROM audio_lang WHERE file_id=? AND set_at<?`, j.FileID, j.FinishedAt.UTC().Format(time.RFC3339))
+		_, err = s.DB.ExecContext(ctx, `DELETE FROM audio_lang WHERE file_id=? AND source=? AND set_at<?`, j.FileID, audiolang.Manual, j.FinishedAt.UTC().Format(time.RFC3339))
 	}
 	return freed, err
 }

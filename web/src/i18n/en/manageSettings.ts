@@ -248,7 +248,7 @@ export default {
   'settings.voclean.lang.change': 'Change',
   'settings.voclean.lang.changeName': 'Change language: {title}',
   'settings.voclean.lang.setName': 'Set language: {title}',
-  'settings.voclean.lang.hint': 'The server remembers each track’s language; this does not change the file. If the optimizer rewrites it later, the new file keeps the language: you can change it then, but not remove it.',
+  'settings.voclean.lang.hint': 'The server remembers each track’s language; this does not change the file. If the optimizer rewrites the file later, the language you set is written into the new file as its own: the file then leaves this list and the language can no longer be changed here.',
   'settings.voclean.lang.track': 'Track {n}',
   'settings.voclean.lang.none': 'Not Set',
   'settings.voclean.lang.asFile': 'As in the File ({language})',
