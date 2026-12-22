@@ -21,6 +21,7 @@ type fakeModels struct {
 	on     bool
 	use    context.Context
 	off    context.CancelFunc
+	inUse  int
 	heard  int // Languages runs
 	langs  func(rms float64) audioml.Guess
 	broken error // Languages fails with it
@@ -44,7 +45,16 @@ func (m *fakeModels) Use(ctx context.Context) (context.Context, func(), bool) {
 	}
 	u, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(m.use, cancel)
-	return u, func() { stop(); cancel() }, true
+	m.mu.Lock()
+	m.inUse++
+	m.mu.Unlock()
+	return u, func() {
+		stop()
+		cancel()
+		m.mu.Lock()
+		m.inUse--
+		m.mu.Unlock()
+	}, true
 }
 
 func (m *fakeModels) switchOff() {
@@ -361,5 +371,38 @@ func TestWorkerHearingFails(t *testing.T) {
 	fx.pass()
 	if m.heard != 2 {
 		t.Fatal("not given up", m.heard)
+	}
+}
+
+// The models are taken to clean, not to measure: switching them off and
+// deleting them does not wait for a file being measured; switched off
+// meanwhile, the track stays queued.
+func TestWorkerTakesModelsOnlyToClean(t *testing.T) {
+	m := newFakeModels(true)
+	fx := stereoFix(t, m)
+	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
+	measure, clean := fx.w.Eligible, fx.w.Clean
+	var during []int
+	off := true
+	fx.w.Eligible = func(ctx context.Context, in Input, pairs []Pair) ([]Measure, error) {
+		during = append(during, m.inUse)
+		out, err := measure(ctx, in, pairs)
+		if off {
+			m.on = false
+		}
+		return out, err
+	}
+	fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+		during = append(during, m.inUse)
+		return clean(ctx, in, jobs)
+	}
+	fx.pass()
+	if s, fails, _ := fx.state("stereo", 1); s != "queued" || fails != 0 || !slices.Equal(during, []int{0}) {
+		t.Fatal(s, fails, during)
+	}
+	off, m.on, during = false, true, nil
+	fx.pass()
+	if s, _, _ := fx.state("stereo", 1); s != "done" || !slices.Equal(during, []int{0, 1}) || m.inUse != 0 {
+		t.Fatal(s, during, m.inUse)
 	}
 }

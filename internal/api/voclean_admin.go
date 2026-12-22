@@ -37,7 +37,7 @@ type VocleanAdmin interface {
 type AudioModelsAdmin interface {
 	Status() localmodels.Status
 	SetOn(ctx context.Context, on bool) error
-	Delete() error
+	Delete(ctx context.Context) error
 }
 
 // LoadVocleanBackfill is «Обработать всю медиатеку» (voclean.Worker.Backfill):
@@ -139,9 +139,11 @@ func (v *vocleanAPI) setModels(w http.ResponseWriter, r *http.Request) {
 }
 
 func (v *vocleanAPI) deleteModels(w http.ResponseWriter, r *http.Request) {
-	switch err := v.models.Delete(); {
+	switch err := v.models.Delete(r.Context()); {
 	case errors.Is(err, localmodels.ErrOn):
 		writeErr(w, r, http.StatusConflict, "Сначала выключите локальные аудиомодели")
+	case errors.Is(err, localmodels.ErrInUse):
+		writeErr(w, r, http.StatusConflict, "Модели ещё заняты, повторите чуть позже")
 	case err != nil:
 		internalErr(w, r, "audio models delete", err)
 	default:

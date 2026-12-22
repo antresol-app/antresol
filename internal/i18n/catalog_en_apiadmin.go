@@ -14,6 +14,7 @@ func init() {
 		"Дорожки файла изменились: укажите язык заново":             "The file’s tracks have changed: set the language again",
 		"Файл сейчас заменяется оптимизацией, повторите чуть позже": "The optimizer is replacing the file now, try again shortly",
 		"Локальные аудиомодели на этом сервере не запускаются":      "The local audio models cannot run on this server",
+		"Модели ещё заняты, повторите чуть позже":                   "The models are still busy, try again shortly",
 		"Сначала выключите локальные аудиомодели":                   "Switch the local audio models off first",
 		"Нужно войти":       "Sign in required",
 		"Недостаточно прав": "Not allowed",

@@ -150,8 +150,8 @@ function ModelRows({ models, busy, onSwitch, onDelete }: { models: AudioModels; 
           progress={{ value: models.total ? models.done / models.total : 0, label: t('settings.voclean.models.downloading') }}
         />
       )}
-      {models.on && !models.problem && models.state === 'failed' && (
-        <ListRow label={t('settings.voclean.models.failed')} status={models.error} statusTone="warning">
+      {models.on && !models.problem && (models.state === 'failed' || models.state === 'absent') && (
+        <ListRow label={t(models.state === 'failed' ? 'settings.voclean.models.failed' : 'settings.voclean.models.missing')} status={models.error} statusTone="warning">
           <Button size="small" variant="secondary" disabled={busy} onClick={() => onSwitch(true)}>
             {t('common.retry')}
           </Button>

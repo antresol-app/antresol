@@ -51,6 +51,15 @@ var ErrUnavailable = errors.New("localmodels: the audio models cannot run on thi
 // ErrOn: the files are not deleted while the models are on.
 var ErrOn = errors.New("localmodels: switch the models off first")
 
+// ErrInUse: work switched off a moment ago has not ended yet.
+var ErrInUse = errors.New("localmodels: the models are still in use")
+
+// deleteWait: how long Delete waits for that work, polling every deletePoll.
+const (
+	deleteWait = 5 * time.Second
+	deletePoll = 20 * time.Millisecond
+)
+
 // Service is one server's. Set its fields, then Start.
 type Service struct {
 	Store *audioml.Store
@@ -76,8 +85,8 @@ type Service struct {
 	use     context.Context
 	release context.CancelFunc
 	users   int
-	idle    *sync.Cond
-	wg      sync.WaitGroup
+	// last is closed when the latest download goroutine has ended
+	last chan struct{}
 }
 
 // Start reads the switch, checks the helper and, when the models are on,
@@ -98,7 +107,6 @@ func (s *Service) Start(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.base, s.problem = ctx, problem
-	s.idle = sync.NewCond(&s.mu)
 	if on && !s.on {
 		s.on = true
 		s.switchOnLocked()
@@ -134,9 +142,15 @@ func (s *Service) downloadLocked() {
 	}
 	ctx, cancel := context.WithCancel(s.base)
 	s.stop = cancel
-	s.wg.Add(1)
+	// a download switched off a moment ago may still be ending, and the store
+	// takes one at a time
+	prev, done := s.last, make(chan struct{})
+	s.last = done
 	go func() {
-		defer s.wg.Done()
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
 		var err error
 		for _, m := range s.models() {
 			if _, perr := s.Store.Paths(m); perr == nil {
@@ -202,25 +216,48 @@ func (s *Service) SetOn(ctx context.Context, on bool) error {
 	return nil
 }
 
-// Delete removes the model files of switched-off models; it waits for the
-// work that was using them to end.
-func (s *Service) Delete() error {
-	s.mu.Lock()
-	if s.on {
-		s.mu.Unlock()
-		return ErrOn
-	}
-	for s.users > 0 {
-		s.idle.Wait()
-	}
-	s.mu.Unlock()
-	s.wg.Wait() // a cancelled download's last writes
-	for _, m := range s.models() {
-		if err := s.Store.Remove(m); err != nil {
+// Delete removes the model files of switched-off models. Work that was using
+// them and the download have been told to end; it waits for that, up to
+// deleteWait or ctx (ErrInUse), and gives up when they are on again (ErrOn).
+func (s *Service) Delete(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, deleteWait)
+	defer cancel()
+	for {
+		if done, err := s.tryDelete(); done {
 			return err
 		}
+		select {
+		case <-ctx.Done():
+			return ErrInUse
+		case <-time.After(deletePoll):
+		}
 	}
-	return nil
+}
+
+// tryDelete removes the files when nothing uses them, under the lock, so
+// they cannot be switched on meanwhile; false: still in use.
+func (s *Service) tryDelete() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.on {
+		return true, ErrOn
+	}
+	if s.users > 0 {
+		return false, nil
+	}
+	if s.last != nil {
+		select {
+		case <-s.last:
+		default:
+			return false, nil
+		}
+	}
+	for _, m := range s.models() {
+		if err := s.Store.Remove(m); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
 }
 
 // Status is what the admin's page shows.
@@ -295,7 +332,6 @@ func (s *Service) Use(ctx context.Context) (context.Context, func(), bool) {
 			cancel()
 			s.mu.Lock()
 			s.users--
-			s.idle.Broadcast()
 			s.mu.Unlock()
 		})
 	}, true

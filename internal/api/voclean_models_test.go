@@ -12,6 +12,7 @@ import (
 type fakeAudioModels struct {
 	st      localmodels.Status
 	deleted int
+	busy    bool
 }
 
 func (f *fakeAudioModels) Status() localmodels.Status { return f.st }
@@ -22,7 +23,10 @@ func (f *fakeAudioModels) SetOn(_ context.Context, on bool) error {
 	f.st.On = on
 	return nil
 }
-func (f *fakeAudioModels) Delete() error {
+func (f *fakeAudioModels) Delete(context.Context) error {
+	if f.busy {
+		return localmodels.ErrInUse
+	}
 	if f.st.On {
 		return localmodels.ErrOn
 	}
@@ -45,6 +49,11 @@ func TestVocleanAudioModels(t *testing.T) {
 	if w := e.do("POST", "/api/admin/voclean/models", `{"on":false}`, e.admin); w.Code != 200 || f.st.On {
 		t.Fatal(w.Code, w.Body)
 	}
+	f.busy = true
+	if w := e.do("DELETE", "/api/admin/voclean/models", "", e.admin); w.Code != 409 || f.deleted != 0 {
+		t.Fatal(w.Code, w.Body)
+	}
+	f.busy = false
 	if w := e.do("DELETE", "/api/admin/voclean/models", "", e.admin); w.Code != 200 || f.deleted != 1 {
 		t.Fatal(w.Code, w.Body)
 	}

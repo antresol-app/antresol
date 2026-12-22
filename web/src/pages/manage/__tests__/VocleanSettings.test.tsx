@@ -121,6 +121,15 @@ describe('local audio models', () => {
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ on: true })
   })
 
+  it('offers to retry models that are on and not there', async () => {
+    const calls = stub(status({ models: models({ on: true, state: 'absent' }) }), () => status({ models: models({ on: true, state: 'ready' }) }))
+    render(<VocleanSection />)
+    expect(await screen.findByText('Модели не загружены')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+    expect(await screen.findByText('Модели загружены')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ on: true })
+  })
+
   it('offers no switch where the server cannot run them, and says why', async () => {
     stub(status({ models: models({ problem: 'no_helper' }) }), () => status())
     render(<VocleanSection />)

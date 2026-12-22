@@ -270,6 +270,7 @@ export default {
   'settings.voclean.models.no_runtime': 'Недоступно: на этом сервере не запускается библиотека ONNX Runtime (подробности в журнале).',
   'settings.voclean.models.downloading': 'Загрузка моделей',
   'settings.voclean.models.downloaded': '{done} из {total}',
+  'settings.voclean.models.missing': 'Модели не загружены',
   'settings.voclean.models.failed': 'Не удалось скачать модели',
   'settings.voclean.models.ready': 'Модели загружены',
   'settings.voclean.models.delete': 'Удалить файлы моделей ({size})',

@@ -1,13 +1,16 @@
 package localmodels
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,7 +78,7 @@ func TestSwitchDownloadsAndTakesBack(t *testing.T) {
 		t.Fatalf("on: %+v", st)
 	}
 	<-changed
-	if err := s.Delete(); !errors.Is(err, ErrOn) {
+	if err := s.Delete(ctx); !errors.Is(err, ErrOn) {
 		t.Fatalf("deleted while on: %v", err)
 	}
 	use, done, ok := s.Use(ctx)
@@ -97,7 +100,7 @@ func TestSwitchDownloadsAndTakesBack(t *testing.T) {
 		t.Fatalf("the files are kept: %+v", st)
 	}
 	deleted := make(chan error)
-	go func() { deleted <- s.Delete() }()
+	go func() { deleted <- s.Delete(ctx) }()
 	select {
 	case <-deleted:
 		t.Fatal("deleted under the work using them")
@@ -159,5 +162,95 @@ func TestWithoutHelper(t *testing.T) {
 		if err := s.SetOn(ctx, false); err != nil || on {
 			t.Fatal(err, on)
 		}
+	}
+}
+
+// slowCancel serves the model files; its first request hangs until it is
+// cancelled, and returns some time after.
+type slowCancel struct {
+	mirror string
+	first  atomic.Bool
+}
+
+func (s *slowCancel) RoundTrip(r *http.Request) (*http.Response, error) {
+	if s.first.CompareAndSwap(false, true) {
+		<-r.Context().Done()
+		time.Sleep(300 * time.Millisecond)
+		return nil, r.Context().Err()
+	}
+	data, err := os.ReadFile(filepath.Join(s.mirror, filepath.Base(r.URL.Path)))
+	if err != nil {
+		return nil, err
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(data)), Header: http.Header{}}, nil
+}
+
+// Off and on again at once: the new download waits for the old one's end.
+func TestOffThenOnAtOnce(t *testing.T) {
+	ctx := context.Background()
+	on := false
+	s, mirror, _ := fix(t, fakeHelper{}, &on)
+	tr := &slowCancel{mirror: mirror}
+	s.Store.BaseURL, s.Store.Client = "http://models.test", &http.Client{Transport: tr}
+	s.Start(ctx)
+	if err := s.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	for !tr.first.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	for _, v := range []bool{false, true} {
+		if err := s.SetOn(ctx, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st := s.Status(); st.State != "downloading" {
+		t.Fatalf("%+v", st)
+	}
+	wait(t, s, "ready")
+}
+
+// Deleting does not wait for work that does not end: it says the models are
+// in use. And it deletes nothing once they are on again.
+func TestDeleteInUse(t *testing.T) {
+	ctx := context.Background()
+	on := false
+	s, _, _ := fix(t, fakeHelper{}, &on)
+	s.Start(ctx)
+	if err := s.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s, "ready")
+	_, done, ok := s.Use(ctx)
+	if !ok {
+		t.Fatal("no use")
+	}
+	if err := s.SetOn(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- s.Delete(gone) }()
+	select {
+	case err := <-result:
+		if !errors.Is(err, ErrInUse) {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("delete hangs")
+	}
+	// switched on again while a delete waits
+	go func() { result <- s.Delete(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+	if err := s.SetOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if err := <-result; !errors.Is(err, ErrOn) {
+		t.Fatalf("deleted under switched-on models: %v", err)
+	}
+	if !s.Ready() {
+		t.Fatal("files gone")
 	}
 }

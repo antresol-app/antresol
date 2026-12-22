@@ -272,6 +272,7 @@ export default {
   'settings.voclean.models.no_runtime': 'Unavailable: the ONNX Runtime library does not run on this server (see the log).',
   'settings.voclean.models.downloading': 'Downloading the models',
   'settings.voclean.models.downloaded': '{done} of {total}',
+  'settings.voclean.models.missing': 'Models not downloaded',
   'settings.voclean.models.failed': 'Could not download the models',
   'settings.voclean.models.ready': 'Models downloaded',
   'settings.voclean.models.delete': 'Delete the model files ({size})',

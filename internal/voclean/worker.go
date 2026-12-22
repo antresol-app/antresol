@@ -539,13 +539,10 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		pairs[i] = t.Pair
 	}
 	in.OneThread = turn.OneThread()
-	// the speech model, taken for this file when a pair needs it
-	use := ctx
-	if slices.ContainsFunc(pairs, stereoPair) && w.Models != nil {
-		if u, done, ok := w.Models.Use(ctx); ok {
-			defer done()
-			use, in.Speech = u, w.Models.Speech
-		}
+	// stereo pairs are judged for the speech model when it is there; it is
+	// taken only to run it (cleanJobs)
+	if slices.ContainsFunc(pairs, stereoPair) && w.Models != nil && w.Models.Ready() {
+		in.Speech = w.Models.Speech
 	}
 	ms, err := w.eligible(ctx, in, pairs)
 	if err == nil && len(ms) != len(pairs) {
@@ -579,7 +576,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	}
 	start := time.Now()
 	in.OneThread = turn.OneThread()
-	errs := w.cleanJobs(turn, use, in, jobs)
+	errs := w.cleanJobs(turn, in, jobs)
 	for i := range errs {
 		if errs[i] == nil { // done means the file is there
 			if _, err := os.Stat(jobs[i].Out); err != nil {
@@ -650,9 +647,10 @@ func methodOf(p Pair) string {
 var errSwitchedOff = errors.New("voclean: the local audio models were switched off")
 
 // cleanJobs cleans a file's eligible tracks: by subtraction in the turn's
-// context, then with the speech model, in use (which ends when the models are
-// switched off) and only with memory for it. The error of each.
-func (w *Worker) cleanJobs(turn heavy.Turn, use context.Context, in Input, jobs []Job) []error {
+// context, then with the speech model, taken for that run (its context ends
+// when the models are switched off) and only with memory for it. The error of
+// each.
+func (w *Worker) cleanJobs(turn heavy.Turn, in Input, jobs []Job) []error {
 	errs := make([]error, len(jobs))
 	run := func(ctx context.Context, in Input, stereo bool) {
 		var part []Job
@@ -672,6 +670,15 @@ func (w *Worker) cleanJobs(turn heavy.Turn, use context.Context, in Input, jobs 
 				}
 				return
 			}
+			use, done, ok := w.useModels(ctx)
+			if !ok {
+				for _, i := range at {
+					errs[i] = errSwitchedOff
+				}
+				return
+			}
+			defer done()
+			ctx = use
 			in.Limit, in.StallAfter = mlLimit(in.DurationMs), mlStall
 			in.OneThread = turn.OneThread()
 		}
@@ -688,8 +695,16 @@ func (w *Worker) cleanJobs(turn heavy.Turn, use context.Context, in Input, jobs 
 		}
 	}
 	run(turn.Context(), in, false)
-	run(use, in, true)
+	run(turn.Context(), in, true)
 	return errs
+}
+
+// useModels takes the models for one run.
+func (w *Worker) useModels(ctx context.Context) (context.Context, func(), bool) {
+	if w.Models == nil {
+		return ctx, nil, false
+	}
+	return w.Models.Use(ctx)
 }
 
 func (w *Worker) freeMemory() (int64, bool) {
