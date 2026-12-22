@@ -74,7 +74,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('the reasons', () => {
   it('has a title and a hint for every reason, in both languages', () => {
-    const reasons = ['failed', 'layouts_differ', 'stereo', 'mono', 'layout', 'too_short', 'silent', 'another_cut', 'not_laid_over', 'no_voices', 'drifts', 'no_dialogue', 'dub', 'interleaved', 'no_language', 'other']
+    const reasons = ['failed', 'layouts_differ', 'stereo', 'mono', 'layout', 'too_short', 'silent', 'another_cut', 'not_laid_over', 'no_voices', 'drifts', 'no_dialogue', 'dub', 'interleaved', 'other_master', 'memory', 'no_language', 'other']
     for (const r of reasons) {
       for (const cat of [ru, en] as unknown as Record<string, unknown>[]) {
         expect(cat[`settings.voclean.reason.${r}`], r).toBeTruthy()
@@ -230,7 +230,7 @@ describe('«Указать язык»', () => {
     })
     const posts = stubLanguages({ tracks: [], stated: [stated] })
     page()
-    expect(await screen.findByRole('heading', { name: 'Язык указан вручную' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Заданные языки' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Изменить язык: Фильм' }))
     const sheet = screen.getByRole('dialog')
     // a film has no season
@@ -289,5 +289,31 @@ describe('«Указать язык», more', () => {
     expect(await screen.findByRole('heading', { name: 'Не указан язык · 8' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Показать ещё' }))
     await waitFor(() => expect(asked).toContain('?limit=400'))
+  })
+})
+
+describe('the local audio models’ work', () => {
+  it('labels a heard language, says what could not be told and when a track waiting for memory is tried', async () => {
+    const heard = track({
+      fileId: 30,
+      title: 'Услышанный',
+      audio: [{ index: 1, codec: 'ac3', channels: 2, title: '', lang: 'eng', stated: true, detected: true, fileLang: 'und' }],
+      layout: 'x',
+    })
+    const unsure = track({
+      fileId: 31,
+      reason: 'no_language',
+      title: 'Непонятный',
+      audio: [{ index: 1, codec: 'ac3', channels: 2, title: '', lang: '' }],
+      undetected: true,
+    })
+    const waiting = track({ fileId: 32, state: 'failed', reason: 'memory', title: 'Ждущий', retryAt: '2099-01-01T10:00:00Z', detail: 'voclean: not enough free memory' })
+    stubLanguages({ tracks: [unsure, waiting], stated: [heard] })
+    page()
+    expect(await screen.findByText(/определён автоматически/)).toBeInTheDocument()
+    expect(screen.getByText('Не удалось определить по звуку')).toBeInTheDocument()
+    expect(screen.getByText(/^Следующая попытка/)).toBeInTheDocument()
+    expect(screen.queryByText(/Попыток/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
   })
 })

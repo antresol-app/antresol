@@ -89,3 +89,50 @@ describe('cleaned voice-overs settings', () => {
     expect(screen.getByRole('button', { name: 'Перепроверить' })).toBeDisabled()
   })
 })
+
+describe('local audio models', () => {
+  const models = (patch: Partial<NonNullable<VocleanStatus['models']>> = {}): NonNullable<VocleanStatus['models']> => ({
+    on: false,
+    state: 'absent',
+    done: 0,
+    total: 157_000_000,
+    stored: 0,
+    ...patch,
+  })
+  const name = 'Локальные аудиомодели'
+
+  it('is off by default and switches on', async () => {
+    const calls = stub(status({ models: models() }), () => status({ models: models({ on: true, state: 'downloading', done: 40_000_000 }) }))
+    render(<VocleanSection />)
+    const sw = await screen.findByRole('switch', { name })
+    expect(sw).toHaveAttribute('aria-checked', 'false')
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    await userEvent.click(sw)
+    expect(await screen.findByRole('progressbar', { name: 'Загрузка моделей' })).toHaveAttribute('aria-valuenow', '25')
+    expect(calls.find((c) => c.method === 'POST')).toEqual({ method: 'POST', path: '/api/admin/voclean/models', body: { on: true } })
+  })
+
+  it('shows a failed download and retries it', async () => {
+    const calls = stub(status({ models: models({ on: true, state: 'failed', error: 'the server answered 503' }) }), () => status({ models: models({ on: true, state: 'ready' }) }))
+    render(<VocleanSection />)
+    expect(await screen.findByText('the server answered 503')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+    expect(await screen.findByText('Модели загружены')).toBeInTheDocument()
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ on: true })
+  })
+
+  it('offers no switch where the server cannot run them, and says why', async () => {
+    stub(status({ models: models({ problem: 'no_helper' }) }), () => status())
+    render(<VocleanSection />)
+    expect(await screen.findByText(/нет программы для моделей/)).toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name })).toBeNull()
+  })
+
+  it('deletes the files of switched-off models', async () => {
+    const calls = stub(status({ models: models({ state: 'ready', stored: 157_000_000 }) }), () => status({ models: models() }))
+    render(<VocleanSection />)
+    await userEvent.click(await screen.findByRole('button', { name: /Удалить файлы моделей/ }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Удалить файлы моделей/ })).toBeNull())
+    expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/admin/voclean/models')
+  })
+})

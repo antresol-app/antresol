@@ -639,6 +639,8 @@ export const getAddonHelpers = (signal?: AbortSignal) => request<HelperHealth[]>
 export const getNetworkHealth = (signal?: AbortSignal) => request<NetCheck[]>('GET', '/api/admin/health/network', undefined, signal)
 export const getVoclean = (signal?: AbortSignal) => request<VocleanStatus>('GET', '/api/admin/voclean', undefined, signal)
 export const setVocleanBackfill = (b: { on: boolean; recheck?: boolean }) => request<VocleanStatus>('POST', '/api/admin/voclean/backfill', b)
+export const setAudioModels = (on: boolean) => request<VocleanStatus>('POST', '/api/admin/voclean/models', { on })
+export const deleteAudioModels = () => request<VocleanStatus>('DELETE', '/api/admin/voclean/models')
 /** `limit` caps the files waiting for a language and those set by hand; `more` and `statedMore` are how many were left out. */
 export const getVocleanTracks = (limit: number, signal?: AbortSignal) =>
   request<{ tracks: VocleanTrack[]; stated?: VocleanTrack[]; more?: number; statedMore?: number }>('GET', `/api/admin/voclean/tracks?limit=${limit}`, undefined, signal)

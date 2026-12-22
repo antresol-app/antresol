@@ -989,6 +989,23 @@ export interface VocleanStatus {
   noLanguage?: number
   /** «Обработать всю медиатеку»: the old files whenever nobody watches, not only in the heavy tasks' window */
   backfill: boolean
+  /** «Локальные аудиомодели» (localmodels.Status); absent: no such switch */
+  models?: AudioModels
+}
+
+/** The switch of the local audio models and their download. */
+export interface AudioModels {
+  /** why the server cannot run them: the image has no helper, or it cannot load the runtime */
+  problem?: 'no_helper' | 'no_runtime'
+  on: boolean
+  state: 'absent' | 'downloading' | 'ready' | 'failed'
+  /** bytes downloaded and to download */
+  done: number
+  total: number
+  /** of a failed download */
+  error?: string
+  /** bytes the model files take now */
+  stored: number
 }
 
 /** A reason a voice-over is not cleaned (voclean.Reason*): settings.voclean.reason.<code>. */
@@ -1007,11 +1024,15 @@ export type VocleanReason =
   | 'no_dialogue'
   | 'dub'
   | 'interleaved'
+  | 'other_master'
+  | 'memory'
   | 'no_language'
   | 'other'
 
 /** An audio track of a file, as «Указать язык» shows it (voclean.AudioTrack). */
 export interface VocleanAudioTrack {
+  /** lang was told by the language model, not set by an admin */
+  detected?: boolean
   /** ffprobe's stream index */
   index: number
   codec: string
@@ -1055,6 +1076,8 @@ export interface VocleanTrack {
   retryAt?: string
   /** every audio track of the file: on a no_language entry and a stated one */
   audio?: VocleanAudioTrack[]
+  /** a no_language entry the language model listened to and could not tell */
+  undetected?: boolean
   /** names the layout `audio` is of: sent back with the languages */
   layout?: string
 }

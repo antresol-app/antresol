@@ -6,7 +6,8 @@
 // reason means. A row: the film or «Сериал · S2E6 · Серия», the track
 // («Русский · LostFilm · EAC3 · 5.1») and the file. A file whose tracks say no
 // language lists them all, with «Указать язык» (TrackLanguages.tsx); the files
-// with a language set by hand come last, to put right or take back.
+// with a language set by hand or heard by the server (said so) come last, to
+// put right or take back.
 // Its own endpoint (/api/admin/voclean/tracks).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { APP_NAME } from '../../brand'
@@ -62,6 +63,13 @@ export function triesLine(tr: VocleanTrack, t: T, now = Date.now()): string {
   if (Number.isNaN(at) || at <= now) return t('settings.voclean.list.triesDue', { n: tr.fails })
   const when = new Date(at).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
   return t('settings.voclean.list.tries', { n: tr.fails, when })
+}
+
+/** A track waiting for memory: when it is tried next (no try is counted). */
+export function waitsLine(tr: VocleanTrack, t: T, now = Date.now()): string {
+  const at = Date.parse(tr.retryAt ?? '')
+  if (Number.isNaN(at) || at <= now) return t('settings.voclean.list.waitsDue')
+  return t('settings.voclean.list.waits', { when: new Date(at).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) })
 }
 
 export interface ReasonGroup {
@@ -155,12 +163,13 @@ export function VocleanTracks() {
             {(tr.audio ?? []).map((a, i) => (
               <ClampedText
                 key={a.index}
-                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), trackLanguageName(a.lang)].filter(Boolean).join(' · ')}
+                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), trackLanguageName(a.lang), a.detected ? t('settings.voclean.lang.detected') : ''].filter(Boolean).join(' · ')}
                 title={title}
                 lines={2}
               />
             ))}
             <ClampedText text={baseName(tr.path)} title={title} lines={1} />
+            {tr.undetected && <ClampedText text={t('settings.voclean.lang.undetected')} title={title} />}
           </>
         }
       >
@@ -188,9 +197,9 @@ export function VocleanTracks() {
           <>
             {trackLine(tr, t)}
             <ClampedText text={tr.external ? baseName(tr.external) : baseName(tr.path)} title={title} lines={1} />
-            {tr.state === 'failed' && <ClampedText text={triesLine(tr, t)} title={title} />}
-            {(tr.state === 'failed' || tr.reason === 'other') &&
-              (tr.detail ? <ClampedText text={tr.detail} title={title} mono /> : tr.state === 'failed' && <ClampedText text={t('settings.voclean.list.noError')} title={title} />)}
+            {tr.state === 'failed' && <ClampedText text={tr.reason === 'memory' ? waitsLine(tr, t) : triesLine(tr, t)} title={title} />}
+            {(tr.reason === 'failed' || tr.reason === 'other') &&
+              (tr.detail ? <ClampedText text={tr.detail} title={title} mono /> : tr.reason === 'failed' && <ClampedText text={t('settings.voclean.list.noError')} title={title} />)}
           </>
         }
       >

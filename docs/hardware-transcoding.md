@@ -66,6 +66,12 @@ The same page holds everything the server does to your files in the background:
   when **Heavy Tasks** lets the old library run; with **Process the Whole Library** on, at any time
   nobody is watching. While someone is watching, only what is being watched and the next episodes
   are cleaned.
+- **Local audio models** (under Cleaned Voice-Overs, off by default): stereo voice-overs over
+  stereo originals are cleaned with a model that picks out the original speech, and audio tracks
+  with no language tag get one by listening (only where the voice-over cannot be told without it; a
+  language you set yourself always wins). About 160 MB is downloaded once; audio never leaves the
+  server. A speech model run takes about half the length of the film on a fast computer and much
+  longer on a small one, and needs about 1.8 GB of free memory; with less, the track waits.
 
 Previews, cleaned voice-overs and compression take turns with the other heavy tasks in one queue, at
 the lowest priority. **Settings → Server → Heavy Tasks** says when the old library is processed. How

@@ -1,6 +1,7 @@
 // «Указать язык»: the language of each audio track of a file, for one that
-// does not say it (or says it wrong). The server keeps it beside the file,
-// which is not changed; «Как в файле» / «Не указан» takes it back.
+// does not say it (or says it wrong), or to correct what the server heard. The
+// server keeps it beside the file, which is not changed; «Как в файле» / «Не
+// указан» takes it back.
 import { useState } from 'react'
 import { ApiError, errorText, setVocleanLanguages } from '../../api/client'
 import type { VocleanAudioTrack, VocleanTrack } from '../../api/types'
