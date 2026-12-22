@@ -28,6 +28,8 @@ const status = (patch: Partial<VocleanStatus> = {}): VocleanStatus => ({ done: 1
 
 function stub(first: VocleanStatus, after: (body: { on: boolean; recheck?: boolean }) => VocleanStatus) {
   const calls: { method: string; path: string; body: unknown }[] = []
+  // what the server says now: a poll after a change reads the change
+  let now = first
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -35,7 +37,8 @@ function stub(first: VocleanStatus, after: (body: { on: boolean; recheck?: boole
       const method = init?.method ?? 'GET'
       const body = init?.body ? JSON.parse(String(init.body)) : undefined
       calls.push({ method, path, body })
-      return json(method === 'GET' ? first : after(body))
+      if (method !== 'GET') now = after(body)
+      return json(now)
     }),
   )
   return calls
