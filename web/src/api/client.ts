@@ -639,8 +639,11 @@ export const getAddonHelpers = (signal?: AbortSignal) => request<HelperHealth[]>
 export const getNetworkHealth = (signal?: AbortSignal) => request<NetCheck[]>('GET', '/api/admin/health/network', undefined, signal)
 export const getVoclean = (signal?: AbortSignal) => request<VocleanStatus>('GET', '/api/admin/voclean', undefined, signal)
 export const setVocleanBackfill = (b: { on: boolean; recheck?: boolean }) => request<VocleanStatus>('POST', '/api/admin/voclean/backfill', b)
-export const getVocleanTracks = (signal?: AbortSignal) => request<{ tracks: VocleanTrack[] }>('GET', '/api/admin/voclean/tracks', undefined, signal)
+export const getVocleanTracks = (signal?: AbortSignal) => request<{ tracks: VocleanTrack[]; stated?: VocleanTrack[] }>('GET', '/api/admin/voclean/tracks', undefined, signal)
 export const retryVocleanTrack = (fileId: number, voIndex: number) => request<void>('POST', `/api/admin/voclean/tracks/${fileId}/${voIndex}/retry`)
+/** «Указать язык»: ISO 639-2 by ffprobe index, '' takes a statement back; the files are not changed. */
+export const setVocleanLanguages = (fileId: number, b: { tracks: { index: number; lang: string }[]; season: boolean }) =>
+  request<{ files: number }>('POST', `/api/admin/voclean/files/${fileId}/languages`, b)
 export const retryVocleanFailed = () => request<{ retried: number }>('POST', '/api/admin/voclean/retry-failed')
 export const probeTranscoding = () => request<TranscodingView>('POST', '/api/settings/transcoding/probe')
 /** Asks the entries (ids; none: every one that is on) or a draft one that is not saved; the statuses are stored. */

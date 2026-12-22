@@ -98,7 +98,8 @@ export function VocleanSection() {
       <ListSelectRow
         tone="accent"
         label={t('settings.voclean.recheck.button')}
-        disabled={busy !== '' || st.notEligible + st.failed === 0}
+        // a file waiting for a language has nothing measured to check again
+        disabled={busy !== '' || st.notEligible - (st.noLanguage ?? 0) + st.failed === 0}
         onSelect={() => void send(st.backfill, true)}
       />
     </GroupedSection>

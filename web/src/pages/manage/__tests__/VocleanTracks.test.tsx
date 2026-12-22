@@ -74,7 +74,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('the reasons', () => {
   it('has a title and a hint for every reason, in both languages', () => {
-    const reasons = ['failed', 'layouts_differ', 'stereo', 'mono', 'layout', 'too_short', 'silent', 'another_cut', 'not_laid_over', 'no_voices', 'drifts', 'no_dialogue', 'dub', 'interleaved', 'other']
+    const reasons = ['failed', 'layouts_differ', 'stereo', 'mono', 'layout', 'too_short', 'silent', 'another_cut', 'not_laid_over', 'no_voices', 'drifts', 'no_dialogue', 'dub', 'interleaved', 'no_language', 'other']
     for (const r of reasons) {
       for (const cat of [ru, en] as unknown as Record<string, unknown>[]) {
         expect(cat[`settings.voclean.reason.${r}`], r).toBeTruthy()
@@ -157,5 +157,86 @@ describe('«Неподходящие дорожки»', () => {
     } finally {
       setLanguagePref('ru')
     }
+  })
+})
+
+const UNTAGGED = track({
+  fileId: 9,
+  reason: 'no_language',
+  kind: 'episode',
+  title: 'Пилот',
+  show: 'Маяк',
+  season: 1,
+  episode: 1,
+  path: '/tv/Lighthouse.S01E01.mkv',
+  lang: '',
+  audio: [
+    { index: 1, codec: 'ac3', channels: 2, title: '', lang: '' },
+    { index: 2, codec: 'ac3', channels: 2, title: 'Commentary', lang: 'und' },
+  ],
+})
+
+function stubLanguages(first: { tracks: VocleanTrack[]; stated?: VocleanTrack[] }) {
+  const posts: { path: string; body: unknown }[] = []
+  let now = first
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input), 'http://x').pathname
+      if ((init?.method ?? 'GET') === 'GET') return json(now)
+      posts.push({ path, body: JSON.parse(String(init?.body)) })
+      now = { tracks: [] }
+      return json({ files: 2 })
+    }),
+  )
+  return posts
+}
+
+describe('«Указать язык»', () => {
+  it('shows every track of the file and sends the chosen languages, for the season too', async () => {
+    const posts = stubLanguages({ tracks: [UNTAGGED] })
+    page()
+    expect(await screen.findByRole('heading', { name: 'Не указан язык · 1' })).toBeInTheDocument()
+    expect(screen.getByText('Дорожка 2 · AC3 · Стерео · Commentary')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Указать язык: Маяк/ }))
+    const sheet = screen.getByRole('dialog', { name: 'Указать язык' })
+    expect(sheet).toHaveTextContent('Сам файл не изменится')
+    const save = within(sheet).getByRole('button', { name: 'Сохранить' })
+    expect(save).toBeDisabled()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 1: Не указан' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Русский' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 2: Не указан' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Английский' }))
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Применить ко всему сезону' }))
+    await userEvent.click(save)
+    await waitFor(() =>
+      expect(posts).toEqual([
+        { path: '/api/admin/voclean/files/9/languages', body: { tracks: [{ index: 1, lang: 'rus' }, { index: 2, lang: 'eng' }], season: true } },
+      ]),
+    )
+    expect(await screen.findByText('Сохранено. Файлов: 2')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('takes a language set by hand back to the file’s own', async () => {
+    const stated = track({
+      fileId: 10,
+      title: 'Фильм',
+      audio: [
+        { index: 1, codec: 'ac3', channels: 6, title: '', lang: 'rus', stated: true },
+        { index: 2, codec: 'ac3', channels: 6, title: '', lang: 'ger', stated: true, fileLang: 'eng' },
+      ],
+    })
+    const posts = stubLanguages({ tracks: [], stated: [stated] })
+    page()
+    expect(await screen.findByRole('heading', { name: 'Язык указан вручную' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Изменить язык: Фильм' }))
+    const sheet = screen.getByRole('dialog')
+    // a film has no season
+    expect(within(sheet).queryByRole('checkbox')).toBeNull()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 2: Немецкий' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Как в файле (Английский)' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(posts[0]?.body).toEqual({ tracks: [{ index: 2, lang: '' }], season: false }))
   })
 })

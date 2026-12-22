@@ -985,6 +985,8 @@ export interface VocleanStatus {
   queued: number
   failed: number
   notEligible: number
+  /** of notEligible, the files that wait for a track's language to be stated */
+  noLanguage?: number
   /** «Обработать всю медиатеку»: the old files whenever nobody watches, not only in the heavy tasks' window */
   backfill: boolean
 }
@@ -1005,7 +1007,22 @@ export type VocleanReason =
   | 'no_dialogue'
   | 'dub'
   | 'interleaved'
+  | 'no_language'
   | 'other'
+
+/** An audio track of a file, as «Указать язык» shows it (voclean.AudioTrack). */
+export interface VocleanAudioTrack {
+  /** ffprobe's stream index */
+  index: number
+  codec: string
+  channels: number
+  title: string
+  /** what the server goes by */
+  lang: string
+  /** lang was stated or detected, fileLang is the file's own tag */
+  stated?: boolean
+  fileLang?: string
+}
 
 /** GET /api/admin/voclean/tracks: a track of «Неподходящие дорожки» (voclean.NotCleaned). */
 export interface VocleanTrack {
@@ -1036,6 +1053,8 @@ export interface VocleanTrack {
   fails: number
   /** a failed track's next try; absent when given up */
   retryAt?: string
+  /** every audio track of the file: on a no_language entry and a stated one */
+  audio?: VocleanAudioTrack[]
 }
 
 /** A background worker's progress (bgtask.Progress), «Задачи». */

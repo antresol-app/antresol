@@ -498,3 +498,7 @@
 .nowEmpty {
   color: var(--label-2);
 }
+/* «Указать язык»: the season's box under the tracks' group, level with its rows */
+.sheetChoice {
+  padding: var(--s-3) var(--s-4) 0;
+}

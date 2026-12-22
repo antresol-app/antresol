@@ -4,7 +4,9 @@
 // and «Повторить»; «Повторить все» on the group), then the not eligible ones
 // by reason, the most common first, each group's footnote saying what the
 // reason means. A row: the film or «Сериал · S2E6 · Серия», the track
-// («Русский · LostFilm · EAC3 · 5.1») and the file.
+// («Русский · LostFilm · EAC3 · 5.1») and the file. A file whose tracks say no
+// language lists them all, with «Указать язык» (TrackLanguages.tsx); the files
+// with a language set by hand come last, to put right or take back.
 // Its own endpoint (/api/admin/voclean/tracks).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { APP_NAME } from '../../brand'
@@ -24,6 +26,7 @@ import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
+import { channelLabel, TrackLanguages, trackFacts } from './TrackLanguages'
 
 /** Where this page lives, and where its back link leads. */
 export const VOCLEAN_TRACKS_PATH = '/manage/settings/processing/voclean'
@@ -33,9 +36,6 @@ const BACK = '/manage/settings/processing'
 export const VOCLEAN_TRACKS_POLL_MS = 15_000
 
 type T = ReturnType<typeof useT>
-
-const channelLabel = (ch: number, t: T): string =>
-  !ch ? '' : ch === 1 ? t('player.track.mono') : ch === 2 ? t('player.track.stereo') : ch === 6 ? '5.1' : ch === 8 ? '7.1' : t('player.track.channels', { n: ch })
 
 const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
 
@@ -67,7 +67,7 @@ export interface ReasonGroup {
   tracks: VocleanTrack[]
 }
 
-/** The tracks by reason: the failed first, then the most common reason first (the server's order kept inside a group). */
+/** The tracks by reason: the failed first, then the files waiting for a language, then the most common reason first (the server's order kept inside a group). */
 export function groupByReason(tracks: VocleanTrack[]): ReasonGroup[] {
   const by = new Map<VocleanReason, VocleanTrack[]>()
   for (const tr of tracks) {
@@ -75,7 +75,7 @@ export function groupByReason(tracks: VocleanTrack[]): ReasonGroup[] {
     if (list) list.push(tr)
     else by.set(tr.reason, [tr])
   }
-  const order = (g: ReasonGroup) => (g.reason === 'failed' ? 0 : g.reason === 'other' ? 2 : 1)
+  const order = (g: ReasonGroup) => (g.reason === 'failed' ? 0 : g.reason === 'no_language' ? 1 : g.reason === 'other' ? 3 : 2)
   return [...by].map(([reason, list]) => ({ reason, tracks: list })).sort((a, b) => order(a) - order(b) || b.tracks.length - a.tracks.length)
 }
 
@@ -84,6 +84,9 @@ const reasonKey = (r: VocleanReason) => `settings.voclean.reason.${r}` as Key
 export function VocleanTracks() {
   const t = useT()
   const [tracks, setTracks] = useState<VocleanTrack[] | null>(null)
+  const [stated, setStated] = useState<VocleanTrack[]>([])
+  // the file whose languages are being set
+  const [editing, setEditing] = useState<VocleanTrack | null>(null)
   const [error, setError] = useState('')
   const [problem, setProblem] = useState('')
   const [done, setDone] = useState('')
@@ -98,6 +101,7 @@ export function VocleanTracks() {
       getVocleanTracks(signal).then(
         (r) => {
           setTracks(r.tracks)
+          setStated(r.stated ?? [])
           setError('')
         },
         (e: unknown) => !signal?.aborted && setError(errorText(e, t('settings.voclean.list.loadFailed'))),
@@ -131,8 +135,44 @@ export function VocleanTracks() {
       return t('settings.voclean.list.retried', { count: r.retried })
     })
 
+  const titleOf = (tr: VocleanTrack) => fileTitle({ title: tr.title, show: tr.show ?? '', season: tr.season ?? 0, episode: tr.episode ?? 0 })
+
+  /** A file with its audio tracks, and the button that sets their languages. */
+  const fileRow = (tr: VocleanTrack, change: boolean) => {
+    const title = titleOf(tr)
+    return (
+      <ListRow
+        key={tr.fileId}
+        label={title}
+        hint={
+          <>
+            {(tr.audio ?? []).map((a, i) => (
+              <ClampedText
+                key={a.index}
+                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), languageName(a.lang)].filter(Boolean).join(' · ')}
+                title={title}
+                lines={2}
+              />
+            ))}
+            <ClampedText text={baseName(tr.path)} title={title} lines={1} />
+          </>
+        }
+      >
+        <Button
+          size="small"
+          variant="secondary"
+          aria-label={t(change ? 'settings.voclean.lang.changeName' : 'settings.voclean.lang.setName', { title })}
+          onClick={() => setEditing(tr)}
+        >
+          {t(change ? 'settings.voclean.lang.change' : 'settings.voclean.lang.set')}
+        </Button>
+      </ListRow>
+    )
+  }
+
   const row = (tr: VocleanTrack) => {
-    const title = fileTitle({ title: tr.title, show: tr.show ?? '', season: tr.season ?? 0, episode: tr.episode ?? 0 })
+    if (tr.reason === 'no_language') return fileRow(tr, false)
+    const title = titleOf(tr)
     const key = `${tr.fileId}/${tr.voIndex}`
     return (
       <ListRow
@@ -202,6 +242,24 @@ export function VocleanTracks() {
           {g.tracks.map(row)}
         </GroupedSection>
       ))}
+      {stated.length > 0 && (
+        <GroupedSection id="voclean-stated" title={t('settings.voclean.lang.stated')} footer={t('settings.voclean.lang.stated.hint')}>
+          {stated.map((tr) => fileRow(tr, true))}
+        </GroupedSection>
+      )}
+      {editing && (
+        <TrackLanguages
+          file={editing}
+          title={titleOf(editing)}
+          onClose={() => setEditing(null)}
+          onSaved={(files) => {
+            setEditing(null)
+            setProblem('')
+            setDone(t('settings.voclean.lang.saved', { count: files }))
+            void load()
+          }}
+        />
+      )}
     </section>
   )
 }
