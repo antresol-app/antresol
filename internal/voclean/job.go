@@ -60,7 +60,34 @@ type Job struct {
 // priority, each with one thread when in.OneThread says so; in.Busy holds
 // the read while someone watches.
 func Clean(ctx context.Context, ffmpeg string, in Input, jobs []Job) []error {
-	return clean(ctx, ffmpeg, in, jobs, encodeCodec)
+	return cleanAll(ctx, ffmpeg, in, jobs, encodeCodec)
+}
+
+// cleanAll cleans the stereo voice-overs over stereo originals with the
+// speech model (ml.go) and the others by subtraction (clean), one after the
+// other.
+func cleanAll(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(int) []string) []error {
+	var sub, ml []Job
+	var subAt, mlAt []int
+	for i, j := range jobs {
+		if stereoPair(j.Pair) && in.Speech != nil {
+			ml, mlAt = append(ml, j), append(mlAt, i)
+		} else {
+			sub, subAt = append(sub, j), append(subAt, i)
+		}
+	}
+	errs := make([]error, len(jobs))
+	if len(sub) > 0 {
+		for k, err := range clean(ctx, ffmpeg, in, sub, codec) {
+			errs[subAt[k]] = err
+		}
+	}
+	if len(ml) > 0 {
+		for k, err := range cleanStereo(ctx, ffmpeg, in, ml, codec) {
+			errs[mlAt[k]] = err
+		}
+	}
+	return errs
 }
 
 type cleanJob struct {
@@ -104,7 +131,7 @@ func clean(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(
 	var cjs []*cleanJob // the jobs that can run, by position in jobs
 	var at []int
 	for i, j := range jobs {
-		if why := layoutWhy(j.Pair); why != "" {
+		if why := layoutWhy(j.Pair, false); why != "" {
 			errs[i] = fmt.Errorf("voclean: %s", why)
 			continue
 		}

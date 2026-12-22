@@ -96,6 +96,13 @@ type Input struct {
 	// Limit: ffmpeg is killed once it has run (not been held) this long;
 	// 0: no limit.
 	Limit time.Duration
+	// Speech is the speech model (audioml.Helper.Speech), which stereo
+	// voice-overs over stereo originals are cleaned with; nil: none, they
+	// are not eligible.
+	Speech SpeechFunc
+	// StallAfter ends a read that makes no progress for this long of
+	// running time (0: stallAfter).
+	StallAfter time.Duration
 	// External: the voice-overs beside the video the pairs take from
 	// (Pair.VoInput k is External[k-1]).
 	External []ExternalTrack
@@ -136,6 +143,13 @@ type Measure struct {
 	DialogueFrames int     `json:"dialogueFrames"`
 	Eligible       bool    `json:"eligible"`
 	Why            string  `json:"why,omitempty"`
+	// Match and Side, of a stereo voice-over over a stereo original
+	// (measure_ml.go): how well the soundtracks correlate, and whether the
+	// side judged it. There FrontGain is the soundtrack's level,
+	// CentreResidual the mid's and DialogueGain the dialogue's level over
+	// the soundtrack's.
+	Match float64 `json:"match,omitempty"`
+	Side  bool    `json:"side,omitempty"`
 }
 
 // window is one measured window of a pair.
@@ -149,8 +163,8 @@ type window struct {
 }
 
 // hasCentre: the layouts cleaned by subtraction — 5.1 and 7.1, whose
-// centre carries the voices. Stereo waits for the ML step (subtracting
-// both channels takes the music and effects with the English).
+// centre carries the voices. Stereo over stereo needs the speech model
+// (subtracting both channels takes the music and effects with the English).
 func hasCentre(ch int) bool { return ch == 6 || ch == 8 }
 
 // stereoOver: a stereo voice-over over a 5.1 or 7.1 original — its left
@@ -162,14 +176,14 @@ func stereoOver(p Pair) bool { return p.Vo.Channels == 2 && hasCentre(p.Orig.Cha
 
 // layoutWhy says why a pair cannot be cleaned by its layouts ("" if it
 // can).
-func layoutWhy(p Pair) string {
+func layoutWhy(p Pair, ml bool) string {
 	switch {
-	case stereoOver(p):
+	case stereoOver(p), ml && stereoPair(p):
 		return ""
 	case p.Vo.Channels != p.Orig.Channels:
 		return fmt.Sprintf("layouts differ: %d and %d channels", p.Vo.Channels, p.Orig.Channels)
 	case p.Vo.Channels == 2:
-		return "stereo: not cleaned by subtraction (waits for the ML step)"
+		return "stereo: needs the local audio models"
 	case !hasCentre(p.Vo.Channels):
 		return fmt.Sprintf("%d channels: only 5.1 and 7.1", p.Vo.Channels)
 	}
@@ -189,14 +203,22 @@ func Eligible(ctx context.Context, ffmpeg string, in Input, pairs []Pair) ([]Mea
 		windows []window
 	}
 	st := make([]state, len(pairs))
+	var stereo []int // for the speech model: measure_ml.go
 	for i, p := range pairs {
-		switch why := layoutWhy(p); {
+		switch why := layoutWhy(p, in.Speech != nil); {
 		case why != "":
 			ms[i].Why = why
 		case in.DurationMs < 5000:
 			ms[i].Why = "too short to measure"
+		case stereoPair(p):
+			stereo = append(stereo, i)
 		default:
 			st[i].active = true
+		}
+	}
+	if len(stereo) > 0 {
+		if err := eligibleStereo(ctx, ffmpeg, in, pairs, stereo, ms); err != nil {
+			return nil, err
 		}
 	}
 	winMs := min(int64(measureWindowMs), in.DurationMs)
@@ -230,7 +252,7 @@ func Eligible(ctx context.Context, ffmpeg string, in Input, pairs []Pair) ([]Mea
 		if len(st[i].windows) > 0 {
 			ms[i] = combine(p.Vo.Channels, st[i].windows)
 		}
-		if ms[i].Eligible {
+		if ms[i].Eligible && !stereoPair(p) {
 			ok = append(ok, i)
 		}
 	}

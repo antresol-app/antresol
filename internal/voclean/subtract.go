@@ -72,6 +72,10 @@ type Subtractor struct {
 	two    bool
 	bufOr2 []float64
 	z2     []complex128
+	// speech (NewSpeechSubtractor): the gain is fitted on the first
+	// reference and applied to the second
+	speech  bool
+	weights []float64 // of the gain window's frames; nil: all alike
 }
 
 // GainCap returns the upper bound of the fitted gain for a voice-over whose
@@ -136,6 +140,54 @@ func NewSubtractor2(sampleRate int) *Subtractor {
 	return s
 }
 
+// The speech method's fit (the reference's): fewer bands, and frames weighted
+// by a Hann window.
+const (
+	speechBands = 48
+	speechTaps  = 29 // ≈ 0.3 s of frames
+)
+
+// NewSpeechSubtractor returns a Subtractor for the speech model's cleaning:
+// g is the least-squares gain of the original in the voice-over per band, and
+// g times the original's SPEECH is subtracted, so the music and effects under
+// the voices stay. ProcessSpeech feeds it.
+func NewSpeechSubtractor(sampleRate int) *Subtractor {
+	s := NewSubtractor2(sampleRate)
+	s.two, s.speech = false, true
+	s.back, s.ahead = speechTaps/2, speechTaps/2
+	s.edges = speechEdges(s.n/2+1, speechBands)
+	s.weights = make([]float64, speechTaps)
+	for i := range s.weights {
+		s.weights[i] = 0.5 - 0.5*math.Cos(2*math.Pi*float64(i+1)/float64(speechTaps+1))
+	}
+	s.ring = make([]frame, speechTaps)
+	nb := len(s.edges) - 1
+	for i := range s.ring {
+		s.ring[i] = frame{x: make([]complex128, s.n/2+1), y: make([]complex128, s.n/2+1), y2: make([]complex128, s.n/2+1),
+			num: make([]float64, nb), den: make([]float64, nb)}
+	}
+	return s
+}
+
+// speechEdges: 0, then numpy's unique(geomspace(2, bins, nb+1) truncated).
+func speechEdges(bins, nb int) []int {
+	e := []int{0}
+	for i := 0; i <= nb; i++ {
+		v := int(2*math.Pow(float64(bins)/2, float64(i)/float64(nb)) + 1e-9)
+		if v != e[len(e)-1] {
+			e = append(e, v)
+		}
+	}
+	e[len(e)-1] = bins
+	return e
+}
+
+// ProcessSpeech is Process for NewSpeechSubtractor: speech is the original's
+// speech, sample-aligned with it.
+func (s *Subtractor) ProcessSpeech(vo, orig, speech []float32) []float32 {
+	return s.Process2(vo, orig, speech)
+}
+
 // Process2 is Process with the second reference (NewSubtractor2).
 func (s *Subtractor) Process2(vo, orig, orig2 []float32) []float32 {
 	if len(vo) != len(orig) || len(vo) != len(orig2) {
@@ -189,7 +241,7 @@ func (s *Subtractor) Flush() []float32 {
 	// zeros past the end: frames of zeros add nothing to the gain sums, so
 	// the last frames' windows are simply cut at the end
 	for s.out < s.in {
-		if s.two {
+		if s.bufOr2 != nil {
 			s.bufOr2[s.fill] = 0
 		}
 		out = s.push(0, 0, out)
@@ -206,7 +258,7 @@ func (s *Subtractor) push(vo, orig float64, out []float32) []float32 {
 	s.analyse()
 	copy(s.bufVo, s.bufVo[s.hop:])
 	copy(s.bufOr, s.bufOr[s.hop:])
-	if s.two {
+	if s.bufOr2 != nil {
 		copy(s.bufOr2, s.bufOr2[s.hop:])
 	}
 	s.fill = s.n - s.hop
@@ -242,13 +294,13 @@ func (s *Subtractor) analyse() {
 		}
 		fr.num[b], fr.den[b] = num, den
 	}
-	if s.two {
+	if s.bufOr2 != nil {
 		for i := range n {
 			s.z2[i] = complex(s.window[i]*s.bufOr2[i], 0)
 		}
 		s.f.Transform(s.z2, false)
 		copy(fr.y2, s.z2[:n/2+1])
-		for b := range fr.num2 {
+		for b := range fr.num2 { // none in speech mode
 			var num2, den2, y12 float64
 			for k := s.edges[b]; k < s.edges[b+1]; k++ {
 				x, y, y2 := fr.x[k], fr.y[k], fr.y2[k]
@@ -288,8 +340,12 @@ func (s *Subtractor) synthesise(k int, out []float32) []float32 {
 		var num, den, num2, den2, y12 float64
 		for j := lo; j <= hi; j++ {
 			o := &s.ring[j%len(s.ring)]
-			num += o.num[b]
-			den += o.den[b]
+			w := 1.0
+			if s.weights != nil {
+				w = s.weights[j-k+s.back]
+			}
+			num += w * o.num[b]
+			den += w * o.den[b]
 			if s.two {
 				num2 += o.num2[b]
 				den2 += o.den2[b]
@@ -297,8 +353,12 @@ func (s *Subtractor) synthesise(k int, out []float32) []float32 {
 			}
 		}
 		g := s.gainOf(num, den, num2, den2, y12)
+		ref := fr.y
+		if s.speech {
+			ref = fr.y2
+		}
 		for i := s.edges[b]; i < s.edges[b+1]; i++ {
-			s.z[i] = fr.x[i] - complex(g, 0)*fr.y[i]
+			s.z[i] = fr.x[i] - complex(g, 0)*ref[i]
 		}
 	}
 	for i := 1; i < n/2; i++ {

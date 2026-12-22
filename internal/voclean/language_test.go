@@ -163,7 +163,7 @@ func TestStatedLanguageChanges(t *testing.T) {
 }
 
 // A detected language is cleaned like any other but is nobody's asking; a
-// manual one over it is, and taking that back returns to the detected one.
+// manual one over it is, and taking it back returns to the file's own.
 func TestDetectedLanguages(t *testing.T) {
 	fx := newWFix(t)
 	ctx := context.Background()
@@ -187,8 +187,9 @@ func TestDetectedLanguages(t *testing.T) {
 	if err != nil || len(jobs) != 1 || !jobs[0].asked.IsZero() {
 		t.Fatalf("detected: %+v %v", jobs, err)
 	}
-	if list, _, err := fx.w.Stated(ctx, ListLimit); err != nil || len(list) != 0 {
-		t.Fatalf("listed as stated by hand: %+v %v", list, err)
+	// listed beside the ones stated by hand, labelled as heard
+	if list, _, err := fx.w.Stated(ctx, ListLimit); err != nil || len(list) != 1 || !list[0].Audio[0].Detected || !list[0].Audio[1].Detected {
+		t.Fatalf("detected not listed: %+v %v", list, err)
 	}
 	fx.say("film", false, map[int]string{2: "ger"})
 	if a := fx.audio("film"); a[0].Lang != "rus" || a[1].Lang != "ger" {
@@ -198,8 +199,9 @@ func TestDetectedLanguages(t *testing.T) {
 		t.Fatalf("manual: %+v %v", jobs, err)
 	}
 	fx.say("film", false, map[int]string{1: "", 2: ""})
-	if a := fx.audio("film"); a[0].Lang != "rus" || a[1].Lang != "eng" || a[1].FileLang != "und" {
-		t.Fatalf("back to the detected: %+v", a)
+	// «not stated» takes the heard one back too: the file's own tags again
+	if a := fx.audio("film"); a[0].Lang != "" || a[0].Stated || a[1].Lang != "und" || a[1].Stated {
+		t.Fatalf("back to the file's: %+v", a)
 	}
 }
 

@@ -1,11 +1,13 @@
 package voclean
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"math"
@@ -21,6 +23,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
+	"github.com/antresol-app/antresol/internal/audioml"
 	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/extaudio"
 	"github.com/antresol-app/antresol/internal/heavy"
@@ -44,7 +47,48 @@ const (
 	startDelay = 5 * time.Minute
 	// rebid: a file that waits for its turn reads the queue again this often
 	rebid = 10 * time.Minute
+	// maxKills: a track whose model was killed this many times (the kernel's
+	// OOM killer) is given up on.
+	maxKills = 2
+	// mlMemory: the memory that must be free before the speech model runs
+	// (it peaks near 1.4 GB, beside two ffmpeg).
+	mlMemory = 1800 << 20
+	// mlStall: the model's pace decides the read's, so it may stand still
+	// this long on a slow machine.
+	mlStall = 15 * time.Minute
 )
+
+// mlLimit is the running time for one model run over a file (not held): the
+// model is slower than real time on a small machine with one thread.
+func mlLimit(durationMs int64) time.Duration {
+	return 2*jobLimit + 12*time.Duration(durationMs)*time.Millisecond
+}
+
+// backoff is the wait after the fails'th failure.
+func backoff(fails int) time.Duration {
+	d := retryBase << min(fails-1, 20)
+	if d > retryMax || d <= 0 {
+		return retryMax
+	}
+	return d
+}
+
+// ErrNoMemory: too little memory is free for the speech model now; the track
+// waits and no failure is counted.
+var ErrNoMemory = errors.New("voclean: not enough free memory for the speech model")
+
+// AudioModels are the local audio models (internal/localmodels).
+type AudioModels interface {
+	// Ready: switched on, downloaded and runnable.
+	Ready() bool
+	// Use takes the models for a piece of work: the context ends when they
+	// are switched off, done gives them back. false: not Ready.
+	Use(ctx context.Context) (use context.Context, done func(), ok bool)
+	// Speech is audioml.Helper.Speech with the speech model.
+	Speech(ctx context.Context, in io.Reader, out io.Writer, o audioml.Options) error
+	// Languages is audioml.Helper.Languages with the language model.
+	Languages(ctx context.Context, excerpts [][]float32, o audioml.Options) ([]audioml.Guess, error)
+}
 
 // fileName: DataDir/audio/<file id>-<voice-over stream index>.mka (and its
 // temp file while written).
@@ -119,6 +163,13 @@ type Worker struct {
 	StartOf  func(ctx context.Context, path string) (float64, error)
 	// ProbeTrack overrides the probe of an external voice-over (tests).
 	ProbeTrack func(ctx context.Context, path string) (media.AudioStream, error)
+	// Models are the local audio models (nil: none): the speech model cleans
+	// stereo voice-overs over stereo originals, the language model names the
+	// tracks that say no language.
+	Models AudioModels
+	// Memory is what the process may still take (media.MemoryAvailable); nil
+	// or an error: not checked.
+	Memory func() (int64, error)
 
 	once   sync.Once
 	kick   chan struct{}
@@ -234,6 +285,9 @@ type job struct {
 	added, asked time.Time
 	tracks       []track
 	order        int // the queue's order as the rows came
+	// detect: listen for the languages of its tracks (hear); ml: a track of
+	// it needs the speech model, which is far slower than subtraction
+	detect, ml bool
 }
 
 // job is what the file's cleaning asks the queue.
@@ -250,6 +304,9 @@ func (j job) key() string {
 		tracks[i] = [2]int{t.Vo.Index, t.Orig.Index}
 	}
 	slices.SortFunc(tracks, func(a, b [2]int) int { return a[0] - b[0] })
+	if j.detect {
+		return fmt.Sprint(j.fileID, j.size, j.mtime, "hear")
+	}
 	return fmt.Sprint(j.fileID, j.size, j.mtime, tracks)
 }
 
@@ -454,6 +511,9 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	if err := turn.Wait(ctx); err != nil {
 		return 0, err
 	}
+	if j.detect {
+		return 0, w.hear(turn, j)
+	}
 	// the external voice-overs are the read's further inputs
 	var ext []ExternalTrack
 	inputs := map[string]int{}
@@ -479,6 +539,14 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		pairs[i] = t.Pair
 	}
 	in.OneThread = turn.OneThread()
+	// the speech model, taken for this file when a pair needs it
+	use := ctx
+	if slices.ContainsFunc(pairs, stereoPair) && w.Models != nil {
+		if u, done, ok := w.Models.Use(ctx); ok {
+			defer done()
+			use, in.Speech = u, w.Models.Speech
+		}
+	}
 	ms, err := w.eligible(ctx, in, pairs)
 	if err == nil && len(ms) != len(pairs) {
 		err = fmt.Errorf("voclean: %d measures for %d tracks", len(ms), len(pairs))
@@ -511,13 +579,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	}
 	start := time.Now()
 	in.OneThread = turn.OneThread()
-	errs := w.clean(ctx, in, jobs)
-	if n := len(errs); n != len(jobs) {
-		errs = make([]error, len(jobs))
-		for i := range errs {
-			errs[i] = fmt.Errorf("voclean: %d results for %d tracks", n, len(jobs))
-		}
-	}
+	errs := w.cleanJobs(turn, use, in, jobs)
 	var badTracks, failTracks []track
 	var badErr error
 	var failMs []Measure
@@ -528,6 +590,9 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		}
 		_ = os.Remove(jobs[i].Out + ".tmp")
 		_ = os.Remove(jobs[i].Out)
+		if errors.Is(err, errSwitchedOff) {
+			continue // the row stays queued
+		}
 		if errors.Is(err, ErrBadlyInterleaved) {
 			badTracks, badErr = append(badTracks, cleanTracks[i]), err
 			continue
@@ -550,7 +615,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		w.log().Info("voclean: cleaned", "file", j.path, "track", t.Vo.Index, "studio", t.studio,
 			"lag_ms", cleanMs[i].LagMs, "took", time.Since(start).Round(time.Second))
 		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=json_set(?, '$.tailOK', 1), start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
-			WHERE file_id=? AND vo_index=? AND orig_index=?`, jobs[i].Out, MethodSubtraction, measureJSON(cleanMs[i]), offset, w.stamp(),
+			WHERE file_id=? AND vo_index=? AND orig_index=?`, jobs[i].Out, methodOf(t.Pair), measureJSON(cleanMs[i]), offset, w.stamp(),
 			j.fileID, t.Vo.Index, t.Orig.Index); err != nil {
 			return made, err
 		}
@@ -564,6 +629,68 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		return made, w.failed(ctx, j, failTracks, failMs, failCause)
 	}
 	return made, nil
+}
+
+// methodOf is how an eligible pair is cleaned.
+func methodOf(p Pair) string {
+	if stereoPair(p) {
+		return MethodML
+	}
+	return MethodSubtraction
+}
+
+// errSwitchedOff: the models were switched off while a track was cleaned.
+var errSwitchedOff = errors.New("voclean: the local audio models were switched off")
+
+// cleanJobs cleans a file's eligible tracks: by subtraction in the turn's
+// context, then with the speech model, in use (which ends when the models are
+// switched off) and only with memory for it. The error of each.
+func (w *Worker) cleanJobs(turn heavy.Turn, use context.Context, in Input, jobs []Job) []error {
+	errs := make([]error, len(jobs))
+	run := func(ctx context.Context, in Input, stereo bool) {
+		var part []Job
+		var at []int
+		for i, job := range jobs {
+			if stereoPair(job.Pair) == stereo {
+				part, at = append(part, job), append(at, i)
+			}
+		}
+		if len(part) == 0 {
+			return
+		}
+		if stereo {
+			if free, ok := w.freeMemory(); ok && free < mlMemory {
+				for _, i := range at {
+					errs[i] = fmt.Errorf("%w: %d MB needed, %d MB free", ErrNoMemory, int64(mlMemory)>>20, max(free, 0)>>20)
+				}
+				return
+			}
+			in.Limit, in.StallAfter = mlLimit(in.DurationMs), mlStall
+			in.OneThread = turn.OneThread()
+		}
+		got := w.clean(ctx, in, part)
+		for k, i := range at {
+			switch {
+			case len(got) != len(part):
+				errs[i] = fmt.Errorf("voclean: %d results for %d tracks", len(got), len(part))
+			case got[k] != nil && ctx.Err() != nil && turn.Context().Err() == nil:
+				errs[i] = errSwitchedOff
+			default:
+				errs[i] = got[k]
+			}
+		}
+	}
+	run(turn.Context(), in, false)
+	run(use, in, true)
+	return errs
+}
+
+func (w *Worker) freeMemory() (int64, bool) {
+	if w.Memory == nil {
+		return 0, false
+	}
+	n, err := w.Memory()
+	return n, err == nil
 }
 
 // notEligible stores tracks as not eligible for a reason found while
@@ -686,15 +813,23 @@ func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure
 		if err != nil {
 			return err
 		}
-		fails++
-		if errors.Is(cause, ErrDecoderMemory) {
-			fails = max(fails, maxFails)
+		switch {
+		case errors.Is(cause, ErrNoMemory): // not the track's fault
+		case errors.Is(cause, ErrDecoderMemory), errors.Is(cause, audioml.ErrTimeLimit):
+			fails = max(fails+1, maxFails)
+		case errors.Is(cause, audioml.ErrKilled) && fails+1 >= maxKills:
+			fails = max(fails+1, maxFails)
+		default:
+			fails++
 		}
 		var retry any
-		if fails < maxFails {
-			d := retryBase << min(fails-1, 20)
-			if d > retryMax || d <= 0 {
-				d = retryMax
+		switch {
+		case errors.Is(cause, ErrNoMemory):
+			retry = w.now().Add(retryBase).UTC().Format(time.RFC3339)
+		case fails < maxFails:
+			d := backoff(fails)
+			if errors.Is(cause, audioml.ErrKilled) {
+				d = max(d, 24*time.Hour)
 			}
 			retry = w.now().Add(d).UTC().Format(time.RFC3339)
 		}
@@ -821,7 +956,8 @@ func (w *Worker) collect(ctx context.Context) error {
 }
 
 // queue lists the files with tracks due, in the order they are cleaned: the
-// queue's (q), and between equals what is being watched, then the newest.
+// queue's (q), cheap work before the speech model's in a class, and between
+// equals what is being watched, then the newest.
 func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 	w.queues++
 	var studios []string
@@ -831,6 +967,14 @@ func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 			w.log().Warn("voclean: favourite studios", "err", err)
 		}
 		studios = s
+	}
+	if w.Models != nil && w.Models.Ready() {
+		if err := w.requeueStereo(ctx); err != nil {
+			return nil, err
+		}
+		if err := w.judge(ctx); err != nil {
+			return nil, err
+		}
 	}
 	jobs, err := w.jobs(ctx, nil, studios, func(ctx context.Context, path string) (media.AudioStream, error) {
 		a, err := w.probeTrack(ctx, path)
@@ -877,8 +1021,33 @@ func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 		return len(watched)
 	}
 	sort.SliceStable(jobs, func(a, b int) bool { return rank(jobs[a].itemID) < rank(jobs[b].itemID) })
-	heavy.Sort(q, jobs, job.job)
-	return jobs, nil
+	places := heavy.Sort(q, jobs, job.job)
+	order := make([]int, len(jobs))
+	for i := range order {
+		order[i] = i
+	}
+	slow := func(i int) int {
+		if jobs[i].ml {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		return cmp.Or(cmp.Compare(places[a].Class, places[b].Class), slow(a)-slow(b))
+	})
+	out := make([]job, len(jobs))
+	for k, i := range order {
+		out[k] = jobs[i]
+	}
+	return out, nil
+}
+
+// requeueStereo measures again the stereo voice-overs found not eligible for
+// want of the speech model (ReasonStereo), now that it is there.
+func (w *Worker) requeueStereo(ctx context.Context) error {
+	_, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', measure_json='', retry_at=NULL, updated_at=?
+		WHERE state='not_eligible' AND json_extract(CASE WHEN json_valid(measure_json) THEN measure_json ELSE '{}' END, '$.why') LIKE 'stereo:%'`, w.stamp())
+	return err
 }
 
 // jobs lists the files with tracks due, the newest first, of the files of
@@ -1029,6 +1198,16 @@ func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, prob
 	}
 	// the newest first, as the rows came
 	sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].order < jobs[b].order })
+	if w.Models != nil && w.Models.Ready() {
+		for i := range jobs {
+			jobs[i].ml = slices.ContainsFunc(jobs[i].tracks, func(t track) bool { return stereoPair(t.Pair) })
+		}
+		hear, err := w.hearJobs(ctx, items)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, hear...)
+	}
 	return jobs, nil
 }
 

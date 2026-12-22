@@ -525,7 +525,7 @@ func levelDB(x, ref []float32) float64 { return 20 * math.Log10(rms(x)/rms(ref))
 
 func cleanPCM(t *testing.T, ff string, in Input, jobs ...Job) {
 	t.Helper()
-	for _, err := range clean(context.Background(), ff, in, jobs, pcmCodec) {
+	for _, err := range cleanAll(context.Background(), ff, in, jobs, pcmCodec) {
 		if err != nil {
 			t.Fatal(err)
 		}

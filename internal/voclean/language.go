@@ -47,6 +47,8 @@ type AudioTrack struct {
 	Lang     string `json:"lang"`
 	Stated   bool   `json:"stated,omitempty"`
 	FileLang string `json:"fileLang,omitempty"`
+	// Detected: Lang was told by the language model, not by an admin.
+	Detected bool `json:"detected,omitempty"`
 }
 
 func audioTracks(audio []media.AudioStream) []AudioTrack {
@@ -226,15 +228,21 @@ func (w *Worker) noLanguage(ctx context.Context, limit int) ([]NotCleaned, []*in
 		tracks := audio[n.FileID]
 		a, _ := unknownTrack(tracks)
 		n.State, n.Reason = "not_eligible", ReasonNoLanguage
+		if err := w.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM audio_lang_heard h JOIN files f ON f.id=h.file_id
+			WHERE h.file_id=? AND h.size=f.size AND h.mtime=f.mtime AND (h.state='unsure' OR (h.state='failed' AND h.retry_at IS NULL)))`,
+			n.FileID).Scan(&n.Undetected); err != nil {
+			return nil, nil, 0, err
+		}
 		n.VoIndex, n.Codec, n.Channels, n.TrackTitle = a.Index, a.Codec, a.Channels, a.Title
 		n.Audio, n.Layout = audioTracks(tracks), audiolang.Token(tracks)
 	}
 	return list, parents, max(total-len(list), 0), nil
 }
 
-// Stated lists the files with a language set by hand, the latest limit of
-// them (and how many more there are), so that it can be put right or taken
-// back; those that still wait for a language are NotCleaned's.
+// Stated lists the files with a language set by hand or told by the language
+// model, the latest limit of them (and how many more there are), so that it
+// can be put right or taken back; those that still wait for a language are
+// NotCleaned's.
 func (w *Worker) Stated(ctx context.Context, limit int) ([]NotCleaned, int, error) {
 	if w.DB == nil {
 		return nil, 0, nil
@@ -242,7 +250,7 @@ func (w *Worker) Stated(ctx context.Context, limit int) ([]NotCleaned, int, erro
 	if err := w.judge(ctx); err != nil {
 		return nil, 0, err
 	}
-	const from = ` FROM (SELECT file_id, MAX(set_at) AS at FROM audio_lang WHERE source='manual' GROUP BY file_id) s
+	const from = ` FROM (SELECT file_id, MAX(set_at) AS at FROM audio_lang GROUP BY file_id) s
 		JOIN files f ON f.id=s.file_id JOIN items i ON i.id=f.item_id
 		WHERE f.audio_unknown IS NOT 1 AND instr(f.probe_json, '"Stated":true')>0
 		  AND f.missing_since IS NULL AND i.missing_since IS NULL`
@@ -259,7 +267,17 @@ func (w *Worker) Stated(ctx context.Context, limit int) ([]NotCleaned, int, erro
 		return nil, 0, err
 	}
 	for i := range list {
-		list[i].Audio, list[i].Layout = audioTracks(audio[list[i].FileID]), audiolang.Token(audio[list[i].FileID])
+		tracks := audio[list[i].FileID]
+		list[i].Audio, list[i].Layout = audioTracks(tracks), audiolang.Token(tracks)
+		set, err := audiolang.Load(ctx, w.DB, list[i].FileID)
+		if err != nil {
+			return nil, 0, err
+		}
+		layout := audiolang.Layout(tracks)
+		for k := range list[i].Audio {
+			a := &list[i].Audio[k]
+			a.Detected = a.Stated && !manualFor(set[a.Index], layout)
+		}
 	}
 	if err := w.showTitles(ctx, list, parents); err != nil {
 		return nil, 0, err
@@ -269,8 +287,8 @@ func (w *Worker) Stated(ctx context.Context, limit int) ([]NotCleaned, int, erro
 }
 
 // SetLanguages states the languages of a file's audio tracks, by stream
-// index ("" takes the statement back: what was detected, else the file's own
-// tag, is restored). With
+// index ("" takes back what was stated and what was detected: the file's own
+// tag is restored). With
 // season, the other files of the episode's season with the same audio layout
 // get the same. layout is the file's audio layout as the caller was shown it
 // (NotCleaned.Layout): another one now is ErrChanged, since the indices would
@@ -370,7 +388,7 @@ func (w *Worker) SetLanguages(ctx context.Context, fileID int64, token string, l
 		}
 		for i, l := range clean {
 			if l == "" {
-				err = audiolang.ClearManual(ctx, tx, id, i)
+				_, err = tx.ExecContext(ctx, `DELETE FROM audio_lang WHERE file_id=? AND stream_index=?`, id, i)
 			} else {
 				err = audiolang.Put(ctx, tx, id, i, audiolang.Statement{Source: audiolang.Manual, Lang: l, Layout: layout, At: at})
 			}

@@ -160,7 +160,11 @@ func startDecoder(ctx context.Context, ffmpeg string, in Input, srcs []source, s
 		d.outs = append(d.outs, st)
 		go st.pump(readers[k], d.quit)
 	}
-	go d.yield(in.Busy, in.Limit, in.MaxRSS)
+	after := in.StallAfter
+	if after <= 0 {
+		after = stallAfter
+	}
+	go d.yield(in.Busy, in.Limit, in.MaxRSS, after)
 	return d, nil
 }
 
@@ -381,7 +385,7 @@ func (d *decoder) stalled() bool {
 // yield holds ffmpeg stopped while busy, kills it past limit of running
 // (not stopped) time or past maxRSS bytes of resident memory (0: none),
 // and ends a read that makes no progress for stallAfter of running time.
-func (d *decoder) yield(busy func() bool, limit time.Duration, maxRSS int64) {
+func (d *decoder) yield(busy func() bool, limit time.Duration, maxRSS int64, stallAfter time.Duration) {
 	tick := time.NewTicker(min(yieldEvery, stallAfter/4))
 	defer tick.Stop()
 	paused := false

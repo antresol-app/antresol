@@ -29,6 +29,8 @@ const (
 	ReasonNoDialogue    = "no_dialogue"    // no dialogue of the original to check the centre against
 	ReasonDub           = "dub"            // the original's dialogue is not in the centre: a dub
 	ReasonInterleaved   = "interleaved"    // the file's streams cannot be read in step
+	ReasonOtherMaster   = "other_master"   // stereo: the soundtracks do not match
+	ReasonMemory        = "memory"         // too little free memory for the speech model: tried again
 	ReasonOther         = "other"          // a reason not known here (Detail says it)
 	ReasonFailed        = "failed"         // the cleaning failed (Detail: the error)
 )
@@ -62,6 +64,8 @@ func Reason(why string) string {
 		return ReasonDrifts
 	case strings.HasPrefix(why, "lag ") && strings.Contains(why, "another cut"):
 		return ReasonAnotherCut
+	case strings.HasPrefix(why, "another master"):
+		return ReasonOtherMaster
 	case strings.HasPrefix(why, "front residual"):
 		return ReasonNotLaidOver
 	case strings.HasPrefix(why, "centre residual"):
@@ -109,6 +113,9 @@ type NotCleaned struct {
 	// Audio: every audio track of the file, on a no_language entry and on
 	// one of Stated (what «Указать язык» shows).
 	Audio []AudioTrack `json:"audio,omitempty"`
+	// Undetected, on a no_language entry: the language model listened to the
+	// file and could not tell.
+	Undetected bool `json:"undetected,omitempty"`
 	// Layout names the audio layout Audio is of (SetLanguages' token).
 	Layout string `json:"layout,omitempty"`
 }
@@ -149,6 +156,9 @@ func (w *Worker) NotCleaned(ctx context.Context, limit int) (list []NotCleaned, 
 		}
 		if n.State == "failed" {
 			n.Reason, n.Detail = ReasonFailed, errText
+			if strings.HasPrefix(errText, ErrNoMemory.Error()) {
+				n.Reason = ReasonMemory
+			}
 		} else {
 			var m Measure
 			_ = json.Unmarshal([]byte(measure), &m)

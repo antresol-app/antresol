@@ -11,3 +11,6 @@ func ProcessRSS(int) (int64, error) { return 0, errNoProc }
 
 // MemoryLimit: unsupported off Linux.
 func MemoryLimit() (int64, error) { return 0, errNoProc }
+
+// MemoryAvailable: unsupported off Linux.
+func MemoryAvailable() (int64, error) { return 0, errNoProc }

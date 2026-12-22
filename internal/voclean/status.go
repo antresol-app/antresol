@@ -58,6 +58,10 @@ func (w *Worker) Recheck(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// and the files the language model failed on are heard again
+	if _, err := w.DB.ExecContext(ctx, `DELETE FROM audio_lang_heard WHERE state='failed'`); err != nil {
+		return 0, err
+	}
 	n, err := res.RowsAffected()
 	if err != nil {
 		return 0, err
