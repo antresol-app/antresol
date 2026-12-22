@@ -114,6 +114,7 @@ func makeImportsJobOf(t *testing.T, st *playlistimport.Store, user int64, servic
 }
 
 func TestImportsAPI_StartCAS(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	j := makeImportsJob(t, c.svc.Store, c.owner)
 	g := j.groups["rg-two"]
@@ -177,6 +178,7 @@ func groupIDs(t *testing.T, w *httptest.ResponseRecorder) []int64 {
 }
 
 func TestImportsAPI_Candidates(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	st := c.svc.Store
 	ctx := context.Background()
@@ -263,6 +265,7 @@ func waitEvent(t *testing.T, ch <-chan events.Event, job int64, status string) {
 }
 
 func TestImportsAPI_ReadingJob(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	ch, cancel := c.bus.Subscribe()
 	defer cancel()
@@ -331,6 +334,7 @@ func TestImportsAPI_ReadingJob(t *testing.T) {
 
 // The snapshot body may be large (MaxTracks songs); others keep 64 KiB.
 func TestImportsAPI_SnapshotBodyLimit(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	w := c.call("tok-im", "POST", "/imports/jobs", fmt.Sprintf(`{"userId":%d,"service":"apple","reading":true}`, c.owner))
 	var made struct{ ID int64 }
@@ -357,6 +361,7 @@ func TestImportsAPI_SnapshotBodyLimit(t *testing.T) {
 }
 
 func TestImportsAPI_Progress(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	j := makeImportsJob(t, c.svc.Store, c.owner)
 	g := j.groups["rg-two"]
@@ -406,6 +411,7 @@ func TestImportsAPI_Progress(t *testing.T) {
 
 // The queue's other writes, through the API.
 func TestImportsAPI_Writes(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	st := c.svc.Store
 	ctx := context.Background()
@@ -493,6 +499,7 @@ func libraryAlbum(t *testing.T, c *coreImports) libAlbumIDs {
 }
 
 func TestImportsAPI_NoPermission(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	j := makeImportsJob(t, c.svc.Store, c.owner)
 	g := j.groups["rg-two"]
@@ -536,6 +543,7 @@ func TestImportsAPI_NoPermission(t *testing.T) {
 // addon cannot make an import job for a kid's profile, whose rebuild
 // would write playlists and stars into that library.
 func TestCoreImportsCreateNoKids(t *testing.T) {
+	t.Parallel()
 	c := newCoreImports(t)
 	for _, u := range []struct {
 		name string

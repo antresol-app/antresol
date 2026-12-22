@@ -17,6 +17,7 @@ import (
 )
 
 func TestRenderPlaylistWindowAndDiscontinuitySequence(t *testing.T) {
+	t.Parallel()
 	var segs []liveSeg
 	for i := 0; i < 8; i++ {
 		segs = append(segs, liveSeg{seq: int64(100 + i), dur: 6, disc: i == 2 || i == 6})
@@ -31,6 +32,7 @@ func TestRenderPlaylistWindowAndDiscontinuitySequence(t *testing.T) {
 }
 
 func TestRenderMasterAndRenditions(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	set := BuildSet(setProgs(o), o)
 	m := string(renderMaster(set, 8_192_000, 6_192_000, 1920, 1080))
@@ -77,6 +79,7 @@ func TestRenderMasterAndRenditions(t *testing.T) {
 // An AAC-LC stereo 48 kHz source goes out as it is: no encode, no apad;
 // the others are encoded as before.
 func TestLiveArgsCopiesAAC(t *testing.T) {
+	t.Parallel()
 	in := media.LiveInput{Input: "/m/a.mkv", Audio: []media.LiveAudio{{Index: 1, Copy: true}, {Index: 2}, {Input: "/m/b.mka", Copy: true}, {Index: -1, Copy: true}},
 		DurationSec: 100, OutDir: "/o", Playlist: "run.m3u8"}
 	a := strings.Join(media.LiveArgs("none", in), " ")
@@ -97,6 +100,7 @@ func TestLiveArgsCopiesAAC(t *testing.T) {
 }
 
 func TestRunPlaylistTakesCompletePairsOnly(t *testing.T) {
+	t.Parallel()
 	b := []byte("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.000000,\nseg7.ts\n#EXTINF:5.5,\nseg8.ts\n#EXTINF:6.0,\n")
 	got := runPlaylist(b)
 	if len(got) != 2 || got[0].seq != 7 || got[1].dur != 5.5 {
@@ -105,6 +109,7 @@ func TestRunPlaylistTakesCompletePairsOnly(t *testing.T) {
 }
 
 func TestLiveArgsQSVUsesTheGPUWhenItCan(t *testing.T) {
+	t.Parallel()
 	in := media.LiveInput{Input: "/m/a.mkv", Audio: []media.LiveAudio{{Index: 1}}, VideoCodec: "hevc", PixFmt: "yuv420p10le", SrcWidth: 3840, SrcHeight: 1600,
 		StartSec: 12.5, DurationSec: 100, StartNumber: 77, TsOffset: 30, OutDir: "/o", Playlist: "run.m3u8"}
 	a := strings.Join(media.LiveArgs("qsv", in), " ")
@@ -649,6 +654,7 @@ func atof(s string) float64 {
 }
 
 func TestLiveLimitAndIdle(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
 		t.Skip("no ffmpeg")
 	}
@@ -704,6 +710,7 @@ func cueNear(vtt string, from, to float64) bool {
 // picture in its master and its segments), the channel's own stream goes on
 // beside it, and a variant at or above the channel's own is that stream.
 func TestLiveVariantIsARunOfItsOwn(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
 		t.Skip("no ffmpeg")
 	}
@@ -768,6 +775,7 @@ func TestLiveVariantIsARunOfItsOwn(t *testing.T) {
 // next programme — a whole episode after an intro cut (owner, 2026-11-20:
 // «зависает примерно через 5 минут»).
 func TestLiveCopiedVoiceOverEndsWithTheProgramme(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
 		t.Skip("no ffmpeg")
 	}

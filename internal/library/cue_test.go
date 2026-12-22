@@ -8,6 +8,7 @@ import (
 )
 
 func TestParseCueFrames(t *testing.T) {
+	t.Parallel()
 	c, err := parseCue([]byte("FILE \"a.flac\" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 00 01:00:00\n    INDEX 01 01:02:37\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -32,6 +33,7 @@ const cueGapsAppended = "FILE \"01. Enter Sandman.flac\" WAVE\n  TRACK 01 AUDIO\
 	"FILE \"03. Holier Than Thou.flac\" WAVE\n    INDEX 01 00:00:00\n"
 
 func TestParseCueGapsAppended(t *testing.T) {
+	t.Parallel()
 	c, err := parseCue([]byte(cueGapsAppended))
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +55,7 @@ const cueText = "REM GENRE Rock\r\nREM DATE 1988\r\nPERFORMER \"Кино\"\r\nTI
 	"  TRACK 03 AUDIO\r\n    TITLE \"Война\"\r\n    INDEX 01 00:04:00\r\n"
 
 func TestParseCueEncodings(t *testing.T) {
+	t.Parallel()
 	cp, err := charmap.Windows1251.NewEncoder().String(cueText)
 	if err != nil {
 		t.Fatal(err)
@@ -81,6 +84,7 @@ func TestParseCueEncodings(t *testing.T) {
 }
 
 func TestParseCueBroken(t *testing.T) {
+	t.Parallel()
 	if _, err := parseCue([]byte("garbage\x00\x01 not a cue")); err == nil {
 		t.Fatal("want error for a cue without tracks")
 	}

@@ -7,6 +7,7 @@ import (
 )
 
 func TestLowPriorityWith(t *testing.T) {
+	t.Parallel()
 	cmd := exec.Command("/bin/ffmpeg", "-i", "x")
 	lowPriorityWith(cmd, "/usr/bin/nice", "/usr/bin/ionice")
 	if cmd.Path != "/usr/bin/ionice" {
@@ -32,6 +33,7 @@ func TestLowPriorityWith(t *testing.T) {
 
 // The wrapped command still runs (the real nice, where there is one).
 func TestLowPriorityRuns(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("echo"); err != nil {
 		t.Skip("no echo")
 	}

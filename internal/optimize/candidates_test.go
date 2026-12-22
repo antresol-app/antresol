@@ -79,6 +79,7 @@ func ids(cs []Candidate) []int64 {
 }
 
 func TestCandidatesSkipRules(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	ok, _ := x.movie("ok.mkv")
 	addon, _ := x.movie("addon.mkv")
@@ -131,6 +132,7 @@ func TestCandidatesSkipRules(t *testing.T) {
 
 // Check still calls a forgotten file of a queued job missing.
 func TestCheckForgottenFileMissing(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	id, _ := x.movie("forgotten.mkv")
 	x.exec(`UPDATE files SET missing_since='2026-11-01T00:00:00Z' WHERE id=?`, id)
@@ -141,6 +143,7 @@ func TestCheckForgottenFileMissing(t *testing.T) {
 }
 
 func TestCandidatesKindsAndCue(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	ep := x.item("episode", x.item("season", x.item("series", 0)))
 	epFile, _ := x.file(ep, "ep.mkv")
@@ -176,6 +179,7 @@ func TestCandidatesKindsAndCue(t *testing.T) {
 }
 
 func TestCandidatesAutoSince(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	a, _ := x.movie("a.mkv")
 	b, _ := x.movie("b.mkv")
@@ -206,6 +210,7 @@ func TestCandidatesAutoSince(t *testing.T) {
 }
 
 func TestCandidatesItemExpandsSeries(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	series := x.item("series", 0)
 	s1 := x.item("season", series)
@@ -239,6 +244,7 @@ func TestCandidatesItemExpandsSeries(t *testing.T) {
 }
 
 func TestCandidatesTriedStampChanges(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	id, path := x.movie("a.mkv")
 	fi, _ := os.Stat(path)
@@ -265,6 +271,7 @@ func TestCandidatesTriedStampChanges(t *testing.T) {
 }
 
 func TestCheckSeesNewRef(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	id, path := x.movie("a.mkv")
 	held := false
@@ -297,6 +304,7 @@ func TestCheckSeesNewRef(t *testing.T) {
 }
 
 func TestRepackPending(t *testing.T) {
+	t.Parallel()
 	m := map[string]string{"/m/.a.ts.vault-original": "1", "/m/.b.c.M2TS.vault-original": "1", "/m/.d.mkv.vault-original": "1"}
 	for path, want := range map[string]bool{
 		"/m/a.mkv": true, "/m/b.c.mkv": true, "/m/d.mkv": true,
@@ -309,6 +317,7 @@ func TestRepackPending(t *testing.T) {
 }
 
 func TestCandidatesManualBypassesTried(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	id, path := x.movie("a.mkv")
 	fi, _ := os.Stat(path)

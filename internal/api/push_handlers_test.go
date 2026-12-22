@@ -70,6 +70,7 @@ func (e *libEnv) devicesOf(svc *notify.Service, uid int64) []notify.PushDevice {
 }
 
 func TestPushRegisterDevice(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	w := e.do("POST", "/api/me/push/device", pushBody("apns", "tok-1", pushKeyB64(1), " en "), nil, bearer(tok)...)
@@ -105,6 +106,7 @@ func TestPushRegisterDevice(t *testing.T) {
 }
 
 func TestPushRegisterNeedsAnApp(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	// a browser's session
 	w := e.do("POST", "/api/me/push/device", pushBody("fcm", "tok", pushKeyB64(1), "ru"), e.admin)
@@ -126,6 +128,7 @@ func TestPushRegisterNeedsAnApp(t *testing.T) {
 }
 
 func TestPushRegisterRejects(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	for name, body := range map[string]string{
@@ -156,6 +159,7 @@ func TestPushRegisterRejects(t *testing.T) {
 }
 
 func TestPushKidRegistersADevice(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	kidID, _ := e.profile(`{"name":"Вася","isKid":true}`)
 	tok := e.app(kidID, "kid-phone")
@@ -176,6 +180,7 @@ func TestPushKidRegistersADevice(t *testing.T) {
 // An API key reads the push routes but never registers or lets go of an
 // app's device, as it never touches the profile's other devices.
 func TestPushKeyCannotChangeDevices(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	kid := e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
@@ -202,6 +207,7 @@ func TestPushKeyCannotChangeDevices(t *testing.T) {
 }
 
 func TestPushUnregisterOwnDevice(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	other := e.app(1, "phone-0002")
@@ -223,6 +229,7 @@ func TestPushUnregisterOwnDevice(t *testing.T) {
 }
 
 func TestPushUnregisterByKid(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	momID, _ := e.profile(`{"name":"Мама"}`)
 	mine := e.app(1, "phone-0001")
@@ -254,6 +261,7 @@ func TestPushUnregisterByKid(t *testing.T) {
 }
 
 func TestPushConfig(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	w := e.do("GET", "/api/me/push/config", "", e.admin)
 	if got := decodeJSON[map[string]bool](t, w.Body.Bytes()); w.Code != 200 || len(got) != 2 || got["enabled"] || !got["poll"] {
@@ -283,6 +291,7 @@ func (e *libEnv) badgeOf(c *http.Cookie) int {
 }
 
 func TestPushBadgeAndSeen(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
@@ -350,6 +359,7 @@ func TestPushBadgeAndSeen(t *testing.T) {
 // A topic is seen by the page that shows its events: a download or an
 // answered request has no title to open.
 func TestPushBadgeSeenTopic(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	const mine = "addon:files:mine"
 	svc.SetAddonTopics(func(context.Context) []notify.AddonTopic {
@@ -394,6 +404,7 @@ func TestPushBadgeSeenTopic(t *testing.T) {
 // it lists and touches nothing else (not the address, not the letters' topics,
 // not the quiet hours), and answers what GET /api/me/notify has as push.
 func TestPushTopicsOnly(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
@@ -564,6 +575,7 @@ func TestPushFeed(t *testing.T) {
 // fetched. (The registration moment is set by hand: a test cannot wait for
 // the clock's second to turn.)
 func TestPushFeedStartsAtTheDevice(t *testing.T) {
+	t.Parallel()
 	e, _ := newPushEnv(t)
 	now := time.Now().Unix()
 	e.outboxAt(1, "last week", now-6*24*3600)
@@ -602,6 +614,7 @@ func TestPushFeedStartsAtTheDevice(t *testing.T) {
 }
 
 func TestPushFeedHoldsFifty(t *testing.T) {
+	t.Parallel()
 	e, _ := newPushEnv(t)
 	tok := e.app(1, "phone-0001")
 	e.register(tok, pushBody("poll", "", pushKeyB64(1), "ru"))
@@ -620,6 +633,7 @@ func TestPushFeedHoldsFifty(t *testing.T) {
 }
 
 func TestPushFeedOnlyForAPollApp(t *testing.T) {
+	t.Parallel()
 	e, svc := newPushEnv(t)
 	// made after every app below registers (a device is told only of what
 	// came after it)

@@ -316,6 +316,7 @@ func newAddonEnv(t *testing.T, more ...func(*Deps)) *addonEnv {
 }
 
 func TestAddonAdminRoutesNeedAdmin(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	routes := [][2]string{{"GET", "/api/addons"}, {"POST", "/api/addons/preview"}, {"POST", "/api/addons"},
 		{"POST", "/api/addons/hello/enable"}, {"POST", "/api/addons/hello/disable"}, {"POST", "/api/addons/hello/update"},
@@ -338,6 +339,7 @@ func TestAddonAdminRoutesNeedAdmin(t *testing.T) {
 }
 
 func TestAddonAdminRoutes(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	w := e.do("GET", "/api/addons", "", e.admin, "Accept-Language", "en")
 	if w.Code != 200 {
@@ -386,6 +388,7 @@ func TestAddonAdminRoutes(t *testing.T) {
 // update; install, update and remove of it answer 409 with the message;
 // enable and disable still work.
 func TestAddonPinnedLocked409(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	e.fake.pinned = map[string]bool{"hello": true}
 	w := e.do("GET", "/api/addons", "", e.admin)
@@ -436,6 +439,7 @@ func TestAddonPinnedLocked409(t *testing.T) {
 // TestAddonInstallNeedsVersion: install and update pin the previewed
 // version; without one nothing runs.
 func TestAddonInstallNeedsVersion(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	for _, rt := range [][3]string{{"POST", "/api/addons", `{"url":"github.com/o/new"}`}, {"POST", "/api/addons/hello/update", `{}`}} {
 		if w := e.do(rt[0], rt[1], rt[2], e.admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Не указана версия расширения") {
@@ -450,6 +454,7 @@ func TestAddonInstallNeedsVersion(t *testing.T) {
 // TestAddonErrHidesInternalErrors: an error that is no user message
 // reaches the user as a generic one.
 func TestAddonErrHidesInternalErrors(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	w := e.do("POST", "/api/addons", `{"url":"github.com/o/boom","version":"1.0.0"}`, e.admin, "Accept-Language", "en")
 	if w.Code != 500 || strings.Contains(w.Body.String(), "secret") || !strings.Contains(w.Body.String(), "The addon action failed") {
@@ -462,6 +467,7 @@ func TestAddonErrHidesInternalErrors(t *testing.T) {
 }
 
 func TestAddonWebList(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	w := e.do("GET", "/api/addons/web", "", e.admin)
 	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `[{"id":"hello","entry":"/addons/hello/ui/index.js?v=1.0.0"}]` {
@@ -474,6 +480,7 @@ func TestAddonWebList(t *testing.T) {
 // load the bundle (a kid gets nothing), and the app's CSP allows a
 // stylesheet from its own origin.
 func TestAddonWebStyle(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	wd := e.fake.WebDir("hello", "1.0.0")
 	if err := os.WriteFile(filepath.Join(wd, "index.css"), []byte("._a_x{color:var(--label)}\n"), 0o644); err != nil {
@@ -499,6 +506,7 @@ func TestAddonWebStyle(t *testing.T) {
 // TestAddonsAdminOnly: the bundles and the proxy of an addon without
 // access "adults" are for admins; kids get their own message.
 func TestAddonsAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	if w := e.do("GET", "/api/addons/web", "", e.user); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
 		t.Errorf("web list as a user: %d %s", w.Code, w.Body)
@@ -606,6 +614,7 @@ func TestAddonProxyHeaders(t *testing.T) {
 }
 
 func TestAddonProxyNotRunning(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	for _, id := range []string{"lib", "off", "nope"} {
 		w := e.do("GET", "/api/addons/"+id+"/x/echo", "", e.admin)
@@ -621,6 +630,7 @@ func TestAddonProxyNotRunning(t *testing.T) {
 }
 
 func TestAddonProxyRefusesKids(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	w := e.do("GET", "/api/addons/hello/x/echo", "", e.kid)
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "Недоступно в детском профиле") {
@@ -631,6 +641,7 @@ func TestAddonProxyRefusesKids(t *testing.T) {
 // TestAddonProxyStoppedMidRequest: an addon disabled while a request is in
 // flight answers 503 «not running», not 502.
 func TestAddonProxyStoppedMidRequest(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- e.do("GET", "/api/addons/hello/x/slow", "", e.admin) }()
@@ -654,6 +665,7 @@ func TestAddonProxyStoppedMidRequest(t *testing.T) {
 }
 
 func TestAddonTokenRefusedOnSessionRoutes(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	for _, p := range []string{"/api/addons", "/api/addons/web", "/api/me", "/api/addons/hello/x/echo", "/addons/hello/ui/index.js"} {
 		if w := e.do("GET", p, "", nil, "Authorization", "Bearer tok-hello"); w.Code != 401 {
@@ -663,6 +675,7 @@ func TestAddonTokenRefusedOnSessionRoutes(t *testing.T) {
 }
 
 func TestAddonCoreAPI(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	bearer := func(tok string) []string { return []string{"Authorization", "Bearer " + tok} }
 	w := e.do("GET", "/api/addon-core/v1/info", "", nil, bearer("tok-hello")...)
@@ -735,6 +748,7 @@ func TestAddonCoreAPI(t *testing.T) {
 const addonVersionedCache = "private, max-age=31536000, immutable"
 
 func TestAddonStatic(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	w := e.do("GET", "/addons/hello/ui/index.js", "", e.admin)
 	if w.Code != 200 || w.Body.String() != "export default 1\n" || w.Header().Get("Cache-Control") != "no-cache" {
@@ -775,6 +789,7 @@ func TestAddonStatic(t *testing.T) {
 // TestEventVisibilityAddons: addon events never reach kids; addon.<id>.admin.*
 // reaches admins only.
 func TestEventVisibilityAddons(t *testing.T) {
+	t.Parallel()
 	admin := auth.User{ID: 1, IsAdmin: true}
 	user := auth.User{ID: 2}
 	kid := auth.User{ID: 3, IsKid: true}
@@ -800,6 +815,7 @@ func TestEventVisibilityAddons(t *testing.T) {
 
 // TestMeAddons: /api/me says whether the server runs addons.
 func TestMeAddons(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	if w := e.do("GET", "/api/me", "", e.admin); !strings.Contains(w.Body.String(), `"addons":true`) {
 		t.Fatalf("addons on: %s", w.Body)
@@ -813,6 +829,7 @@ func TestMeAddons(t *testing.T) {
 // TestProxy_StartingAnswers503: an addon that is up but not ready yet
 // gets no proxied requests.
 func TestProxy_StartingAnswers503(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	e.fake.mu.Lock()
 	e.fake.status["hello"] = addons.StatusStarting
@@ -830,6 +847,7 @@ func TestProxy_StartingAnswers503(t *testing.T) {
 // TestCoreInfo_Fields: /info tells the addon the server's tools, public
 // address and library folders.
 func TestCoreInfo_Fields(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t, func(d *Deps) {
 		d.FFmpeg, d.FFprobe, d.PublicURL = "/usr/bin/ffmpeg", "/usr/bin/ffprobe", "https://media.example.org"
 		d.Jobs = &library.Jobs{Scanner: &library.Scanner{Movies: "/m/movies", Series: "/m/series", Music: "/m/music",
@@ -859,6 +877,7 @@ func TestCoreInfo_Fields(t *testing.T) {
 // browser's roots with their symlinks resolved, the admin-only disk root
 // included; a root not on disk is left out, one reached twice is listed once.
 func TestAddonCore_InfoMediaRoot(t *testing.T) {
+	t.Parallel()
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -940,6 +959,7 @@ func withAdultsAddon(t *testing.T, e *addonEnv) {
 // TestAddonAccess: who gets an addon's proxy and bundle. Admins get every
 // addon; adults those with access "adults", never x/admin/*; kids nothing.
 func TestAddonAccess(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	withAdultsAddon(t, e)
 	const (
@@ -1048,6 +1068,7 @@ func TestAddonAccess(t *testing.T) {
 // (a download list of hundreds of rows) up to addonEventBody; over it is
 // 413 and nothing is published.
 func TestAddonEventBodyCap(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	ch, cancel := e.bus.Subscribe()
 	defer cancel()
@@ -1080,6 +1101,7 @@ func TestAddonEventBodyCap(t *testing.T) {
 // TestAddonEventsForAdults: an adult gets the events of an addon with
 // access "adults" only (never its admin.* ones); an admin gets them all.
 func TestAddonEventsForAdults(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	withAdultsAddon(t, e)
 	srv := httptest.NewServer(e.h)
@@ -1118,6 +1140,7 @@ func TestAddonEventsForAdults(t *testing.T) {
 // rating limit as the core's own gate applies it (auth.User.RatingLimit),
 // and leaves it out for a profile without one.
 func TestAddonProxyHeaders_MaxRating(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	withAdultsAddon(t, e)
 	w := e.do("POST", "/api/users", `{"name":"Гость","maxRating":"12+"}`, e.admin)
@@ -1157,6 +1180,7 @@ func TestAddonProxyHeaders_MaxRating(t *testing.T) {
 // credentials; it opens nothing else of the addon, and a kid's key still
 // meets the proxy's refusal.
 func TestAddonMediaKey(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t, func(d *Deps) { withMediaKeys(d, nil) })
 	key := e.mediaKey(e.deviceLogin(1, adminPass, "phone-0001"))
 	w := e.do("GET", "/api/addons/hello/x/media/echo?a=1&"+mk(key), "", nil)
@@ -1197,6 +1221,7 @@ func TestAddonMediaKey(t *testing.T) {
 // header carries the height «Качество вне дома» caps «Авто» at; at home,
 // and when that setting is «Оригинал», it carries none.
 func TestAddonProxyHeaders_MaxHeight(t *testing.T) {
+	t.Parallel()
 	var remote atomic.Bool
 	e := newAddonEnv(t, func(d *Deps) { d.ClientIsRemote = func(*http.Request) bool { return remote.Load() } })
 	header := func() map[string]any {
@@ -1243,6 +1268,7 @@ func TestAddonProxyHeaders_MaxHeight(t *testing.T) {
 // TestAddonHelpersListed: the list and the preview name the helper
 // services an addon declares ([] when none), with their compose block.
 func TestAddonHelpersListed(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	type helper struct {
 		Name, Image, Health, Address, Compose string
@@ -1283,6 +1309,7 @@ func TestAddonHelpersListed(t *testing.T) {
 // the server believes: the request's host, and its scheme (the connection's
 // or a trusted proxy's): never the client's own X-Forwarded-* (ADD-16).
 func TestAddonProxyTellsTheServersOwnAddress(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t, func(d *Deps) {
 		d.Network = &auth.Network{Proxies: []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24")}}
 	})
@@ -1315,6 +1342,7 @@ func TestAddonProxyTellsTheServersOwnAddress(t *testing.T) {
 
 // A Host that is no host name is not passed on as one.
 func TestAddonSetForwardedOddHost(t *testing.T) {
+	t.Parallel()
 	a := &addonsAPI{}
 	h := http.Header{"X-Forwarded-Host": {"client"}, "X-Forwarded-Proto": {"https"}}
 	a.setForwarded(&http.Request{}, h) // no origin known: nothing, and the client's copy gone
@@ -1335,6 +1363,7 @@ func TestAddonSetForwardedOddHost(t *testing.T) {
 // the list says which server it needs, the apps' discovery (the web list)
 // leaves it out and its proxy answers «not running».
 func TestAddonNeedingANewerServer(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	needy := e.fake.installed["hello"]
 	needy.ID, needy.Manifest.ID, needy.Manifest.MinCore = "needy", "needy", "0.8.28"
@@ -1378,6 +1407,7 @@ func TestAddonNeedingANewerServer(t *testing.T) {
 // An install, an update or a preview of a release that needs a newer server
 // is refused with the manager's message, in the language of the request.
 func TestAddonErrNeedsCore(t *testing.T) {
+	t.Parallel()
 	for lang, want := range map[string]string{
 		"ru": "Нужна версия сервера 0.8.28 или новее — обновите сервер",
 		"en": "Server version 0.8.28 or newer is needed — update the server",

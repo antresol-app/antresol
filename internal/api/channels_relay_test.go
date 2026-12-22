@@ -174,6 +174,7 @@ func relayURIs(t *testing.T, body string) []string {
 // rendition and segment of the playlist without any header of the app's: each
 // link of the rewritten playlist carries the key, as the own channels' do.
 func TestRelayHLSLinksCarryTheMediaKey(t *testing.T) {
+	t.Parallel()
 	e := newTVEnvWith(t, nil, withMediaKeys)
 	up := newRelayUpstream(t)
 	pl := "#EXTM3U\n#EXTINF:-1 tvg-id=\"h\",HLS\n#EXTVLCOPT:http-user-agent=" + relayUA + "\n#EXTVLCOPT:http-referrer=" + relayReferer + "\n" + up.srv.URL + "/hls/entry\n"
@@ -225,6 +226,7 @@ func TestRelayHLSLinksCarryTheMediaKey(t *testing.T) {
 }
 
 func TestRelayHLSRewritesAndPassesHeaders(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newExtRelayEnv(t)
 	c := chans["HLS"]
 	id := itoa(c.ID)
@@ -378,6 +380,7 @@ func waitClosed(t *testing.T, ch chan struct{}, what string) {
 }
 
 func TestRelayTSStopsUpstreamWhenClientGoes(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newExtRelayEnv(t)
 	c := chans["TS1"]
 	if c.Stream == nil || c.Stream.UserAgent != relayUA || c.Stream.Relay == "" {
@@ -400,6 +403,7 @@ func TestRelayTSStopsUpstreamWhenClientGoes(t *testing.T) {
 }
 
 func TestRelayPerViewerLimit(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newExtRelayEnv(t)
 	var cancels []func()
 	var dones []chan *httptest.ResponseRecorder
@@ -429,6 +433,7 @@ func TestRelayPerViewerLimit(t *testing.T) {
 }
 
 func TestRelaySessionsEvictIdleAndExpire(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	rl := newExtRelay(e.db)
 	rl.perUser = 2
@@ -477,6 +482,7 @@ func TestRelaySessionsEvictIdleAndExpire(t *testing.T) {
 }
 
 func TestRelayRewriteKeepsNonHTTP(t *testing.T) {
+	t.Parallel()
 	base, _ := url.Parse("https://cdn.example.test/live/a/index.m3u8?tok=1")
 	out := string(relayRewrite([]byte("#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://k1\"\n#EXTINF:4,\n../b/s1.ts?x=2\n"), base,
 		func(abs string, playlist bool) string { return "R(" + abs + "," + strconv.FormatBool(playlist) + ")" }))

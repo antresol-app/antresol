@@ -50,6 +50,7 @@ func titlesOf(t *testing.T, e *libEnv, path string, c *http.Cookie) map[string]b
 // is the shared library; a kid always gets the shared library, filtered
 // by its rating.
 func TestLibraryScopeLists(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	mum := e.login(`{"name":"Мама"}`)
@@ -129,6 +130,7 @@ func TestLibraryScopeLists(t *testing.T) {
 // PUT /api/me/library-scope keeps the choice on the profile (any browser
 // gets it with /api/me); a kid cannot leave the shared library.
 func TestLibraryScopePreference(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	mum := e.login(`{"name":"Мама"}`)
 	kid := e.kid("")
@@ -178,6 +180,7 @@ func TestLibraryScopePreference(t *testing.T) {
 
 // Music: an album the profile brought, its artist; the others' are not.
 func TestLibraryScopeMusic(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	mum := e.login(`{"name":"Мама"}`)

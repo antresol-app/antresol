@@ -13,6 +13,7 @@ import (
 // addon's key survive a PUT on core), and a key of this build's own is
 // written as this build has it.
 func TestSaveSettingsKeepsUnknownKeys(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	const row = `{"uploadLimited":true,"uploadLimitKBs":512,"streamCacheGB":33,"packKey":{"a":[1,2]},"remoteQuality":"720"}`
 	if _, err := e.db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, appSettingsKey, row); err != nil {
@@ -35,6 +36,7 @@ func TestSaveSettingsKeepsUnknownKeys(t *testing.T) {
 // PUT that does not carry it (an older web page, another setting) neither
 // resets it in the row nor in what the server applies.
 func TestSaveSettingsKeepsTVRemember(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	if w := e.do("PUT", "/api/settings", `{"tvRememberProfiles":true}`, e.admin); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -56,6 +58,7 @@ func TestSaveSettingsKeepsTVRemember(t *testing.T) {
 // TestAddonsAutoUpdateSetting: «Обновлять расширения автоматически» is off
 // until an admin turns it on, and a PUT without it keeps it.
 func TestAddonsAutoUpdateSetting(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	var v map[string]any
 	w := e.do("GET", "/api/settings", "", e.admin)
@@ -78,6 +81,7 @@ func TestAddonsAutoUpdateSetting(t *testing.T) {
 // cleared by leaving it out, never brought back from the stored row (the
 // merge copies only keys this build does not define).
 func TestSaveSettingsClearsOwnKeys(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	ctx := context.Background()
 	s := AppSettings{Mail: MailSettings{Host: "smtp.example.org", Port: 587, Username: "u", Password: "secret", From: "u@example.org"}}
@@ -110,6 +114,7 @@ func TestSaveSettingsClearsOwnKeys(t *testing.T) {
 // TestAppSettingsKeysCoverStruct: the keys this build owns are every JSON
 // name of AppSettings, the omitempty ones included.
 func TestAppSettingsKeysCoverStruct(t *testing.T) {
+	t.Parallel()
 	keys := ownedKeys(reflect.TypeOf(AppSettings{}))
 	for _, k := range []string{"remoteQuality", "remoteMusic", "autoSubtitles", "subtitleLangs", "languages",
 		"metadataLanguage", "mail", "trickplay", "trickplayBudgetGB", "tvRememberProfiles", "addonsAutoUpdate"} {

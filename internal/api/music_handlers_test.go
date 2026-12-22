@@ -84,6 +84,7 @@ type shelvesOut struct {
 }
 
 func TestMusicHomeShape(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, tr := e.simpleAlbum("Кино", "Группа крови", 2)
 	if w := e.do("POST", "/api/music/plays", `{"trackId":`+itoa(tr[0])+`}`, e.admin); w.Code != 204 {
@@ -132,6 +133,7 @@ type albumDetailOut struct {
 }
 
 func TestAlbumDetailOrdersByDiscTrack(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.album("Аквариум", "Радио Африка", 1983,
 		tTrack{2, 1, "Второй диск", "CD2/01.flac", "Рок"},
@@ -164,6 +166,7 @@ func TestAlbumDetailOrdersByDiscTrack(t *testing.T) {
 }
 
 func TestAlbumQualityLabel(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		probe, codec string
 		lossless     bool
@@ -191,6 +194,7 @@ func TestAlbumQualityLabel(t *testing.T) {
 }
 
 func TestAlbumZip(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.album("Кино", "Звезда по имени Солнце", 1989,
 		tTrack{1, 1, "Песня без слов", "01.flac", ""}, tTrack{2, 1, "Звезда", "CD2/01.flac", ""})
@@ -241,6 +245,7 @@ func TestAlbumZip(t *testing.T) {
 }
 
 func TestAlbumsSortFrequentStarredGenre(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	a, ta := e.album("Кино", "А", 1985, tTrack{1, 1, "a1", "1.flac", "Рок"})
@@ -301,6 +306,7 @@ type playlistOut struct {
 }
 
 func TestPlaylistCRUDPerUserAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, tr := e.simpleAlbum("Кино", "Группа крови", 3)
 	if w := e.do("POST", "/api/music/playlists", `{"name":"  ","trackIds":[]}`, e.admin); w.Code != 400 || !strings.Contains(w.Body.String(), "Введите название плейлиста") {
@@ -344,6 +350,7 @@ func TestPlaylistCRUDPerUserAPI(t *testing.T) {
 }
 
 func TestStarAndLyrics(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, tr := e.simpleAlbum("Кино", "Группа крови", 1)
 	if w := e.do("POST", "/api/music/star/"+itoa(tr[0]), "", e.admin); w.Code != 204 {
@@ -368,6 +375,7 @@ func TestStarAndLyrics(t *testing.T) {
 }
 
 func TestArtistDetailAndSongs(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	a1, tr := e.simpleAlbum("Кино", "Группа крови", 2)
 	e.album("Разные исполнители", "Рок-н-ролл", 1995, tTrack{1, 1, "Кукушка", "1.flac", ""})
@@ -400,6 +408,7 @@ func TestArtistDetailAndSongs(t *testing.T) {
 }
 
 func TestKidSeesMusicNotAdultManga(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	album, tr := e.simpleAlbum("Кино", "Группа крови", 1)
 	_, vols := e.comic("Взрослое", "18+", 1)
@@ -432,6 +441,7 @@ func TestKidSeesMusicNotAdultManga(t *testing.T) {
 // Positions are stored positions: a hidden entry (missing file) is left
 // out of the list but keeps its place through remove and order.
 func TestPlaylistPositionsSkipHidden(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, tr := e.simpleAlbum("Кино", "Группа крови", 4)
 	w := e.do("POST", "/api/music/playlists", `{"name":"Дорога","trackIds":[`+itoa(tr[0])+`,`+itoa(tr[1])+`,`+itoa(tr[2])+`,`+itoa(tr[3])+`]}`, e.admin)
@@ -465,6 +475,7 @@ func TestPlaylistPositionsSkipHidden(t *testing.T) {
 }
 
 func TestWatchlistKinds(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	album, _ := e.simpleAlbum("Кино", "Группа крови", 1)
 	b := e.book("Идиот", ".epub")
@@ -479,6 +490,7 @@ func TestWatchlistKinds(t *testing.T) {
 // TestCueSlice: only tracks cut from a bigger file are CUE slices (their
 // «Скачать песню» would download the whole image).
 func TestCueSlice(t *testing.T) {
+	t.Parallel()
 	end := int64(180_000)
 	for _, c := range []struct {
 		start int64
@@ -505,6 +517,7 @@ func songIDs(s songsOut) []int64 {
 }
 
 func TestStarredSongs(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	f := e.shuffleLib()
 	t1, t3 := f.First[0], f.First[2]
@@ -543,6 +556,7 @@ func TestStarredSongs(t *testing.T) {
 }
 
 func TestTrackDetail(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	f := e.shuffleLib()
 	e.mustExec(`UPDATE items SET poster='1111111111111111111111111111111111111111.jpg' WHERE id=?`, f.FirstAlbum)

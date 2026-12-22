@@ -55,6 +55,7 @@ const stPlayBody = `{"caps":{"videoCodecs":["h264"],"audioCodecs":["aac"],"conta
 const stDirectProbe = `{"Container":"mp4","DurationMs":600000,"Video":{"Codec":"h264","Height":720,"BitDepth":8},"Audio":[{"Index":1,"Codec":"aac","Default":true}]}`
 
 func TestScreenTimePlayAndStreamRefused(t *testing.T) {
+	t.Parallel()
 	e, _, kid, kc := newScreenEnv(t)
 	_, f := e.movie("Смешарики", "0+", "0123456789")
 	e.probeJSON(f, stDirectProbe)
@@ -82,6 +83,7 @@ func TestScreenTimePlayAndStreamRefused(t *testing.T) {
 }
 
 func TestScreenTimeHours(t *testing.T) {
+	t.Parallel()
 	e, c, kid, kc := newScreenEnv(t)
 	_, f := e.movie("Смешарики", "0+", "0123456789")
 	e.probeJSON(f, stDirectProbe)
@@ -100,6 +102,7 @@ func TestScreenTimeHours(t *testing.T) {
 // An HLS session started before the limit stops at it: its segments and
 // playlist are refused and the session ends.
 func TestScreenTimeStopsRunningHLS(t *testing.T) {
+	t.Parallel()
 	e, c, kid, kc := newScreenEnv(t)
 	_, f := e.movie("Смешарики", "0+", "0123456789")
 	e.probeJSON(f, hevcProbe)
@@ -127,6 +130,7 @@ func TestScreenTimeStopsRunningHLS(t *testing.T) {
 
 // Progress saves count the wall time; GET /api/me/screen-time reports it.
 func TestScreenTimeProgressCounts(t *testing.T) {
+	t.Parallel()
 	e, c, kid, kc := newScreenEnv(t)
 	id, f := e.movie("Смешарики", "0+", "0123456789")
 	e.probeJSON(f, stDirectProbe)
@@ -161,6 +165,7 @@ func TestScreenTimeProgressCounts(t *testing.T) {
 }
 
 func TestScreenTimeAdminAPI(t *testing.T) {
+	t.Parallel()
 	e, c, kid, kc := newScreenEnv(t)
 	e.series("Смешарики", "0+", 2)
 	_, epIDs := e.series("Фиксики", "0+", 2)
@@ -230,6 +235,7 @@ func TestScreenTimeAdminAPI(t *testing.T) {
 }
 
 func TestScreenTimeAudio(t *testing.T) {
+	t.Parallel()
 	e, _, kid, kc := newScreenEnv(t)
 	_, tracks := e.simpleAlbum("Кино", "Звезда", 1)
 	url := "/api/tracks/" + itoa(tracks[0]) + "/stream?format=raw"
@@ -249,6 +255,7 @@ func TestScreenTimeAudio(t *testing.T) {
 
 // A direct stream read as one long request ends once the time is over.
 func TestScreenReaderStops(t *testing.T) {
+	t.Parallel()
 	n := 0
 	r := &screenReader{ReadSeeker: bytes.NewReader(make([]byte, 1000)), check: func() bool { n++; return n < 3 }}
 	buf := make([]byte, 100)
@@ -269,6 +276,7 @@ func TestScreenReaderStops(t *testing.T) {
 // with video limited the film does not. Books are never limited; the
 // title page's toDevice follows the same rule.
 func TestScreenTimeDownloadOff(t *testing.T) {
+	t.Parallel()
 	e, _, kid, kc := newScreenEnv(t)
 	id, f := e.movie("Смешарики", "0+", "0123456789")
 	_, tracks := e.simpleAlbum("Кино", "Звезда", 1)
@@ -344,6 +352,7 @@ func TestScreenTimeAudiobookCutMidFile(t *testing.T) {
 // The sheet and «Профили» warn about profiles a kid could switch to
 // without a password (adults, kids without rules); admin-only.
 func TestScreenTimePasswordless(t *testing.T) {
+	t.Parallel()
 	e, _, kid, kc := newScreenEnv(t)
 	e.profile(`{"name":"Мама"}`)                                              // an adult without a password
 	e.do("POST", "/api/users", `{"name":"Гость","password":"1234"}`, e.admin) // with one

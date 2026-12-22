@@ -37,6 +37,7 @@ func engOf(_ []float32, i int) float64 {
 }
 
 func TestSubtractor2KeepsTheFront(t *testing.T) {
+	t.Parallel()
 	voL, fc, fl, want := stereoSynth(20)
 	two := NewSubtractor2(sr)
 	var out2 []float32

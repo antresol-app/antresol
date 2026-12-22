@@ -30,6 +30,7 @@ func planOf(t *testing.T, r *Repo, q string, args ...any) string {
 // A file with no probe is NULL, never ”: the partial index of the probe
 // pass holds exactly those, and the pass's query reads it.
 func TestUnprobedFilesAreFoundByTheirIndex(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id, err := r.UpsertMovie(ctx, MovieInput{Title: "Брат", Year: 1997, File: FileInput{Path: "/m/Брат (1997).mkv", Size: 1}})
@@ -63,6 +64,7 @@ func TestUnprobedFilesAreFoundByTheirIndex(t *testing.T) {
 // findSeries looks a series up by the ids of its tvshow.nfo through an
 // index, not by reading every series row.
 func TestSeriesLookupByNFOIdUsesIndex(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	for _, k := range []string{"tvdb_id", "imdb_id"} {
 		plan := planOf(t, r, `SELECT id FROM items WHERE kind='series' AND json_extract(meta_json,'$.`+k+`')=? ORDER BY id LIMIT 1`, "1")

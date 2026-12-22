@@ -14,6 +14,7 @@ import (
 // series' logo; an SVG logo is passed over; an upload wins; a removed
 // logo is not looked for again.
 func TestAutoLogos(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	dir := t.TempDir()

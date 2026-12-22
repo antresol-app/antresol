@@ -111,6 +111,7 @@ func eligibleML(t *testing.T, ff string, vo, orig [][]float32) Measure {
 }
 
 func TestEligibleStereo(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := originalStereo(testSeconds*sr, 41)
 	for _, c := range []struct {
@@ -150,6 +151,7 @@ func TestEligibleStereo(t *testing.T) {
 
 // Without the model a stereo pair stays «stereo», and nothing is read.
 func TestEligibleStereoWithoutModel(t *testing.T) {
+	t.Parallel()
 	ms, err := Eligible(context.Background(), "/nonexistent/ffmpeg", Input{Path: "x", DurationMs: 60_000}, []Pair{pair(2, 2)})
 	if err != nil || ms[0].Eligible || Reason(ms[0].Why) != ReasonStereo {
 		t.Fatalf("%+v %v", ms, err)
@@ -170,6 +172,7 @@ func cleanMLPCM(t *testing.T, ff string, in Input, job Job) [][]float32 {
 // the side and the voice stay. The model keeps seconds back, and the file is
 // longer than the pipeline's queue.
 func TestCleanStereo(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	const n = 60 * sr
 	for _, lagMs := range []int{47, 0, -30} {
@@ -207,6 +210,7 @@ func TestCleanStereo(t *testing.T) {
 
 // The model is run as the job is: one thread beside a viewer, held while busy.
 func TestCleanStereoOptions(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := originalStereo(5*sr, 44)
 	vo, _ := voiceOverOver(orig, voMix{})
@@ -228,6 +232,7 @@ func TestCleanStereoOptions(t *testing.T) {
 // A model that dies, or a cancel while the feed waits for room, ends the job
 // with its error and leaves no file.
 func TestCleanStereoFailure(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := originalStereo(60*sr, 45)
 	vo, _ := voiceOverOver(orig, voMix{})

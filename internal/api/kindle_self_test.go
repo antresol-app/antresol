@@ -9,6 +9,7 @@ import (
 // address (PATCH /api/me), checked as the admin's form checks it; a kid's
 // stays the admin's.
 func TestKindleAddressIsTheProfilesOwn(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, mom := e.profile(`{"name":"Мама"}`)
 	_, kid := e.profile(`{"name":"Вася","isKid":true,"maxRating":"12+"}`)

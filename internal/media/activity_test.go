@@ -9,6 +9,7 @@ import (
 )
 
 func TestActivityWithin(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	a := &Activity{Now: func() time.Time { return now }}
 	if a.Within(time.Minute) {
@@ -33,6 +34,7 @@ func TestActivityWithin(t *testing.T) {
 // Begin/End: a request in flight is reading however long it runs; its end
 // starts the quiet over.
 func TestActivityInFlight(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1000, 0)
 	a := &Activity{Now: func() time.Time { return now }}
 	a.Begin()
@@ -66,6 +68,7 @@ func TestActivityInFlight(t *testing.T) {
 // ahead) or it served a segment lately; a live but idle session (a paused
 // player still sending heartbeats) does not.
 func TestHLSManagerReading(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(5000, 0)
 	m := &HLSManager{WorkDir: t.TempDir(), IdleTimeout: time.Hour, Now: func() time.Time { return now }}
 	defer m.Close()

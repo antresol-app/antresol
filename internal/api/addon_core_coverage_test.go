@@ -44,6 +44,7 @@ func addonCoreRoutes(t *testing.T) (*chi.Mux, map[string]bool) {
 // tests replay through addonkittest.ReplayGolden) or an exemption line
 // with its reason; every golden answers a route that exists.
 func TestAddonCoreRouteCoverage(t *testing.T) {
+	t.Parallel()
 	r, routes := addonCoreRoutes(t)
 	if len(routes) < 50 {
 		t.Fatalf("only %d addon-core routes walked: the walk is broken", len(routes))

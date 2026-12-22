@@ -7,6 +7,7 @@ import (
 )
 
 func TestSearchKidRatingAndGenreFilter(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.movie("Шрек", "6+", "a")
 	e.movie("Шрам", "18+", "b")

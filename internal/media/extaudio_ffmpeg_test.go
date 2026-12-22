@@ -19,6 +19,7 @@ import (
 // (the video on its keyframe, the audio at the seek point), and the
 // segment carries the external track (a 1 kHz tone, the film's own is 440 Hz).
 func TestExternalAudioRemuxStartsWithTheVideo(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")
@@ -103,6 +104,7 @@ func TestExternalAudioRemuxStartsWithTheVideo(t *testing.T) {
 // machine) ends up in the HLS output, with the same reconnect flags the
 // video input uses.
 func TestExternalAudioOverHTTPLoopback(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")
@@ -149,6 +151,7 @@ func TestExternalAudioOverHTTPLoopback(t *testing.T) {
 // a -ss on the raw demuxer would read from), and the track stays in sync
 // with the video (a beep every 10 s is heard 7 s after the resumed start).
 func TestRawAudioOverHTTPByteSeek(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")
@@ -271,6 +274,7 @@ func ffmpegMajor(out string) (int, bool) {
 }
 
 func TestFFmpegMajor(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int{
 		"ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023": 6,
 		"ffmpeg version 7.1 Copyright":                          7,

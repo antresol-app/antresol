@@ -11,6 +11,7 @@ import (
 // подборок» keeps a film off everyone's home shelves but not out of the
 // library, search or its own page
 func TestFolderMarksOnTheWebAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	adult, _ := e.movie("Взрослый", "0+", "a")
 	hidden, _ := e.movie("Скрытый", "0+", "b")

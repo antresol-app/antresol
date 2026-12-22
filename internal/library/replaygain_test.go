@@ -25,6 +25,7 @@ func sameRG(a, b ReplayGain) bool {
 }
 
 func TestReplayGainTags(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		raw  map[string]any
@@ -71,6 +72,7 @@ func rgString(rg ReplayGain) string {
 // Vorbis comments, MP3 TXXX) and the track lists give them, a CUE image's
 // tags as its album gain only.
 func TestScanReadsReplayGain(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "A", "Album")
 	writeAudio(t, filepath.Join(dir, "01.flac"), map[string]string{"artist": "A", "album": "Album", "track": "1", "title": "One",
@@ -104,6 +106,7 @@ func TestScanReadsReplayGain(t *testing.T) {
 }
 
 func TestImageReplayGainIsTheAlbums(t *testing.T) {
+	t.Parallel()
 	e := &musicEntry{image: true, tags: audioTags{replayGain: ReplayGain{TrackGain: fp(-4), TrackPeak: fp(0.8)}}}
 	if g := trackReplayGain(e); g.TrackGain != nil || !sameFloat(g.AlbumGain, fp(-4)) || !sameFloat(g.AlbumPeak, fp(0.8)) {
 		t.Fatalf("image without album tags: %s", rgString(g))
@@ -121,6 +124,7 @@ func TestImageReplayGainIsTheAlbums(t *testing.T) {
 // TestMeasuredGainInTracks: a measured loudness gives the track gain (on
 // -18 LUFS) where no tag does; the album values follow loud_album_*.
 func TestMeasuredGainInTracks(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "B", "Bee")
 	writeAudio(t, filepath.Join(dir, "01.flac"), map[string]string{"artist": "B", "album": "Bee", "track": "1", "title": "One"}, 1, nil)

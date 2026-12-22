@@ -8,6 +8,7 @@ import (
 )
 
 func TestListMaxRating(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	for _, c := range []struct{ t, rating string }{{"A", "0+"}, {"B", "G"}, {"C", "12+"}, {"D", "PG-13"}, {"E", "18+"}, {"F", "R"}, {"G", ""}} {
@@ -39,6 +40,7 @@ func TestListMaxRating(t *testing.T) {
 }
 
 func TestSearchRated(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	r.UpsertMovie(ctx, MovieInput{Title: "Шрек", Rating: "6+", File: FileInput{Path: "/a.mkv"}})
@@ -56,6 +58,7 @@ func TestSearchRated(t *testing.T) {
 }
 
 func TestUpsertEpisodeAndRemove(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id, err := r.UpsertEpisode(ctx, EpisodeInput{SeriesTitle: "S", Season: 1, Episode: 1, File: FileInput{Path: "/r/s/1.mkv"}})
@@ -94,6 +97,7 @@ func titles(items []Item) []string {
 }
 
 func TestFilesUnderAndByPath(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id, err := r.UpsertMovie(ctx, MovieInput{Title: "Дюна", Year: 2024, Files: []FileInput{
@@ -118,6 +122,7 @@ func TestFilesUnderAndByPath(t *testing.T) {
 }
 
 func TestVideoFilesNewestFirst(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	var ids []int64
@@ -157,6 +162,7 @@ func TestVideoFilesNewestFirst(t *testing.T) {
 // A page of films and series together is the same slice of the whole
 // list, whatever the sort, rating limit and owner.
 func TestListBothKindsPage(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	ratings := []string{"0+", "12+", "16+", "18+", ""}

@@ -55,6 +55,7 @@ func typicalLibrary(t *testing.T, f *fixture) (typicalLib, *fakeCollections, *fa
 }
 
 func TestFranchisesTypicalLibrary(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm, facts := typicalLibrary(t, f)

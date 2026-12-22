@@ -9,6 +9,7 @@ import (
 )
 
 func TestUpdateMetadata(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id, err := r.UpsertBook(ctx, BookInput{Files: []FileInput{{Path: "/b/x.epub", Size: 1, Mtime: 1}}, Title: "X",

@@ -27,6 +27,7 @@ func (e *libEnv) atHost(host, method, path, body string) *httptest.ResponseRecor
 // a home name or the public address. A page whose own name points at the
 // server's address is away from home (DNS rebinding), whatever the address.
 func TestHomeMeansTheServersOwnName(t *testing.T) {
+	t.Parallel()
 	n := &auth.Network{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.Network, d.DB = n, db })
 	w := e.do("POST", "/api/users", `{"name":"Мама"}`, e.admin)

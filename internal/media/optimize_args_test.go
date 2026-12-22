@@ -9,6 +9,7 @@ import (
 )
 
 func TestProbeDolbyVisionAndIndex(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"matroska,webm","duration":"60","bit_rate":"30000000"},
 "streams":[
 {"index":0,"codec_type":"video","codec_name":"mjpeg","width":600,"height":900,"disposition":{"attached_pic":1}},
@@ -53,6 +54,7 @@ func argValue(a []string, flag string) string {
 }
 
 func TestOptimizeVideoArgsQSV(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	a, err := OptimizeVideoArgs("/m/in.mkv", "/m/.out.mkv", OptimizeVideo{Index: 1, OutHeight: 720, Rate: RateControl{Mode: RateVBR, Bitrate: 4_000_000}, Src: src}, OptimizeEncoder{Mode: HWQSV})
@@ -105,6 +107,7 @@ func TestOptimizeVideoArgsQSVNoLowPowerAndNoGPUDecode(t *testing.T) {
 }
 
 func TestOptimizeVideoArgs10Bit(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	// an SDR 10-bit source is p010 and Main10 too
 	src := VideoStream{Codec: "hevc", Width: 1920, Height: 1080, PixFmt: "yuv420p10le", BitDepth: 10}
@@ -156,6 +159,7 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 // beside passthrough, not only the QSV one: libx265's output of a source with
 // segments faster than its nominal rate has frames on the same tick too.
 func TestOptimizeVideoArgsTimeBaseEveryEncoder(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	for _, enc := range []OptimizeEncoder{{Mode: HWQSV}, {Mode: HWVAAPI, Device: "/dev/dri/renderD128"}, {}} {
@@ -172,6 +176,7 @@ func TestOptimizeVideoArgsTimeBaseEveryEncoder(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsMovText(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	a, _ := OptimizeVideoArgs("/m/in.mp4", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 1080, Rate: RateControl{Mode: RateVBR, Bitrate: 4e6}, Src: src, MovTextSubs: []int{3, 5}}, OptimizeEncoder{Mode: HWQSV})
@@ -186,6 +191,7 @@ func TestOptimizeVideoArgsMovText(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsSoftware(t *testing.T) {
+	t.Parallel()
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	a, err := OptimizeVideoArgs("/m/in.mkv", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 720, Rate: RateControl{Mode: RateVBR, Bitrate: 3_000_000}, Src: src}, OptimizeEncoder{})
 	if err != nil {
@@ -229,12 +235,14 @@ func TestOptimizeVideoArgsVAAPI(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsRefusesUnsafeInput(t *testing.T) {
+	t.Parallel()
 	if _, err := OptimizeVideoArgs("http://192.0.2.5/x.mkv", "/m/o.mkv", OptimizeVideo{Src: VideoStream{Height: 1080}}, OptimizeEncoder{}); err == nil {
 		t.Fatal("a LAN URL must be refused")
 	}
 }
 
 func TestOptimizeAudioArgsHiRes(t *testing.T) {
+	t.Parallel()
 	a, err := OptimizeAudioArgs("/m/a.flac", "/m/.o.mp3", 96000, 2, "320")
 	if err != nil {
 		t.Fatal(err)
@@ -263,6 +271,7 @@ func TestOptimizeAudioArgsHiRes(t *testing.T) {
 }
 
 func TestAccelOptimizeEncoder(t *testing.T) {
+	t.Parallel()
 	cpu := OptimizeEncoder{Quality: "crf"}
 	cases := []struct {
 		name string
@@ -298,6 +307,7 @@ func TestAccelOptimizeEncoder(t *testing.T) {
 // The quality mode to encode at: the CPU's CRF whatever the struct says (the
 // zero value is the CPU), the mode the GPU's encoder opened in, else VBR.
 func TestOptimizeEncoderQualityMode(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		enc  OptimizeEncoder
 		want string
@@ -317,6 +327,7 @@ func TestOptimizeEncoderQualityMode(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsStreamIndices(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	// cover art at 0, the video at 1: the filter is the video's alone
@@ -348,6 +359,7 @@ func TestOptimizeVideoArgsStreamIndices(t *testing.T) {
 }
 
 func TestOptimizeAudioArgsDownmix(t *testing.T) {
+	t.Parallel()
 	a, _ := OptimizeAudioArgs("/m/a.flac", "/m/.o.mp3", 48000, 6, "320")
 	if argValue(a, "-ac") != "2" {
 		t.Errorf("5.1 not downmixed: %v", a)
@@ -363,6 +375,7 @@ func TestOptimizeAudioArgsDownmix(t *testing.T) {
 // The VA-API device is opened beside the QSV one only for a resize of frames
 // the iGPU decoded, and before the decoder that uses it.
 func TestOptimizeVideoArgsQSVDevicesOnlyForAGPUResize(t *testing.T) {
+	t.Parallel()
 	lowPowerQSV(t)
 	dev := strings.Join(qsvVAAPIDevices(), " ")
 	hevc8 := VideoStream{Codec: "hevc", Width: 3840, Height: 2160, PixFmt: "yuv420p", BitDepth: 8}
@@ -781,6 +794,7 @@ func TestOptimizeWindowArgsQSVDecodesOnCPU(t *testing.T) {
 // Stated languages are written on the output streams, by their place there:
 // a stream left out before one lowers its index, and a dropped one gets none.
 func TestOptimizeArgsStatedLanguages(t *testing.T) {
+	t.Parallel()
 	v := OptimizeVideo{DataStreams: []int{1}, Langs: map[int]string{3: "eng", 2: "rus", 4: "ger"},
 		Audio: []OptimizeAudio{{Index: 2, Action: AudioCopy}, {Index: 3, Action: AudioCopy}, {Index: 4, Action: AudioDrop}}}
 	args, err := OptimizeRemuxArgs("/x/in.mkv", "/x/out.mkv", v)

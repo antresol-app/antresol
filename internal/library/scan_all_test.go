@@ -10,6 +10,7 @@ import (
 )
 
 func TestScanAllNoDeadlock(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Брат (1997)", "Брат (1997).mkv"), "x")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -30,6 +31,7 @@ func TestScanAllNoDeadlock(t *testing.T) {
 }
 
 func TestScanAllEmptyRealRoots(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dir := func(rel string) string {
 		p := filepath.Join(root, rel)
@@ -63,6 +65,7 @@ func TestScanAllEmptyRealRoots(t *testing.T) {
 // download engine reports the storage offline, ScanAll must not mark any
 // track or book missing; once the disk is back online the prune runs again.
 func TestScanAllNoCleanupWhenStorageOffline(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	music, ebooks := filepath.Join(base, "music"), filepath.Join(base, "books", "ebooks")
 	offline := "нет папки " + music

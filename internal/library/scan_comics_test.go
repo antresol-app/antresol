@@ -102,6 +102,7 @@ func volumeTitles(t *testing.T, r *Repo, seriesID int64) []string {
 }
 
 func TestParseComicNumber(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in       string
 		vol, ch  float64
@@ -135,6 +136,7 @@ func TestParseComicNumber(t *testing.T) {
 }
 
 func TestScanKavitaLayout(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	for _, v := range []string{"Берсерк v10", "Берсерк v02", "Берсерк v01"} {
 		writeCBZ(t, filepath.Join(root, "Берсерк", v+".cbz"), 2, "")
@@ -181,6 +183,7 @@ func TestScanKavitaLayout(t *testing.T) {
 }
 
 func TestComicsInRootAndComicInfo(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	writeCBZ(t, filepath.Join(root, "Берсерк v01.cbz"), 1, comicInfo(`<Series>Berserk</Series><Manga>No</Manga>
 	  <Writer>Кэнтаро Миура</Writer><Summary>Гатс.</Summary><Year>1990</Year><LanguageISO>ru</LanguageISO><Title>Чёрный мечник</Title>`))
@@ -215,6 +218,7 @@ func TestComicsInRootAndComicInfo(t *testing.T) {
 }
 
 func TestImageFolderVolume(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	dir := filepath.Join(root, "Берсерк", "Том 1")
 	var size int64
@@ -275,6 +279,7 @@ func TestImageFolderVolume(t *testing.T) {
 }
 
 func TestComicAgeRatingHiddenFromKid(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	writeCBZ(t, filepath.Join(root, "Взрослое", "v01.cbz"), 1, comicInfo(`<AgeRating>Teen</AgeRating>`))
 	writeCBZ(t, filepath.Join(root, "Взрослое", "v02.cbz"), 1, comicInfo(`<AgeRating>Adults Only 18+</AgeRating>`))
@@ -309,6 +314,7 @@ func TestComicAgeRatingHiddenFromKid(t *testing.T) {
 }
 
 func TestScanBrokenComicVisible(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	writeBytes(t, filepath.Join(root, "Битое", "Битое v03.cbr"), []byte("not a rar"))
 	writeBytes(t, filepath.Join(root, "Битое", "Битое v04.cbz"), []byte("PK\x03\x04 broken"))
@@ -327,6 +333,7 @@ func TestScanBrokenComicVisible(t *testing.T) {
 }
 
 func TestScanComicsFixtures(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	for src, dst := range map[string]string{"rar5.cbr": "Серия/v01.cbr", "three.cb7": "Серия/v02.cb7"} {
 		b, err := os.ReadFile(filepath.Join("..", "comics", "testdata", src))
@@ -425,6 +432,7 @@ func TestRescanComicsFastPath(t *testing.T) {
 }
 
 func TestComicsMissingRootNotPruned(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	writeCBZ(t, filepath.Join(root, "Берсерк", "v01.cbz"), 1, "")
 	scanOK(t, s)
@@ -442,6 +450,7 @@ func TestComicsMissingRootNotPruned(t *testing.T) {
 // A volume follows its series in the rating filter, whatever its own
 // items.rating says (an enricher or an edit may set one).
 func TestComicVolumeRatingFollowsSeries(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	writeCBZ(t, filepath.Join(root, "Взрослое", "v01.cbz"), 1, comicInfo(`<AgeRating>Adults Only 18+</AgeRating>`))
 	writeCBZ(t, filepath.Join(root, "Детское", "v01.cbz"), 1, "")
@@ -463,6 +472,7 @@ func TestComicVolumeRatingFollowsSeries(t *testing.T) {
 // The scanner never follows symlinks: a linked archive or page is not a
 // volume or a page.
 func TestScanComicsSkipsSymlinks(t *testing.T) {
+	t.Parallel()
 	s, root := comicScanner(t)
 	outside := t.TempDir()
 	writeCBZ(t, filepath.Join(outside, "real.cbz"), 1, "")
@@ -493,6 +503,7 @@ func TestScanComicsSkipsSymlinks(t *testing.T) {
 // Series of a sibling folder that shares the root's prefix (manga-old) are
 // not the root's.
 func TestComicSeriesUnderPrefix(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	base := t.TempDir()

@@ -61,6 +61,7 @@ func (f *fixture) setPush(t *testing.T, u auth.User, topics ...PushTopic) Prefs 
 // A profile with only an app (no address, no chat) hears by push: the event
 // waits for push alone, mail and Telegram are done from the start.
 func TestPushOnlyProfileQueues(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if f.enqueue(t, u.ID, Available, "before") {
@@ -90,6 +91,7 @@ func TestPushOnlyProfileQueues(t *testing.T) {
 
 // Without a device everything is as before: push is done from the start.
 func TestMailOnlyUnchanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -118,6 +120,7 @@ func TestMailOnlyUnchanged(t *testing.T) {
 
 // Mail and push have their own topics: each channel waits only for its own.
 func TestChannelTopicsIndependent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -136,6 +139,7 @@ func TestChannelTopicsIndependent(t *testing.T) {
 // An addon topic is off for push by default; turned on, its events wait
 // for push.
 func TestAddonTopicPushOn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -150,6 +154,7 @@ func TestAddonTopicPushOn(t *testing.T) {
 }
 
 func TestSetPrefsPushTopics(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -203,6 +208,7 @@ func TestSetPrefsPushTopics(t *testing.T) {
 }
 
 func TestPushDefaults(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.personalTopic()
 	u := f.user(t, "Аня", true, false)
@@ -231,6 +237,7 @@ func TestPushDefaults(t *testing.T) {
 // declares it; a topic of another addon, or one the addon no longer
 // declares, is off; the profile's own choice wins.
 func TestPushPersonalTopicDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -275,6 +282,7 @@ func TestPushPersonalTopicDefault(t *testing.T) {
 // Turning a topic off in one channel, or losing the last device, leaves
 // what the other channel waits for.
 func TestDropOffKeepsOtherChannel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true, Available: true})
@@ -313,6 +321,7 @@ func TestDropOffKeepsOtherChannel(t *testing.T) {
 // A push-only profile that loses its last device (the relay said the token
 // is dead) has nothing left waiting.
 func TestLastDeviceGoneDropsPushOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -328,6 +337,7 @@ func TestLastDeviceGoneDropsPushOnly(t *testing.T) {
 // prune keeps what push still waits for, and keeps a sent event for
 // keepSent after its last channel sent it.
 func TestPruneRespectsPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "anya", false, false)
 	day := 24 * time.Hour
@@ -355,6 +365,7 @@ func TestPruneRespectsPush(t *testing.T) {
 
 // Removing an addon drops its events that wait only for push.
 func TestDropAddonPushOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -372,6 +383,7 @@ func TestDropAddonPushOnly(t *testing.T) {
 // A profile with a device and no notify_prefs row wants its push topics; a
 // service profile never does.
 func TestWantingPushOnlyProfile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	svc := f.user(t, "Сервис", false, false)
@@ -401,6 +413,7 @@ func TestWantingPushOnlyProfile(t *testing.T) {
 
 // A kid's first device is no news of the old requests' titles.
 func TestKidFirstPushNoBacklog(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	kid := f.user(t, "Маша", false, true)
 	f.svc.RequestsOpen = func(context.Context) bool { return true }
@@ -432,6 +445,7 @@ func TestKidFirstPushNoBacklog(t *testing.T) {
 // it on, already sent the event keeps the row (its key): the collector does
 // not queue the same thing again, so nothing is sent twice.
 func TestDropOffKeepsWhatAnotherChannelSent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	kid := f.user(t, "Маша", false, true)
 	f.svc.RequestsOpen = func(context.Context) bool { return true }

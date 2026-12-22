@@ -153,6 +153,7 @@ func (e *libEnv) login(userJSON string) *http.Cookie {
 }
 
 func TestHomeShelvesShape(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.movie("Брат", "16+", "0123456789abcdef")
 	if err := e.prog.AddToWatchlist(context.Background(), 1, id); err != nil {
@@ -203,6 +204,7 @@ func TestHomeShelvesShape(t *testing.T) {
 }
 
 func TestKidFiltersRating(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	adult, adultFile := e.movie("Брат", "18+", "0123456789")
 	_, _ = e.movie("Бременские", "0+", "0123456789")
@@ -229,6 +231,7 @@ func TestKidFiltersRating(t *testing.T) {
 }
 
 func TestKidEpisodesInheritSeriesRating(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	p := filepath.Join(e.media, "s01e01.mkv")
 	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
@@ -255,6 +258,7 @@ func TestKidEpisodesInheritSeriesRating(t *testing.T) {
 }
 
 func TestItemDetailSeries(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	var epID int64
 	for i := 1; i <= 2; i++ {
@@ -294,6 +298,7 @@ func TestItemDetailSeries(t *testing.T) {
 }
 
 func TestKidWithoutMaxRatingDefaults12(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.movie("Брат", "16+", "x")
 	e.movie("Ёжик", "12+", "x")
@@ -311,6 +316,7 @@ func TestKidWithoutMaxRatingDefaults12(t *testing.T) {
 }
 
 func TestImageURLDropsRemote(t *testing.T) {
+	t.Parallel()
 	if u := imageURL(1, "poster", "https://image.tmdb.org/t/p/w500/x.jpg"); u != "" {
 		t.Fatal(u)
 	}
@@ -322,6 +328,7 @@ func TestImageURLDropsRemote(t *testing.T) {
 // Music and books carry no age rating: a kid streams an unrated track, but a
 // volume of an 18+ comic stays hidden (it inherits the series rating).
 func TestKidAPIUnratedTrackStream(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ins := func(q string, args ...any) int64 {
 		res, err := e.db.Exec(q, args...)
@@ -363,6 +370,7 @@ func TestKidAPIUnratedTrackStream(t *testing.T) {
 }
 
 func TestHomeHasListeningAndReading(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	album, tr := e.simpleAlbum("Кино", "Группа крови", 1)
 	b := e.book("Мастер и Маргарита", ".epub")
@@ -378,6 +386,7 @@ func TestHomeHasListeningAndReading(t *testing.T) {
 }
 
 func TestContinueWatchingVideoOnly(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	m, _ := e.movie("Брат", "16+", "0123456789")
 	b := e.book("Мастер и Маргарита", ".epub")
@@ -390,6 +399,7 @@ func TestContinueWatchingVideoOnly(t *testing.T) {
 }
 
 func TestSearchSections(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.movie("Кино про кино", "16+", "0123456789")
 	album, tr := e.album("Кино", "Кино", 1990, tTrack{1, 1, "Кончится лето", "1.flac", ""})
@@ -415,6 +425,7 @@ func TestSearchSections(t *testing.T) {
 }
 
 func TestStatsCountsMedia(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	e.simpleAlbum("Кино", "Группа крови", 2)
 	e.book("Мастер и Маргарита", ".epub")
@@ -434,6 +445,7 @@ func TestStatsCountsMedia(t *testing.T) {
 
 // A library movie page carries its TMDB id (the addons' ways to watch need it).
 func TestItemDetailMovieTmdbID(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, err := e.repo.UpsertMovie(context.Background(), library.MovieInput{Title: "Дюна", Year: 2024, TmdbID: 438631,
 		File: library.FileInput{Path: filepath.Join(e.media, "d.mkv"), Size: 1}})
@@ -451,6 +463,7 @@ func TestItemDetailMovieTmdbID(t *testing.T) {
 
 // The cast of a library item carries the server's URL of each actor's photo.
 func TestItemDetailCastPhoto(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, err := e.repo.UpsertMovie(context.Background(), library.MovieInput{Title: "Дюна", Year: 2024, TmdbID: 438631,
 		File: library.FileInput{Path: filepath.Join(e.media, "d.mkv"), Size: 1}})
@@ -477,6 +490,7 @@ func TestItemDetailCastPhoto(t *testing.T) {
 // TMDB's role names are not translated: one in another script than the
 // interface's is left out (the actor's name stays).
 func TestRoleIn(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ role, lang, want string }{
 		{"Лёша", "ru", "Лёша"},
 		{"Viktor Barinov", "ru", ""},
@@ -497,6 +511,7 @@ func TestRoleIn(t *testing.T) {
 // progress row's, else, for the next episode nobody started, its file's;
 // an episode's card has its season and number.
 func TestContinueCardsCarryLengthAndEpisode(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	m, _ := e.movie("Брат", "16+", "0123456789")
 	_, eps := e.series("Тьма", "16+", 2)

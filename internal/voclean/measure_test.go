@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -207,6 +208,7 @@ func eligible1(t *testing.T, ff, path string, p Pair, durMs int64) Measure {
 }
 
 func TestEligibleVoiceOver(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 1)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig)
@@ -226,6 +228,7 @@ func TestEligibleVoiceOver(t *testing.T) {
 }
 
 func TestEligibleDelayed40ms(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 2)
 	path := muxTracks(t, ff, voiceOver51(orig, 40*sr/1000), orig)
@@ -236,6 +239,7 @@ func TestEligibleDelayed40ms(t *testing.T) {
 }
 
 func TestEligibleRejects(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 3)
 	dub := original51(testSeconds*sr, 99) // independent: a full dub
@@ -269,6 +273,7 @@ func TestEligibleRejects(t *testing.T) {
 // original's, the centre M&E plus Russian, but none of the original's
 // dialogue — must not be cleaned (subtracting would add inverted English).
 func TestEligibleRejectsDubOnOriginalME(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	n := testSeconds * sr
 	me := musicEffects(n, 6, 11)
@@ -291,6 +296,7 @@ func TestEligibleRejectsDubOnOriginalME(t *testing.T) {
 
 // 7.1 has a centre: eligible like 5.1.
 func TestEligible71(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := originalN(testSeconds*sr, 8, 12)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig)
@@ -310,6 +316,7 @@ func voDialogue(coh float64) dialogue {
 // The windows' lags must agree within 3 ms (the refine read sets the
 // lag to the sample).
 func TestCombineLagSpread(t *testing.T) {
+	t.Parallel()
 	ok := window{measured: true, residual: [3]float64{0.1, 0.1, 0.8}, dlg: voDialogue(0.9)}
 	ws := []window{ok, ok, ok}
 	ws[0].lag, ws[1].lag, ws[2].lag = 0, 144, 0 // 3 ms
@@ -325,6 +332,7 @@ func TestCombineLagSpread(t *testing.T) {
 // The original's dialogue must come through (block p75 ≥ 0.5) in at least
 // two of the three windows, and the mean coherence be ≥ 0.35.
 func TestCombineDialoguePerWindow(t *testing.T) {
+	t.Parallel()
 	w := func(coh float64) window {
 		return window{measured: true, residual: [3]float64{0.1, 0.1, 0.8}, dlg: voDialogue(coh)}
 	}
@@ -376,6 +384,7 @@ func TestEligibleDubKeepsOriginalOneWindow(t *testing.T) {
 // The refined lag is used only where the start correlates (normalised
 // correlation ≥ 0.5); else the windows' lag stays.
 func TestRefineLag(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(5, 5))
 	b := make([]float32, 30*sr)
 	for i := range b {
@@ -401,7 +410,7 @@ func TestRefineLag(t *testing.T) {
 func fakeFFmpeg(t *testing.T, script string) string {
 	t.Helper()
 	fake := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\n# the first frames' probe (probeLeads): nothing, no lead\ncase \"$*\" in *framecrc*) exit 0 ;; esac\n"+script+"\n"), 0o755); err != nil {
+	if err := testexec.Write(fake, []byte("#!/bin/sh\n# the first frames' probe (probeLeads): nothing, no lead\ncase \"$*\" in *framecrc*) exit 0 ;; esac\n"+script+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	return fake
@@ -449,6 +458,7 @@ func TestStallNotInterleaving(t *testing.T) {
 
 // One track's encoder failing leaves the others of the same read alone.
 func TestCleanEncoderFailureIsolated(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(5*sr, 32)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig, voiceOver51(orig, 0))
@@ -474,6 +484,7 @@ func TestCleanEncoderFailureIsolated(t *testing.T) {
 
 // Several voice-overs of a file are measured from one read.
 func TestEligibleSeveralTracks(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 13)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig, original51(testSeconds*sr, 77), voiceOver51(orig, 40*sr/1000))
@@ -538,6 +549,7 @@ func cleanPCM(t *testing.T, ff string, in Input, jobs ...Job) {
 }
 
 func TestCleanPCM(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	for _, delay := range []int{0, 40} {
 		orig := original51(testSeconds*sr, 5)
@@ -579,6 +591,7 @@ func TestCleanPCM(t *testing.T) {
 // is measured and cleaned on the same timeline. 70 s: the windows start
 // after the file's start (input -ss), and the cleaning reads from 0.
 func TestCleanContainerDelay(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	const secs = 70
 	orig := original51(secs*sr, 21)
@@ -614,6 +627,7 @@ func TestCleanContainerDelay(t *testing.T) {
 
 // Two voice-overs cleaned from one read, each into its own file.
 func TestCleanSeveralTracks(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 22)
 	v0, v2 := voiceOver51(orig, 0), voiceOver51(orig, 40*sr/1000)
@@ -634,6 +648,7 @@ func TestCleanSeveralTracks(t *testing.T) {
 
 // Output samples are clipped to [-1, 1] before the encoder.
 func TestCleanClips(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(5*sr, 23)
 	vo := voiceOver51(orig, 0)
@@ -654,6 +669,7 @@ func TestCleanClips(t *testing.T) {
 // Only the known video containers are read (a downloaded file named .mkv
 // could be anything).
 func TestFormatWhitelist(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(5*sr, 24)
 	path := muxFile(t, ff, "in.nut", nil, voiceOver51(orig, 0), orig)
@@ -681,6 +697,7 @@ func TestCleanYieldsToPlayback(t *testing.T) {
 }
 
 func TestCleanEAC3(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(5*sr, 6)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig)
@@ -715,6 +732,7 @@ func TestCleanEAC3(t *testing.T) {
 }
 
 func TestCleanFailureRemovesTemp(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(2*sr, 8)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig)

@@ -16,6 +16,7 @@ import (
 // ffmpeg wrote 1.08 million frames for a source of 312. A guard against
 // putting -enc_time_base on an encoder without -fps_mode passthrough.
 func TestSoftwareHLSDoesNotMultiplyFrames(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	fp, err := exec.LookPath("ffprobe")
 	if err != nil {

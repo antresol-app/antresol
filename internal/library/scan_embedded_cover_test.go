@@ -27,6 +27,7 @@ func artFiles(t *testing.T, s *Scanner) []string {
 // An album folder with a cover file needs no embedded picture: none is
 // saved, and the cover is the file.
 func TestAlbumWithACoverFileSavesNoEmbeddedPicture(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01.flac"), map[string]string{"artist": "Кино", "album": "Группа крови", "track": "1"}, 1,
@@ -47,6 +48,7 @@ func TestAlbumWithACoverFileSavesNoEmbeddedPicture(t *testing.T) {
 // A book takes the picture of its first file that has one; the pictures of
 // the others are never saved.
 func TestAudiobookSavesOnlyTheFirstEmbeddedPicture(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Без имени")
 	first := testJPEG(t, color.RGBA{200, 30, 30, 255})

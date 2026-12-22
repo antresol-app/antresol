@@ -12,6 +12,7 @@ import (
 )
 
 func TestHealth(t *testing.T) {
+	t.Parallel()
 	r := NewRouter(Deps{})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/health", nil))
@@ -28,6 +29,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestSPAFallback(t *testing.T) {
+	t.Parallel()
 	r := NewRouter(Deps{})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/movies/123", nil))
@@ -38,6 +40,7 @@ func TestSPAFallback(t *testing.T) {
 
 // Deferred minor (Task 1): a missing hashed asset is a 404.
 func TestSPAMissingAssetIs404(t *testing.T) {
+	t.Parallel()
 	r := NewRouter(Deps{})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/assets/Manage-old.js", nil))
@@ -50,6 +53,7 @@ func TestSPAMissingAssetIs404(t *testing.T) {
 // scripts: the app document and everything the SPA serves carry a CSP that
 // allows only same-origin scripts.
 func TestSPAContentSecurityPolicy(t *testing.T) {
+	t.Parallel()
 	r := NewRouter(Deps{})
 	for _, p := range []string{"/", "/books/12", "/read/12", "/index.html"} {
 		w := httptest.NewRecorder()
@@ -75,6 +79,7 @@ func TestSPAContentSecurityPolicy(t *testing.T) {
 // The service worker script is revalidated on every load, so a new build
 // reaches open tabs; the app's other files keep their caching.
 func TestSWNoCache(t *testing.T) {
+	t.Parallel()
 	h := spa(fstest.MapFS{
 		"sw.js":           {Data: []byte("self.__VAULT_BUILD = 'x';")},
 		"index.html":      {Data: []byte(`<div id="root"></div>`)},
@@ -98,6 +103,7 @@ func TestSWNoCache(t *testing.T) {
 // A range of a text file is answered as asked (the range, plain), and the
 // event stream is flushed at once, never buffered by a compressor.
 func TestCompressionLeavesRangesAndStreams(t *testing.T) {
+	t.Parallel()
 	const body = "console.log('0123456789abcdefghij');"
 	h := compressText(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/events" {
@@ -129,6 +135,7 @@ func TestCompressionLeavesRangesAndStreams(t *testing.T) {
 // The build's hashed assets never change under their name: the browser
 // keeps them a year without asking again; the page itself is revalidated.
 func TestSPAAssetsImmutable(t *testing.T) {
+	t.Parallel()
 	h := spa(fstest.MapFS{
 		"index.html":      {Data: []byte(`<div id="root"></div>`)},
 		"assets/app-1.js": {Data: []byte("1")},
@@ -151,6 +158,7 @@ func TestSPAAssetsImmutable(t *testing.T) {
 // JSON and the app's text files are gzipped for a client that takes it;
 // the event stream and media are not touched.
 func TestCompression(t *testing.T) {
+	t.Parallel()
 	r := NewRouter(Deps{})
 	req := func(p string) *httptest.ResponseRecorder {
 		q := httptest.NewRequest("GET", p, nil)

@@ -3,6 +3,7 @@ package library
 import "testing"
 
 func TestNameKeyIsScriptBlind(t *testing.T) {
+	t.Parallel()
 	for _, c := range [][]string{
 		{"булгаков", "bulgakov"},
 		{"достоевский", "dostoevsky", "dostoyevsky", "dostoevskii", "dostoievski"},
@@ -30,6 +31,7 @@ func TestNameKeyIsScriptBlind(t *testing.T) {
 }
 
 func TestSameAuthor(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		names, authors []string
 		want           bool

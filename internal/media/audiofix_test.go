@@ -36,6 +36,7 @@ func makeTS(t *testing.T, codec string, channels int) []byte {
 }
 
 func TestLooksLikeTS(t *testing.T) {
+	t.Parallel()
 	ts := makeTS(t, "aac", 2)
 	if !LooksLikeTS(ts) || !LooksLikeTS(ts[:3*188]) {
 		t.Error("a transport stream was not recognised")
@@ -46,6 +47,7 @@ func TestLooksLikeTS(t *testing.T) {
 }
 
 func TestProbeTSHeadSeesWhichAudioNeedsFixing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		codec, name string
 		fix         bool
@@ -80,6 +82,7 @@ func TestProbeTSHeadSeesWhichAudioNeedsFixing(t *testing.T) {
 // The video goes through as it was, the audio comes out AAC stereo, and
 // the picture and the sound are still where they were in time.
 func TestRemuxAudioCopiesTheVideoAndEncodesTheAudio(t *testing.T) {
+	t.Parallel()
 	for _, codec := range []string{"mp2", "ac3"} {
 		t.Run(codec, func(t *testing.T) {
 			in := makeTS(t, codec, 2)
@@ -113,6 +116,7 @@ func TestRemuxAudioCopiesTheVideoAndEncodesTheAudio(t *testing.T) {
 
 // A 5.1 track comes out stereo.
 func TestRemuxAudioMixesSurroundDown(t *testing.T) {
+	t.Parallel()
 	in := makeTS(t, "ac3", 6)
 	var out bytes.Buffer
 	if err := RemuxAudio(context.Background(), "ffmpeg", bytes.NewReader(in), &out); err != nil {
@@ -124,6 +128,7 @@ func TestRemuxAudioMixesSurroundDown(t *testing.T) {
 }
 
 func TestRemuxAudioStopsWithItsContext(t *testing.T) {
+	t.Parallel()
 	in := makeTS(t, "mp2", 2)
 	ctx, cancel := context.WithCancel(context.Background())
 	r, w, _ := os.Pipe() // a source that never ends
@@ -139,6 +144,7 @@ func TestRemuxAudioStopsWithItsContext(t *testing.T) {
 }
 
 func TestRemuxAudioOpensNothingBut(t *testing.T) {
+	t.Parallel()
 	args := strings.Join(RemuxAudioArgs(), " ")
 	for _, want := range []string{"-protocol_whitelist pipe", "-format_whitelist mpegts", "-f mpegts -probesize", "-i pipe:0", "pipe:1", "-c:v copy", "-c:a aac", "-ac 2"} {
 		if !strings.Contains(args, want) {

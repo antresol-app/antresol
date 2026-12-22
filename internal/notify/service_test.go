@@ -6,6 +6,7 @@ import "testing"
 // set on it (here straight in the table, as the topics are set with
 // rights it has not).
 func TestServiceProfileIsNeverNotified(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := f.user(t, "Аня", true, false)
 	svc, _, err := f.users.CreateService(f.ctx, "machine")

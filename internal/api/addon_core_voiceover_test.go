@@ -94,6 +94,7 @@ func serveAs(h chi.Router, tok, method, path, body string) *httptest.ResponseRec
 }
 
 func TestVoiceoverFit_Queue(t *testing.T) {
+	t.Parallel()
 	c := newCoreVoiceover(t, &vofit.Worker{})
 	addFitFile(t, c.db, 7, "/m/Show/S01E01.mkv", "", 0)
 	var mu sync.Mutex
@@ -133,6 +134,7 @@ func TestVoiceoverFit_Queue(t *testing.T) {
 
 // A server without the fit worker (no ffmpeg) answers 503.
 func TestVoiceoverFit_NoWorker(t *testing.T) {
+	t.Parallel()
 	c := newCoreVoiceover(t, nil)
 	addFitFile(t, c.db, 7, "/m/Show/S01E01.mkv", "", 0)
 	if w := c.call("tok-vo", "POST", "/voiceover/fit", fitBody("/m/Show/S01E01.rus.mka", 7, "")); w.Code != 503 {
@@ -145,6 +147,7 @@ func TestVoiceoverFit_NoWorker(t *testing.T) {
 
 // Only an audio track beside a library file is queued.
 func TestVoiceoverFit_Refused(t *testing.T) {
+	t.Parallel()
 	c := newCoreVoiceover(t, &vofit.Worker{})
 	addFitFile(t, c.db, 7, "/m/Show/S01E01.mkv", "", 0)
 	if _, err := c.db.Exec(`INSERT INTO files(id, item_id, path, size, mtime, missing_since) SELECT 8, item_id, '/m/Gone/x.mkv', 1, 1, '2026-01-01T00:00:00Z' FROM files WHERE id=7`); err != nil {
@@ -187,6 +190,7 @@ func TestVoiceoverFit_Refused(t *testing.T) {
 }
 
 func TestVoiceoverFit_State(t *testing.T) {
+	t.Parallel()
 	c := newCoreVoiceover(t, &vofit.Worker{})
 	dir := t.TempDir()
 	video := filepath.Join(dir, "S01E01.mkv")
@@ -333,6 +337,7 @@ func TestOrigLang_Hook(t *testing.T) {
 // shift it back by 1.5 s, OffsetMs ≈ -1500 within the worker's 20 ms),
 // the same audio 20 % shorter (another cut) is a misfit.
 func TestFitWorker_RealFit(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not found: the real fit is not checked")

@@ -6,6 +6,7 @@ import (
 )
 
 func TestBoundedCache(t *testing.T) {
+	t.Parallel()
 	var c boundedCache[int, string]
 	if _, ok := c.get(1); ok {
 		t.Fatal("a zero cache has nothing")
@@ -32,6 +33,7 @@ func TestBoundedCache(t *testing.T) {
 // room never drops a pinned entry (a running progress call), whichever the
 // map's order is.
 func TestBoundedCacheRoomKeepsPinned(t *testing.T) {
+	t.Parallel()
 	for range 50 {
 		var c boundedCache[int, bool]
 		c.m = map[int]bool{1: true, 2: false, 3: true}
@@ -53,6 +55,7 @@ func TestBoundedCacheRoomKeepsPinned(t *testing.T) {
 }
 
 func TestKeyTimesTakeAndBound(t *testing.T) {
+	t.Parallel()
 	var f keyTimes
 	now := time.Now()
 	if !f.take("a", now, time.Minute, false) || f.take("a", now.Add(time.Second), time.Minute, false) {

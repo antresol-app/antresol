@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 )
 
 func TestInputArgs(t *testing.T) {
+	t.Parallel()
 	opts, op, err := InputArgs("/m/a.mkv")
 	if err != nil || strings.Join(opts, " ") != "-protocol_whitelist file" || op != "file:/m/a.mkv" {
 		t.Fatalf("local: %v %q %v", opts, op, err)
@@ -42,6 +44,7 @@ func TestInputArgs(t *testing.T) {
 }
 
 func TestBuildArgsWhitelistsProtocols(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, VideoCodec: "h264", AudioIndex: 1}
 	local := strings.Join(BuildArgs("none", "/m/in.mkv", d, 0, "/w"), " ")
 	if !strings.Contains(local, "-protocol_whitelist file -i file:/m/in.mkv") {
@@ -58,6 +61,7 @@ func TestBuildArgsWhitelistsProtocols(t *testing.T) {
 }
 
 func TestHLSStartRejectsLANURL(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: "/nonexistent/ffmpeg", WorkDir: t.TempDir(), HW: "none"}
 	defer m.Close()
 	if _, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: "http://192.168.1.10/x.mkv", Decision: Decision{AudioIndex: -1}, AudioIndex: -1}); !errors.Is(err, ErrUnsafeInput) {
@@ -71,13 +75,14 @@ func fakeTool(t *testing.T) (bin, argsFile string) {
 	dir := t.TempDir()
 	bin, argsFile = filepath.Join(dir, "tool"), filepath.Join(dir, "args")
 	script := "#!/bin/sh\nfor a in \"$@\"; do echo \"$a\"; done > " + argsFile + "\necho '{}'\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(bin, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return bin, argsFile
 }
 
 func TestProbeWhitelistsFileProtocol(t *testing.T) {
+	t.Parallel()
 	bin, argsFile := fakeTool(t)
 	if _, err := Probe(context.Background(), bin, "/m/a.mkv"); err != nil {
 		t.Fatal(err)
@@ -115,6 +120,7 @@ func hostilePlaylists(t *testing.T, srv string) []string {
 }
 
 func TestProbeHostilePlaylistDoesNotFetch(t *testing.T) {
+	t.Parallel()
 	ffprobe, err := exec.LookPath("ffprobe")
 	if err != nil {
 		t.Skip("ffprobe not on PATH")
@@ -133,6 +139,7 @@ func TestProbeHostilePlaylistDoesNotFetch(t *testing.T) {
 }
 
 func TestStreamFormatWhitelistAudio(t *testing.T) {
+	t.Parallel()
 	opts, _, err := InputArgs("http://127.0.0.1:4100/stream/abc/3")
 	if err != nil {
 		t.Fatal(err)

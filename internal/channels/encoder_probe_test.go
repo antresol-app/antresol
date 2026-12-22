@@ -10,6 +10,7 @@ import (
 // The second look at a file is for the profiles only: what the stored probe
 // says beside them, a stated language among it, stays.
 func TestEncoderProbeKeepsStoredLanguages(t *testing.T) {
+	t.Parallel()
 	stored := media.ProbeResult{Audio: []media.AudioStream{{Index: 1, Codec: "aac", Lang: "rus", Stated: true}}}
 	s := &Service{Probe: func(context.Context, string) (media.ProbeResult, error) {
 		return media.ProbeResult{Audio: []media.AudioStream{{Index: 1, Codec: "aac", Profile: "LC"}}}, nil

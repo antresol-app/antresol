@@ -8,6 +8,7 @@ import (
 )
 
 func TestGeneratorSync(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 6; i++ {
@@ -111,6 +112,7 @@ func keys(m map[string]Channel) []string {
 
 // Animated series get «Мультсериалы» and stay out of «Все сериалы».
 func TestGeneratorToonsApartFromSeries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 6; i++ {
@@ -149,6 +151,7 @@ func TestGeneratorToonsApartFromSeries(t *testing.T) {
 
 // A generated channel needs two days of programmes, not just six titles.
 func TestGeneratorNeedsTwoDays(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 6; i++ {
@@ -184,6 +187,7 @@ func TestGeneratorNeedsTwoDays(t *testing.T) {
 // rule on the next sync, once; an admin who turned it off (an edit) keeps
 // it off.
 func TestGeneratorSyncGivesSkipSegmentsOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	s, _ := f.series("Long", 1, 8, 20, itemOpt{})
@@ -229,6 +233,7 @@ func TestGeneratorSyncGivesSkipSegmentsOnce(t *testing.T) {
 // Every kind needs the same two days: six films, a three-film franchise or a
 // profile's six titles make no channel.
 func TestGeneratorTwoDaysForEveryKind(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	ann := f.user("ann")
@@ -253,6 +258,7 @@ func TestGeneratorTwoDaysForEveryKind(t *testing.T) {
 
 // A series of a franchise plays on the franchise's channel, not on its own.
 func TestGeneratorSeriesOfFranchiseHasNoOwnChannel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	l, tm := starWars(f)
@@ -288,6 +294,7 @@ func pickIDs(ps []Pick) []int64 {
 
 // Reset gives deleted generated channels back and keeps edited ones.
 func TestGeneratorReset(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFixture(t)
 	for i := 0; i < 6; i++ {

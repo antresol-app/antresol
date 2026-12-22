@@ -380,13 +380,28 @@ type wfx struct {
 
 const filmSize = 10 * gib
 
+// statsDir is a temp folder whose path does not carry the test's name, which
+// t.TempDir's does: the path goes into an ffmpeg filter, and the fake ffmpeg
+// reads it back out of one.
+func statsDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "stats")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 func newWfx(t *testing.T) *wfx {
 	x := &wfx{svcFx: newSvcFx(t), fake: t.TempDir(), log: &syncBuf{}, free: 1 << 50, total: 1 << 50}
 	x.setNow(t0)
 	x.w = &Worker{
 		Svc: x.svc, FFmpeg: "ffmpeg", FFprobe: "ffprobe",
-		Log: slog.New(slog.NewTextHandler(x.log, nil)),
-		Now: x.clock,
+		// its own: the worker removes a job's old measurement folders from here,
+		// and every test's job is number 1
+		TmpDir: statsDir(t),
+		Log:    slog.New(slog.NewTextHandler(x.log, nil)),
+		Now:    x.clock,
 		Busy: func() bool {
 			if x.onBusy != nil {
 				x.onBusy()
@@ -542,6 +557,7 @@ func (x *wfx) untouched(fileID int64, src string, jobID int64) {
 }
 
 func TestWorkerEncodesAndSwaps(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -601,6 +617,7 @@ func TestWorkerEncodesAndSwaps(t *testing.T) {
 }
 
 func TestWorkerRecoverRunning(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -625,6 +642,7 @@ func TestWorkerRecoverRunning(t *testing.T) {
 // A crash during the swap: the files are where ReplaceFile's steps left
 // them, and Recover finishes or undoes it from what is on the disk.
 func TestWorkerRecoverSwapping(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		// lay out puts the files as the crash left them
@@ -697,6 +715,7 @@ func TestWorkerRecoverSwapping(t *testing.T) {
 
 // What Recover cannot tell apart it leaves as it is: nothing is deleted.
 func TestWorkerRecoverAmbiguousDeletesNothing(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -727,6 +746,7 @@ func TestWorkerRecoverAmbiguousDeletesNothing(t *testing.T) {
 }
 
 func TestWorkerChangedFileSkipped(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -748,6 +768,7 @@ func TestWorkerChangedFileSkipped(t *testing.T) {
 // An addon takes the file while it is being encoded: the swap does not
 // happen and the encode is thrown away.
 func TestWorkerRefBoundBeforeSwap(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -771,6 +792,7 @@ func TestWorkerRefBoundBeforeSwap(t *testing.T) {
 // Too little space: the job stays queued, the worker says why, once, and
 // starts nothing.
 func TestWorkerFreeFloorStopsOnce(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.free, x.total = uint64(filmSize), uint64(100*gib) // 10 GiB free: less than the film and 10 %
@@ -799,6 +821,7 @@ func TestWorkerFreeFloorStopsOnce(t *testing.T) {
 
 // A result as big as the source is thrown away, even for a hand pick.
 func TestWorkerNotSmallerDiscarded(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.encode(filmSize, 0, false)
@@ -815,6 +838,7 @@ func TestWorkerNotSmallerDiscarded(t *testing.T) {
 
 // An automatic job must save the threshold.
 func TestWorkerSavingBelowThreshold(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.encode(filmSize*90/100, 0, false)
@@ -827,6 +851,7 @@ func TestWorkerSavingBelowThreshold(t *testing.T) {
 }
 
 func TestWorkerHDRLostFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	yes := true
@@ -873,6 +898,7 @@ func (x *wfx) hdr() {
 
 // HDR kept but the mastering metadata dropped is a loss too.
 func TestWorkerHDRMasteringLostFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.hdr()
@@ -896,6 +922,7 @@ func TestWorkerHDRMasteringLostFails(t *testing.T) {
 // A result that is not the source (a stream lost, a decode error) fails,
 // and its skip row says why: the check ("verify") or the encoder ("ffmpeg").
 func TestWorkerVerifyFails(t *testing.T) {
+	t.Parallel()
 	why := map[string]string{"ffmpeg fails": "ffmpeg"}
 	cases := map[string]func(x *wfx){
 		"stream lost": func(x *wfx) {
@@ -944,6 +971,7 @@ func TestWorkerVerifyFails(t *testing.T) {
 }
 
 func TestWorkerKeepZeroDeletesOriginal(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) { s.KeepDays = 0 })
 	fileID, src, j := x.film("pass")
@@ -964,6 +992,7 @@ func TestWorkerKeepZeroDeletesOriginal(t *testing.T) {
 // With KeepDays 0 an original that cannot be deleted stays on the row as due,
 // so the purge retries it and the totals do not count it as freed.
 func TestWorkerKeepZeroFailedDeleteStaysDue(t *testing.T) {
+	t.Parallel()
 	if os.Getuid() == 0 {
 		t.Skip("root deletes from a read-only directory")
 	}
@@ -1024,6 +1053,7 @@ func TestWorkerKeepZeroFailedDeleteStaysDue(t *testing.T) {
 
 // A running job asked to stop is cancelled and leaves nothing behind.
 func TestWorkerAbort(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.encode(gib, 5*time.Second, false)
@@ -1055,6 +1085,7 @@ func TestWorkerAbort(t *testing.T) {
 // A Revert waits for a swap in progress: the two never move the same
 // file's names at once.
 func TestRevertWaitsForSwap(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	id, _ := x.video("a.mkv", gib, 10*time.Minute)
@@ -1078,6 +1109,7 @@ func TestRevertWaitsForSwap(t *testing.T) {
 }
 
 func TestProgressWriter(t *testing.T) {
+	t.Parallel()
 	var got []int
 	p := &progressWriter{durUs: 7200_000_000, set: func(pct int) { got = append(got, pct) }}
 	p.Write([]byte("frame=1\nout_time_us=36000"))
@@ -1092,6 +1124,7 @@ func TestProgressWriter(t *testing.T) {
 // behind a sparse subtitle track), the frames at the source's rate; and
 // without a rate, not known. The percentage says the same.
 func TestProgressWriterReached(t *testing.T) {
+	t.Parallel()
 	type step struct {
 		frame, size, time string
 		reached           int64 // µs; -1: further, but not known how far
@@ -1161,6 +1194,7 @@ func TestProgressWriterReached(t *testing.T) {
 // changes; nothing else ffmpeg reports says so (its speed falls while it
 // hangs).
 func TestProgressWriterMoves(t *testing.T) {
+	t.Parallel()
 	p := &progressWriter{}
 	for _, c := range []struct {
 		report string
@@ -1185,6 +1219,7 @@ func TestProgressWriterMoves(t *testing.T) {
 // A cancelled auto job stays cancelled: the next auto run does not queue
 // the file again, while a hand pick still can.
 func TestCancelledAutoJobNotRequeued(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(func(s *Settings) { s.Auto = true })
@@ -1213,6 +1248,7 @@ func TestCancelledAutoJobNotRequeued(t *testing.T) {
 // A FLAC track becomes an MP3 in its place: the same file row, the track
 // still on it, the cover kept, the original set aside.
 func TestWorkerAudioJob(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) { s.Video.HEVC = false; s.Music.Lossless = true })
 	item := x.item("track", 0)
@@ -1273,6 +1309,7 @@ func TestWorkerAudioJob(t *testing.T) {
 
 // The cover lost in the MP3 is a failed check.
 func TestWorkerAudioCoverLostFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) { s.Video.HEVC = false; s.Music.Lossless = true })
 	item := x.item("track", 0)
@@ -1300,6 +1337,7 @@ func TestWorkerAudioCoverLostFails(t *testing.T) {
 
 // A 10-bit source that comes out 8-bit fails, HDR or not.
 func TestWorkerTenBitLostFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.probe.Video = &media.VideoStream{Index: 0, Codec: "h264", Width: 1920, Height: 1080, BitDepth: 10, PixFmt: "yuv420p10le"}
@@ -1318,6 +1356,7 @@ func TestWorkerTenBitLostFails(t *testing.T) {
 // HDR whose transfer both readings miss is not taken for kept: the fresh
 // probe saw PQ.
 func TestWorkerHDRUnreadTransferFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.probe.Video = &media.VideoStream{Index: 0, Codec: "h264", Width: 3840, Height: 2160, BitDepth: 10, PixFmt: "yuv420p10le",
@@ -1342,6 +1381,7 @@ func TestWorkerHDRUnreadTransferFails(t *testing.T) {
 // Playback that starts while the worker waits for the swap lock (a Revert
 // holds it) is waited for once the lock is taken.
 func TestWorkerBusyRecheckedUnderSwapLock(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	_, src, j := x.film("pass")
@@ -1374,6 +1414,7 @@ func TestWorkerBusyRecheckedUnderSwapLock(t *testing.T) {
 // A failed recovery remembers the file: no new job is queued for it while
 // the leftovers are there.
 func TestWorkerRecoverFailedSkips(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -1397,6 +1438,7 @@ func TestWorkerRecoverFailedSkips(t *testing.T) {
 // An ALAC .m4a with a language on its stream: the MP3 cannot carry one, and
 // the check does not ask for it.
 func TestWorkerAudioALACStreamLanguage(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) { s.Video.HEVC = false; s.Music.Lossless = true })
 	item := x.item("track", 0)
@@ -1428,6 +1470,7 @@ func TestWorkerAudioALACStreamLanguage(t *testing.T) {
 // Running says which job is being encoded and how far it is, for the page
 // that shows the queue.
 func TestWorkerRunning(t *testing.T) {
+	t.Parallel()
 	w := &Worker{}
 	if id, pct := w.Running(); id != 0 || pct != 0 {
 		t.Errorf("idle: %d %d", id, pct)
@@ -1467,6 +1510,7 @@ func TestWorkerRunning(t *testing.T) {
 // the encode's progress, the others their own; a stage left does not take a
 // late figure, and the job's end clears it.
 func TestWorkerPhase(t *testing.T) {
+	t.Parallel()
 	w := &Worker{}
 	if id, ph, pct := w.Phase(); id != 0 || ph != "" || pct != 0 {
 		t.Errorf("idle: %d %q %d", id, ph, pct)
@@ -1525,6 +1569,7 @@ func TestWorkerPhase(t *testing.T) {
 // repair, the stretches, the timestamps and each probe window; music's only
 // the streams and the decodes.
 func TestVerifySteps(t *testing.T) {
+	t.Parallel()
 	w := &Worker{}
 	if s := w.verifySteps(1, "audio", Decision{}, nil); s.total != 1+verifyDecodes {
 		t.Errorf("music: %d", s.total)

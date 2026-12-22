@@ -68,6 +68,7 @@ func rowOf(t *testing.T, d *sql.DB, id int64) fileRow {
 }
 
 func TestReplaceFileKeepsID(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mp4")
 	out := filepath.Join(filepath.Dir(src), "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
@@ -88,6 +89,7 @@ func TestReplaceFileKeepsID(t *testing.T) {
 }
 
 func TestReplaceFileSamePath(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
 	orig := filepath.Join(filepath.Dir(src), ".Film.mkv.vault-optimized-7")
@@ -105,6 +107,7 @@ func TestReplaceFileSamePath(t *testing.T) {
 }
 
 func TestReplaceFileChangesExtension(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Track.flac")
 	out := filepath.Join(filepath.Dir(src), "Track.mp3")
 	tmp := filepath.Join(filepath.Dir(src), ".Track.mp3.tmp")
@@ -123,6 +126,7 @@ func TestReplaceFileChangesExtension(t *testing.T) {
 }
 
 func TestReplaceFileRefusesExistingOut(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mp4")
 	out := filepath.Join(filepath.Dir(src), "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
@@ -142,6 +146,7 @@ func TestReplaceFileRefusesExistingOut(t *testing.T) {
 }
 
 func TestReplaceFileRequiresOrig(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
 	touch(t, tmp, "new")
@@ -154,6 +159,7 @@ func TestReplaceFileRequiresOrig(t *testing.T) {
 }
 
 func TestReplaceFileRowMovedRollsBack(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Film.mp4", "Film.mkv"} {
 		s, id, src := replaceFixture(t, name)
 		dir := filepath.Dir(src)
@@ -180,6 +186,7 @@ func TestReplaceFileRowMovedRollsBack(t *testing.T) {
 }
 
 func TestRestoreFileSamePath(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
 	orig := filepath.Join(filepath.Dir(src), ".Film.mkv.vault-optimized-7")
@@ -202,6 +209,7 @@ func TestRestoreFileSamePath(t *testing.T) {
 }
 
 func TestRestoreFileOtherExt(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Track.flac")
 	dir := filepath.Dir(src)
 	out := filepath.Join(dir, "Track.mp3")
@@ -227,6 +235,7 @@ func TestRestoreFileOtherExt(t *testing.T) {
 }
 
 func TestRestoreFileRowMovedRollsBack(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Track.flac")
 	dir := filepath.Dir(src)
 	out := filepath.Join(dir, "Track.mp3")
@@ -253,6 +262,7 @@ func TestRestoreFileRowMovedRollsBack(t *testing.T) {
 // A kept original from an earlier swap is never overwritten: the rename
 // would replace it silently.
 func TestReplaceFileRefusesExistingOrig(t *testing.T) {
+	t.Parallel()
 	s, id, src := replaceFixture(t, "Film.mkv")
 	tmp := filepath.Join(filepath.Dir(src), ".Film.mkv.tmp")
 	orig := filepath.Join(filepath.Dir(src), ".Film.mkv.vault-optimized-7")

@@ -75,6 +75,7 @@ func dirtyEPUB(t *testing.T) []byte {
 }
 
 func TestCleanEPUBRemovesWhatMailRefuses(t *testing.T) {
+	t.Parallel()
 	got, order := tUnzip(t, cleanBytes(t, dirtyEPUB(t)))
 	for _, gone := range []string{"stamp-site.com", "OEBPS/js/app.js", "OEBPS/APP.EXE"} {
 		if _, ok := got[gone]; ok {
@@ -94,6 +95,7 @@ func TestCleanEPUBRemovesWhatMailRefuses(t *testing.T) {
 }
 
 func TestCleanEPUBLeavesOthersAlone(t *testing.T) {
+	t.Parallel()
 	clean := tZip(t, tEntry{"mimetype", "application/epub+zip", true}, tEntry{"OEBPS/a.xhtml", "x", false})
 	if !bytes.Equal(cleanBytes(t, clean), clean) {
 		t.Error("a clean book was rewritten")
@@ -109,6 +111,7 @@ func TestCleanEPUBLeavesOthersAlone(t *testing.T) {
 }
 
 func TestMailRefusedNames(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"stamp-site.com": true, "a/b/X.EXE": true, "OEBPS/s.js": true, "x.jar": true,
 		"a.xhtml": false, "com": false, "fonts/a.otf": false, "pic.png": false, "OEBPS/com/a.xhtml": false,
@@ -120,6 +123,7 @@ func TestMailRefusedNames(t *testing.T) {
 }
 
 func TestCleanEPUBFileKeepsAHardLinkIntact(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lib, seed := filepath.Join(dir, "lib.epub"), filepath.Join(dir, "seed.epub")
 	orig := dirtyEPUB(t)
@@ -179,6 +183,7 @@ func TestScanCleansANewBookOnce(t *testing.T) {
 }
 
 func TestScanLeavesABookAlreadyInTheLibrary(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	ctx := context.Background()
 	p := filepath.Join(root, "Книга.epub")
@@ -200,6 +205,7 @@ func TestScanLeavesABookAlreadyInTheLibrary(t *testing.T) {
 }
 
 func TestScanKeepsABookItCannotClean(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root writes anywhere")
 	}

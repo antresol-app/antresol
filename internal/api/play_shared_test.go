@@ -10,6 +10,7 @@ import (
 )
 
 func TestRedactToken(t *testing.T) {
+	t.Parallel()
 	in := `http://127.0.0.1:8420/api/addon-input/ab/1?k=sekret: Invalid data; http://127.0.0.1:1/x?a=1&k=s2"`
 	got := redactToken(in)
 	if strings.Contains(got, "sekret") || strings.Contains(got, "s2") || !strings.Contains(got, "?k=…: Invalid data") || !strings.Contains(got, "a=1&k=…") {
@@ -18,6 +19,7 @@ func TestRedactToken(t *testing.T) {
 }
 
 func TestPreferredExternal_LanguageOrder(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	if err := e.repo.SetPlaybackPrefs(ctx, 1, library.PlaybackPrefs{AudioLangs: []string{"ru"}, SubMode: "off", SubSize: "m", SubBackground: "translucent"}); err != nil {
@@ -43,6 +45,7 @@ func TestPreferredExternal_LanguageOrder(t *testing.T) {
 }
 
 func TestTrackLang(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{"rus", "ru-RU"} {
 		if got := trackLang(in); got != "ru" {
 			t.Fatalf("trackLang(%q) = %q, want ru", in, got)

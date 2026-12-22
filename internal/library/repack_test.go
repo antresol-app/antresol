@@ -72,6 +72,7 @@ func liveFilePaths(t *testing.T, d *sql.DB) map[int64]string {
 // and the item stay), the original kept hidden beside it, and a later scan
 // sees one film with one file.
 func TestRepackTSToMatroska(t *testing.T) {
+	t.Parallel()
 	s, r, src := repackFixture(t)
 	ctx := context.Background()
 	before := liveFilePaths(t, s.Repo.db)
@@ -125,6 +126,7 @@ func firstKey(m map[int64]string) int64 {
 
 // The kept original goes once Keep has passed.
 func TestRepackPurgesOriginals(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	ctx := context.Background()
 	if err := r.Pass(ctx); err != nil {
@@ -150,6 +152,7 @@ func TestRepackPurgesOriginals(t *testing.T) {
 // A file ffmpeg cannot read stays as it is, leaves no temp file, and is
 // not tried again until it changes.
 func TestRepackFailureLeavesTheFile(t *testing.T) {
+	t.Parallel()
 	s, r, src := repackFixture(t)
 	ctx := context.Background()
 	if err := os.WriteFile(src, []byte("not a transport stream"), 0o644); err != nil {
@@ -190,6 +193,7 @@ func TestRepackFailureLeavesTheFile(t *testing.T) {
 // transport-stream demuxer only: a .ts that is really a playlist opens
 // nothing it names (the repack writes what ffmpeg reads into the library).
 func TestRepackReadsOnlyTheFileProtocol(t *testing.T) {
+	t.Parallel()
 	s, r, src := repackFixture(t)
 	ctx := context.Background()
 	hit := false
@@ -223,6 +227,7 @@ func TestRepackReadsOnlyTheFileProtocol(t *testing.T) {
 
 // The repack's check reads the copy and the original the same way.
 func TestRepackProbesThroughTheFileProtocol(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	var probes []string
 	r.Command = func(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -241,6 +246,7 @@ func TestRepackProbesThroughTheFileProtocol(t *testing.T) {
 
 // A hard-linked file (another app holds the same data) stays .ts.
 func TestRepackSkipsLinkedFiles(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	if err := os.Link(src, filepath.Join(t.TempDir(), "link.ts")); err != nil {
 		t.Skip("no hard links here")
@@ -256,6 +262,7 @@ func TestRepackSkipsLinkedFiles(t *testing.T) {
 // The old built-in engine's column holds nothing any more: only an addon's
 // reference (addon_file_refs) keeps a file as it is.
 func TestRepackIgnoresTheOldDownloadColumn(t *testing.T) {
+	t.Parallel()
 	s, r, src := repackFixture(t)
 	if _, err := s.Repo.db.Exec(`UPDATE files SET torrent_infohash='abc'`); err != nil {
 		t.Fatal(err)
@@ -271,6 +278,7 @@ func TestRepackIgnoresTheOldDownloadColumn(t *testing.T) {
 // With new repacks off (VAULT_REPACK_TS=off) a pass converts nothing, yet
 // the originals kept from before still go once Keep has passed.
 func TestRepackOffStillPurges(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	ctx := context.Background()
 	if err := r.Pass(ctx); err != nil {
@@ -298,6 +306,7 @@ func TestRepackOffStillPurges(t *testing.T) {
 // Run makes a pass on its own now and then, not only after a scan that
 // found something: a kept original goes even when the library stays still.
 func TestRepackRunPassesOnATimer(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -326,6 +335,7 @@ func TestRepackRunPassesOnATimer(t *testing.T) {
 // A file an addon references (addon_file_refs) shares its data with the
 // addon: it is left as it is, while a .ts without a reference is repacked.
 func TestRepackSkipsAddonRefs(t *testing.T) {
+	t.Parallel()
 	s, r, src := repackFixture(t)
 	ctx := context.Background()
 	mv := filepath.Dir(filepath.Dir(src))
@@ -352,6 +362,7 @@ func TestRepackSkipsAddonRefs(t *testing.T) {
 // Run purges as it starts: a server restarted more often than its timer
 // still lets a kept original go.
 func TestRepackRunPurgesAtStart(t *testing.T) {
+	t.Parallel()
 	_, r, src := repackFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

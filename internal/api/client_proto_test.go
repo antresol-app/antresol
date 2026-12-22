@@ -27,6 +27,7 @@ func withMinProto(t *testing.T, platform string, min int) {
 }
 
 func TestParseClientHeader(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in       string
 		platform string
@@ -123,6 +124,7 @@ func TestAboutListsMinClientProto(t *testing.T) {
 }
 
 func TestParseAppRelease(t *testing.T) {
+	t.Parallel()
 	page := "https://github.com/antresol-app/antresol-android/releases/tag/v1.0.0"
 	got, ok := parseAppRelease("v1.0.0", page, "What's new\r\n\r\nversionCode: 93 (TV 1000093)\r\n")
 	want := appRelease{Version: "1.0.0", VersionCode: 93, TVVersionCode: 1000093, Page: page}
@@ -140,6 +142,7 @@ func TestParseAppRelease(t *testing.T) {
 // repository's latest GitHub release, fetched by the server), so an app
 // offers «Обновить» without asking GitHub itself; one fetch serves many.
 func TestAboutListsAndroidRelease(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	deps := Deps{AppRelease: func(context.Context) (string, string, string, error) {
 		calls.Add(1)
@@ -165,6 +168,7 @@ func TestAboutListsAndroidRelease(t *testing.T) {
 // Without a release (none yet, GitHub unreachable, no version code in its
 // text) the key is left out and the failure is not asked again at once.
 func TestAboutWithoutAndroidRelease(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	h := NewRouter(Deps{AppRelease: func(context.Context) (string, string, string, error) {
 		calls.Add(1)
@@ -185,6 +189,7 @@ func TestAboutWithoutAndroidRelease(t *testing.T) {
 // The cache asks again after its time: 6 h after an answer, 10 min after a
 // failure.
 func TestAppReleaseCacheAges(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	var calls int
 	fail := true

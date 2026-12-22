@@ -110,6 +110,7 @@ func (f *fixture) pushWaiting(t *testing.T, uid int64) int {
 }
 
 func TestPushSealOpenRoundTrip(t *testing.T) {
+	t.Parallel()
 	m := PushMessage{Title: "Сериал", Body: "Вышло 2 серии", Link: "/item/5", Group: "g5", ThreadID: "g5", Category: "request", RequestID: 7,
 		Poster: "https://image.tmdb.org/t/p/w185/x.jpg"}
 	ct, err := Seal(pushKey(1), "kid1", m)
@@ -149,6 +150,7 @@ func TestPushSealOpenRoundTrip(t *testing.T) {
 }
 
 func TestPushWaitsForSettle(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -189,6 +191,7 @@ func TestPushWaitsForSettle(t *testing.T) {
 }
 
 func TestPushSeasonBurstOnePush(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	ru := f.user(t, "Аня", false, false)
 	en := f.user(t, "Ben", false, false)
@@ -227,6 +230,7 @@ func TestPushSeasonBurstOnePush(t *testing.T) {
 }
 
 func TestPushTrickleNotStarved(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -245,6 +249,7 @@ func TestPushTrickleNotStarved(t *testing.T) {
 }
 
 func TestPushQuietHours(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -265,6 +270,7 @@ func TestPushQuietHours(t *testing.T) {
 }
 
 func TestPushHourlyCap(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -306,6 +312,7 @@ func TestPushHourlyCap(t *testing.T) {
 
 // With one slot left and several groups ready, one summary tells them all.
 func TestPushLastSlotSummary(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Ben", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "en")
@@ -329,6 +336,7 @@ func TestPushLastSlotSummary(t *testing.T) {
 }
 
 func TestPushDropsStale(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	f.addonTopics()
 	adult := f.user(t, "Аня", false, false)
@@ -366,6 +374,7 @@ func TestPushDropsStale(t *testing.T) {
 
 // A profile made a kid after the event was queued hears no addon topic.
 func TestPushRechecksAudience(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -383,6 +392,7 @@ func TestPushRechecksAudience(t *testing.T) {
 }
 
 func TestPushCollapseIDShort(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -407,6 +417,7 @@ func TestPushCollapseIDShort(t *testing.T) {
 }
 
 func TestPushTruncates(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -438,6 +449,7 @@ func TestPushTruncates(t *testing.T) {
 // message that would not fit has its text cut shorter, whatever it is made
 // of, and still arrives.
 func TestPushFitsTheRelay(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ title, body string }{
 		"markup":  {strings.Repeat("<", 200), strings.Repeat("<>&", 400)},
 		"emoji":   {strings.Repeat("🎬", 200), strings.Repeat("🍿", 900)},
@@ -477,6 +489,7 @@ func TestPushFitsTheRelay(t *testing.T) {
 // A message whose text is cut away and still does not fit is refused, not
 // sent half: it is the relay's 400 that would have refused it.
 func TestSealFit(t *testing.T) {
+	t.Parallel()
 	key := pushKey(1)
 	m := PushMessage{Title: strings.Repeat("<", 120), Body: strings.Repeat("&", 500), Link: "/item/5", Group: "g5", ThreadID: "g5"}
 	ct, err := sealFit(key, "kid1", m)
@@ -513,6 +526,7 @@ func TestSealFit(t *testing.T) {
 }
 
 func TestPushPollOutbox(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "p", PushPoll, "en")
@@ -546,6 +560,7 @@ func TestPushPollOutbox(t *testing.T) {
 }
 
 func TestPushRequestPendingFast(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	admin := f.user(t, "Админ", true, false)
 	f.pushDevice(t, admin, "a", PushAPNs, "ru")
@@ -569,6 +584,7 @@ func TestPushRequestPendingFast(t *testing.T) {
 }
 
 func TestPushNoRelayMarksDone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -596,6 +612,7 @@ func TestPushNoRelayMarksDone(t *testing.T) {
 }
 
 func TestPushRestartNoDuplicates(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -617,6 +634,7 @@ func TestPushRestartNoDuplicates(t *testing.T) {
 }
 
 func TestPushGoneDropsDevice(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -648,6 +666,7 @@ func TestPushGoneDropsDevice(t *testing.T) {
 }
 
 func TestPushRelayFailureRetries(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -675,6 +694,7 @@ func TestPushRelayFailureRetries(t *testing.T) {
 
 // A shutdown during a send is no failure of the relay.
 func TestPushCancelledIsNoFailure(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -690,6 +710,7 @@ func TestPushCancelledIsNoFailure(t *testing.T) {
 }
 
 func TestBadgeOnlyPushDebounced(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -726,6 +747,7 @@ func TestBadgeOnlyPushDebounced(t *testing.T) {
 }
 
 func TestBadgeOnlyIgnoresQuietHoursAndCap(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -752,6 +774,7 @@ func TestBadgeOnlyIgnoresQuietHoursAndCap(t *testing.T) {
 // An addon topic missing from the list for a moment (the addon off, the
 // list not read) leaves its events waiting; they go when it is back.
 func TestPushUndeclaredAddonWaits(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -775,6 +798,7 @@ func TestPushUndeclaredAddonWaits(t *testing.T) {
 // A device took the message, then the shutdown came: the events are sent
 // (no second message after the restart).
 func TestPushDeliveredThenCancelled(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -793,6 +817,7 @@ func TestPushDeliveredThenCancelled(t *testing.T) {
 // A number the relay refuses is not tried every minute: it is given up
 // until the number changes.
 func TestBadgeOnlyRejectedGivesUp(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -814,6 +839,7 @@ func TestBadgeOnlyRejectedGivesUp(t *testing.T) {
 
 // A message no device's key seals is refused: done, not tried again.
 func TestPushUnsealableIsRejected(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")

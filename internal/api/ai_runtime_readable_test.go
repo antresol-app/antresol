@@ -3,6 +3,7 @@ package api
 import "testing"
 
 func TestReadableError(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		`401 Unauthorized {"error":{"message":"Invalid API Key"}}`: "401 Unauthorized · Invalid API Key",
 		`400 Bad Request: {"error":"model not found"}`:             "400 Bad Request · model not found",

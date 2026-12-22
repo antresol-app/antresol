@@ -62,6 +62,7 @@ func (e *mediaImportEnv) waitIdle() {
 }
 
 func TestMediaImportStatus(t *testing.T) {
+	t.Parallel()
 	e := newMediaImportEnv(t)
 	w := e.do("GET", "/api/migrate", "", e.admin)
 	if w.Code != 200 {
@@ -93,6 +94,7 @@ func TestMediaImportStatus(t *testing.T) {
 }
 
 func TestMediaImportRunRequiresDryRunHTTP(t *testing.T) {
+	t.Parallel()
 	e := newMediaImportEnv(t)
 	w := e.do("POST", "/api/migrate/run", `{"sources":["jellyfin"],"dryRun":false}`, e.admin)
 	if w.Code != http.StatusConflict || errText(w) != "Сначала проверьте, что будет перенесено" {
@@ -126,6 +128,7 @@ func TestMediaImportRunRequiresDryRunHTTP(t *testing.T) {
 }
 
 func TestMediaImportAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := newMediaImportEnv(t)
 	adult := e.login(`{"name":"Мама"}`)
 	kid := e.kid("")
@@ -156,6 +159,7 @@ func TestMediaImportAdminOnly(t *testing.T) {
 // the address and the token; the status shows the connection without the
 // token; a refused token is the reason in {"error"}; «Забыть» drops it.
 func TestMediaImportConnectHTTP(t *testing.T) {
+	t.Parallel()
 	e := newMediaImportEnv(t)
 	const token = "abs-token-for-the-test"
 	abs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

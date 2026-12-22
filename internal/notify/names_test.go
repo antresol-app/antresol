@@ -13,6 +13,7 @@ import (
 // through QueueAddon, so no exported helper of this package (in either
 // build) speaks for one.
 func TestNoAddonHelpersExported(t *testing.T) {
+	t.Parallel()
 	gone := map[string]bool{"Downloaded": true, "Download": true}
 	entries, err := os.ReadDir(".")
 	if err != nil {

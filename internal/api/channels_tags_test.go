@@ -7,6 +7,7 @@ import (
 )
 
 func TestChannelTagsPreviewAndSuggest(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	su, _ := e.movie("Солярис", "12+", "a")
 	fr, _ := e.movie("Амели", "16+", "b")

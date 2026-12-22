@@ -111,6 +111,7 @@ func TestTogetherDiagRefusesBadReports(t *testing.T) {
 }
 
 func TestTogetherDiagLimitForgetsOld(t *testing.T) {
+	t.Parallel()
 	var l togetherDiagLimit
 	now := time.Date(2026, 12, 18, 20, 0, 0, 0, time.UTC)
 	for i := range togetherDiagKeep {

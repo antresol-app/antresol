@@ -55,6 +55,7 @@ func (f runHLS) Sessions() []media.SessionInfo { return f }
 // where the viewer is; a paused one says so; a direct play is listed from
 // LiveWork; a direct play the viewer left is gone after playSeenFor.
 func TestRunningPlayback(t *testing.T) {
+	t.Parallel()
 	clock := runAt
 	live := &LiveWork{Now: func() time.Time { return clock }}
 	s := sources(live)
@@ -102,6 +103,7 @@ func TestRunningPlayback(t *testing.T) {
 // The writes sweep the stale entries now and then, so that LiveWork stays
 // small on a server whose «Задачи» nobody opens.
 func TestLiveWorkPrunesOnWrite(t *testing.T) {
+	t.Parallel()
 	clock := runAt
 	live := &LiveWork{Now: func() time.Time { return clock }}
 	for i := range int64(50) {
@@ -126,6 +128,7 @@ func (f fakeCopies) Jobs() []media.CopyJob { return f }
 // A copy being made has its percent and what is left; a queued one says so;
 // the device is the asker's.
 func TestRunningDeviceCopies(t *testing.T) {
+	t.Parallel()
 	live := &LiveWork{}
 	s := sources(live)
 	live.CopyAsked("c1", 1, "iPad")
@@ -149,6 +152,7 @@ func TestRunningDeviceCopies(t *testing.T) {
 // A download is listed once it ran transferShowAfter, with the bytes from
 // its range start, its speed and what is left; it goes when it ends.
 func TestRunningDownloads(t *testing.T) {
+	t.Parallel()
 	clock := runAt
 	live := &LiveWork{Now: func() time.Time { return clock }}
 	s := sources(live)
@@ -175,6 +179,7 @@ func TestRunningDownloads(t *testing.T) {
 
 // the Range header's start
 func TestRangeStart(t *testing.T) {
+	t.Parallel()
 	for h, want := range map[string]int64{"": 0, "bytes=100-": 100, "bytes=5-9": 5, "bytes=-500": 0, "bytes=1-2,5-6": 0, "items=3-": 0} {
 		if got := rangeStart(h); got != want {
 			t.Errorf("%q: %d, want %d", h, got, want)
@@ -185,6 +190,7 @@ func TestRangeStart(t *testing.T) {
 // GET /api/download/{id} is listed while it is sent (through the router's
 // LiveWork), and a HEAD is not.
 func TestTrackTransferCounts(t *testing.T) {
+	t.Parallel()
 	live := &LiveWork{Now: func() time.Time { return runAt }}
 	var during []TransferInfo
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +240,7 @@ func (r *readerFromRecorder) ReadFrom(src io.Reader) (int64, error) {
 // with the file itself under one LimitedReader, a chunk at a time, and
 // every byte is counted
 func TestTrackTransferKeepsSendfile(t *testing.T) {
+	t.Parallel()
 	size := 2*transferChunk + 100
 	p := filepath.Join(t.TempDir(), "f.bin")
 	if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
@@ -274,6 +281,7 @@ func TestTrackTransferKeepsSendfile(t *testing.T) {
 
 // a native app is named by its device, a browser by its name and system
 func TestDeviceOf(t *testing.T) {
+	t.Parallel()
 	r := httptest.NewRequest("GET", "/", nil)
 	r.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
 	if got := deviceOf(r); got != "Safari, Mac" {
@@ -316,6 +324,7 @@ func (f fakeOptimize) InFlight(context.Context) ([]optimize.Job, error) {
 // The compression's running job: its title, percent, size and what is
 // left; none when nothing is encoded.
 func TestRunningOptimize(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	started := runAt.Add(-10 * time.Minute)
 	s.optimize = fakeOptimize{id: 2, pct: 40, jobs: []optimize.Job{{ID: 1, Title: "Другой"}, {ID: 2, Title: "Дюна", SizeBefore: 5 << 30, StartedAt: &started}}}
@@ -358,6 +367,7 @@ func TestRunningOptimize(t *testing.T) {
 
 // The scan is listed while it runs.
 func TestRunningScan(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	s.scan = func() library.JobStatus { return library.JobStatus{Running: true, StartedAt: runAt} }
 	if got := s.scanJob(); len(got) != 1 || got[0].Kind != RunScan || !got[0].StartedAt.Equal(runAt) {
@@ -377,6 +387,7 @@ func (f runHeavy) Running() []heavy.Running { return f }
 // it tells one and its settings page; a worker running outside the queue
 // with a name is listed by it; the compression is left to optimizeJobs.
 func TestRunningWorkers(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	var voc, tp, tr, opt bgtask.Tracker
 	tp.Begin(0, 3)
@@ -408,6 +419,7 @@ func TestRunningWorkers(t *testing.T) {
 // An addon's titles on their way: active, waiting and organizing ones with
 // their bytes and page; paused and failed ones are not listed.
 func TestRunningAddons(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	s.pending = func(context.Context) []LibraryPendingCard {
 		return []LibraryPendingCard{
@@ -448,6 +460,7 @@ func (f fakeImports) Progress(context.Context, int64) (playlistimport.Progress, 
 // matching, every song looked at counts; while downloading, only the
 // finished ones.
 func TestRunningImport(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	p := playlistimport.Progress{Total: 10, Matched: 4, Queued: 2, Done: 1, Have: 1}
 	s.imports = fakeImports{job: playlistimport.Job{ID: 3, UserID: 1, Service: "file", Status: playlistimport.StatusMatching}, ok: true, p: p}
@@ -482,6 +495,7 @@ func (f fakeMigrate) Report(string) (*mediaimport.Report, error) {
 // «Переезд» while it runs: its sources and how many are done (of the
 // report's sources before the first ends).
 func TestRunningMigrate(t *testing.T) {
+	t.Parallel()
 	s := sources(nil)
 	s.migrate = fakeMigrate{id: "r1", rep: &mediaimport.Report{ID: "r1", Sources: []string{"jellyfin", "kavita"}, StartedAt: runAt, DryRun: true}}
 	got := s.migrateJobs()
@@ -500,6 +514,7 @@ func TestRunningMigrate(t *testing.T) {
 
 // An episode is named by its series, a track with its album.
 func TestNameOf(t *testing.T) {
+	t.Parallel()
 	items := map[int64]library.Item{
 		1:  {ID: 1, Kind: library.KindSeries, Title: "Сериал"},
 		2:  {ID: 2, Kind: library.KindSeason, ParentID: 1, SeasonNo: 2},
@@ -522,6 +537,7 @@ func TestNameOf(t *testing.T) {
 // GET /api/admin/tasks lists «Сейчас» from the managers: a direct play the
 // router's LiveWork noted, in one answer with the rest.
 func TestTasksRunning(t *testing.T) {
+	t.Parallel()
 	live := &LiveWork{}
 	live.DirectPlay(1, 7, 7, "Safari, Mac")
 	_, body := getAdmin(t, Deps{Live: live}, "/api/admin/tasks", true)
@@ -540,6 +556,7 @@ func TestTasksRunning(t *testing.T) {
 // viewer is by its progress reports, and an HLS session started with the
 // device; the session takes the direct play's place.
 func TestPlayNotesLiveWork(t *testing.T) {
+	t.Parallel()
 	live := &LiveWork{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Live = live })
 	it, f := e.movie("Брат", "16+", "0123456789")

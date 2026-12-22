@@ -9,6 +9,7 @@ import (
 // then the queued ones in the order they were asked for; ready copies are
 // not listed.
 func TestDeviceCopyJobs(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 10)
 	f.gate = make(chan struct{})
 	reenc := testPlan

@@ -9,6 +9,7 @@ import (
 // The contract doc test's parsers, fed the inputs they must not miss.
 
 func TestParseSharedQuotes(t *testing.T) {
+	t.Parallel()
 	src := "export const SHARED = {\n" +
 		"  // a comment, 'quoted' \"too\"\n" +
 		"  react: [\n    'use', \"useId\",\n  ],\n" +
@@ -36,6 +37,7 @@ func TestParseSharedQuotes(t *testing.T) {
 }
 
 func TestParseChildEnvForms(t *testing.T) {
+	t.Parallel()
 	src := `package addons
 
 func (s *Supervisor) childEnv(id, sock, token string) []string {
@@ -67,6 +69,7 @@ func (s *Supervisor) childEnv(id, sock, token string) []string {
 }
 
 func TestParseInventoriesDuplicates(t *testing.T) {
+	t.Parallel()
 	for name, doc := range map[string]string{
 		"a line twice":        "```inventory-hooks\nimport.search\nfiles.list\nimport.search\n```\n",
 		"a shared name twice": "```inventory-shared\nreact: use, useId\nreact: use\n```\n",
@@ -81,6 +84,7 @@ func TestParseInventoriesDuplicates(t *testing.T) {
 }
 
 func TestSignatureDiffWholeIdentifiers(t *testing.T) {
+	t.Parallel()
 	fields := []string{"kinds", "labels?", "order?", "use"}
 	if m, e := signatureDiff("| `episodeActions` | plays: `{ kinds, labels?, order?, use(ctx) }`. |", fields); len(m)+len(e) != 0 {
 		t.Errorf("the full signature: missing %v, extra %v", m, e)
@@ -100,6 +104,7 @@ func TestSignatureDiffWholeIdentifiers(t *testing.T) {
 }
 
 func TestCheckDegradeBulletsScoped(t *testing.T) {
+	t.Parallel()
 	const lead = "with none, the core degrades:"
 	phrases := []string{"alpha", "beta"}
 	full := "### X\n\nThe paragraph says alpha and beta.\n\nNo answerer; **" + lead + "**\n\n- alpha\n  goes on;\n- beta.\n\nAfter: alpha, beta.\n"

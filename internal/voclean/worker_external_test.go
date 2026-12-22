@@ -35,6 +35,7 @@ func (fx *wfix) fitTrack(name, tag, state string, offsetMs, tempo float64) strin
 // with the fit's offset applied to its input, its cleaned track listed.
 // One of another cut, or slowed from a PAL master, is never cleaned.
 func TestWorkerCleansExternalVoiceOver(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	m := fx.item("movie", 0, "M", 1, 0, 0)
 	fx.file("m", m, probeOf("eng::2")) // stereo: an English 5.1 beside it would be taken as the original

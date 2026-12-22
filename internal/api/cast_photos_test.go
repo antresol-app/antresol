@@ -17,6 +17,7 @@ import (
 // served with TMDB down; one not kept yet is fetched on its first view and
 // then served offline too; names are cache-checked, never paths.
 func TestCastPhotoServedFromCache(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	img := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)

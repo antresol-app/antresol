@@ -9,6 +9,7 @@ import (
 // EditionsByTMDB: every top-level item of a TMDB id (two editions of a
 // film are two items), lowest id first; missing ones and other kinds out.
 func TestEditionsByTMDB(t *testing.T) {
+	t.Parallel()
 	r, ctx := newRepo(t), context.Background()
 	var ids []int64
 	for _, title := range []string{"Матрица", "Матрица (4K)", "Брат", "Пропал"} {

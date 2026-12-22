@@ -15,6 +15,7 @@ import (
 // and their timestamps round to the same tick. The warning is the muxer's,
 // not a decode error: the check passes on the source and on its HEVC encode.
 func TestDecodeCheckIgnoresNullMuxerDTS(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")
@@ -59,6 +60,7 @@ func TestDecodeCheckIgnoresNullMuxerDTS(t *testing.T) {
 // Only the null muxer's dts warning is let through: anything else on
 // stderr, beside it or alone, is a broken file.
 func TestDecodeCheckStderr(t *testing.T) {
+	t.Parallel()
 	const dts = "[null @ 0x5cc87e402f00] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 4 >= 4\n"
 	for _, c := range []struct {
 		name, stderr string

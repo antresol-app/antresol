@@ -14,6 +14,7 @@ import (
 // TMDBRequests: titles, ratings and covers from TMDB; an unknown id is
 // errUnknownTitle, a failing TMDB any other error.
 func TestTMDBRequests(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/3/movie/603/release_dates"):

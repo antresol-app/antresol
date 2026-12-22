@@ -11,6 +11,7 @@ import (
 // The counts leave out missing items, as the per-kind counts of present
 // items did.
 func TestLibraryCountsLeaveOutMissing(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)

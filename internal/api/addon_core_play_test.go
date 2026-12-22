@@ -93,6 +93,7 @@ func (c *corePlay) req(user int64) addonkit.InputRequest {
 }
 
 func TestAddonCorePlay_Register(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	var got addonkit.InputCreated
 	before := time.Now()
@@ -120,6 +121,7 @@ func TestAddonCorePlay_Register(t *testing.T) {
 }
 
 func TestAddonCorePlay_Permission(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	if s := c.call("POST", "tok-hello", "/play/inputs", c.req(c.adultID), 403, nil); !strings.Contains(s, "нет такого разрешения") {
 		t.Errorf("POST: %s", s)
@@ -140,6 +142,7 @@ func TestAddonCorePlay_Permission(t *testing.T) {
 }
 
 func TestAddonCorePlay_Refusals(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	cases := []struct {
 		name string
@@ -167,6 +170,7 @@ func TestAddonCorePlay_Refusals(t *testing.T) {
 }
 
 func TestAddonCorePlay_AdminOnlyAddon(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	c.call("POST", "tok-pladm", "/play/inputs", c.req(c.adminID), 201, nil)
 	if s := c.call("POST", "tok-pladm", "/play/inputs", c.req(c.adultID), 400, nil); !strings.Contains(s, "Профилю это расширение недоступно") {
@@ -181,6 +185,7 @@ func TestAddonCorePlay_AdminOnlyAddon(t *testing.T) {
 }
 
 func TestAddonCorePlay_BodyLimit(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	r := c.req(c.adultID)
 	b, _ := json.Marshal(r)
@@ -197,6 +202,7 @@ func TestAddonCorePlay_BodyLimit(t *testing.T) {
 }
 
 func TestAddonCorePlay_NotServing(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	c.fake.mu.Lock()
 	c.fake.status["pl"] = addons.StatusStarting
@@ -213,6 +219,7 @@ func TestAddonCorePlay_NotServing(t *testing.T) {
 }
 
 func TestAddonCorePlay_Drop(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	var mine, theirs addonkit.InputCreated
 	c.call("POST", "tok-pl", "/play/inputs", c.req(c.adultID), 201, &mine)
@@ -232,6 +239,7 @@ func TestAddonCorePlay_Drop(t *testing.T) {
 }
 
 func TestAddonCorePlay_NoRegistry(t *testing.T) {
+	t.Parallel()
 	cw := &coreWrite{}
 	cw.addonEnv = newAddonEnv(t)
 	hello := cw.fake.installed["hello"]
@@ -244,6 +252,7 @@ func TestAddonCorePlay_NoRegistry(t *testing.T) {
 }
 
 func TestAddonCorePlay_NotJSON(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	b, _ := json.Marshal(c.req(c.adultID))
 	for name, body := range map[string]string{
@@ -264,6 +273,7 @@ func TestAddonCorePlay_NotJSON(t *testing.T) {
 }
 
 func TestAddonCorePlay_EpisodeOfRatedSeries(t *testing.T) {
+	t.Parallel()
 	c := newCorePlay(t)
 	ep, err := library.NewRepo(c.db).UpsertEpisode(context.Background(), library.EpisodeInput{SeriesTitle: "Игра", SeriesTmdbID: 77,
 		SeriesRating: "16+", Season: 1, Episode: 1, File: library.FileInput{Path: "/s/Game/S01/Game.S01E01.mkv", Size: 1}})

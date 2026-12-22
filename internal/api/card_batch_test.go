@@ -20,6 +20,7 @@ import (
 // A page of cards built from the batch is the same, card for card, as one
 // built item by item: every kind, with progress, probes and parents.
 func TestCardBatchSameCards(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	movie, file := e.movie("Брат", "16+", "0123456789abcdef")
@@ -116,6 +117,7 @@ func TestCardBatchSameCards(t *testing.T) {
 // rating allows and drops the rest, as one by one; an item gone from the
 // library meanwhile is left out, not an error.
 func TestHomeBatchKidAndMissing(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	adult, _ := e.movie("Брат", "18+", "0123456789")

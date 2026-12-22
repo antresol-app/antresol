@@ -273,6 +273,7 @@ func (f *fixture) tgPending(t *testing.T, uid int64) int {
 }
 
 func TestTelegramTokenIsCheckedAndKept(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	g := newFakeTG(t)
 	f.svc.TG = g.client()
@@ -320,6 +321,7 @@ func TestTelegramTokenIsCheckedAndKept(t *testing.T) {
 }
 
 func TestLinkingAChatByItsStartCode(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 
@@ -364,6 +366,7 @@ func TestLinkingAChatByItsStartCode(t *testing.T) {
 }
 
 func TestKidsDoNotLinkAndAnOldCodeIsRefused(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	kid := f.user(t, "Вася", false, true)
 	if _, err := f.svc.StartTelegramLink(f.ctx, kid, "ru"); !errors.Is(err, ErrKidTelegram) {
@@ -387,6 +390,7 @@ func TestKidsDoNotLinkAndAnOldCodeIsRefused(t *testing.T) {
 }
 
 func TestOnlyStartInAPrivateChatCounts(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	l, _ := f.svc.StartTelegramLink(f.ctx, u, "ru")
@@ -422,6 +426,7 @@ func TestOnlyStartInAPrivateChatCounts(t *testing.T) {
 }
 
 func TestAChatBelongsToOneProfile(t *testing.T) {
+	t.Parallel()
 	f, _ := newTGFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -435,6 +440,7 @@ func TestAChatBelongsToOneProfile(t *testing.T) {
 }
 
 func TestDigestGoesToTheChatAloneWithoutAnAddress(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if _, err := f.svc.SetPrefs(f.ctx, u, Prefs{Available: true, Lang: "ru"}); err != nil {
@@ -478,6 +484,7 @@ func TestDigestGoesToTheChatAloneWithoutAnAddress(t *testing.T) {
 }
 
 func TestMailAndTelegramGoIndependently(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true, Lang: "ru"})
@@ -501,6 +508,7 @@ func TestMailAndTelegramGoIndependently(t *testing.T) {
 }
 
 func TestTelegramLimitBlocksEverySendUntilRetryAfter(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -536,6 +544,7 @@ func TestTelegramLimitBlocksEverySendUntilRetryAfter(t *testing.T) {
 }
 
 func TestFailedTelegramSendWaitsLongerEachTime(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "a@example.com", Prefs{Available: true})
@@ -559,6 +568,7 @@ func TestFailedTelegramSendWaitsLongerEachTime(t *testing.T) {
 }
 
 func TestBlockedChatIsUnlinked(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -581,6 +591,7 @@ func TestBlockedChatIsUnlinked(t *testing.T) {
 }
 
 func TestTelegramKeepsQuietHoursAndTheHour(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if _, err := f.svc.SetPrefs(f.ctx, u, Prefs{Available: true, QuietHours: true}); err != nil {
@@ -613,6 +624,7 @@ func TestTelegramKeepsQuietHoursAndTheHour(t *testing.T) {
 }
 
 func TestChannelChoice(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -663,6 +675,7 @@ func TestChannelChoice(t *testing.T) {
 }
 
 func TestPollerLinksAChatAndKeepsItsPlace(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	l, err := f.svc.StartTelegramLink(f.ctx, u, "ru")
@@ -690,6 +703,7 @@ func TestPollerLinksAChatAndKeepsItsPlace(t *testing.T) {
 }
 
 func TestPollerDoesNothingWithoutATokenAndFollowsIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	g := newFakeTG(t)
 	f.svc.TG = g.client()
@@ -727,6 +741,7 @@ func TestPollerDoesNothingWithoutATokenAndFollowsIt(t *testing.T) {
 }
 
 func TestOnlyOnePollerRuns(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
@@ -749,6 +764,7 @@ func TestOnlyOnePollerRuns(t *testing.T) {
 }
 
 func TestPollerBacksOff(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	var mu sync.Mutex
 	var waits []time.Duration
@@ -782,6 +798,7 @@ func TestPollerBacksOff(t *testing.T) {
 }
 
 func TestAnotherBotDropsTheLinkedChats(t *testing.T) {
+	t.Parallel()
 	f, _ := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.link(t, u, 77, "ru")
@@ -805,6 +822,7 @@ func TestAnotherBotDropsTheLinkedChats(t *testing.T) {
 }
 
 func TestLongDigestsGoInParts(t *testing.T) {
+	t.Parallel()
 	var lines []string
 	for i := 0; i < 400; i++ {
 		lines = append(lines, "• Фильм номер "+strconv.Itoa(i)+" — "+strings.Repeat("я", 30))
@@ -828,6 +846,7 @@ func TestLongDigestsGoInParts(t *testing.T) {
 }
 
 func TestAChannelNobodyUsesIsDoneFromTheStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -855,6 +874,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // ---- strangers, kids, the poller's edges, shutdown ----
 
 func TestAChatThatIsNotLinkedGetsOneAnswerAnHour(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	b := botRow{Token: tgToken}
 	for i := int64(0); i < 50; i++ {
@@ -879,6 +899,7 @@ func TestAChatThatIsNotLinkedGetsOneAnswerAnHour(t *testing.T) {
 }
 
 func TestAnswersToStrangersAreCappedForTheServer(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	b := botRow{Token: tgToken}
 	for i := int64(0); i < 60; i++ {
@@ -895,6 +916,7 @@ func TestAnswersToStrangersAreCappedForTheServer(t *testing.T) {
 }
 
 func TestStrangerAnswersShareNothingWithTheDigests(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "a@example.com", Prefs{Available: true})
@@ -938,6 +960,7 @@ func TestStrangerAnswersShareNothingWithTheDigests(t *testing.T) {
 }
 
 func TestAProfileThatBecameAKidLosesItsChat(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "a@example.com", Prefs{Available: true})
@@ -972,6 +995,7 @@ func TestAProfileThatBecameAKidLosesItsChat(t *testing.T) {
 }
 
 func TestTheOffsetBelongsToTheBotThatLeftIt(t *testing.T) {
+	t.Parallel()
 	f, _ := newTGFixture(t)
 	if err := f.svc.setState(f.ctx, stateTelegramOff, "42:500"); err != nil {
 		t.Fatal(err)
@@ -1001,6 +1025,7 @@ func TestTheOffsetBelongsToTheBotThatLeftIt(t *testing.T) {
 }
 
 func TestAPollThatNeverAnswersIsGivenUp(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	f.svc.PollTimeout = 50 * time.Millisecond
 	g.setHang("getUpdates", true)
@@ -1032,6 +1057,7 @@ func TestAPollThatNeverAnswersIsGivenUp(t *testing.T) {
 }
 
 func TestShutdownDuringASendLosesNoDigest(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "a@example.com", Prefs{Available: true})

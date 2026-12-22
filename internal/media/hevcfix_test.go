@@ -18,6 +18,7 @@ import (
 )
 
 func TestHEVCTraceArgs(t *testing.T) {
+	t.Parallel()
 	a, err := HEVCTraceArgs("/m/.Film.mkv.optimize-7.part", 2)
 	if err != nil {
 		t.Fatal(err)
@@ -29,6 +30,7 @@ func TestHEVCTraceArgs(t *testing.T) {
 }
 
 func TestHEVCRepairArgsGolden(t *testing.T) {
+	t.Parallel()
 	enc, mux, err := HEVCRepairArgs("/m/.F.mkv.optimize-7.part", "/m/.F.mkv.optimize-7.hevc.part",
 		HEVCRepair{Index: 1, Width: 1920, Height: 1080, Disposition: "default", Streams: 3})
 	if err != nil {
@@ -88,6 +90,7 @@ func TestHEVCRepairArgsGolden(t *testing.T) {
 }
 
 func TestDispositionArg(t *testing.T) {
+	t.Parallel()
 	if got := DispositionArg(map[string]int{"default": 1, "forced": 1, "dub": 0}); got != "default+forced" {
 		t.Fatal(got)
 	}
@@ -121,6 +124,7 @@ const (
 )
 
 func TestParseHEVCTrace(t *testing.T) {
+	t.Parallel()
 	pkt := "Packet: 5980 bytes, key frame, pts 0, dts -83, duration 41."
 	for name, c := range map[string]struct {
 		out  []byte
@@ -146,6 +150,7 @@ func TestParseHEVCTrace(t *testing.T) {
 }
 
 func TestHEVCParamSetsMatchNoTrace(t *testing.T) {
+	t.Parallel()
 	run := func(ctx context.Context, args []string) ([]byte, error) { return []byte("something else\n"), nil }
 	if _, err := HEVCParamSetsMatch(context.Background(), run, "/m/a.mkv", 0); err == nil {
 		t.Fatal("no trace taken for an answer")
@@ -412,6 +417,7 @@ func probeStreams(t *testing.T, fp, path string) []probedStream {
 // the stream shows; in the worker it is the declared one, which on a Mesa
 // file is the size the encode was asked for.
 func TestHEVCRepairIntegration(t *testing.T) {
+	t.Parallel()
 	ff, err1 := exec.LookPath("ffmpeg")
 	fp, err2 := exec.LookPath("ffprobe")
 	if err1 != nil || err2 != nil {
@@ -532,6 +538,7 @@ func maps[V comparable](a, b map[string]V) bool {
 // container or the first frame's SEI. The fields are logged before and
 // after.
 func TestHEVCRepairRealSample(t *testing.T) {
+	t.Parallel()
 	in := os.Getenv("HEVCFIX_SAMPLE")
 	if in == "" {
 		t.Skip("HEVCFIX_SAMPLE not set")

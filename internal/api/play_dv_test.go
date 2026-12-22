@@ -18,6 +18,7 @@ const dvP5Probe = `{"Container":"mp4","DurationMs":5000,"Video":{"Codec":"hevc",
 // A client that says it shows no Dolby Vision gets the reason instead of a
 // green and purple picture; one that shows profile 5 plays it.
 func TestPlayRefusesDolbyVisionTheClientCannotShow(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Дом", "16+", "0123456789")
 	e.probeJSON(f, dvP5Probe)
@@ -34,6 +35,7 @@ func TestPlayRefusesDolbyVisionTheClientCannotShow(t *testing.T) {
 
 // An app older than dvProfiles is taken at its platform's word.
 func TestWithAppDVProfiles(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		kind, platform string
 		in, want       []int

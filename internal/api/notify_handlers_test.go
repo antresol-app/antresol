@@ -58,6 +58,7 @@ func newNotifyEnv(t *testing.T) (*libEnv, *notify.Service, *fakeMail) {
 }
 
 func TestNotifyPrefsOwnAndKids(t *testing.T) {
+	t.Parallel()
 	e, _, fm := newNotifyEnv(t)
 	momID, mom := e.profile(`{"name":"Мама"}`)
 	kidID, kid := e.profile(`{"name":"Вася","isKid":true}`)
@@ -140,6 +141,7 @@ func TestNotifyPrefsOwnAndKids(t *testing.T) {
 }
 
 func TestNotifyLinksWithoutLogin(t *testing.T) {
+	t.Parallel()
 	e, svc, fm := newNotifyEnv(t)
 	momID, mom := e.profile(`{"name":"Мама"}`)
 	e.do("PUT", "/api/me/notify", `{"email":"mama@example.com","episodes":true,"available":true,"lang":"ru"}`, mom)

@@ -65,6 +65,7 @@ func q(root, path string) string {
 }
 
 func TestKidForbidden(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	kid := e.kid("")
 	for _, p := range []string{"/api/files/roots", "/api/files/list?" + q("movies", ""), "/api/files/stat?" + q("movies", "a.mkv"),
@@ -81,6 +82,7 @@ func TestKidForbidden(t *testing.T) {
 // A profile with a maxRating of its own is held to it: the file browser
 // would read around the library's rating rule.
 func TestRatedAdultForbidden(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	limited := e.login(`{"name":"Петя","maxRating":"16+"}`)
 	for _, p := range []string{"/api/files/roots", "/api/files/list?" + q("movies", ""), "/api/files/content?" + q("movies", "a.mkv")} {
@@ -94,6 +96,7 @@ func TestRatedAdultForbidden(t *testing.T) {
 }
 
 func TestUserReadOnly(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	u := e.login(`{"name":"Мама"}`)
 	if w := e.do("POST", "/api/files/rename", `{"root":"movies","path":"a.mkv","newName":"b.mkv"}`, u); w.Code != 403 {
@@ -123,6 +126,7 @@ func TestUserReadOnly(t *testing.T) {
 }
 
 func TestFilesAdminFlow(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	w := e.do("GET", "/api/files/list?"+q("movies", ""), "", e.admin)
 	if w.Code != 200 || strings.Contains(w.Body.String(), e.root) {
@@ -169,6 +173,7 @@ func TestFilesAdminFlow(t *testing.T) {
 // The disk's figures and «Другое» are the admins': a member's usage report
 // has the library's categories alone, as before the meter came back.
 func TestUsageDiskAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	member := e.login(`{"name":"Мама"}`)
 	read := func(c *http.Cookie) files.UsageReport {
@@ -210,6 +215,7 @@ func TestUsageDiskAdminOnly(t *testing.T) {
 }
 
 func TestContentRange(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	w := e.do("GET", "/api/files/content?"+q("movies", "a.mkv"), "", e.admin, "Range", "bytes=2-5")
 	if w.Code != http.StatusPartialContent || w.Body.String() != "2345" {
@@ -237,6 +243,7 @@ func TestContentRange(t *testing.T) {
 // Cross-site form posts (every *.example.com host is "same-site" for the
 // SameSite=Lax cookie) must not reach mutating endpoints.
 func TestMutationsRejectCrossSite(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	body := `{"root":"movies","paths":["a.mkv"],"confirm":true,"x":"="}`
 	for _, hdr := range [][]string{
@@ -270,6 +277,7 @@ func TestMutationsRejectCrossSite(t *testing.T) {
 
 // A failed move after some items reached the trash reports them (not a bare error).
 func TestTrashPartialResponse(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores directory permissions")
 	}
@@ -295,6 +303,7 @@ func TestTrashPartialResponse(t *testing.T) {
 
 // ffprobe from stat is bounded like thumbnail rendering.
 func TestStatProbeConcurrencyBounded(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	release := make(chan struct{})
 	var mu sync.Mutex
@@ -349,6 +358,7 @@ func TestStatProbeConcurrencyBounded(t *testing.T) {
 }
 
 func TestMoveIntoStreamCacheForbidden(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	w := e.do("POST", "/api/files/move", `{"root":"movies","path":"a.mkv","toRoot":"stream-cache","toPath":""}`, e.admin)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Кеш просмотра") {
@@ -364,6 +374,7 @@ func TestMoveIntoStreamCacheForbidden(t *testing.T) {
 // Data in use reached through a symlinked folder: 409 with a message that
 // says how to move it, in the asker's language.
 func TestFilesHeldAliasIsConflict(t *testing.T) {
+	t.Parallel()
 	for lang, want := range map[string]string{"ru": "по их собственному пути", "en": "move it by its own path"} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/", nil)
@@ -378,6 +389,7 @@ func TestFilesHeldAliasIsConflict(t *testing.T) {
 
 // "permanent": true trashes and then deletes for good; without it the item stays in the trash.
 func TestTrashPermanent(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	if err := os.WriteFile(filepath.Join(e.root, "media/movies/b.mkv"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)

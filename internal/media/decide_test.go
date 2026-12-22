@@ -22,6 +22,7 @@ var chromeCaps = ClientCaps{
 }
 
 func TestDecideDirectH264AACMP4(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mp4",
 		Video:     &VideoStream{Codec: "h264", Width: 1920, Height: 1080},
@@ -34,6 +35,7 @@ func TestDecideDirectH264AACMP4(t *testing.T) {
 }
 
 func TestDecideHEVCMKVChrome(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mkv",
 		Video:     &VideoStream{Codec: "hevc", Width: 1920, Height: 1080},
@@ -49,6 +51,7 @@ func TestDecideHEVCMKVChrome(t *testing.T) {
 }
 
 func TestDecideAC3AudioOnly(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mkv",
 		Video:     &VideoStream{Codec: "h264", Width: 1920, Height: 1080},
@@ -61,6 +64,7 @@ func TestDecideAC3AudioOnly(t *testing.T) {
 }
 
 func TestDecideMKVContainerRemux(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mkv",
 		Video:     &VideoStream{Codec: "h264", Width: 1280, Height: 720},
@@ -73,6 +77,7 @@ func TestDecideMKVContainerRemux(t *testing.T) {
 }
 
 func TestDecideSecondAudioTrackNeedsHLS(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mp4",
 		Video:     &VideoStream{Codec: "h264", Width: 1280, Height: 720},
@@ -90,6 +95,7 @@ func TestDecideSecondAudioTrackNeedsHLS(t *testing.T) {
 }
 
 func TestDecideMaxHeight(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mp4",
 		Video:     &VideoStream{Codec: "h264", Width: 3840, Height: 2160},
@@ -104,6 +110,7 @@ func TestDecideMaxHeight(t *testing.T) {
 }
 
 func TestDecideMaxBitrate(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{
 		Container: "mp4",
 		Video:     &VideoStream{Codec: "h264", Width: 1920, Height: 1080, BitRate: 40_000_000},
@@ -117,6 +124,7 @@ func TestDecideMaxBitrate(t *testing.T) {
 }
 
 func TestBuildArgsQSV(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", AudioCopy: false, TargetHeight: 1080, VideoCodec: "hevc", AudioIndex: 1}
 	args := strings.Join(BuildArgs("qsv", "/m/in.mkv", d, 0, "/w/s1"), " ")
 	for _, want := range []string{"-hwaccel qsv", "h264_qsv", "-hls_time 6", "-hls_playlist_type event", "mpegts"} {
@@ -127,6 +135,7 @@ func TestBuildArgsQSV(t *testing.T) {
 }
 
 func TestBuildArgsNone(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "hevc", AudioIndex: 1}
 	args := strings.Join(BuildArgs("none", "/m/in.mkv", d, 12.5, "/w/s1"), " ")
 	for _, want := range []string{"libx264", "-preset veryfast", "-ss 12.5", "scale=-2:720", "-c:a aac"} {
@@ -140,6 +149,7 @@ func TestBuildArgsNone(t *testing.T) {
 }
 
 func TestBuildArgsHEVCCopyFMP4(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: false, VideoCodec: "hevc", AudioIndex: 2, FMP4: true}
 	args := strings.Join(BuildArgs("none", "http://127.0.0.1:1/stream", d, 0, "/w/s1"), " ")
 	for _, want := range []string{"-c:v copy", "-hls_segment_type fmp4", "hvc1", "-i http://127.0.0.1:1/stream", "-map 0:2", "-reconnect 1", "-reconnect_max_retries -1"} {
@@ -150,6 +160,7 @@ func TestBuildArgsHEVCCopyFMP4(t *testing.T) {
 }
 
 func TestBuildArgsH264CopyTS(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioIndex: 1}
 	args := strings.Join(BuildArgs("none", "/m/in.mkv", d, 0, "/w/s1"), " ")
 	if !strings.Contains(args, "-hls_segment_type mpegts") || strings.Contains(args, "libx264") {
@@ -158,6 +169,7 @@ func TestBuildArgsH264CopyTS(t *testing.T) {
 }
 
 func TestParseProbe(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"matroska,webm","duration":"123.456","bit_rate":"5000000"},
 "streams":[
 {"index":0,"codec_type":"video","codec_name":"hevc","profile":"Main 10","width":3840,"height":2160,"color_transfer":"smpte2084","bit_rate":"4500000"},
@@ -184,6 +196,7 @@ func mkv(v VideoStream, a AudioStream) ProbeResult {
 }
 
 func TestDecideSegmentContainerLimits(t *testing.T) {
+	t.Parallel()
 	h264 := VideoStream{Codec: "h264", Width: 1920, Height: 1080, BitDepth: 8}
 	cases := []struct {
 		name               string
@@ -221,6 +234,7 @@ func TestDecideSegmentContainerLimits(t *testing.T) {
 }
 
 func TestDecideHi10P(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mp4", Audio: []AudioStream{{Index: 1, Codec: "aac", Default: true}},
 		Video: &VideoStream{Codec: "h264", Profile: "High 10", Height: 1080, BitDepth: 10}}
 	if d := Decide(p, chromeCaps, 1); d.Mode != "transcode" || d.VideoCopy {
@@ -233,6 +247,7 @@ func TestDecideHi10P(t *testing.T) {
 }
 
 func TestDecideAudioIndexResolvedAndNoAudio(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mkv", Video: &VideoStream{Codec: "h264", Height: 720, BitDepth: 8},
 		Audio: []AudioStream{{Index: 3, Codec: "aac"}, {Index: 4, Codec: "aac", Default: true}}}
 	if d := Decide(p, chromeCaps, -1); d.AudioIndex != 4 {
@@ -253,6 +268,7 @@ func TestDecideAudioIndexResolvedAndNoAudio(t *testing.T) {
 }
 
 func TestBuildArgsMaxBitrateEvenHeight(t *testing.T) {
+	t.Parallel()
 	d := Decision{TargetHeight: 721, MaxBitrate: 4_000_000, AudioIndex: -1, VideoCodec: "h264"}
 	args := strings.Join(BuildArgs("none", "in", d, 0, "/w"), " ")
 	if !strings.Contains(args, "-maxrate 4000000 -bufsize 8000000") || !strings.Contains(args, "scale=-2:720,") {
@@ -266,6 +282,7 @@ func TestBuildArgsMaxBitrateEvenHeight(t *testing.T) {
 }
 
 func TestParseProbeBitDepth(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"mov,mp4,m4a"},"streams":[{"index":0,"codec_type":"video","codec_name":"h264","profile":"High 10","pix_fmt":"yuv420p10le","width":1920,"height":1080}]}`
 	r, err := parseProbe([]byte(js), "a.mp4")
 	if err != nil || r.Video.BitDepth != 10 || r.Video.PixFmt != "yuv420p10le" {
@@ -279,6 +296,7 @@ func TestParseProbeBitDepth(t *testing.T) {
 }
 
 func TestBuildArgsQSVLowPowerBitrate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		d                  Decision
 		br, maxrate, bufsz string
@@ -309,6 +327,7 @@ func TestBuildArgsQSVLowPowerBitrate(t *testing.T) {
 }
 
 func TestBuildArgsQSVDecodePath(t *testing.T) {
+	t.Parallel()
 	hw := []Decision{
 		{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le"},
 		{VideoCodec: "h264", SourcePixFmt: "yuv420p"},
@@ -344,6 +363,7 @@ func TestBuildArgsQSVDecodePath(t *testing.T) {
 }
 
 func TestDecideSetsSourceInfo(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "matroska,webm",
 		Video: &VideoStream{Codec: "hevc", Height: 1038, PixFmt: "yuv420p10le", BitDepth: 10}}
 	d := Decide(p, ClientCaps{VideoCodecs: []string{"h264"}}, -1)
@@ -367,6 +387,7 @@ func hevcMP4(tag string) ProbeResult {
 }
 
 func TestDecideHev1NotDirectForApple(t *testing.T) {
+	t.Parallel()
 	d := Decide(hevcMP4("hev1"), appleCaps, -1)
 	if d.Mode != "remux" || !d.VideoCopy || !d.FMP4 || !strings.Contains(d.Reason, "hvc1") {
 		t.Fatalf("%+v", d)
@@ -374,6 +395,7 @@ func TestDecideHev1NotDirectForApple(t *testing.T) {
 }
 
 func TestDecideEmptyTagNotDirectForApple(t *testing.T) {
+	t.Parallel()
 	// an old probe-cache row has no tag: not known to be hvc1
 	if d := Decide(hevcMP4(""), appleCaps, -1); d.Mode != "remux" || !d.VideoCopy {
 		t.Fatalf("%+v", d)
@@ -381,12 +403,14 @@ func TestDecideEmptyTagNotDirectForApple(t *testing.T) {
 }
 
 func TestDecideHvc1DirectForApple(t *testing.T) {
+	t.Parallel()
 	if d := Decide(hevcMP4("hvc1"), appleCaps, -1); d.Mode != "direct" {
 		t.Fatalf("%+v", d)
 	}
 }
 
 func TestDecideHev1DirectForWeb(t *testing.T) {
+	t.Parallel()
 	c := appleCaps
 	c.HevcNeedsHvc1 = false
 	if d := Decide(hevcMP4("hev1"), c, -1); d.Mode != "direct" {
@@ -395,6 +419,7 @@ func TestDecideHev1DirectForWeb(t *testing.T) {
 }
 
 func TestParseProbeCodecTag(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"1"},
 "streams":[{"index":0,"codec_type":"video","codec_name":"hevc","codec_tag_string":"hev1","width":1920,"height":1080}]}`
 	r, err := parseProbe([]byte(js), "/x/a.mp4")
@@ -404,6 +429,7 @@ func TestParseProbeCodecTag(t *testing.T) {
 }
 
 func TestClientCapsHevcFlagJSON(t *testing.T) {
+	t.Parallel()
 	var c ClientCaps
 	if err := json.Unmarshal([]byte(`{"videoCodecs":["hevc"],"hevcNeedsHvc1":true}`), &c); err != nil || !c.HevcNeedsHvc1 || len(c.VideoCodecs) != 1 {
 		t.Fatalf("%+v %v", c, err)
@@ -413,6 +439,7 @@ func TestClientCapsHevcFlagJSON(t *testing.T) {
 // The optimizer's command leaves the data streams out and turns mov_text
 // subtitles into SRT: the probe names both by their ffprobe index.
 func TestParseProbeDataStreamsAndMovText(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"10"},
 "streams":[
 {"index":0,"codec_type":"video","codec_name":"h264","width":1920,"height":1080},
@@ -436,6 +463,7 @@ func TestParseProbeDataStreamsAndMovText(t *testing.T) {
 // a missing field both read as progressive.
 // The frame rate is the stream's average, frames a second; unknown stays 0.
 func TestParseProbeFrameRate(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]float64{
 		`"25/1"`: 25, `"24000/1001"`: 24000.0 / 1001, `"0/0"`: 0, `"25/0"`: 0, `"-25/1"`: 0, `"x"`: 0, `""`: 0,
 	} {
@@ -458,6 +486,7 @@ func TestParseProbeFrameRate(t *testing.T) {
 }
 
 func TestParseProbeFieldOrder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		order      string
 		interlaced bool

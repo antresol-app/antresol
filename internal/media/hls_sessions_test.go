@@ -10,6 +10,7 @@ import (
 // a transcode's speed only once it ran speedAfter and while it is not
 // paused; a remux has no hardware and no speed.
 func TestHLSSessions(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SweepInterval: time.Hour, Now: func() time.Time { return now }}
 	defer m.Close()

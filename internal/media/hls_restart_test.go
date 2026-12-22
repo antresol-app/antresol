@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"math"
 	"os"
 	"os/exec"
@@ -25,7 +26,7 @@ func slowExitFFmpeg(t *testing.T) string {
 		t.Skip("process tests skipped in -short")
 	}
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\nsleep 20 &\necho $! >> \"$0.children\"\nexec sleep 1000\n"), 0o755); err != nil {
+	if err := testexec.Write(p, []byte("#!/bin/sh\nsleep 20 &\necho $! >> \"$0.children\"\nexec sleep 1000\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -79,6 +80,7 @@ func list(t *testing.T, dir, name string) {
 // (it failed 1 in 4 under load with 6 s), and B's own restart still has
 // to come well before SegmentWait would have run out.
 func TestConcurrentFarRequestRestartsAgain(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: slowExitFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second}
 	defer m.Close()
 	id := startSlow(t, m)
@@ -103,6 +105,7 @@ func TestConcurrentFarRequestRestartsAgain(t *testing.T) {
 // fallback) is not orphaned: the restart does not launch over it, and the
 // session ends up with one ffmpeg, at the requested segment.
 func TestRestartDoesNotOrphanAReplacedRun(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: slowExitFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 10 * time.Second}
 	defer m.Close()
 	id := startSlow(t, m)
@@ -184,6 +187,7 @@ func TestRestartWaitsForTheOldRunToExit(t *testing.T) {
 // path): the far segment's decode time continues the grid (tfdt), and the
 // rewritten init.mp4 still decodes the earlier run's segment.
 func TestCompleteFarRequestRestartsFMP4(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	probe, err := exec.LookPath("ffprobe")
 	if err != nil {
@@ -195,7 +199,7 @@ func TestCompleteFarRequestRestartsFMP4(t *testing.T) {
 		"-c:a", "aac", clip).CombinedOutput(); err != nil {
 		t.Fatalf("clip: %v %s", err, b)
 	}
-	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none", ReadRate: 1, ReadBurst: 1}
+	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none", ReadRate: 3, ReadBurst: 1}
 	defer m.Close()
 	d := Decision{Mode: "transcode", TargetHeight: 144, VideoCodec: "h264", AudioIndex: 1, FMP4: true}
 	id, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: clip, Decision: d, AudioIndex: -1, DurationSec: 90})

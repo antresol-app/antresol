@@ -58,6 +58,7 @@ func names(us []addonkit.User) []string {
 // (not kids, not service profiles), as profiles with the stable uid; a
 // member hiding its progress is still one, since that closes reading only.
 func TestCoreAPIWriteTargets(t *testing.T) {
+	t.Parallel()
 	f := newFamFix(t)
 	ctx := context.Background()
 
@@ -110,6 +111,7 @@ func TestCoreAPIWriteTargets(t *testing.T) {
 // A profile that is not a Family has no targets; an unknown or missing one
 // is 400 «Нет такого профиля»; a kid's own profile is no Family either.
 func TestCoreAPIWriteTargetsNotFamily(t *testing.T) {
+	t.Parallel()
 	f := newFamFix(t)
 	f.member(f.masha, true)
 	for _, id := range []int64{f.masha, f.vasya, f.admin} {
@@ -128,6 +130,7 @@ func TestCoreAPIWriteTargetsNotFamily(t *testing.T) {
 // Without the progress permission it is 403 before anything is looked
 // at, and the answer holds nothing of the Family.
 func TestCoreAPIWriteTargetsNeedsProgress(t *testing.T) {
+	t.Parallel()
 	f := newFamFix(t)
 	f.member(f.masha, true)
 	for _, tok := range []string{"tok-lib", "tok-hello", "tok-ppl", "tok-both"} {

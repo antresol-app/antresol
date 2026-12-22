@@ -10,6 +10,7 @@ import (
 // movies make three parts; each case below names ids in the first, middle
 // and last part, so a part that is skipped, repeated or cut short shows.
 func TestIDListsAcrossChunks(t *testing.T) {
+	t.Parallel()
 	const n = 1203
 	r, ctx := newRepo(t), context.Background()
 	items := make([]int64, n)

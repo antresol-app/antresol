@@ -11,6 +11,7 @@ import (
 // Card.watched is on every library card: a movie or episode the profile
 // finished, a series or season every episode of which it finished.
 func TestCardsWatched(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	done, _ := e.movie("Первый фильм", "", "0123456789abcdef")
@@ -79,6 +80,7 @@ func TestCardsWatched(t *testing.T) {
 
 // Series and seasons are asked about in one grouped query per page.
 func TestSeasonsWatchedOfOneQuery(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	_, a := e.series("Первый", "", 2)
@@ -102,6 +104,7 @@ func TestSeasonsWatchedOfOneQuery(t *testing.T) {
 // Card.thumb of an episode: its own still when it has one, else a frame
 // of its video; never on other kinds, never the series' art.
 func TestEpisodeThumb(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	series, eps := e.series("Сериал", "", 2)

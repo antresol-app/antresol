@@ -10,6 +10,7 @@ import (
 // volume), several profiles may own one title, and every list filters by
 // its Owner.
 func TestOwnersUnitsAndLists(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	user := func(name string) int64 {

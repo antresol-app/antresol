@@ -8,6 +8,7 @@ import (
 
 // An .nfo is read up to a limit: a huge file beside a title is not loaded.
 func TestReadNFOIgnoresAHugeFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	small := filepath.Join(dir, "a.nfo")
 	touch(t, small, `<movie><title>Брат</title></movie>`)

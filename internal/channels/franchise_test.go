@@ -143,6 +143,7 @@ func franchisesOf(t *testing.T, st *Store) map[string]Franchise {
 }
 
 func TestMergeOrder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ manual, computed, want []int64 }{
 		{nil, []int64{1, 2, 3}, []int64{1, 2, 3}},
 		{[]int64{3, 1, 2}, []int64{1, 2, 3}, []int64{3, 1, 2}},
@@ -161,6 +162,7 @@ func TestMergeOrder(t *testing.T) {
 }
 
 func TestFranchiseName(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Звёздные войны (Коллекция)":  "Звёздные войны",
 		"Harry Potter Collection":     "Harry Potter",
@@ -175,6 +177,7 @@ func TestFranchiseName(t *testing.T) {
 }
 
 func TestFranchisesBaseline(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -214,6 +217,7 @@ func TestFranchisesBaseline(t *testing.T) {
 }
 
 func TestFranchisesIncompleteTriesAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, tm := starWars(f)
@@ -244,6 +248,7 @@ func TestFranchisesIncompleteTriesAgain(t *testing.T) {
 }
 
 func TestFranchisesManualOrderSurvives(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -285,6 +290,7 @@ func swFacts(l swLib) *fakeFacts {
 }
 
 func TestFranchisesAgent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -343,6 +349,7 @@ func TestFranchisesAgent(t *testing.T) {
 // animated series: a light model dropped them as spin-offs, 19.11); one
 // that leaves fewer than two is refused.
 func TestFranchisesAgentDrops(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -392,6 +399,7 @@ func idsOf(in agentInput) []string {
 }
 
 func TestFranchisesAgentFailures(t *testing.T) {
+	t.Parallel()
 	for name, answer := range map[string]string{
 		"prose":       "I cannot help with that",
 		"extra field": `{"name":"x","order":[1],"drop":[],"why":"..."}`,
@@ -419,6 +427,7 @@ func TestFranchisesAgentFailures(t *testing.T) {
 }
 
 func TestFranchisesWikidataDownStillAsks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -441,6 +450,7 @@ func TestFranchisesWikidataDownStillAsks(t *testing.T) {
 }
 
 func TestFranchiseClustersMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	im := f.titled(f.movie("Железный человек", 120, itemOpt{year: 2008}), 1726, "marvel cinematic universe (mcu)")
@@ -487,6 +497,7 @@ func TestFranchiseClustersMerge(t *testing.T) {
 }
 
 func TestGeneratorFranchiseChannels(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)

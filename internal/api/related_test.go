@@ -103,6 +103,7 @@ func cardTitles(cs []Card) string {
 // a title outside the library in this setup (the core build never
 // has them; the sources build only with «Найти и добавить»).
 func TestRelatedLibraryTitles(t *testing.T) {
+	t.Parallel()
 	f := &fakeRelated{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Related = f })
 	ids := relatedLibrary(t, e)
@@ -141,6 +142,7 @@ func TestRelatedLibraryTitles(t *testing.T) {
 // A kid sees nothing above its rating, and no title outside the library;
 // a collection with nothing but the title itself is no row.
 func TestRelatedKid(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Related = &fakeRelated{} })
 	ids := relatedLibrary(t, e)
 	if _, err := e.db.Exec(`UPDATE items SET rating='6+' WHERE id=?`, ids["Матрица"]); err != nil {
@@ -166,6 +168,7 @@ func TestRelatedKid(t *testing.T) {
 // A film in two editions is one card (the first), watched when the
 // profile finished either.
 func TestRelatedWatchedAnyEdition(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Related = &fakeRelated{} })
 	ids := relatedLibrary(t, e)
 	second, _ := e.movie("Матрица: Перезагрузка 4K", "16+", "4k")
@@ -188,6 +191,7 @@ func TestRelatedWatchedAnyEdition(t *testing.T) {
 }
 
 func TestShortCollectionName(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Матрица (Коллекция)": "Матрица", "The Matrix Collection": "The Matrix", "Коллекция «Шрек»": "Шрек",
 		"Звёздные войны": "Звёздные войны", "Collection": "Collection",
@@ -200,6 +204,7 @@ func TestShortCollectionName(t *testing.T) {
 
 // Without TMDB, or for a title TMDB does not know: empty rows.
 func TestRelatedEmpty(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.movie("Брат", "16+", "x")
 	got := relatedOf(t, e, id, "no tmdb", e.admin)

@@ -11,6 +11,7 @@ import (
 // order, and the next episode follow the offline viewing, and a newer place
 // from another device is never overwritten by the older replay.
 func TestOfflineViewingReplayedLater(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	series, eps := e.series("Сёгун", "16+", 3)
 	film, _ := e.movie("Брат", "16+", "0123456789")
@@ -112,6 +113,7 @@ func TestOfflineViewingReplayedLater(t *testing.T) {
 // watched; the same report again adds nothing. A report without "played"
 // (web, TV apps, older apps) is still inferred from the positions.
 func TestOfflineWatchTimeReplayed(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	film, _ := e.movie("Брат", "16+", "0123456789")
 	other, _ := e.movie("Сёстры", "16+", "9876543210")

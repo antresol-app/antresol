@@ -27,6 +27,7 @@ func (f *fixture) inviteAt(t *testing.T, id, uid int64, at time.Time) {
 // beside it (a regular topic) keeps waiting. Each device has it in its own
 // language, and two invitations are two messages.
 func TestTogetherPushSkipsSettleAndCap(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -82,6 +83,7 @@ func TestTogetherPushSkipsSettleAndCap(t *testing.T) {
 // try is tried again); one that waited out the time is let go unsent and is
 // not tried again, whatever the relay says.
 func TestTogetherPushExpires(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	a := f.user(t, "Аня", false, false)
 	c := f.user(t, "Вера", false, false)
@@ -126,6 +128,7 @@ func TestTogetherPushExpires(t *testing.T) {
 // on, on by default, told by push alone and at once, and off when the kid
 // turned it off.
 func TestKidGetsTogetherTopic(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	f.svc.TogetherOn = func(context.Context) bool { return true }
 	kid := f.user(t, "Вася", false, true)
@@ -183,6 +186,7 @@ func TestKidGetsTogetherTopic(t *testing.T) {
 // Asking the same profile to the same session again is a new invitation, told
 // again; the answer to one invitation concerns that one alone.
 func TestTogetherReinvitationIsNew(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.pushDevice(t, u, "a", PushAPNs, "ru")
@@ -225,6 +229,7 @@ func TestTogetherReinvitationIsNew(t *testing.T) {
 // A server without Watch Together lists no such topic, to a kid, an adult or
 // an admin, and none shows among the push choices of a profile.
 func TestTogetherTopicOnlyWhereSetUp(t *testing.T) {
+	t.Parallel()
 	f, _ := pushFixture(t)
 	kid := f.user(t, "Вася", false, true)
 	adult := f.user(t, "Аня", false, false)

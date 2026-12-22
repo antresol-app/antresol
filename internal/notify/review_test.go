@@ -15,6 +15,7 @@ import (
 // Verification letters: one a minute, five a day per profile, three a day
 // per address (whichever profiles ask).
 func TestVerificationDailyCaps(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	for i := range 5 {
@@ -53,6 +54,7 @@ func TestVerificationDailyCaps(t *testing.T) {
 // are its own (checked by the API); here: the bounce flag and the
 // one-click header that stops everything.
 func TestListUnsubscribeStopsEverything(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true, Available: true})
@@ -95,6 +97,7 @@ func queueOne(t *testing.T, f *fixture, email string) int64 {
 }
 
 func TestPermanentRefusalUnconfirmsTheAddress(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	uid := queueOne(t, f, "gone@example.com")
 	f.out.fail = fmt.Errorf("%w: 550 no such user", mailer.ErrRecipient)
@@ -117,6 +120,7 @@ func TestPermanentRefusalUnconfirmsTheAddress(t *testing.T) {
 }
 
 func TestTransientFailureBacksOffAcrossRestarts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	uid := queueOne(t, f, "anya@example.com")
 	f.out.fail = errors.New("421 try later")
@@ -151,6 +155,7 @@ func TestTransientFailureBacksOffAcrossRestarts(t *testing.T) {
 // A crash during a send leaves its marker: after 10 minutes the letter
 // counts as sent (it may have gone), never sent again.
 func TestUnfinishedSendIsNotRepeated(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	uid := queueOne(t, f, "anya@example.com")
 	f.db.Exec(`UPDATE notify_events SET sending_at=? WHERE user_id=?`, f.clock.Add(-11*time.Minute).Unix(), uid)
@@ -169,6 +174,7 @@ func TestUnfinishedSendIsNotRepeated(t *testing.T) {
 
 // A watchlist title that goes and comes back: once in 30 days.
 func TestWatchlistBackAtMostMonthly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -202,6 +208,7 @@ func TestWatchlistBackAtMostMonthly(t *testing.T) {
 // An episode the profile was told about, made again (restored, rescanned
 // after a move: a new row), is no news; by its numbers or by its file.
 func TestRecreatedEpisodeIsNoNews(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -235,6 +242,7 @@ func TestRecreatedEpisodeIsNoNews(t *testing.T) {
 }
 
 func TestEpisodeWithoutNumbersShowsItsTitle(t *testing.T) {
+	t.Parallel()
 	evs := []stored{
 		{groupID: 1, itemID: 1, data: Data{Title: "Планета Земля", Season: 1, Episode: 2}},
 		{groupID: 1, itemID: 1, data: Data{Title: "Планета Земля", EpisodeTitle: "Горы"}},
@@ -252,6 +260,7 @@ func TestEpisodeWithoutNumbersShowsItsTitle(t *testing.T) {
 // Titles off the library (group and item ids below 1) are listed one line
 // each, linked by their own path; a film is listed with its link too.
 func TestOffLibraryTitlesGetTheirOwnLinesAndLinks(t *testing.T) {
+	t.Parallel()
 	link := func(p string) string {
 		if p == "" {
 			return ""

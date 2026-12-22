@@ -21,6 +21,7 @@ func answer(code int, body string) *http.Response {
 // The shapes below are what each provider's list endpoint answers (cut
 // short), each asked the way its provider wants.
 func TestListModelsProviders(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, base, key, path, body string
 		check                       func(*testing.T, *http.Request)
@@ -125,6 +126,7 @@ func TestListModelsProviders(t *testing.T) {
 // A refused key is an error with the provider's code (the page words it), an
 // answer that is no list is an empty one.
 func TestListModelsFailures(t *testing.T) {
+	t.Parallel()
 	client := func(code int, body string) *http.Client {
 		return &http.Client{Transport: fakeRT(func(*http.Request) *http.Response { return answer(code, body) })}
 	}
@@ -146,6 +148,7 @@ func TestListModelsFailures(t *testing.T) {
 // Gemini — asked through its OpenAI layer, whatever form the address has —
 // and a server of one's own whole. The chat models stay out.
 func TestListSpeechModels(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, base, path, body string
 		want                   []string

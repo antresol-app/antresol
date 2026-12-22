@@ -92,6 +92,7 @@ func oneBook(t *testing.T, r *Repo) (Item, []File) {
 }
 
 func TestParseBookFile(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, author, title string }{
 		{"Стругацкие - Пикник на обочине.epub", "Стругацкие", "Пикник на обочине"},
 		{"Пикник на обочине.fb2", "", "Пикник на обочине"},
@@ -114,6 +115,7 @@ func TestParseBookFile(t *testing.T) {
 }
 
 func TestScanBrokenBookVisible(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	writeBytes(t, filepath.Join(root, "Булгаков", "Мастер и Маргарита.epub"), bytes.Repeat([]byte("x"), 100))
 	st, err := s.ScanAll(context.Background())
@@ -137,6 +139,7 @@ func TestScanBrokenBookVisible(t *testing.T) {
 }
 
 func TestScanBookAuthorNotFromRoot(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	writeBytes(t, filepath.Join(root, "Мастер и Маргарита.pdf"), []byte("%PDF-1.4"))
 	scanOK(t, s)
@@ -147,6 +150,7 @@ func TestScanBookAuthorNotFromRoot(t *testing.T) {
 }
 
 func TestScanBookFormatsMerged(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	dir := filepath.Join(root, "Фантастика")
 	cover := coverJPEG(t)
@@ -220,6 +224,7 @@ func matchKey(t *testing.T, r *Repo, id int64) string {
 }
 
 func TestBookCoverSidecarOrder(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	dir := filepath.Join(root, "Автор")
 	writeBytes(t, filepath.Join(dir, "X.pdf"), []byte("%PDF"))
@@ -258,6 +263,7 @@ func TestBookCoverSidecarOrder(t *testing.T) {
 }
 
 func TestScanBooksIgnoresOther(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	for _, n := range []string{"a.djvu", "b.cbz", "c.jpg", "metadata.opf", "d.zip", "e.txt", ".hidden.epub", "@eaDir/f.epub"} {
 		writeBytes(t, filepath.Join(root, "Папка", n), []byte("x"))
@@ -368,6 +374,7 @@ func TestRescanBooksIdempotent(t *testing.T) {
 }
 
 func TestScanBooksMissingRootNotPruned(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	writeBytes(t, filepath.Join(root, "Книга.pdf"), []byte("%PDF"))
 	scanOK(t, s)
@@ -383,6 +390,7 @@ func TestScanBooksMissingRootNotPruned(t *testing.T) {
 }
 
 func TestRescanBookDropsStaleScanData(t *testing.T) {
+	t.Parallel()
 	s, root := bookScanner(t)
 	dir := filepath.Join(root, "Автор")
 	p := filepath.Join(dir, "Книга.fb2")

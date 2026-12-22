@@ -78,6 +78,7 @@ func waitState(t *testing.T, c *DeviceCopies, id, state string) CopyStatus {
 }
 
 func TestDeviceCopySameKeySharesJob(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 100)
 	f.gate = make(chan struct{})
 	a, err := f.Request(t.Context(), 1, testKey(5), "/m/a.mkv", testPlan)
@@ -113,6 +114,7 @@ func TestDeviceCopySameKeySharesJob(t *testing.T) {
 }
 
 func TestDeviceCopyPerUserLimit(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 10)
 	f.gate = make(chan struct{})
 	defer close(f.gate)
@@ -135,6 +137,7 @@ func TestDeviceCopyPerUserLimit(t *testing.T) {
 }
 
 func TestDeviceCopyEvictsLRU(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 1000)
 	f.MaxBytes = 2000
 	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
@@ -164,6 +167,7 @@ func TestDeviceCopyEvictsLRU(t *testing.T) {
 }
 
 func TestDeviceCopyKeepsRecentlyAccessed(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 1000)
 	f.MaxBytes = 2000
 	var ids []string
@@ -198,6 +202,7 @@ func gone(f *DeviceCopies, id string) bool {
 }
 
 func TestDeviceCopyExpiresIdle(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 1000) // default MaxAge: 7 days
 	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
 	waitState(t, f.DeviceCopies, a.ID, "ready")
@@ -246,6 +251,7 @@ func TestDeviceCopyExpiresIdle(t *testing.T) {
 }
 
 func TestDeviceCopyExpireRespectsKeepRecentAndOff(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 1000)
 	f.MaxAge = time.Hour // under KeepRecent (48h): that one wins
 	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
@@ -273,6 +279,7 @@ func TestDeviceCopyExpireRespectsKeepRecentAndOff(t *testing.T) {
 }
 
 func TestDeviceCopyExpireSkipsCopiesBeingMade(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 1000)
 	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
 	waitState(t, f.DeviceCopies, a.ID, "ready")
@@ -297,6 +304,7 @@ func TestDeviceCopyExpireSkipsCopiesBeingMade(t *testing.T) {
 }
 
 func TestDeviceCopyExpiresAtStartAndEveryHour(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := newFakeCopies(t, dir, 100)
 	a, _ := f.Request(t.Context(), 1, testKey(1), "/m/a.mkv", testPlan)
@@ -334,6 +342,7 @@ func TestDeviceCopyExpiresAtStartAndEveryHour(t *testing.T) {
 }
 
 func TestDeviceCopyRestartKeepsCopyWithoutAccessTime(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := newFakeCopies(t, dir, 100)
 	st, _ := f.Request(t.Context(), 1, testKey(3), "/m/a.mkv", testPlan)
@@ -352,6 +361,7 @@ func TestDeviceCopyRestartKeepsCopyWithoutAccessTime(t *testing.T) {
 }
 
 func TestDeviceCopyRestartKeepsReadyDropsPartial(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := newFakeCopies(t, dir, 100)
 	st, _ := f.Request(t.Context(), 1, testKey(9), "/m/a.mkv", testPlan)
@@ -380,6 +390,7 @@ func TestDeviceCopyRestartKeepsReadyDropsPartial(t *testing.T) {
 }
 
 func TestDeviceCopyNoSpace(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 100)
 	f.free.Store(3 << 30) // 3 GiB: under a 2 GiB reserve + the 2 GiB source
 	k := testKey(1)
@@ -398,6 +409,7 @@ func TestDeviceCopyNoSpace(t *testing.T) {
 }
 
 func TestDeviceCopyComicZip(t *testing.T) {
+	t.Parallel()
 	f := newFakeCopies(t, t.TempDir(), 0)
 	mod := time.Unix(1_700_000_000, 0)
 	var builds atomic.Int32
@@ -472,6 +484,7 @@ func TestDeviceCopyComicZip(t *testing.T) {
 }
 
 func TestDeviceCopyJobRealFFmpeg(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	fp, err := exec.LookPath("ffprobe")
 	if err != nil {

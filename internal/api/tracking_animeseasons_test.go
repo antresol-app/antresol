@@ -62,6 +62,7 @@ func testAnimeMap(tmdbID int) *animeseason.Map {
 }
 
 func TestEpisodesCarryAnimeSeasons(t *testing.T) {
+	t.Parallel()
 	src := &recordingSeasons{Static: animeseason.Static{42: testAnimeMap(42)}}
 	e := newTrackEnvWith(t, func(d *Deps) { d.AnimeSeasons = src })
 	e.series("Сёгун", "", 42)
@@ -86,6 +87,7 @@ func TestEpisodesCarryAnimeSeasons(t *testing.T) {
 }
 
 func TestEpisodesOmitAnimeSeasonsWithoutMap(t *testing.T) {
+	t.Parallel()
 	// a source with no map for the title, and no source at all
 	for name, opt := range map[string]func(*Deps){
 		"no map":    func(d *Deps) { d.AnimeSeasons = animeseason.Static{} },
@@ -109,6 +111,7 @@ func TestEpisodesOmitAnimeSeasonsWithoutMap(t *testing.T) {
 }
 
 func TestEpisodesAskAnimeSeasonsOfSeriesOnly(t *testing.T) {
+	t.Parallel()
 	src := &recordingSeasons{Static: animeseason.Static{42: testAnimeMap(42)}}
 	e := newTrackEnvWith(t, func(d *Deps) { d.AnimeSeasons = src })
 	e.do("GET", "/api/tracking/movie/77/episodes", "", e.admin)

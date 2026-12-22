@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 func ptrBool(b bool) *bool { return &b }
 
 func TestParseHDRMeta(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		js   string
@@ -37,6 +39,7 @@ func TestParseHDRMeta(t *testing.T) {
 }
 
 func TestParseProbeContainerMastering(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"matroska,webm"},"streams":[{"index":0,"codec_type":"video","codec_name":"hevc","color_transfer":"smpte2084",
 		"side_data_list":[{"side_data_type":"Mastering display metadata"},{"side_data_type":"Content light level metadata"}]}]}`
 	r, err := parseProbe([]byte(js), "a.mkv")
@@ -51,6 +54,7 @@ func TestParseProbeContainerMastering(t *testing.T) {
 }
 
 func TestDecideHDRNoMastering(t *testing.T) {
+	t.Parallel()
 	v := &VideoStream{Codec: "hevc", Height: 2160, PixFmt: "yuv420p10le", HDR: true, ColorTransfer: "smpte2084"}
 	p := ProbeResult{Container: "mkv", Video: v}
 	caps := ClientCaps{VideoCodecs: []string{"h264"}}
@@ -78,6 +82,7 @@ func TestDecideHDRNoMastering(t *testing.T) {
 }
 
 func TestAccelPlanHDRNoMastering(t *testing.T) {
+	t.Parallel()
 	a := fakeAccel(AccelConfig{Mode: "auto", Tonemap: true, HEVC: true}, HWStatus{Mode: HWVAAPI, HEVC: true, TonemapGPU: true, TonemapCPU: true})
 	d := Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", HDRTransfer: "smpte2084", HEVCClient: true, HDRNoMastering: true}
 	if d := a.plan(HWVAAPI, d); d.Tonemap != "cpu" || !d.OutHEVC {
@@ -96,7 +101,7 @@ func failingFFmpeg(t *testing.T, fail string) (bin, log string) {
 		"for a; do last=$a; done\nprintf '#EXTM3U\\n#EXTINF:6.0,\\nseg00000.m4s\\n' > \"$last\"\n" +
 		"case \"$last\" in *.m3u8) exec sleep 1000;; esac\n"
 	bin = filepath.Join(dir, "ffmpeg")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(bin, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return bin, log
@@ -111,6 +116,7 @@ func runsOf(t *testing.T, log string) []string {
 // HDR10 without mastering metadata starts on the CPU's tone mapping: no
 // failed first run on tonemap_vaapi (the GPU still encodes).
 func TestHLSNoMasteringStartsOnCPUTonemap(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}
@@ -154,6 +160,7 @@ func TestHLSNoMasteringStartsOnCPUTonemap(t *testing.T) {
 }
 
 func TestDeviceCopyKeyHEVC(t *testing.T) {
+	t.Parallel()
 	k := testKey(5)
 	h264 := k.ID()
 	k.HEVC = true
@@ -241,6 +248,7 @@ func TestDeviceCopyHEVCAndNoMastering(t *testing.T) {
 }
 
 func TestDeviceCopiesHEVCOut(t *testing.T) {
+	t.Parallel()
 	var none *DeviceCopies = &DeviceCopies{}
 	if none.HEVCOut() {
 		t.Fatal("no accel")
@@ -256,6 +264,7 @@ func TestDeviceCopiesHEVCOut(t *testing.T) {
 // A real ffprobe tells an HDR10 encode with mastering metadata (in its SEI)
 // from one without.
 func TestProbeHDRMetaReal(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}

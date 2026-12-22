@@ -5,6 +5,7 @@ import (
 )
 
 func TestKeyedLimit(t *testing.T) {
+	t.Parallel()
 	l := keyedLimit{max: 2}
 	if !l.acquire("a") || !l.acquire("a") {
 		t.Fatal("two slots")

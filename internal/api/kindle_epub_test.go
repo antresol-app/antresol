@@ -74,6 +74,7 @@ func TestKindleSendsTheCleanCopyAndKeepsTheFile(t *testing.T) {
 }
 
 func TestUploadCleansTheBookAndNoticesTheSameBookAgain(t *testing.T) {
+	t.Parallel()
 	e := newUploadEnv(t)
 	in := buildZip(t, zipEntry{"mimetype", "application/epub+zip", true}, zipEntry{"stamp-site.com", "x", true}, zipEntry{"a.xhtml", "текст", false})
 	if w := e.post("Книга.epub", in, e.admin, true); w.Code != 201 {

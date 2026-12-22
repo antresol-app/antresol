@@ -31,6 +31,7 @@ func newChannelsEnvIPTV(t *testing.T, iptv bool) (*libEnv, *channels.Service) {
 }
 
 func TestIPTVOffByDefault(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnvIPTV(t, false)
 	if w := e.do("GET", "/api/channels/iptv", "", e.admin); w.Code != 404 {
 		t.Fatalf("iptv links without IPTV: %d", w.Code)
@@ -53,6 +54,7 @@ func (e *libEnv) withDuration() {
 type iptvLinks struct{ Playlist, Guide string }
 
 func TestChannelsCRUDAndList(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	m2, _ := e.movie("Два", "16+", "b")
@@ -137,6 +139,7 @@ func TestChannelsCRUDAndList(t *testing.T) {
 }
 
 func TestIPTVPlaylistGuideAndToken(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	e.withDuration()
@@ -200,6 +203,7 @@ func (e *libEnv) newAppToken(proto string) (string, error) {
 }
 
 func TestIPTVPasswordlessOnlyAtHome(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	kidless := e.login(`{"name":"Без пароля"}`)
 	w := e.do("GET", "/api/channels/iptv", "", kidless)
@@ -227,6 +231,7 @@ func authTokens(d *sql.DB) *auth.AppTokens { return auth.NewAppTokens(d) }
 func authDevice() auth.Device              { return auth.Device{ID: "d"} }
 
 func TestWithSegmentQueryKeysEverySegment(t *testing.T) {
+	t.Parallel()
 	in := "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-DISCONTINUITY\n#EXTINF:6.000,\nseg5.ts\n#EXTINF:6.000,\nseg6.ts\n"
 	got := string(withSegmentQuery([]byte(in), "mk=a%2Bb"))
 	want := "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:5\n#EXT-X-DISCONTINUITY\n#EXTINF:6.000,\nseg5.ts?mk=a%2Bb\n#EXTINF:6.000,\nseg6.ts?mk=a%2Bb\n"
@@ -245,6 +250,7 @@ func TestWithSegmentQueryKeysEverySegment(t *testing.T) {
 }
 
 func TestChannelsFavoritesLastAndEPG(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	m2, _ := e.movie("Два", "16+", "b")
@@ -313,6 +319,7 @@ func TestChannelsFavoritesLastAndEPG(t *testing.T) {
 // The programme on air and the next one name the renditions they fill,
 // labelled in the viewer's language; the others say nothing (unknown).
 func TestChannelsProgrammeTracks(t *testing.T) {
+	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	m1, f1 := e.movie("Один", "12+", "a")
 	m2, _ := e.movie("Два", "12+", "b")
@@ -377,6 +384,7 @@ func TestChannelsProgrammeTracks(t *testing.T) {
 // TV is TV: nothing a viewer does with channels is written as media
 // progress or history (owner, round 3).
 func TestChannelsWriteNoHistory(t *testing.T) {
+	t.Parallel()
 	t.Run("no stream", func(t *testing.T) { channelsWriteNoHistory(t, false) })
 	t.Run("live", func(t *testing.T) {
 		if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
@@ -560,6 +568,7 @@ func channelsWriteNoHistory(t *testing.T, stream bool) {
 // personal channel takes the next free one and never pushes the shared
 // lineup around, whether it is made or edited with a number.
 func TestChannelsNumbersAreTheAdministrators(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	ctx := context.Background()
 	shared, err := svc.Store.Create(ctx, channels.Channel{Name: "Общий", Number: 1, NumberManual: true, Enabled: true})
@@ -605,6 +614,7 @@ func TestChannelsNumbersAreTheAdministrators(t *testing.T) {
 // generator's; what the generator must keep is an edit of its content or
 // hiding it, not a number, switching it on or sending the shown name back.
 func TestChannelsGeneratedEditFlag(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	ctx := context.Background()
 	g, err := svc.Store.Create(ctx, channels.Channel{Name: "Все сериалы", Category: channels.CatGeneral, AutoKey: "series", Enabled: true,
@@ -671,6 +681,7 @@ func TestChannelsGeneratedEditFlag(t *testing.T) {
 // as a film's menu does — «Авто» is the channel's own stream at home and
 // «Качество вне дома» outside it; a choice is itself anywhere.
 func TestChannelsLiveQualityInfo(t *testing.T) {
+	t.Parallel()
 	var remote atomic.Bool
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.Channels, d.DB = channels.New(db, nil), db

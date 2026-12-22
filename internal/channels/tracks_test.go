@@ -21,6 +21,7 @@ func keysOf(t Tracks) []string {
 }
 
 func TestPlanKeysTwoRussianStudiosEnglishFrench(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{Audio: []media.AudioStream{
 		{Index: 1, Lang: "fre", Title: "Original", Default: true},
 		{Index: 2, Lang: "rus", Title: "MVO Кубик в Кубе"},
@@ -51,6 +52,7 @@ func TestPlanKeysTwoRussianStudiosEnglishFrench(t *testing.T) {
 }
 
 func TestPlanSameVoiceTwiceIsOneKeyUntitledTwiceIsTwo(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{Audio: []media.AudioStream{
 		{Index: 1, Lang: "rus", Title: "LostFilm 5.1", Default: true}, {Index: 2, Lang: "rus", Title: "LostFilm 2.0"},
 		{Index: 3, Lang: "rus"}, {Index: 4, Lang: "rus", Title: "AC3 5.1"}, {Index: 5, Lang: "rus", Title: "Русский — Дубляж AC3 5.1"}}}
@@ -65,6 +67,7 @@ func TestPlanSameVoiceTwiceIsOneKeyUntitledTwiceIsTwo(t *testing.T) {
 }
 
 func TestPlanExternalVoiceOverAndSubtitleFiles(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{Audio: []media.AudioStream{{Index: 1, Lang: "eng", Default: true}}}
 	ext := []media.ExternalAudio{{Path: "/m/Film.Kuraj-Bambey.mka", Studio: "Кураж-Бамбей", Stream: media.AudioStream{Lang: "ru", Title: "Кураж-Бамбей"}, OffsetMs: 40}}
 	subs := []subtitles.External{{Path: "/m/F.ru.srt", Lang: "ru", Codec: "subrip"}, {Path: "/m/F.en.forced.srt", Lang: "en", Codec: "subrip", Forced: true}}
@@ -89,6 +92,7 @@ func TestPlanExternalVoiceOverAndSubtitleFiles(t *testing.T) {
 }
 
 func TestPlanCleanedIsItsOwnKey(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{Audio: []media.AudioStream{{Index: 1, Lang: "eng", Default: true}, {Index: 2, Lang: "rus", Title: "LostFilm"}}}
 	ext := []media.ExternalAudio{{Path: "/d/clean/2.mka", Studio: "LostFilm", Stream: media.AudioStream{Lang: "ru", Title: "LostFilm"},
 		Kind: media.KindCleaned, CleanedOf: 2, OffsetMs: -12}}
@@ -108,6 +112,7 @@ func TestPlanCleanedIsItsOwnKey(t *testing.T) {
 }
 
 func TestPlanNoAudioUntaggedAndOnlyEnglish(t *testing.T) {
+	t.Parallel()
 	tr := Plan(media.ProbeResult{}, nil, nil, PlanOptions{})
 	if tr.Default != silence || len(tr.Audio) != 0 {
 		t.Fatalf("no audio %+v", tr)
@@ -127,6 +132,7 @@ func TestPlanNoAudioUntaggedAndOnlyEnglish(t *testing.T) {
 // rate, HE-AAC, 5.1, an unknown profile, a shifted file beside the video)
 // is encoded.
 func TestPlanCopiesOnlyAACLCStereo48k(t *testing.T) {
+	t.Parallel()
 	a := func(codec, profile string, ch, rate int) media.AudioStream {
 		return media.AudioStream{Codec: codec, Profile: profile, Channels: ch, SampleRate: rate, Lang: "rus"}
 	}
@@ -162,6 +168,7 @@ func TestPlanCopiesOnlyAACLCStereo48k(t *testing.T) {
 }
 
 func TestVoiceTitle(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Русский — Дубляж AC3 5.1": "Дубляж", "Rus: MVO": "Многоголосый", "AVO - Дмитрий Пучков": "Дмитрий Пучков", "DVO - Евгений Пашин и Катерина Двоеглазова": "Евгений Пашин и Катерина Двоеглазова",
 		"Dub": "Дубляж", "AC3 5.1": "", "Original": "", "Commentary (director)": "Commentary director",

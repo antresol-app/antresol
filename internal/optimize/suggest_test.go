@@ -39,6 +39,7 @@ func suggestedIDs(s Suggestions) []int64 {
 }
 
 func TestSuggestListsWhatTheRulesTakeBiggestSavingFirst(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	small, _ := x.video("small.mkv", 2*gib, 40*time.Minute)
@@ -72,6 +73,7 @@ func TestSuggestListsWhatTheRulesTakeBiggestSavingFirst(t *testing.T) {
 // The suggestions are what Estimate says the library pass takes: the same
 // rules, not a second copy of them.
 func TestSuggestAgreesWithTheLibraryEstimate(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	x.video("a.mkv", 8*gib, 2*time.Hour)
@@ -93,6 +95,7 @@ func TestSuggestAgreesWithTheLibraryEstimate(t *testing.T) {
 }
 
 func TestSuggestCountsWhyTheOthersAreLeftOut(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	ok, _ := x.video("ok.mkv", 8*gib, 2*time.Hour)
@@ -121,6 +124,7 @@ func TestSuggestCountsWhyTheOthersAreLeftOut(t *testing.T) {
 }
 
 func TestSuggestVideoRuleOffShowsWhatHEVCWouldGive(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(func(s *Settings) { s.Video.HEVC = false; s.Video.Quality = "compact" })
 	id, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
@@ -143,6 +147,7 @@ func TestSuggestVideoRuleOffShowsWhatHEVCWouldGive(t *testing.T) {
 }
 
 func TestSuggestMusicOnlyWhenItsRuleIsOn(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	item := x.item("track", 0)
@@ -169,6 +174,7 @@ func TestSuggestMusicOnlyWhenItsRuleIsOn(t *testing.T) {
 // A file whose job failed stays out, told by why it failed (the skip row
 // keeps the job's reason); an old row that only says "failed" still does.
 func TestSuggestLeavesOutWhatFailed(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	st, _ := Load(context.Background(), x.db)
@@ -192,6 +198,7 @@ func TestSuggestLeavesOutWhatFailed(t *testing.T) {
 }
 
 func TestSuggestLeavesOutWhatWasRevertedOrCancelled(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	reverted, p1 := x.video("reverted.mkv", 8*gib, 2*time.Hour)
@@ -235,6 +242,7 @@ func TestSuggestLeavesOutWhatWasRevertedOrCancelled(t *testing.T) {
 }
 
 func TestSuggestNamesEpisodesAfterTheirShow(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	show := x.exec(`INSERT INTO items(kind, title) VALUES('series', 'Tiny World')`)
@@ -255,6 +263,7 @@ func TestSuggestNamesEpisodesAfterTheirShow(t *testing.T) {
 }
 
 func TestSuggestEmptyLibrary(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	got := x.suggest()
 	if got.Files == nil || len(got.Files) != 0 || got.Skipped == nil {
@@ -282,6 +291,7 @@ func TestSuggestThousandsOfFiles(t *testing.T) {
 }
 
 func TestSuggestLeavesOutWhatIsAlreadyQueued(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	queued, _ := x.video("queued.mkv", 8*gib, 2*time.Hour)
@@ -340,6 +350,7 @@ func (x *svcFx) libraryOfReasons() (why map[string]int64, offered int64) {
 // Every file Suggest counts as left out is listed, under the reason it is
 // counted under: the list is the counts' own judgement, not a second one.
 func TestSkippedListsEveryFileTheCountsSay(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	why, offered := x.libraryOfReasons()
@@ -385,6 +396,7 @@ func TestSkippedListsEveryFileTheCountsSay(t *testing.T) {
 }
 
 func TestSkippedFiltersByReasonAndCaps(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	why, _ := x.libraryOfReasons()
@@ -404,6 +416,7 @@ func TestSkippedFiltersByReasonAndCaps(t *testing.T) {
 }
 
 func TestSkippedCapsAtTheMaximum(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	for i := range MaxSkippedList + 20 {
@@ -417,6 +430,7 @@ func TestSkippedCapsAtTheMaximum(t *testing.T) {
 }
 
 func TestSkippedNamesEpisodesAfterTheirShow(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	show := x.exec(`INSERT INTO items(kind, title) VALUES('series', 'Tiny World')`)
@@ -435,6 +449,7 @@ func TestSkippedNamesEpisodesAfterTheirShow(t *testing.T) {
 
 // What the rule being off leaves alone is not listed: it is not counted either.
 func TestSkippedLeavesOutWhatTheRuleBeingOffKeepsBack(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	item := x.item("track", 0)
@@ -452,6 +467,7 @@ func TestSkippedLeavesOutWhatTheRuleBeingOffKeepsBack(t *testing.T) {
 // A queued job is told as a suggestion is: its file's codec and picture, what
 // the job's own parameters make of it, and the sizes it was queued with.
 func TestDescribeJobsAsSuggestions(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	ctx := context.Background()
@@ -509,6 +525,7 @@ func TestDescribeJobsAsSuggestions(t *testing.T) {
 // suggestions, the estimate, the queueing), which may run over a library of
 // thousands such files, some on a mount that hangs.
 func TestJudgedLeavesTheDiskAloneForWhatTheDatabaseRejects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	x.settings(nil)
@@ -532,6 +549,7 @@ func TestJudgedLeavesTheDiskAloneForWhatTheDatabaseRejects(t *testing.T) {
 // many callers come, and its result is kept for a minute, unless the queue
 // changes under it.
 func TestSkippedIsOnePassAtATimeAndKeptForAMinute(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	x.settings(nil)
@@ -589,6 +607,7 @@ func TestSkippedIsOnePassAtATimeAndKeptForAMinute(t *testing.T) {
 // tried: Decide on the cache would take it, and it was offered again and
 // again. Once the cache knows the order, Decide says interlaced itself.
 func TestSuggestInterlacedFromAFreshProbeIsTried(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	st, _ := Load(context.Background(), x.db)

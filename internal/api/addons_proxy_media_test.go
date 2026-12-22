@@ -112,6 +112,7 @@ func waitConns(t *testing.T, what string, ok func() bool) {
 // segment and an unsatisfiable range reach the player as the addon sent
 // them (the player re-resolves on 410), never as a 502.
 func TestProxy_PassesStreamStatuses(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	e.serveAs("hello", mediaAddon(t, nil))
 	for _, c := range []struct {
@@ -132,6 +133,7 @@ func TestProxy_PassesStreamStatuses(t *testing.T) {
 // (sendfile-friendly, byte ranges intact). Non-JSON answers carry
 // Content-Security-Policy: sandbox, which hls.js fetches ignore.
 func TestProxy_MediaNotCompressed(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	e.serveAs("hello", mediaAddon(t, nil))
 	for _, p := range []string{"seg.ts", "index.m3u8"} {
@@ -154,6 +156,7 @@ func TestProxy_MediaNotCompressed(t *testing.T) {
 // TestProxy_ReusesSocketConnections: segment after segment rides kept
 // connections, and at least 16 parallel requests stay pooled.
 func TestProxy_ReusesSocketConnections(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	release := make(chan struct{})
 	m := mediaAddon(t, release)
@@ -204,6 +207,7 @@ func TestProxy_ReusesSocketConnections(t *testing.T) {
 // TestProxy_NoConnReuseAcrossAddons: a request to B never rides A's idle
 // connection.
 func TestProxy_NoConnReuseAcrossAddons(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	a, b := mediaAddon(t, nil), mediaAddon(t, nil)
 	e.serveAs("hello", a)
@@ -228,6 +232,7 @@ func TestProxy_NoConnReuseAcrossAddons(t *testing.T) {
 // new socket) no request uses a connection to the old process, and the
 // old process's idle connections are closed; a stopped addon's too.
 func TestProxy_IdleConnsClosedOnRestart(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	old, cur := mediaAddon(t, nil), mediaAddon(t, nil)
 	e.serveAs("hello", old)
@@ -262,6 +267,7 @@ func TestProxy_IdleConnsClosedOnRestart(t *testing.T) {
 // addon's pool as soon as the addon leaves running, without waiting for
 // the next request.
 func TestProxy_PoolDroppedByStatusFeed(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	m := mediaAddon(t, nil)
 	e.serveAs("hello", m)

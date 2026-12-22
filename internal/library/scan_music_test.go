@@ -61,6 +61,7 @@ func oneAlbum(t *testing.T, r *Repo) (Item, []Track) {
 }
 
 func TestScanAlbum(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино", "Группа крови (1988)")
 	names := []string{"Группа крови", "Закрой за мной дверь", "Война"}
@@ -101,6 +102,7 @@ func TestScanAlbum(t *testing.T) {
 }
 
 func TestScanCompilationOneAlbum(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Хиты 80-х")
 	artists := []string{"Кино", "Аквариум", "Алиса", "ДДТ"}
@@ -132,6 +134,7 @@ func TestScanCompilationOneAlbum(t *testing.T) {
 }
 
 func TestScanMultiDiscFolders(t *testing.T) {
+	t.Parallel()
 	t.Run("folders", func(t *testing.T) {
 		s, root := musicScanner(t)
 		dir := filepath.Join(root, "Pink Floyd - The Wall (1979) [FLAC]")
@@ -166,6 +169,7 @@ func TestScanMultiDiscFolders(t *testing.T) {
 }
 
 func TestScanCueImageCP1251(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988) [FLAC]")
 	img := filepath.Join(dir, "Кино - Группа крови.flac")
@@ -217,6 +221,7 @@ func TestScanCueImageCP1251(t *testing.T) {
 }
 
 func TestCueIgnoredForSplitTracks(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01 - Группа крови.flac"), nil, 1, nil)
@@ -233,6 +238,7 @@ func TestCueIgnoredForSplitTracks(t *testing.T) {
 // A track-per-file rip whose sheet appends each pregap to the previous file
 // is not an image: one track per file, none cut short, no pregap "tracks".
 func TestCueGapsAppendedKeepsFiles(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Metallica - Metallica (1991)")
 	writeAudio(t, filepath.Join(dir, "01. Enter Sandman.flac"), map[string]string{"title": "Enter Sandman", "track": "1"}, 2, nil)
@@ -252,6 +258,7 @@ func TestCueGapsAppendedKeepsFiles(t *testing.T) {
 }
 
 func TestScanUntaggedFallsBackToNames(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	touch(t, filepath.Join(root, "Аквариум - Радио Африка (1983)", "02. Капитан Африка.mp3"), "\x00\x01garbage, not an mp3 at all")
 	scanMusicOK(t, s)
@@ -268,6 +275,7 @@ func TestScanUntaggedFallsBackToNames(t *testing.T) {
 }
 
 func TestAlbumCoverSidecarThenEmbedded(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	a := filepath.Join(root, "Кино - Звезда по имени Солнце (1989)")
 	writeAudio(t, filepath.Join(a, "01.flac"), map[string]string{"artist": "Кино", "album": "Звезда по имени Солнце", "track": "1"}, 1,
@@ -317,6 +325,7 @@ func TestAlbumCoverSidecarThenEmbedded(t *testing.T) {
 }
 
 func TestLyricsFromLRC(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01 - Группа крови.flac"), map[string]string{"artist": "Кино", "album": "Группа крови", "track": "1", "lyrics": "из тега"}, 1, nil)
@@ -331,6 +340,7 @@ func TestLyricsFromLRC(t *testing.T) {
 }
 
 func TestRescanMusicIdempotent(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино", "Группа крови (1988)")
 	for i := 1; i <= 3; i++ {
@@ -363,6 +373,7 @@ func TestRescanMusicIdempotent(t *testing.T) {
 }
 
 func TestScanMusicSkipsJunk(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01.flac"), map[string]string{"artist": "Кино", "album": "Группа крови", "track": "1"}, 1, nil)
@@ -390,6 +401,7 @@ func TestScanMusicSkipsJunk(t *testing.T) {
 }
 
 func TestMissingMusicRootNotPruned(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	writeAudio(t, filepath.Join(root, "Кино - Группа крови (1988)", "01.flac"), map[string]string{"artist": "Кино", "album": "Группа крови", "track": "1"}, 1, nil)
 	scanMusicOK(t, s)
@@ -474,6 +486,7 @@ func oneAlbumIn(t *testing.T, r *Repo, title string) (Item, []Track) {
 }
 
 func TestProbeCodecALAC(t *testing.T) {
+	t.Parallel()
 	ffprobe, err := exec.LookPath("ffprobe")
 	if err != nil {
 		t.Skip("ffprobe not installed")
@@ -506,6 +519,7 @@ func TestProbeCodecALAC(t *testing.T) {
 }
 
 func TestScanFeaturedArtistsStayWithArtist(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Eminem - The Eminem Show (2002)")
 	for i, a := range []string{"Eminem", "Eminem feat. Dido", "Eminem ft. Nate Dogg", "Eminem & D12"} {
@@ -524,6 +538,7 @@ func TestScanFeaturedArtistsStayWithArtist(t *testing.T) {
 }
 
 func TestScanCompilationFlagAndVATag(t *testing.T) {
+	t.Parallel()
 	t.Run("flag", func(t *testing.T) {
 		s, root := musicScanner(t)
 		dir := filepath.Join(root, "Рок-н-ролл 2")
@@ -553,6 +568,7 @@ func TestScanCompilationFlagAndVATag(t *testing.T) {
 }
 
 func TestRescanEditedCueSheet(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "image.flac"), nil, 6, nil)
@@ -580,6 +596,7 @@ func TestRescanEditedCueSheet(t *testing.T) {
 }
 
 func TestStaleSidecarCoverCleared(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино - Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01.flac"), map[string]string{"artist": "Кино", "album": "Группа крови", "track": "1"}, 1, nil)
@@ -597,6 +614,7 @@ func TestStaleSidecarCoverCleared(t *testing.T) {
 }
 
 func TestScanKeepsBandNamesWithAmpersand(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	sg := filepath.Join(root, "Simon & Garfunkel - Bookends (1968)")
 	for i := 1; i <= 3; i++ {
@@ -626,6 +644,7 @@ func TestScanKeepsBandNamesWithAmpersand(t *testing.T) {
 // A partial album (tracks 01 and 03 of five chosen in «Выбрать релиз…»)
 // next to its rip's CUE sheet, which lists every track as its own FILE.
 func TestPartialAlbumScansWithCue(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино", "Группа крови (1988)")
 	writeAudio(t, filepath.Join(dir, "01 - Группа крови.flac"), map[string]string{"title": "Группа крови", "track": "1", "album": "Группа крови", "artist": "Кино"}, 1, nil)
@@ -656,6 +675,7 @@ func TestPartialAlbumScansWithCue(t *testing.T) {
 // («Группа крови (Remastered)») joins the album already there: one item,
 // keeping its title and id, even when the new file sorts first.
 func TestScanFoldsEditionTagIntoExistingAlbum(t *testing.T) {
+	t.Parallel()
 	s, root := musicScanner(t)
 	dir := filepath.Join(root, "Кино", "Группа крови")
 	for i, n := range []string{"Группа крови", "Закрой за мной дверь"} {
@@ -691,6 +711,7 @@ func TestScanFoldsEditionTagIntoExistingAlbum(t *testing.T) {
 // A track number the tag carried into the title goes; a title that only
 // starts with a number stays.
 func TestCleanTagTitle(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		no   int

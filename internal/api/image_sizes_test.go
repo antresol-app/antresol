@@ -14,6 +14,7 @@ import (
 // copy no wider than that, made once; an unknown width or none is the
 // original, so no URL can make the server keep copies of every size.
 func TestImageShrunkToRequestedWidth(t *testing.T) {
+	t.Parallel()
 	var dir string
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { dir = filepath.Join(d.DataDir, "images") })
 	if err := os.MkdirAll(dir, 0o755); err != nil {

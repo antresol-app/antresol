@@ -43,6 +43,7 @@ func (animeSeries) Resolve(context.Context, animemap.Title) (animemap.Entry, boo
 }
 
 func TestLocalMarkEnqueuesWhenLinked(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	ctx := context.Background()
 	acc := &accounts.Store{DB: e.db, Key: bytes.Repeat([]byte{3}, 32)}

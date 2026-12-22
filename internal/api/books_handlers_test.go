@@ -168,6 +168,7 @@ func (e *libEnv) bookDetail(id int64) bookDetailOut {
 }
 
 func TestSaveLocatorRoundTrip(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	b := e.book("Мастер и Маргарита", ".epub")
 	if w := e.do("PUT", "/api/progress/"+itoa(b), `{"locator":"epubcfi(/6/4!/4/2)","fraction":0.34}`, e.admin); w.Code != 204 {
@@ -183,6 +184,7 @@ func TestSaveLocatorRoundTrip(t *testing.T) {
 }
 
 func TestSaveLocatorFinished(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	b := e.book("Идиот", ".epub")
 	e.do("PUT", "/api/progress/"+itoa(b), `{"locator":"epubcfi(/6/90)","fraction":0.99}`, e.admin)
@@ -202,6 +204,7 @@ func TestSaveLocatorFinished(t *testing.T) {
 }
 
 func TestSaveProgressAudiobook(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ab, _ := e.audiobook("Война и мир", 2)
 	if w := e.do("PUT", "/api/progress/"+itoa(ab), `{"positionMs":61000,"durationMs":120000}`, e.admin); w.Code != 204 {
@@ -218,6 +221,7 @@ func TestSaveProgressAudiobook(t *testing.T) {
 }
 
 func TestAudiobookFinishedOnlyAtTheEnd(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ab, _ := e.audiobook("Война и мир", 2)
 	// 18.5 of 20 hours: 92.5% is not the end of a book
@@ -236,6 +240,7 @@ func TestAudiobookFinishedOnlyAtTheEnd(t *testing.T) {
 }
 
 func TestStaleProgressIgnored(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ab, _ := e.audiobook("Анна Каренина", 1)
 	e.do("PUT", "/api/progress/"+itoa(ab), `{"positionMs":50000,"durationMs":100000}`, e.admin)
@@ -252,6 +257,7 @@ func TestStaleProgressIgnored(t *testing.T) {
 }
 
 func TestSaveProgressRejectsAlbum(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	album, _ := e.simpleAlbum("Кино", "Группа крови", 1)
 	w := e.do("PUT", "/api/progress/"+itoa(album), `{"positionMs":1000,"durationMs":2000}`, e.admin)
@@ -261,6 +267,7 @@ func TestSaveProgressRejectsAlbum(t *testing.T) {
 }
 
 func TestBooksHomeShelves(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	b1 := e.book("Мастер и Маргарита", ".epub")
 	b2 := e.book("Белая гвардия", ".fb2")
@@ -313,6 +320,7 @@ func TestBooksHomeShelves(t *testing.T) {
 }
 
 func TestBookDetailReadFilePrefersEPUB(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	b := e.book("Мастер и Маргарита", ".fb2", ".pdf", ".epub")
 	d := e.bookDetail(b)
@@ -333,6 +341,7 @@ func TestBookDetailReadFilePrefersEPUB(t *testing.T) {
 }
 
 func TestAudiobookChaptersAbsolute(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ab, files := e.audiobook("Война и мир", 3)
 	d := e.bookDetail(ab)
@@ -359,6 +368,7 @@ func TestAudiobookChaptersAbsolute(t *testing.T) {
 }
 
 func TestComicVolumeSeriesAndNext(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	series, vols := e.comic("Берсерк", "", 2)
 	d := e.bookDetail(vols[0].id)
@@ -379,6 +389,7 @@ func TestComicVolumeSeriesAndNext(t *testing.T) {
 // book, an audiobook, a comic volume — as on a film: the apps dim such a
 // card and draw no full progress bar on it. Half way through is not it.
 func TestBookCardsWatched(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	read := e.book("Идиот", ".epub")
 	half := e.book("Бесы", ".epub")

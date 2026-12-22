@@ -49,6 +49,7 @@ func (x *savingsFx) done(path string, before, after int64, at time.Time, until *
 }
 
 func TestSavingsEmpty(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
 	got, err := x.svc.Savings(context.Background())
 	if err != nil {
@@ -63,6 +64,7 @@ func TestSavingsEmpty(t *testing.T) {
 }
 
 func TestSavingsOneDisk(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m/movies"}, Used: 600, Total: 1000})
 	x.done("/m/movies/a.mkv", 100, 40, t0.Add(-24*time.Hour), nil)
 	x.done("/m/movies/b.mkv", 50, 30, t0.Add(-40*24*time.Hour), nil)
@@ -85,6 +87,7 @@ func TestSavingsOneDisk(t *testing.T) {
 // A job that was reverted or cancelled saved nothing: it is in no sum, and not
 // among the files compressed.
 func TestSavingsRevertedJobIsNotCounted(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
 	x.done("/m/a.mkv", 100, 40, t0, nil)
 	x.done("/m/b.mkv", 200, 50, t0, nil)
@@ -104,6 +107,7 @@ func TestSavingsRevertedJobIsNotCounted(t *testing.T) {
 // leaves the disk's bar: there is nothing on the disk for it. A file that the
 // library marked missing is the same.
 func TestSavingsDeletedFileIsOnNoDisk(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
 	x.done("/m/kept.mkv", 100, 40, t0, nil)
 	x.done("/m/deleted.mkv", 200, 50, t0, nil)
@@ -124,6 +128,7 @@ func TestSavingsDeletedFileIsOnNoDisk(t *testing.T) {
 
 // A file that was moved is put on the disk of the folder it is in now.
 func TestSavingsMovedFileFollowsItsPath(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t,
 		disk.Volume{Roots: []string{"/a"}, Used: 600, Total: 1000},
 		disk.Volume{Roots: []string{"/b"}, Used: 100, Total: 2000})
@@ -147,6 +152,7 @@ func TestSavingsMovedFileFollowsItsPath(t *testing.T) {
 // What lies under the folder of a disk that is away is never put on another
 // disk's bar: it is in the headline only.
 func TestSavingsAwayDiskIsNotAnotherDisk(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t,
 		disk.Volume{Roots: []string{"/a"}, Used: 600, Total: 1000},
 		disk.Volume{Roots: []string{"/b"}, Away: true})
@@ -167,6 +173,7 @@ func TestSavingsAwayDiskIsNotAnotherDisk(t *testing.T) {
 }
 
 func TestSavingsTwoDisks(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t,
 		disk.Volume{Roots: []string{"/a/movies", "/a/series"}, Used: 600, Total: 1000},
 		disk.Volume{Roots: []string{"/b/movies"}, Used: 100, Total: 2000})
@@ -187,6 +194,7 @@ func TestSavingsTwoDisks(t *testing.T) {
 }
 
 func TestSavingsPendingIsNotSaved(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
 	soon, later := t0.Add(24*time.Hour), t0.Add(72*time.Hour)
 	x.done("/m/a.mkv", 100, 40, t0, &later)
@@ -216,6 +224,7 @@ func TestSavingsPendingIsNotSaved(t *testing.T) {
 }
 
 func TestSavingsAFileCompressedTwiceIsOneFile(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t, disk.Volume{Roots: []string{"/m"}, Used: 600, Total: 1000})
 	x.done("/m/a.mkv", 100, 60, t0, nil)
 	x.exec(`INSERT INTO optimize_jobs(file_id, source, params_json, state, src_path, out_path, size_before, size_after, created_at, finished_at)
@@ -227,6 +236,7 @@ func TestSavingsAFileCompressedTwiceIsOneFile(t *testing.T) {
 }
 
 func TestSavingsWithoutDisks(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t)
 	x.done("/m/a.mkv", 100, 40, t0, nil)
 	got, err := x.svc.Savings(context.Background())

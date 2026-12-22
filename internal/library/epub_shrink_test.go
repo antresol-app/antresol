@@ -44,6 +44,7 @@ func imageBook(t *testing.T, extra ...tEntry) []byte {
 }
 
 func TestShrinkReachesTheTargetAndKeepsTheBook(t *testing.T) {
+	t.Parallel()
 	in := imageBook(t)
 	target := len(in) / 3
 	out, ok := shrinkBytes(t, in, target)
@@ -72,6 +73,7 @@ func TestShrinkReachesTheTargetAndKeepsTheBook(t *testing.T) {
 }
 
 func TestShrinkTakesTheGentlestStepThatFits(t *testing.T) {
+	t.Parallel()
 	in := imageBook(t)
 	gentle, _ := shrinkBytes(t, in, len(in)-1)
 	if len(gentle) >= len(in) {
@@ -85,6 +87,7 @@ func TestShrinkTakesTheGentlestStepThatFits(t *testing.T) {
 }
 
 func TestShrinkOfWhatFitsChangesNothing(t *testing.T) {
+	t.Parallel()
 	in := imageBook(t)
 	out, ok := shrinkBytes(t, in, len(in))
 	if !ok || !bytes.Equal(out, in) {
@@ -93,6 +96,7 @@ func TestShrinkOfWhatFitsChangesNothing(t *testing.T) {
 }
 
 func TestShrinkOutOfReachSaysSo(t *testing.T) {
+	t.Parallel()
 	in := imageBook(t)
 	out, ok := shrinkBytes(t, in, 100)
 	if ok {
@@ -107,6 +111,7 @@ func TestShrinkOutOfReachSaysSo(t *testing.T) {
 }
 
 func TestShrinkPNGStaysPNGWithItsAlpha(t *testing.T) {
+	t.Parallel()
 	img := noisyImage(1800, 1800)
 	img.Set(5, 5, color.RGBA{0, 0, 0, 0})
 	var b bytes.Buffer
@@ -127,6 +132,7 @@ func TestShrinkPNGStaysPNGWithItsAlpha(t *testing.T) {
 }
 
 func TestShrinkLeavesWhatItCannotImprove(t *testing.T) {
+	t.Parallel()
 	small := tJPEG(t, 40, 40)
 	in := imageBook(t, tEntry{"OEBPS/images/s.jpg", small, true}, tEntry{"OEBPS/images/broken.jpg", strings.Repeat("x", 200<<10), true}, tEntry{"OEBPS/images/a.gif", "GIF89a", true})
 	out, _ := shrinkBytes(t, in, len(in)-1)
@@ -143,6 +149,7 @@ func TestShrinkLeavesWhatItCannotImprove(t *testing.T) {
 }
 
 func TestShrinkRefusesAPictureBomb(t *testing.T) {
+	t.Parallel()
 	// a header claiming a huge picture must not be decoded
 	var b bytes.Buffer
 	png.Encode(&b, image.NewGray(image.Rect(0, 0, 20000, 20000)))
@@ -183,6 +190,7 @@ func TestShrinkSkipsAHugePictureEntry(t *testing.T) {
 }
 
 func TestShrinkOfGarbageReturnsIt(t *testing.T) {
+	t.Parallel()
 	if out, ok := shrinkBytes(t, []byte("not a zip"), 1); ok || string(out) != "not a zip" {
 		t.Errorf("%v %q", ok, out)
 	}

@@ -34,6 +34,7 @@ func heard(source string, tags []string, said map[int]string) []media.AudioStrea
 // A guess by the language model never drops a track, and a language stated by
 // hand for one track does not leave the unnamed ones to be dropped.
 func TestKeptTracksAndStatedLanguages(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		audio []media.AudioStream
@@ -69,6 +70,7 @@ func heardFilm(x *wfx) (int64, Job) {
 // A heard language is not written into the new file, and the encode without it
 // takes the source's place; the guess is kept for the file in its place.
 func TestWorkerHeardLanguageNotWritten(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, j := heardFilm(x)
 	x.cycle()
@@ -101,6 +103,7 @@ func TestWorkerHeardLanguageNotWritten(t *testing.T) {
 
 // A language heard while the encode ran does not throw the encode away.
 func TestWorkerHeardDuringEncode(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, j := heardFilm(x)
 	changed := false

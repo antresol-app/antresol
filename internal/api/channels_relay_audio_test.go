@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -155,6 +156,7 @@ func (e *tvEnv) relayGet(path string) *httptest.ResponseRecorder {
 // A stream whose audio clients cannot decode comes out of the relay with the
 // video as it was and the audio as AAC stereo.
 func TestRelayConvertsAudioClientsCannotPlay(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newAudioEnv(t, nil, "mp2", "ac3")
 	for _, codec := range []string{"mp2", "ac3"} {
 		t.Run(codec, func(t *testing.T) {
@@ -177,6 +179,7 @@ func TestRelayConvertsAudioClientsCannotPlay(t *testing.T) {
 
 // AAC and MP3 are not touched: the bytes are the provider's.
 func TestRelayLeavesPlayableAudioAlone(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newAudioEnv(t, nil, "aac", "libmp3lame")
 	for _, codec := range []string{"aac", "libmp3lame"} {
 		w := e.relayGet(chans["TS "+codec].Stream.Relay)
@@ -198,6 +201,7 @@ func TestRelayLeavesPlayableAudioAlone(t *testing.T) {
 // ffprobe is run once per stream, not once per request (a wrapper of ffprobe
 // that counts its runs).
 func TestRelayLooksAtAStreamOnce(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script")
 	}
@@ -208,7 +212,7 @@ func TestRelayLooksAtAStreamOnce(t *testing.T) {
 	count := filepath.Join(t.TempDir(), "runs")
 	wrapper := filepath.Join(t.TempDir(), "ffprobe")
 	script := "#!/bin/sh\necho run >> '" + count + "'\nexec '" + real + "' \"$@\"\n"
-	if err := os.WriteFile(wrapper, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(wrapper, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	e, _, chans := newAudioEnv(t, func(d *Deps) { d.FFprobe = wrapper }, "mp2", "aac")
@@ -233,6 +237,7 @@ func TestRelayLooksAtAStreamOnce(t *testing.T) {
 // What the relay found is told to the clients: the web plays such a stream
 // through the relay, an app may too.
 func TestStreamListSaysWhichAudioIsMended(t *testing.T) {
+	t.Parallel()
 	e, _, chans := newAudioEnv(t, nil, "mp2", "aac")
 	state := func(name string) (bool, []string) {
 		t.Helper()
@@ -260,6 +265,7 @@ func TestStreamListSaysWhichAudioIsMended(t *testing.T) {
 // The list also says which codec the audio is, so that an app that decodes
 // some of the codecs itself (AC-3) plays such a stream as it is.
 func TestStreamListSaysTheAudioCodec(t *testing.T) {
+	t.Parallel()
 	e, _, chans := newAudioEnv(t, nil, "mp2", "ac3", "aac")
 	for _, n := range []string{"TS mp2", "TS ac3", "TS aac"} {
 		e.relayGet(chans[n].Stream.Relay)
@@ -275,6 +281,7 @@ func TestStreamListSaysTheAudioCodec(t *testing.T) {
 // What a stream is said to be: the first audio codec the relay converts
 // ("" when the probe could not name it: the flag alone is then the word).
 func TestTheCodecToldIsTheFirstOneConverted(t *testing.T) {
+	t.Parallel()
 	tracks := func(codecs ...string) func(context.Context, []byte) (media.ProbeResult, error) {
 		return func(context.Context, []byte) (media.ProbeResult, error) {
 			var p media.ProbeResult
@@ -313,6 +320,7 @@ func TestTheCodecToldIsTheFirstOneConverted(t *testing.T) {
 // the list says so before the next play: of a raw stream and of an HLS one
 // (down its master and media playlists to a segment).
 func TestTuningInLooksAtTheAudio(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newAudioEnv(t, nil, "mp2")
 	for _, name := range []string{"TS mp2", "HLS mp2"} {
 		c := chans[name]
@@ -344,6 +352,7 @@ func TestTuningInLooksAtTheAudio(t *testing.T) {
 // A look that found nothing (the provider does not answer) is not taken
 // again with the next tune-in.
 func TestALookThatFoundNothingIsNotRepeatedAtOnce(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newAudioEnv(t, nil, "mp2")
 	tune := func() {
 		if w := e.do("PUT", "/api/channels/last", `{"channelId":`+itoa(chans["MISSING"].ID)+`}`, e.admin); w.Code != 204 {
@@ -369,6 +378,7 @@ func TestALookThatFoundNothingIsNotRepeatedAtOnce(t *testing.T) {
 // An HLS stream is converted segment by segment, and its master playlist
 // stops naming the codec that is gone.
 func TestRelayConvertsHLSSegmentsAndFixesCodecs(t *testing.T) {
+	t.Parallel()
 	e, _, chans := newAudioEnv(t, nil, "mp2")
 	c := chans["HLS mp2"]
 	e.do("PUT", "/api/channels/last", `{"channelId":`+itoa(c.ID)+`}`, e.admin)
@@ -422,6 +432,7 @@ func TestRelayConversionsAreLimited(t *testing.T) {
 
 // No ffmpeg: the stream goes as it is.
 func TestRelayWithoutFFmpegLeavesTheAudio(t *testing.T) {
+	t.Parallel()
 	e, up, chans := newAudioEnv(t, func(d *Deps) { d.FFmpeg = "/nonexistent/ffmpeg" }, "mp2")
 	w := e.relayGet(chans["TS mp2"].Stream.Relay)
 	if !bytes.Equal(w.Body.Bytes(), up.files["/ts/mp2"]) {
@@ -430,6 +441,7 @@ func TestRelayWithoutFFmpegLeavesTheAudio(t *testing.T) {
 }
 
 func TestRelayFixCodecs(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		`#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.64001f,ac-3"`:                  `#EXT-X-STREAM-INF:BANDWIDTH=1,CODECS="avc1.64001f,mp4a.40.2"`,
 		`#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L93.B0, EC-3",RESOLUTION=1x1`:          `#EXT-X-STREAM-INF:CODECS="hvc1.2.4.L93.B0,mp4a.40.2",RESOLUTION=1x1`,
@@ -444,6 +456,7 @@ func TestRelayFixCodecs(t *testing.T) {
 }
 
 func TestPlaylistProbeTarget(t *testing.T) {
+	t.Parallel()
 	base, _ := url.Parse("http://p.example.test/live/index.m3u8")
 	for name, tc := range map[string]struct{ body, want string }{
 		"master: the audio rendition first": {"#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"aud/en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv/a.m3u8\n", "http://p.example.test/live/aud/en.m3u8"},

@@ -28,6 +28,7 @@ const directCaps = `{"caps":{"videoCodecs":["h264"],"audioCodecs":["aac"],"conta
 
 // POST /api/play returns the file's segments (the file timeline, seconds).
 func TestPlayReturnsSegments(t *testing.T) {
+	t.Parallel()
 	fs := &fakeSegments{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Segments = fs })
 	_, f := e.movie("Брат", "16+", "0123456789")
@@ -52,6 +53,7 @@ func TestPlayReturnsSegments(t *testing.T) {
 
 // Without segments the list is there, empty.
 func TestPlaySegmentsEmptyList(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	e.probeJSON(f, directProbe)
@@ -64,6 +66,7 @@ func TestPlaySegmentsEmptyList(t *testing.T) {
 
 // GET /api/files/{id}/segments: the same list as a play, no play opened.
 func TestFileSegments(t *testing.T) {
+	t.Parallel()
 	fs := &fakeSegments{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Segments = fs })
 	_, f := e.movie("Брат", "16+", "0123456789")
@@ -92,6 +95,7 @@ func TestFileSegments(t *testing.T) {
 
 // Without segments the list is there, empty; a book has none.
 func TestFileSegmentsEmpty(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	w := e.do("GET", "/api/files/"+itoa(f)+"/segments", "", e.admin)
@@ -103,6 +107,7 @@ func TestFileSegmentsEmpty(t *testing.T) {
 
 // A file the profile may not see is 404, as its play.
 func TestFileSegmentsHiddenByRating(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "18+", "0123456789")
 	kid := e.kid("12+")

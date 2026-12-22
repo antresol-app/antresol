@@ -23,6 +23,7 @@ func testImage(w, h int) image.Image {
 }
 
 func TestFitLogo(t *testing.T) {
+	t.Parallel()
 	var p, j bytes.Buffer
 	png.Encode(&p, testImage(1600, 400))
 	jpeg.Encode(&j, testImage(300, 900), nil)
@@ -62,6 +63,7 @@ func TestFitLogo(t *testing.T) {
 }
 
 func TestSaveLogoVersionAndIPTV(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	s := New(f.db, nil)

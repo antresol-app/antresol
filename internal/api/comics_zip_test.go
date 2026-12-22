@@ -21,6 +21,7 @@ import (
 )
 
 func TestComicPagesZip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.DeviceCopies = &media.DeviceCopies{Dir: dir, FreeBytes: func(string) (int64, error) { return 1 << 50, nil }}
@@ -88,6 +89,7 @@ func TestComicPagesZip(t *testing.T) {
 // A fetch records the zip's access without moving its Last-Modified: a
 // download resumed with If-Range after someone else fetched it gets 206.
 func TestComicPagesZipStableValidator(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	dir := t.TempDir()

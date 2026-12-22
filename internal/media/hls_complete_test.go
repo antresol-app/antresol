@@ -18,6 +18,7 @@ import (
 )
 
 func TestCompleteTotalOnlyForTranscodes(t *testing.T) {
+	t.Parallel()
 	transcode := Decision{Mode: "transcode", VideoCodec: "hevc", AudioIndex: 1}
 	cases := []struct {
 		name  string
@@ -43,6 +44,7 @@ func TestCompleteTotalOnlyForTranscodes(t *testing.T) {
 }
 
 func TestCompletePlaylistLayout(t *testing.T) {
+	t.Parallel()
 	got := completePlaylist(20.5, true)
 	want := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n" +
 		"#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"init.mp4\"\n" +
@@ -84,6 +86,7 @@ func startComplete(t *testing.T, m *HLSManager, d Decision) (string, string) {
 }
 
 func TestCompleteSegmentWaitsUntilFFmpegListsIt(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 3 * time.Second}
 	defer m.Close()
 	id, dir := startComplete(t, m, Decision{Mode: "transcode", VideoCodec: "h264", AudioIndex: -1, FMP4: true})
@@ -166,6 +169,7 @@ func TestCopySessionKeepsEventPlaylist(t *testing.T) {
 // segments ffmpeg writes have the listed count and lengths (NTSC frame
 // rate, a start mid-file, fMP4 and MPEG-TS).
 func TestCompletePlaylistMatchesFFmpeg(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := filepath.Join(t.TempDir(), "ntsc.mkv")
 	cmd := exec.Command(ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24000/1001",
@@ -240,8 +244,9 @@ func TestCompleteFarRequestRestartsOnTheGrid(t *testing.T) {
 		"-c:a", "aac", clip).CombinedOutput(); err != nil {
 		t.Fatalf("clip: %v %s", err, b)
 	}
-	// real-time reading: ffmpeg is nowhere near segment 10 when it is asked for
-	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none", ReadRate: 1, ReadBurst: 1}
+	// throttled reading: ffmpeg is nowhere near segment 10 when it is asked
+	// for, and without a restart would reach it after 22 s
+	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none", ReadRate: 3, ReadBurst: 1}
 	defer m.Close()
 	d := Decision{Mode: "transcode", TargetHeight: 144, VideoCodec: "h264", AudioIndex: 1}
 	id, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: clip, Decision: d, AudioIndex: -1, StartSec: 0, DurationSec: 90})
@@ -289,6 +294,7 @@ func TestCompleteFarRequestRestartsOnTheGrid(t *testing.T) {
 // A far request that is not served (still waiting) must not move the
 // player's position: the sweep keeps the segments around the real playhead.
 func TestUnservedRequestDoesNotTrimThePlayhead(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 300 * time.Millisecond,
 		KeepBehind: 2, AheadSegments: -1, MaxBytes: -1}
 	defer m.Close()

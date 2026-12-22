@@ -23,6 +23,7 @@ func (f *fakeGenres) GenreNames(ctx context.Context, kind string) (map[int]strin
 
 // With TMDB ids, genres come from TMDB's list in the viewer's language.
 func TestGenresByTMDBIdInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	g := &fakeGenres{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Genres = g })
 	id, _ := e.movie("Брат", "16+", "0123456789")
@@ -44,6 +45,7 @@ func TestGenresByTMDBIdInTheViewersLanguage(t *testing.T) {
 
 // A locked movie keeps its stored genres although it has TMDB ids.
 func TestLockedMovieKeepsStoredGenres(t *testing.T) {
+	t.Parallel()
 	g := &fakeGenres{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Genres = g })
 	id, _ := e.movie("Клип", "16+", "0123456789")

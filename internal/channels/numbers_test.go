@@ -20,6 +20,7 @@ func numbers(t *testing.T, f *fixture) map[string]int {
 }
 
 func TestRenumberOneList(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	mk := func(name string, enabled bool) Channel {
@@ -83,6 +84,7 @@ func TestRenumberOneList(t *testing.T) {
 // the seen channels are 1…N (own, personal, external by their entries'
 // order), the hidden ones follow.
 func TestAssignNumbers(t *testing.T) {
+	t.Parallel()
 	rows := []*numRow{
 		{id: 1, enabled: true, place: 30},
 		{id: 2, enabled: true, place: 10},

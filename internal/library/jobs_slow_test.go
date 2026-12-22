@@ -30,6 +30,7 @@ func (b *blockingEnricher) EnrichPending(ctx context.Context) error {
 }
 
 func TestSlowEnrichersDoNotBlockScans(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	fast := &countEnricher{}
 	slow := &blockingEnricher{started: make(chan struct{}), release: make(chan struct{})}
@@ -80,6 +81,7 @@ func TestSlowEnrichersDoNotBlockScans(t *testing.T) {
 }
 
 func TestSlowEnrichersCoalesce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newScanner(t)
 	slow := &blockingEnricher{started: make(chan struct{}), release: make(chan struct{})}
 	j := &Jobs{Scanner: s, SlowEnrichers: []Enricher{slow}, Interval: time.Hour}

@@ -198,6 +198,7 @@ func (fx *wfix) state(name string, idx int) (state string, fails int, retry sql.
 const lfEng = "rus:LostFilm"
 
 func TestWorkerOrder(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	show := fx.item("series", 0, "Billions", 1, 0, 0)
 	s1 := fx.item("season", show, "S1", 1, 1, 0)
@@ -234,6 +235,7 @@ func TestWorkerOrder(t *testing.T) {
 }
 
 func TestWorkerInProgressAndNextEpisodeFirst(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	show := fx.item("series", 0, "Show", 1, 0, 0)
 	s1 := fx.item("season", show, "S1", 1, 1, 0)
@@ -254,6 +256,7 @@ func TestWorkerInProgressAndNextEpisodeFirst(t *testing.T) {
 }
 
 func TestWorkerStudioOrder(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.w.Studios = func(context.Context) ([]string, error) { return []string{"LostFilm", "AlexFilm"}, nil }
 	m := fx.item("movie", 0, "M", 1, 0, 0)
@@ -283,6 +286,7 @@ func TestWorkerStudioOrder(t *testing.T) {
 }
 
 func TestWorkerNotEligibleStoredNotRetried(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf("rus:Дубляж", "eng:"))
 	fx.notEligible["m/1"] = true
@@ -310,6 +314,7 @@ func TestWorkerNotEligibleStoredNotRetried(t *testing.T) {
 }
 
 func TestWorkerFailureBackoff(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.cleanErr["m/1"] = errors.New("boom")
@@ -352,6 +357,7 @@ func TestWorkerFailureBackoff(t *testing.T) {
 }
 
 func TestWorkerFileChanged(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	id := fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.pass()
@@ -382,6 +388,7 @@ func TestWorkerFileChanged(t *testing.T) {
 }
 
 func TestWorkerGarbage(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	gone := fx.file("gone", fx.item("movie", 0, "Gone", 1, 0, 0), probeOf(lfEng, "eng:"))
 	away := fx.file("away", fx.item("movie", 0, "Away", 2, 0, 0), probeOf(lfEng, "eng:"))
@@ -426,6 +433,7 @@ func TestWorkerGarbage(t *testing.T) {
 }
 
 func TestWorkerDiskNotOK(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.w.Disk = func() bool { return false }
@@ -446,6 +454,7 @@ func TestWorkerDiskNotOK(t *testing.T) {
 }
 
 func TestWorkerUnwritableDataDir(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	// DataDir/audio cannot be made: a file is in the way
@@ -479,6 +488,7 @@ func (fx *wfix) itemAt(kind string, parent int64, title string, at time.Time, se
 
 // M3: the original is the English track of the voice-over's own layout.
 func TestWorkerOriginalOfSameLayout(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf("eng::2", "eng:", "rus:LostFilm", "rus:Кубик в Кубе:2", "rus:AlexFilm:8"))
 	origs := map[int]int{}
@@ -500,6 +510,7 @@ func TestWorkerOriginalOfSameLayout(t *testing.T) {
 
 // A film made in another language: its own track is the original.
 func TestWorkerOriginalInAnotherLanguage(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf("fre:", "rus:LostFilm:2", "und:"))
 	origs := map[int]int{}
@@ -519,6 +530,7 @@ func TestWorkerOriginalInAnotherLanguage(t *testing.T) {
 // M2: a download that arrives while a file is cleaned goes ahead of the
 // backlog.
 func TestWorkerRequeuesBetweenFiles(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("a", fx.item("movie", 0, "A", 9, 0, 0), probeOf(lfEng, "eng:"))
 	fx.file("b", fx.item("movie", 0, "B", 3, 0, 0), probeOf(lfEng, "eng:"))
@@ -538,6 +550,7 @@ func TestWorkerRequeuesBetweenFiles(t *testing.T) {
 
 // M4: a failure while the disk filled up is not the track's fault.
 func TestWorkerDiskFullNotCounted(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.cleanErr["m/1"] = errors.New("No space left on device")
@@ -559,6 +572,7 @@ func TestWorkerDiskFullNotCounted(t *testing.T) {
 
 // H1: the row keeps where the cleaned track starts on the file's timeline.
 func TestWorkerStoresStartOffset(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	id := fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.pass()
@@ -570,6 +584,7 @@ func TestWorkerStoresStartOffset(t *testing.T) {
 
 // A badly interleaved file: its tracks are not eligible, not failed.
 func TestWorkerBadlyInterleaved(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:", "rus:AlexFilm"))
 	fx.w.Eligible = func(context.Context, Input, []Pair) ([]Measure, error) {
@@ -591,6 +606,7 @@ func TestWorkerBadlyInterleaved(t *testing.T) {
 
 // One track of a file failing leaves the other done.
 func TestWorkerOneTrackFails(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:", "rus:AlexFilm"))
 	fx.cleanErr["m/3"] = errors.New("encoder died")
@@ -606,6 +622,7 @@ func TestWorkerOneTrackFails(t *testing.T) {
 // A stalled read that is not the file's interleaving is an ordinary
 // failure: counted, retried after the backoff.
 func TestWorkerStallIsFailure(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.w.Eligible = func(context.Context, Input, []Pair) ([]Measure, error) {
@@ -622,6 +639,7 @@ func TestWorkerStallIsFailure(t *testing.T) {
 // is not tried the same way again: given up at once, not retried after
 // the backoff only to be killed again.
 func TestWorkerDecoderMemoryNotRetried(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.w.MaxDecoderRSS = 512 << 20
 	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
@@ -647,6 +665,7 @@ func TestWorkerDecoderMemoryNotRetried(t *testing.T) {
 // as long, it is marked and not looked at again. A new cleaning is marked
 // at once.
 func TestWorkerSilentTailCleanedAgain(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	a := fx.file("a", fx.item("movie", 0, "A", 1, 0, 0), probeOf(lfEng, "eng:"))
 	b := fx.file("b", fx.item("movie", 0, "B", 2, 0, 0), probeOf(lfEng, "eng:"))
@@ -690,6 +709,7 @@ func TestWorkerSilentTailCleanedAgain(t *testing.T) {
 
 // The offset a cleaned track plays at: 0 on the timeline it was made on.
 func TestCleanedOffset(t *testing.T) {
+	t.Parallel()
 	c := Cleaned{StartMs: 21}
 	same, earlier := 21.0, 0.0
 	if c.OffsetMs(&same) != 0 || c.OffsetMs(&earlier) != 21 || c.OffsetMs(nil) != 0 {
@@ -700,6 +720,7 @@ func TestCleanedOffset(t *testing.T) {
 // A track cleaned before the gain bound followed the voice-over's level
 // (its measure has no frontGain) is made again.
 func TestWorkerRemakesTracksWithoutFrontGain(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	id := fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.pass()
@@ -723,6 +744,7 @@ func TestWorkerRemakesTracksWithoutFrontGain(t *testing.T) {
 // Files listed but not on disk (an unmounted drive) are walked past
 // without reading the queue again for each of them.
 func TestWorkerMissingFilesFewQueues(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	for i := range 20 {
 		id := fx.file(fmt.Sprintf("m%d", i), fx.item("movie", 0, fmt.Sprintf("M%d", i), 1+i%9, 0, 0), probeOf(lfEng, "eng:"))

@@ -38,6 +38,7 @@ func (e *env) deviceLogin(userID int64, password, deviceID string) string {
 func bearer(tok string) []string { return []string{"Authorization", "Bearer " + tok} }
 
 func TestRequireAcceptsBearer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -50,6 +51,7 @@ func TestRequireAcceptsBearer(t *testing.T) {
 }
 
 func TestRequireCookieCarriesNativeToken(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -59,6 +61,7 @@ func TestRequireCookieCarriesNativeToken(t *testing.T) {
 }
 
 func TestNativePasswordlessRemoteRefused(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	masha := e.addUser(`{"name":"Маша"}`, e.admin)
 	tok := e.deviceLogin(masha.ID, "", "ipad-00001")
@@ -85,6 +88,7 @@ func TestNativePasswordlessRemoteRefused(t *testing.T) {
 }
 
 func TestMeUsesConfiguredNetwork(t *testing.T) {
+	t.Parallel()
 	npm := netip.MustParsePrefix("192.168.1.2/32")
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Network = &auth.Network{Proxies: []netip.Prefix{npm}} })
 	masha := e.addUser(`{"name":"Маша"}`, e.admin)
@@ -99,6 +103,7 @@ func TestMeUsesConfiguredNetwork(t *testing.T) {
 }
 
 func TestTokenLoginSharesThrottle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	e.peer = internetPeer
@@ -114,6 +119,7 @@ func TestTokenLoginSharesThrottle(t *testing.T) {
 }
 
 func TestTokenLoginRemotePasswordlessRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	masha := e.addUser(`{"name":"Маша"}`, admin)
@@ -125,6 +131,7 @@ func TestTokenLoginRemotePasswordlessRefused(t *testing.T) {
 }
 
 func TestTokenLoginNoCookie(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	w := e.do("POST", "/api/auth/token", tokenBody(1, adminPass, "phone-0001"), nil)
@@ -144,6 +151,7 @@ func TestTokenLoginNoCookie(t *testing.T) {
 }
 
 func TestTokenRequiresDevice(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	for _, id := range []string{"", "short", "has space!", strings.Repeat("a", 65), "абвгдежзи"} {
@@ -158,6 +166,7 @@ func TestTokenRequiresDevice(t *testing.T) {
 }
 
 func TestTokenTrimsDeviceFields(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	b, _ := json.Marshal(map[string]any{"userId": 1, "password": adminPass,
@@ -175,6 +184,7 @@ func TestTokenTrimsDeviceFields(t *testing.T) {
 }
 
 func TestPasswordChangeRevokesDevices(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	u := e.addUser(`{"name":"Дед","password":"ded1"}`, admin)
@@ -196,6 +206,7 @@ func TestPasswordChangeRevokesDevices(t *testing.T) {
 }
 
 func TestAppPasswordResetKeepsDevices(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -211,6 +222,7 @@ func TestAppPasswordResetKeepsDevices(t *testing.T) {
 }
 
 func TestDeleteProfileRevokesDevices(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	u := e.addUser(`{"name":"Дед","password":"ded1"}`, admin)
@@ -255,6 +267,7 @@ func (e *env) devicesAt(path string, c *http.Cookie, hdr ...string) []deviceItem
 }
 
 func TestDevicesListAndRevoke(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	u := e.addUser(`{"name":"Дед","password":"ded1"}`, admin)
@@ -353,6 +366,7 @@ func TestDevicesListAndRevoke(t *testing.T) {
 }
 
 func TestLogoutRevokesBearer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -365,6 +379,7 @@ func TestLogoutRevokesBearer(t *testing.T) {
 }
 
 func TestHealthServerIDStable(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -415,6 +430,7 @@ func tokenUserID(t *testing.T, w *httptest.ResponseRecorder) (token string, user
 // A member opens the Family on a device with its own password: the token
 // and the user are the Family's, the member is not signed in.
 func TestTokenByMemberPassword(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -444,6 +460,7 @@ func TestTokenByMemberPassword(t *testing.T) {
 // What the server says to someone who may not open the Family this way, and
 // where (the status and the text).
 func TestTokenByMemberRefusals(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -492,6 +509,7 @@ func TestTokenByMemberRefusals(t *testing.T) {
 // Five wrong passwords lock the member's key, as for the member's own
 // login; the Family's own login is another key.
 func TestTokenByMemberWrongPasswordThrottlesMember(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -519,6 +537,7 @@ func TestTokenByMemberWrongPasswordThrottlesMember(t *testing.T) {
 // Review Focus 3: a Family without a password is not opened from outside
 // the house, whatever the member's password is.
 func TestTokenByMemberRemotePasswordlessFamily(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -538,6 +557,7 @@ func TestTokenByMemberRemotePasswordlessFamily(t *testing.T) {
 // 403 after the right password against a 401 after a wrong one, or a lock
 // after five tries, would tell the password from outside).
 func TestTokenByMemberRemoteRefusalDoesNotLeakPassword(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -566,6 +586,7 @@ func TestTokenByMemberRemoteRefusalDoesNotLeakPassword(t *testing.T) {
 // The checks that do not look at the password come first: a wrong password
 // never turns a refusal into a 401.
 func TestTokenByMemberOrder(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -604,6 +625,7 @@ func TestTokenByMemberOrder(t *testing.T) {
 // Without memberId the sign-in is what it was: the Family with its own
 // password, and any profile with its own.
 func TestTokenWithoutMemberUnchanged(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e

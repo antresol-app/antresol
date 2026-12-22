@@ -3,6 +3,7 @@ package library
 import "testing"
 
 func TestDisplayChapterTitle(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		idx  int
@@ -30,6 +31,7 @@ func TestDisplayChapterTitle(t *testing.T) {
 }
 
 func TestDisplayChapterTitleEnglish(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		idx  int
@@ -52,6 +54,7 @@ func TestDisplayChapterTitleEnglish(t *testing.T) {
 // A title that is the name of a file says nothing to a listener: it is
 // shown as the chapter's number.
 func TestDisplayChapterTitleFileNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		idx  int
@@ -85,6 +88,7 @@ func TestDisplayChapterTitleFileNames(t *testing.T) {
 // RealChapterTitles: whether a book's own chapter titles tell the listener
 // anything (else automatic chapters may replace them).
 func TestRealChapterTitles(t *testing.T) {
+	t.Parallel()
 	const book = "Старик и море"
 	for _, c := range []struct {
 		name   string

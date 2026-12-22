@@ -68,6 +68,7 @@ func (r *Repo) searchBefore(ctx context.Context, text string, kinds []string, li
 // titles, then prefixes, then by sort title (ties on it by id), aliases,
 // the full-text fill of a short section, ratings, missing items.
 func TestSearchSectionsSameAsBefore(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	kinds := []string{KindMovie, KindSeries, KindArtist, KindAlbum, KindBook, KindAudiobook, KindComic, KindTrack}

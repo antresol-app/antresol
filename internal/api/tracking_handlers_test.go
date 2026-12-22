@@ -159,6 +159,7 @@ func (e *trackEnv) feed(c *http.Cookie) feedOut {
 }
 
 func TestMarkRoundTrip(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	w := e.do("PUT", "/api/marks/series/42", `{"state":"planned","score":null,"name":"Шоу","poster":"/p.jpg"}`, e.admin)
 	if w.Code != 200 {
@@ -228,6 +229,7 @@ func TestMarkRoundTrip(t *testing.T) {
 }
 
 func TestFeedExcludesWatched(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	eps := e.series("Сёгун", "16+", 42)
 	e.refresh(e.track(1, "series", 42, "Сёгун"))
@@ -245,6 +247,7 @@ func TestFeedExcludesWatched(t *testing.T) {
 }
 
 func TestFeedHonoursKidAndRating(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	kid := e.addUser(`{"name":"Вася","isKid":true,"maxRating":"12+"}`, e.admin)
 	lim := e.addUser(`{"name":"Гость","maxRating":"16+"}`, e.admin)
@@ -305,6 +308,7 @@ func TestFeedHonoursKidAndRating(t *testing.T) {
 }
 
 func TestCalendarRange(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	for _, c := range []struct {
 		q    string
@@ -327,6 +331,7 @@ func TestCalendarRange(t *testing.T) {
 }
 
 func TestHomeHasTrackedShelfOnlyWhenNonEmpty(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	type homeOut struct {
 		Shelves []struct {
@@ -387,6 +392,7 @@ func TestHomeHasTrackedShelfOnlyWhenNonEmpty(t *testing.T) {
 }
 
 func TestEpisodesOnDemandDoesNotMark(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.sk.info = tracking.TitleInfo{Name: "Новинка", Poster: "/n.jpg", Cert: "12+"}
 	w := e.do("GET", "/api/tracking/series/55/episodes", "", e.admin)
@@ -444,6 +450,7 @@ func (e *trackEnv) onWatchlist(userID, itemID int64) bool {
 }
 
 func TestMarkPlannedSyncsWatchlist(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Шоу", "", 77)
 	it, err := e.repo.ItemByTMDB(context.Background(), library.KindSeries, 77)
@@ -471,6 +478,7 @@ func TestMarkPlannedSyncsWatchlist(t *testing.T) {
 }
 
 func TestWatchlistShowsAsPlanned(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Шоу", "", 78)
 	it, err := e.repo.ItemByTMDB(context.Background(), library.KindSeries, 78)
@@ -510,6 +518,7 @@ func (e *trackEnv) markOf(path string) scoredMark {
 }
 
 func TestWatchlistPostCreatesPlannedMark(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Шоу", "", 80)
 	it, _ := e.repo.ItemByTMDB(context.Background(), library.KindSeries, 80)
@@ -536,6 +545,7 @@ func TestWatchlistPostCreatesPlannedMark(t *testing.T) {
 }
 
 func TestWatchlistDeleteRemovesPlannedMarkOnly(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Шоу", "", 81)
 	it, _ := e.repo.ItemByTMDB(context.Background(), library.KindSeries, 81)
@@ -558,6 +568,7 @@ func TestWatchlistDeleteRemovesPlannedMarkOnly(t *testing.T) {
 }
 
 func TestPutMarkKeepsScore(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.do("PUT", "/api/marks/series/90", `{"state":"watching","score":8}`, e.admin)
 	e.do("PUT", "/api/marks/series/90", `{"state":"completed"}`, e.admin)
@@ -571,6 +582,7 @@ func TestPutMarkKeepsScore(t *testing.T) {
 }
 
 func TestChoiceRoute(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	kid := e.addUser(`{"name":"Вася","isKid":true,"maxRating":"12+"}`, e.admin)
 	kc := session(e.do("POST", "/api/login", `{"userId":`+itoa(kid.ID)+`}`, nil))
@@ -615,6 +627,7 @@ func TestChoiceRoute(t *testing.T) {
 // an installed addon the profile may use (a disabled one's too, and online
 // once an addon declares it, D12); a kid's is the library's alone.
 func TestPutChoice_UnknownKind(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.addons.installed["off"] = scanAddon("off", "adults", false, "gamma")
 	e.addons.installed["adm"] = scanAddon("adm", "admins", true, "delta")
@@ -694,6 +707,7 @@ func TestPutChoice_UnknownKind(t *testing.T) {
 // and those of every installed addon's kind it may use, on or off; a kid
 // gets the library's alone; a kind no addon declares is not shown.
 func TestSourceKinds_Addons(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.addons.installed["off"] = scanAddon("off", "adults", false, "gamma")
 	e.addons.installed["adm"] = scanAddon("adm", "admins", true, "delta")
@@ -746,6 +760,7 @@ func TestSourceKinds_Addons(t *testing.T) {
 // tracking.scan:online and the profile has access to that addon, on or off,
 // on every server; a kid never has them.
 func TestSourceKinds_OnlineOnlyWithAddon(t *testing.T) {
+	t.Parallel()
 	for _, libraryOnly := range []bool{false, true} {
 		e := newTrackEnvWith(t, func(d *Deps) { d.LibraryOnly = libraryOnly })
 		_, ac := e.profile(`{"name":"Взрослый"}`)
@@ -786,6 +801,7 @@ func TestSourceKinds_OnlineOnlyWithAddon(t *testing.T) {
 // still listed; a kind no installed addon declares, or that of an addon
 // since uninstalled, is refused.
 func TestEpisodeGuideKindsFromAddons(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.addons.installed = map[string]addons.Installed{
 		"on":  scanAddon("on", "adults", true, "alpha"),
@@ -870,6 +886,7 @@ func (e *trackEnv) srcRows(ti tracking.Title) {
 }
 
 func TestLibraryRowsCarryEpisodeItem(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	ids := e.series("Сёгун", "16+", 42)
 	fs, err := e.repo.FilesOf(context.Background(), ids[0])
@@ -891,6 +908,7 @@ func TestLibraryRowsCarryEpisodeItem(t *testing.T) {
 // TestEpisodesFilterLibraryOnly: a library-only server shows the addons'
 // kinds as any server does; with no addon declaring online, no online rows.
 func TestEpisodesFilterLibraryOnly(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnvWith(t, func(d *Deps) { d.LibraryOnly = true })
 	e.series("Сёгун", "", 42)
 	ti := e.track(1, "series", 42, "Сёгун")
@@ -902,6 +920,7 @@ func TestEpisodesFilterLibraryOnly(t *testing.T) {
 }
 
 func TestEpisodesNoOnlineForKid(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Сёгун", "6+", 42)
 	ti := e.track(1, "series", 42, "Сёгун")
@@ -915,6 +934,7 @@ func TestEpisodesNoOnlineForKid(t *testing.T) {
 }
 
 func TestEpisodesWatchedMerged(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.svc.WatchStates = []tracking.WatchStateFunc{
 		func(context.Context, int64, string, int64) (map[[2]int]tracking.WatchState, error) {
@@ -931,6 +951,7 @@ func TestEpisodesWatchedMerged(t *testing.T) {
 }
 
 func TestEpisodesNewFlag(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Сёгун", "", 42)
 	ti := e.track(1, "series", 42, "Сёгун")
@@ -964,6 +985,7 @@ func TestEpisodesNewFlag(t *testing.T) {
 // TMDB list lacks (a special, absolute numbering, a stale list) is still
 // an episode of the guide, in season/number order, named by its item.
 func TestEpisodesListLibraryOnlyEpisodes(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.series("Сёгун", "", 42)
 	for _, x := range []struct {
@@ -997,6 +1019,7 @@ func TestEpisodesListLibraryOnlyEpisodes(t *testing.T) {
 // source, and an episode already in the library does not turn new when it
 // gets another source.
 func TestEpisodesNewFollowsFeedRule(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.sk.eps[0].AirDate = time.Now().AddDate(0, 0, -60).Format(time.DateOnly)
 	ti := e.track(1, "series", 42, "Сёгун")
@@ -1029,6 +1052,7 @@ func TestEpisodesNewFollowsFeedRule(t *testing.T) {
 // episodes and the choice of an untracked title at once; one refresh serves
 // both.
 func TestOnDemandRefreshSharedByConcurrentRequests(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	e.sk.delay = 150 * time.Millisecond
 	// the title exists (as a first visit leaves it), never refreshed
@@ -1251,6 +1275,7 @@ func TestOnDemandTimedOutScannerStillMarksRefreshed(t *testing.T) {
 // TestOnDemandFailedScannerStillMarksRefreshed: the same for a scanner that
 // fails at once (an indexer down).
 func TestOnDemandFailedScannerStillMarksRefreshed(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	down := newAddonScan("alpha")
 	down.err = errors.New("indexer down")
@@ -1294,6 +1319,7 @@ func (e *trackEnv) episodesIn(path, lang string) episodesNames {
 // them, the stored name where it has none, and a viewer of the stored
 // language never makes TMDB be asked.
 func TestEpisodesNamesInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	f := &fakeTranslator{}
 	e := newTrackEnvWith(t, func(d *Deps) { d.Translations = f })
 	e.sk.info = tracking.TitleInfo{Name: "Новинка", Poster: "/n.jpg"}
@@ -1318,6 +1344,7 @@ func TestEpisodesNamesInTheViewersLanguage(t *testing.T) {
 // TestEpisodesNamesTMDBDownKeepsStored: no translation (TMDB down, no key):
 // the page is served with the stored names.
 func TestEpisodesNamesTMDBDownKeepsStored(t *testing.T) {
+	t.Parallel()
 	f := &fakeTranslator{down: true}
 	e := newTrackEnvWith(t, func(d *Deps) { d.Translations = f })
 	en := e.episodesIn("/api/tracking/series/55/episodes", "en")
@@ -1334,6 +1361,7 @@ func TestEpisodesNamesTMDBDownKeepsStored(t *testing.T) {
 // TestEpisodesNamesOfLibraryTitle: a library title keeps its library name;
 // its episode list is translated like any other.
 func TestEpisodesNamesOfLibraryTitle(t *testing.T) {
+	t.Parallel()
 	f := &fakeTranslator{}
 	e := newTrackEnvWith(t, func(d *Deps) { d.Translations = f })
 	e.series("Сёгун", "16+", 42)

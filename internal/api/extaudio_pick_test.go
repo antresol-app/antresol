@@ -7,6 +7,7 @@ import (
 )
 
 func TestAskedAudio(t *testing.T) {
+	t.Parallel()
 	ext := []extAudio{{src: "aa"}, {src: "bb"}, {src: "cc"}}
 	at := func(i int) *int { return &i }
 	for _, c := range []struct {
@@ -30,6 +31,7 @@ func TestAskedAudio(t *testing.T) {
 }
 
 func TestDecideAudio_ExternalTrackIsNumberedAfterTheBase(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{DurationMs: 60_000, Container: "mp4",
 		Video: &media.VideoStream{Codec: "h264", Width: 1280, Height: 720},
 		Audio: []media.AudioStream{{Index: 1, Codec: "aac", Channels: 2}}}

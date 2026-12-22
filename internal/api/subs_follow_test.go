@@ -352,6 +352,7 @@ func TestSubtitleRequestWithoutTheCapGetsTheCuesAfterTheWait(t *testing.T) {
 
 // The capability list is split on commas with spaces around.
 func TestClientCapsAreTrimmed(t *testing.T) {
+	t.Parallel()
 	var partial bool
 	h := clientCaps(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		partial = subsPartialClient(r.Context())
@@ -398,6 +399,7 @@ func TestSubtitlesIgnoreAStaleReport(t *testing.T) {
 }
 
 func TestFollowedSubsCoverage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	out := filepath.Join(dir, "7-2.vtt")
 	f := followedSubs{tracks: []subTrack{{2, out}}, windows: []subWindow{{from: 600, to: 1200}, {from: 3000, to: 3600, slot: 1}}}
@@ -421,6 +423,7 @@ func TestFollowedSubsCoverage(t *testing.T) {
 // Only the track with the most written is read to tell how far the full
 // pass is.
 func TestReachedReadsTheLargestTrackOnly(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	small, big := filepath.Join(dir, "7-2.vtt"), filepath.Join(dir, "7-3.vtt")
 	os.WriteFile(small+".tmp", []byte("WEBVTT\n\n10:00.000 --> 10:01.000\nA\n\n"), 0o644)
@@ -433,6 +436,7 @@ func TestReachedReadsTheLargestTrackOnly(t *testing.T) {
 
 // A new stretch takes a free slot, then the oldest one's.
 func TestQuickSlotsAreReusedOldestFirst(t *testing.T) {
+	t.Parallel()
 	var s subFollowers
 	s.add(&followedSubs{file: library.File{ID: 4}})
 	var got []int
@@ -451,6 +455,7 @@ func TestQuickSlotsAreReusedOldestFirst(t *testing.T) {
 }
 
 func TestSweepSubsRemovesWhatAKilledPassLeft(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	subs := filepath.Join(dir, "subs")
 	os.MkdirAll(filepath.Join(subs, "ext"), 0o755)

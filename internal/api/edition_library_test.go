@@ -35,6 +35,7 @@ func jsonKeys(t *testing.T, body []byte) map[string]bool {
 // TestLibraryEditionSettings: /api/settings holds the library's own
 // settings only, and saves them without the sources build's fields.
 func TestLibraryEditionSettings(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	w := e.do("GET", "/api/settings", "", e.admin)
 	if w.Code != 200 {
@@ -69,6 +70,7 @@ func TestLibraryEditionSettings(t *testing.T) {
 // TestLibraryEditionStatsAndMe: no sharing block in /api/stats; /api/me
 // says libraryOnly and nothing about another build's features.
 func TestLibraryEditionStatsAndMe(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	w := e.do("GET", "/api/stats", "", e.admin)
 	if w.Code != 200 {
@@ -105,6 +107,7 @@ func TestLibraryEditionStatsAndMe(t *testing.T) {
 // TestLibraryEditionRoutesAbsent: the sources build's routes do not exist,
 // for an admin either.
 func TestLibraryEditionRoutesAbsent(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB = db
 		d.MediaImport = testMediaImport(t, d) // «Переезд» is core; its sources build's parts are not
@@ -126,6 +129,7 @@ func TestLibraryEditionRoutesAbsent(t *testing.T) {
 // TestLibraryEditionNoDiskBreakdown: the disk breakdown of «Статистика»
 // is the sources build's, absent with the file browser too.
 func TestLibraryEditionNoDiskBreakdown(t *testing.T) {
+	t.Parallel()
 	mr := t.TempDir()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB = db
@@ -172,6 +176,7 @@ func TestLibraryEditionRequestsOpen(t *testing.T) {
 // TestLibraryEditionImportFiles: the playlist import is core: its jobs are
 // there (none yet), and a file upload makes one.
 func TestLibraryEditionImportFiles(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	if w := e.do("GET", "/api/import/jobs", "", e.admin); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"jobs":[]}` {
 		t.Fatalf("jobs: %d %s", w.Code, w.Body)
@@ -183,6 +188,7 @@ func TestLibraryEditionImportFiles(t *testing.T) {
 
 // TestImportServicesEmptyInCore: with no sign-in services the tiles are [].
 func TestImportServicesEmptyInCore(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	w := e.do("GET", "/api/import/services", "", e.admin)
 	if w.Code != 200 || strings.ReplaceAll(strings.TrimSpace(w.Body.String()), " ", "") != `{"catalog":false,"downloads":false,"services":[]}` {
@@ -194,6 +200,7 @@ func TestImportServicesEmptyInCore(t *testing.T) {
 // its own routes): the core has no such routes. «Повторить» is the core's
 // (TestImportRetryInCore).
 func TestImportSignInsAbsentInLibrary(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	for _, p := range []string{"/api/import/connect/spotify", "/api/import/deezer/public"} {
 		if w := e.do("POST", p, `{}`, e.admin); w.Code != 404 {

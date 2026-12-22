@@ -136,6 +136,7 @@ func (f *fixture) pending(t *testing.T, uid int64) int {
 }
 
 func TestNothingIsQueuedOrSentByDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	ep := f.episode(t, "Тед Лассо", "16+", 1, 1)
@@ -162,6 +163,7 @@ func TestNothingIsQueuedOrSentByDefault(t *testing.T) {
 }
 
 func TestFirstCollectIsNoNews(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -175,6 +177,7 @@ func TestFirstCollectIsNoNews(t *testing.T) {
 }
 
 func TestNewEpisodesDigestGroupedBySeries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	other := f.user(t, "Боря", false, false)
@@ -242,6 +245,7 @@ func TestNewEpisodesDigestGroupedBySeries(t *testing.T) {
 // A row deleted and a new one with the same id (SQLite reuses the largest
 // rowid): the new episode is still news.
 func TestReusedIDIsStillNews(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -271,6 +275,7 @@ func TestReusedIDIsStillNews(t *testing.T) {
 // An item written late with an earlier added_at (a scan's write that
 // committed after the collector looked) is still found.
 func TestLateCommitWithinTheWindow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -286,6 +291,7 @@ func TestLateCommitWithinTheWindow(t *testing.T) {
 }
 
 func TestWatchlistSeriesAndKidRatingLimit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	kid := f.user(t, "Маша", false, true) // 12+ by default
 	adult := f.user(t, "Аня", false, false)
@@ -321,6 +327,7 @@ func TestWatchlistSeriesAndKidRatingLimit(t *testing.T) {
 }
 
 func TestQuietHoursWaitForTheMorning(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	night := f.user(t, "Сова", false, false)
@@ -351,6 +358,7 @@ func TestQuietHoursWaitForTheMorning(t *testing.T) {
 }
 
 func TestUnverifiedAddressGetsNothingAndFailureRetries(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if _, err := f.svc.SetPrefs(f.ctx, u, Prefs{Email: "anya@example.com", Episodes: true}); err != nil {
@@ -391,6 +399,7 @@ func TestUnverifiedAddressGetsNothingAndFailureRetries(t *testing.T) {
 }
 
 func TestRestartKeepsPendingAndNeverRepeats(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -414,6 +423,7 @@ func TestRestartKeepsPendingAndNeverRepeats(t *testing.T) {
 }
 
 func TestUnsubscribeLinkTurnsTheTopicOff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true, Available: true})
@@ -443,6 +453,7 @@ func TestUnsubscribeLinkTurnsTheTopicOff(t *testing.T) {
 }
 
 func TestVerificationLetterCodeAndLink(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if err := f.svc.SendVerification(f.ctx, u.ID); !errors.Is(err, ErrNoEmail) {
@@ -512,6 +523,7 @@ func TestVerificationLetterCodeAndLink(t *testing.T) {
 }
 
 func TestSetPrefsChecksAddressAndTopics(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	if _, err := f.svc.SetPrefs(f.ctx, u, Prefs{Email: "Аня <a@example.com>"}); !errors.Is(err, ErrBadEmail) {
@@ -530,6 +542,7 @@ func TestSetPrefsChecksAddressAndTopics(t *testing.T) {
 }
 
 func TestTopicTurnedOffDropsWhatWaited(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Episodes: true})
@@ -545,6 +558,7 @@ func TestTopicTurnedOffDropsWhatWaited(t *testing.T) {
 }
 
 func TestWatchlistTitleBackOnDisk(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.subscribe(t, u, "anya@example.com", Prefs{Available: true})
@@ -576,6 +590,7 @@ func TestWatchlistTitleBackOnDisk(t *testing.T) {
 }
 
 func TestEpisodeRanges(t *testing.T) {
+	t.Parallel()
 	got := episodeRanges([]se{{2, 3}, {2, 1}, {2, 2}, {2, 5}, {3, 1}, {3, 2}, {2, 2}})
 	if got != "S02E01–E03, S02E05, S03E01–E02" {
 		t.Fatal(got)
@@ -583,6 +598,7 @@ func TestEpisodeRanges(t *testing.T) {
 }
 
 func TestRemotePosterOnlyTMDBHTTPS(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"https://image.tmdb.org/t/p/w185/a.jpg": "https://image.tmdb.org/t/p/w185/a.jpg",
 		"http://image.tmdb.org/t/p/w185/a.jpg":  "",
@@ -597,6 +613,7 @@ func TestRemotePosterOnlyTMDBHTTPS(t *testing.T) {
 }
 
 func TestHTMLEscapesTitles(t *testing.T) {
+	t.Parallel()
 	l, err := compose("ru", "<b>Аня</b>", []section{{Topic: Available, Heading: "H", Entries: []entry{{Line: `<script>alert(1)</script>`, Link: "https://a.example/item/1"}}}})
 	if err != nil {
 		t.Fatal(err)
@@ -612,6 +629,7 @@ func TestHTMLEscapesTitles(t *testing.T) {
 // there for everyone, a kid too, but only where Watch Together is set up
 // (TogetherOn): a server without it lists nothing new.
 func TestTopicsByRole(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	kid := f.user(t, "Маша", false, true)
@@ -651,6 +669,7 @@ func TestTopicsByRole(t *testing.T) {
 // managed account) is the owner's series: the person gets the letter, the
 // account (which has none) does not count as the watcher.
 func TestManagedAccountsProgressMakesTheOwnerTheWatcher(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	other := f.user(t, "Боря", false, false)
@@ -688,6 +707,7 @@ func TestManagedAccountsProgressMakesTheOwnerTheWatcher(t *testing.T) {
 // a series were all carried in by the Family's watching is not told of new
 // episodes; the Family itself is a watcher by its own rows.
 func TestNewEpisodesIgnoreFamilyCarriedRows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	fam, err := f.users.CreateUser(f.ctx, auth.NewUser{Name: "Family", Family: true})
 	if err != nil {

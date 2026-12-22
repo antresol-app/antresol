@@ -556,6 +556,7 @@ func memberNames(ms []FamilyMember) string {
 // sends for any other is dropped; a title over the viewer's limit is 404;
 // for a Family profile the profiles are its members.
 func TestTitleFamilyUsesFamilyRules(t *testing.T) {
+	t.Parallel()
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
 	adminID := e.meID(e.admin)
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -628,6 +629,7 @@ func TestTitleFamilyUsesFamilyRules(t *testing.T) {
 // A series' place carries its episode; a title of the library has the
 // library's own family view: the addon is not asked.
 func TestTitleFamilySeriesAndLibrary(t *testing.T) {
+	t.Parallel()
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
 	annaID, _ := e.profile(`{"name":"Anna"}`)
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
@@ -656,6 +658,7 @@ func TestTitleFamilySeriesAndLibrary(t *testing.T) {
 // that the viewer gets (Manifest.OpenTo): an addon for admins only is never
 // asked for an adult who is not one.
 func TestTitleFamilyAsksOnlyAddonsTheViewerGets(t *testing.T) {
+	t.Parallel()
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
 	claraID, _ := e.profile(`{"name":"Clara"}`)
 	_, anna := e.profile(`{"name":"Anna"}`)
@@ -719,6 +722,7 @@ func (e *famEnv) adopt(c *http.Cookie, kind string, id int, body string, code in
 // the caller does not get, one that does not take places over, a title over
 // the limit, a place with nothing to continue from: refused, the hook not run.
 func TestTitleAdoptCallsHookWithCallerHeader(t *testing.T) {
+	t.Parallel()
 	e := newFamEnv(t, newTitleTMDB(t, "12", false))
 	annaID, _ := e.profile(`{"name":"Anna"}`)
 	borisID, _ := e.profile(`{"name":"Boris"}`)
@@ -945,6 +949,7 @@ func TestHomeFamilyShelfAddsAddonCards(t *testing.T) {
 // title, the newest (the Family's own wins a tie); the shelf «Семья смотрит»
 // does not repeat them.
 func TestFamilyContinueAddsMembersOnline(t *testing.T) {
+	t.Parallel()
 	e := newFamEnv(t, nil)
 	annaID, _ := e.profile(`{"name":"Anna"}`)
 	borisID, _ := e.profile(`{"name":"Boris"}`)

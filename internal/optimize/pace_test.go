@@ -22,6 +22,7 @@ import (
 // and for a row saved before the setting; a stored parallel out of range is
 // clamped, a client's is refused.
 func TestPaceSettings(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	if s := Defaults(); s.Pace != PaceNormal || s.Parallel != DefaultParallel || s.Files() != 1 {
 		t.Errorf("defaults: %q %d %d", s.Pace, s.Parallel, s.Files())
@@ -82,6 +83,7 @@ func TestPaceSettings(t *testing.T) {
 // results by index, the error of the lowest index that failed, every index
 // before it run and none after it started once it failed.
 func TestEachWindow(t *testing.T) {
+	t.Parallel()
 	for _, par := range []int{1, 2, 4} {
 		var now, top atomic.Int32
 		var mu sync.Mutex
@@ -184,6 +186,7 @@ func paceRun(t *testing.T, pace string, setup ...func(*wfx)) (Job, []string, int
 // The probe windows of a round side by side choose what one after another
 // chooses: the same value, report, estimate and rounds.
 func TestParallelProbesChooseAsSequential(t *testing.T) {
+	t.Parallel()
 	seq, seqRounds, seqTop := paceRun(t, PaceBackground)
 	par, parRounds, parTop := paceRun(t, PaceNormal)
 	if seq.State != StateDone || par.State != StateDone {
@@ -206,8 +209,8 @@ func TestParallelProbesChooseAsSequential(t *testing.T) {
 // The fast pace runs two files at once in one turn, each with its stage;
 // aborting one cancels it alone, the other is done.
 func TestFastPaceTwoFilesAbortOne(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
-	x.w.TmpDir = t.TempDir()
 	x.settings(func(s *Settings) { s.Pace, s.Parallel = PaceFast, 2 })
 	x.encode(gib, 3*time.Second, false)
 	_, a := x.add("A.mp4", "manual", 0, 2*time.Hour, false)
@@ -244,8 +247,8 @@ func TestFastPaceTwoFilesAbortOne(t *testing.T) {
 
 // At the normal pace the files go one at a time, a turn each.
 func TestNormalPaceOneFileAtATime(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
-	x.w.TmpDir = t.TempDir()
 	x.settings(nil)
 	x.encode(gib, 500*time.Millisecond, false)
 	_, a := x.add("A.mp4", "manual", 0, 2*time.Hour, false)

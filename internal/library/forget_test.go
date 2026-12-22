@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeleteSetAndForgetSeason(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	ctx := context.Background()
 	for _, p := range []string{"Show/Season 01/Show.S01E01.mkv", "Show/Season 01/Show.S01E02.mkv", "Show/Season 02/Show.S02E01.mkv"} {
@@ -67,6 +68,7 @@ func TestDeleteSetAndForgetSeason(t *testing.T) {
 
 // A file another album's track plays from stays (shared), the album's own go.
 func TestDeleteSetSharedFile(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	exec := func(q string, args ...any) {

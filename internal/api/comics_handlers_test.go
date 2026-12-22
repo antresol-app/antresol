@@ -50,6 +50,7 @@ func TestComicPagesAPI(t *testing.T) {
 
 // A page whose bytes are not an image (HTML named .jpg) is not served.
 func TestComicPageSniffed(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, vols := e.comic("Берсерк", "", 1)
 	fl, _ := e.repo.FileByID(t.Context(), vols[0].file)
@@ -61,6 +62,7 @@ func TestComicPageSniffed(t *testing.T) {
 }
 
 func TestComicLRUClosesEvicted(t *testing.T) {
+	t.Parallel()
 	c := newComicArchives(2, "")
 	dir := t.TempDir()
 	jpg := jpegBytes(t)
@@ -197,6 +199,7 @@ func TestComicOpenAbandoned(t *testing.T) {
 // /pages reports each page's size from its header; a page that is not an
 // image gets [0, 0].
 func TestComicPageSizes(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, vols := e.comic("Берсерк", "", 1)
 	fl, _ := e.repo.FileByID(t.Context(), vols[0].file)

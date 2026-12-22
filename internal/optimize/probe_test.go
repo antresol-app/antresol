@@ -86,7 +86,6 @@ func (x *wfx) noProbeFiles() {
 
 func newProbeFx(t *testing.T) *wfx {
 	x := newWfx(t)
-	x.w.TmpDir = t.TempDir()
 	x.settings(nil)
 	x.w.init()
 	return x
@@ -95,6 +94,7 @@ func newProbeFx(t *testing.T) *wfx {
 // The probes bisect the CQP range, the encode runs once at the value chosen,
 // and the job keeps the report and the probes' estimate.
 func TestProbeChoosesAndEncodes(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.scores(26, valueRange(14, 36)...)
@@ -142,6 +142,7 @@ func TestProbeChoosesAndEncodes(t *testing.T) {
 // VBR at the chosen rate, its ceiling three times that, no more than the
 // heaviest window.
 func TestProbeVBRWhenNoQualityMode(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	a := &media.Accel{Resolve: func(context.Context, media.HWOptions) media.HWStatus {
 		return media.HWStatus{Mode: media.HWVAAPI, Device: "/dev/dri/renderD128", HEVC: true}
@@ -171,6 +172,7 @@ func TestProbeVBRWhenNoQualityMode(t *testing.T) {
 // No value meets the floor within the source's size: the job is skipped as
 // quality_unreachable, remembered, nothing encoded; a manual job too.
 func TestUnreachableSkips(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"pass", "manual"} {
 		t.Run(source, func(t *testing.T) {
 			x := newProbeFx(t)
@@ -196,6 +198,7 @@ func TestUnreachableSkips(t *testing.T) {
 // The probes' estimate saves too little: skipped not_worth before any
 // encode; a manual job is encoded all the same.
 func TestNotWorthAfterProbe(t *testing.T) {
+	t.Parallel()
 	big := map[string]int64{}
 	for v := 14; v <= 36; v++ {
 		big[jsonNum(v)] = filmSize * 9 / 10 * 95 / 100
@@ -228,6 +231,7 @@ func TestNotWorthAfterProbe(t *testing.T) {
 // A server stop during the probes queues the job again, a cancel cancels
 // it; neither leaves a probe file or a measurement folder.
 func TestProbeCancelledRequeues(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"stop", "abort"} {
 		t.Run(how, func(t *testing.T) {
 			x := newProbeFx(t)
@@ -265,6 +269,7 @@ func TestProbeCancelledRequeues(t *testing.T) {
 // The first probe encode comes out 1088 rows high: the probes after it and
 // the encode crop the 8 rows.
 func TestCropFromProbe(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.fakeFile("probe-size.txt", "1920,1088\n")
@@ -300,6 +305,7 @@ func TestCropFromProbe(t *testing.T) {
 
 // A probe encode larger than any padding is a wrong encode: the job fails.
 func TestCropTooLargeFails(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.fakeFile("probe-size.txt", "1920,1200\n")
 	_, _, j := x.film("pass")
@@ -313,6 +319,7 @@ func TestCropTooLargeFails(t *testing.T) {
 // A dark window whose lift run fails is not measured on the lift, and so
 // fails its floor: nothing passes.
 func TestDarkWindowLiftUnmeasuredFails(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	// one window of every 10 s, all alike, the one at 3000 s dark
 	var b strings.Builder
@@ -360,6 +367,7 @@ func TestDarkWindowLiftUnmeasuredFails(t *testing.T) {
 // Recover removes the probe encodes and measurement folders of a running
 // job, and only that job's.
 func TestRecoverRemovesProbes(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	_, src, j := x.film("pass")
 	mine := probeName(src, j.ID, 3)
@@ -386,6 +394,7 @@ func TestRecoverRemovesProbes(t *testing.T) {
 }
 
 func TestIsProbeOf(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		".Film.mkv.vault-probe-7-0.mkv":  true,
 		".Film.mkv.vault-probe-7-12.mkv": true,
@@ -402,6 +411,7 @@ func TestIsProbeOf(t *testing.T) {
 
 // The job's quality report goes in and out of the store.
 func TestStoreKeepsQuality(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	_, _, j := x.film("pass")
 	j.Quality = &QualityReport{Tier: "high", Mode: "cqp", Value: 22, SSIM: .99, WorstSSIM: .986, WorstAtMs: 1000, Windows: 5}
@@ -422,6 +432,7 @@ func TestStoreKeepsQuality(t *testing.T) {
 // worth slimming still makes an audio-only job, a hand pick too (ruling: the
 // picture is never encoded under the floor; the audio rule is no picture).
 func TestUnreachablePictureSlimsTheAudio(t *testing.T) {
+	t.Parallel()
 	for _, source := range []string{"manual", "pass"} {
 		t.Run(source, func(t *testing.T) {
 			x := newProbeFx(t)
@@ -487,6 +498,7 @@ func nightProbe(t *testing.T, encodeMs int64) (*wfx, *heavy.Scheduler, Job, cont
 // they ran and the encode. (Held probes the window closes on are only queued
 // again, as a held encode is.)
 func TestProbesKilledByTheWindow(t *testing.T) {
+	t.Parallel()
 	// 1.5 s known: 0.5 s of it for the probes, which run longer
 	x, s, j, stop, done := nightProbe(t, 1500)
 	x.fakeFile("probe-sleep", "10000")
@@ -509,6 +521,7 @@ func TestProbesKilledByTheWindow(t *testing.T) {
 // for the next window with its choice, and then encodes at it without
 // probing again.
 func TestProbesLeaveTooLittleOfTheWindow(t *testing.T) {
+	t.Parallel()
 	x, s, j, stop, done := nightProbe(t, 0)
 	// half a second left when the probes end: the encode needs one
 	x.setNow(at(4, 0).Add(-500 * time.Millisecond))
@@ -537,6 +550,7 @@ func TestProbesLeaveTooLittleOfTheWindow(t *testing.T) {
 
 // A choice is reused only for the encoder's own rate mode and the job's tier.
 func TestReusedChoice(t *testing.T) {
+	t.Parallel()
 	cqp := media.OptimizeEncoder{Mode: media.HWVAAPI, Device: "/dev/dri/renderD128", Quality: media.RateCQP}
 	wins := []media.QWindow{{StartMs: 300_000, DurMs: 10_000, Bytes: 9, Kind: media.QKindHeavy}}
 	j := Job{Params: Params{Kind: "video", Quality: "compact"}, EstAfter: 123,
@@ -585,6 +599,7 @@ func TestReusedChoice(t *testing.T) {
 
 // The prior is learned from the newest finished jobs of each tier.
 func TestPriorSharesLearned(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	ctx := context.Background()
 	add := func(tier string, after, rest, video int64) {
@@ -620,6 +635,7 @@ func TestPriorSharesLearned(t *testing.T) {
 // Probes the window closes on before they ran their estimate were held for
 // part of it: queued again, no kill, nothing learned.
 func TestProbesHeldWhenTheWindowCloses(t *testing.T) {
+	t.Parallel()
 	x, s, j, stop, done := nightProbe(t, 0)
 	x.fakeFile("probe-sleep", "10000")
 	x.setNow(at(4, 0).Add(time.Second))
@@ -635,6 +651,7 @@ func TestProbesHeldWhenTheWindowCloses(t *testing.T) {
 // A job whose choice was probed on VA-API, queued again while the server
 // moved to QSV: it probes again on QSV and encodes at that choice.
 func TestChoiceOfAnotherEncoderProbesAgain(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.scores(26, valueRange(14, 36)...)
@@ -664,6 +681,7 @@ func TestChoiceOfAnotherEncoderProbesAgain(t *testing.T) {
 // end kills after it ran its estimate: a kill, the encode's own time learned,
 // the choice kept for the next window.
 func TestEncodeKilledAfterOverrunProbes(t *testing.T) {
+	t.Parallel()
 	// 1.5 s known: 0.5 s of it for the probes, which take longer
 	x, s, j, stop, done := nightProbe(t, 1500)
 	x.hang()
@@ -681,6 +699,7 @@ func TestEncodeKilledAfterOverrunProbes(t *testing.T) {
 // The scan's progress is the media time its lines reached, once a second at
 // most; a line may come in pieces, and what is written goes on whole.
 func TestTimeWriter(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	var got []float64
 	tw := &timeWriter{out: &out, at: func(sec float64) { got = append(got, sec) }, parse: packetTime}
@@ -711,6 +730,7 @@ func TestTimeWriter(t *testing.T) {
 // The probe stage's plan: every window in each round of the rate mode's
 // search, the dark ones once more for their lift refs.
 func TestPlannedProbes(t *testing.T) {
+	t.Parallel()
 	wins := []media.QWindow{{Kind: media.QKindDark}, {Kind: media.QKindDark}, {}, {}, {}, {}}
 	if n := plannedProbes(media.RateCQP, wins); n != searchRounds*6+2 {
 		t.Errorf("cqp: %d", n)
@@ -728,6 +748,7 @@ func TestPlannedProbes(t *testing.T) {
 // broken measurement (reasonMeasure); one frame either way is a window's
 // edge; a window counted before Frames was kept (0) is not checked.
 func TestCheckFrames(t *testing.T) {
+	t.Parallel()
 	win := media.QWindow{StartMs: 600_000, DurMs: 10_000, Frames: 250}
 	for _, c := range []struct {
 		name            string
@@ -761,6 +782,7 @@ func TestCheckFrames(t *testing.T) {
 // end, job 82) fail the job as a broken measurement: no encode, no skip row,
 // so the file is taken again once the probes are fixed («Повторить все»).
 func TestBrokenMeasurementFailsWithoutSkip(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	m := map[string]map[string]float64{}
 	for _, v := range valueRange(14, 36) {
@@ -787,6 +809,7 @@ func TestBrokenMeasurementFailsWithoutSkip(t *testing.T) {
 // A stored choice of the QSV probes before their fix ("qsv|..." in the
 // report) is not reused: those probes measured misaligned frames.
 func TestOldQSVChoiceNotReused(t *testing.T) {
+	t.Parallel()
 	enc := media.OptimizeEncoder{Mode: media.HWQSV, Quality: media.RateCQP}
 	wins := []media.QWindow{{StartMs: 100_000, DurMs: 10_000, Bytes: 1}}
 	j := Job{Params: Params{Kind: "video", Quality: "balanced"},
@@ -807,6 +830,7 @@ func TestOldQSVChoiceNotReused(t *testing.T) {
 // start time: a transport stream that starts at 600 s is at 0 % there, not
 // at a third of an 1800 s file.
 func TestScanHalfStartTime(t *testing.T) {
+	t.Parallel()
 	var got []int
 	at := scanHalf(func(pct int) { got = append(got, pct) }, 1_800_000, 0, 600)
 	for _, sec := range []float64{600, 1500, 2400, 3000} {

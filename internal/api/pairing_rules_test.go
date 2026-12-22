@@ -85,6 +85,7 @@ func (w *pairPeople) families() {
 }
 
 func TestPairRule(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	ctx := context.Background()
@@ -138,6 +139,7 @@ func TestPairRule(t *testing.T) {
 // The refusal says what to do, in the caller's language, and names the
 // profile where the text has a place for it.
 func TestPairRuleMessages(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	ru := context.Background()

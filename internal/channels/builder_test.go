@@ -9,6 +9,7 @@ import (
 )
 
 func TestPoolFilters(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	com := f.movie("Comedy 90s", 90, itemOpt{year: 1994, rating: "12+", genres: []string{"Комедия"}})
@@ -60,6 +61,7 @@ func TestPoolFilters(t *testing.T) {
 }
 
 func TestOrderedMarathonPlaysEpisodesInOrderAndWraps(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	s, eps := f.series("Show", 2, 2, 30, itemOpt{})
 	// season 0 is left out
@@ -90,6 +92,7 @@ func TestOrderedMarathonPlaysEpisodesInOrderAndWraps(t *testing.T) {
 }
 
 func TestShuffleIsDeterministicWithoutQuickRepeatsAndSeriesInOrder(t *testing.T) {
+	t.Parallel()
 	build := func() []Entry {
 		f := newFixture(t)
 		for i := 0; i < 9; i++ {
@@ -136,6 +139,7 @@ func TestShuffleIsDeterministicWithoutQuickRepeatsAndSeriesInOrder(t *testing.T)
 }
 
 func TestBuildExtendsKeepsHistoryAndTrims(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	s, eps := f.series("S", 1, 3, 60, itemOpt{})
@@ -162,6 +166,7 @@ func TestBuildExtendsKeepsHistoryAndTrims(t *testing.T) {
 
 // RangeOf is Range of many channels: the same entries, by channel.
 func TestRangeOfIsRangeOfEachChannel(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	s, _ := f.series("S", 1, 3, 60, itemOpt{})
@@ -193,6 +198,7 @@ func TestRangeOfIsRangeOfEachChannel(t *testing.T) {
 }
 
 func TestEditCutsAfterCurrentAndMissingFileCuts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	a := f.movie("A", 60, itemOpt{})
@@ -232,6 +238,7 @@ func TestEditCutsAfterCurrentAndMissingFileCuts(t *testing.T) {
 // A rule change and the cut of the schedule are one write: when the cut
 // fails the old rules stay, so the retry (which sees other rules) cuts.
 func TestUpdateWithFailedCutKeepsOldRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	a := f.movie("A", 60, itemOpt{})
@@ -264,6 +271,7 @@ func TestUpdateWithFailedCutKeepsOldRules(t *testing.T) {
 }
 
 func TestVisibility(t *testing.T) {
+	t.Parallel()
 	sh := Channel{Enabled: true}
 	kid := Channel{Enabled: true, Rules: Rules{MaxRating: "6+"}}
 	mine := Channel{Enabled: true, UserID: 7}
@@ -281,6 +289,7 @@ func TestVisibility(t *testing.T) {
 }
 
 func TestCreateNumbersAndValidation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	a := f.create(Channel{Name: "A"})
@@ -316,6 +325,7 @@ func TestCreateNumbersAndValidation(t *testing.T) {
 // A title with several genres is never on two channels at the same time
 // (owner's report: «Комедии» and «Драмы» both showed one film).
 func TestBuildNoTitleOnTwoChannelsAtOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 8; i++ {

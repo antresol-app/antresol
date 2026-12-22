@@ -21,6 +21,7 @@ func (s *statusFeedAddons) OnStatus(f func(id string, st addons.Status)) { s.fee
 // (addons.changed) and the tab loads its addons again: an addon still
 // starting when the tab loaded joins its slots without a page reload.
 func TestAddonStatusChangePublishesAddonsChanged(t *testing.T) {
+	t.Parallel()
 	bus := &events.Bus{}
 	rt := &statusFeedAddons{fakeAddons: &fakeAddons{installed: map[string]addons.Installed{}, status: map[string]addons.Status{}}}
 	newAddonsAPI(Deps{Addons: rt, Events: bus})

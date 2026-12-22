@@ -93,6 +93,7 @@ func newRelayTarget(t *testing.T) *relayTarget {
 // client-visible answer of the channels or Home ever holds one, while a
 // channel plays a title from an addon.
 func TestRelay_URLNeverInClientAnswers(t *testing.T) {
+	t.Parallel()
 	rt := newRelayTarget(t)
 	relay := addons.NewRelay(rt.Serving, func() int { return 8420 })
 	hooks := &addons.Hooks{T: rt, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
@@ -167,6 +168,7 @@ func TestRelay_URLNeverInClientAnswers(t *testing.T) {
 // the list, the guide and the EPG leave it out, and the live stream is
 // refused while one is on air; an adult on the same channel still gets it.
 func TestChannelExtras_KidNeverGetsAddonProgrammes(t *testing.T) {
+	t.Parallel()
 	rt := newRelayTarget(t)
 	relay := addons.NewRelay(rt.Serving, func() int { return 8420 })
 	hooks := &addons.Hooks{T: rt, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}

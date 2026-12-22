@@ -11,6 +11,7 @@ import (
 // as artist by artist: the newest album's cover (year, then added, then
 // id), hidden albums and albums without one left out.
 func TestArtistRowsMatchOneByOne(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := newRepo(t)
 	for _, q := range []string{
@@ -59,6 +60,7 @@ func TestArtistRowsMatchOneByOne(t *testing.T) {
 // A page of songs (or of artists, or titles by name) is read in title
 // order from an index and stops at the page: no sort of every track.
 func TestTitleOrderFromIndex(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	for _, q := range []string{
 		`SELECT i.id FROM items i JOIN tracks t ON t.item_id=i.id JOIN files f ON f.id=t.file_id LEFT JOIN items al ON al.id=i.parent_id
@@ -86,6 +88,7 @@ func TestTitleOrderFromIndex(t *testing.T) {
 // FilesOfItems and ItemsByID answer as FilesOf and Item one by one would:
 // shown files by path, shown items; hidden ones left out.
 func TestBatchLookupsMatchOneByOne(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := newRepo(t)
 	var ids []int64

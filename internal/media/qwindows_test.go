@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseVideoPackets(t *testing.T) {
+	t.Parallel()
 	// The lines are the shape ffprobe prints: pts_time,dts_time,size, with its
 	// trailing comma. A parser that wants exactly two fields would pass the
 	// old fixtures and fail on real output.
@@ -33,6 +34,7 @@ func TestParseVideoPackets(t *testing.T) {
 }
 
 func TestParseVideoPacketsStartTime(t *testing.T) {
+	t.Parallel()
 	// A 40 s broadcast capture whose clock starts at 601.4 s: ffprobe prints
 	// the packet times on that clock and, last, the start time of the file on
 	// a line of its own. ffmpeg's -ss counts from that start.
@@ -69,6 +71,7 @@ func TestParseVideoPacketsStartTime(t *testing.T) {
 }
 
 func TestParseVideoPacketsEmptyWindowsAndShortFile(t *testing.T) {
+	t.Parallel()
 	w := ParseVideoPackets([]byte("0.0,0.0,10,\n25.0,24.9,30,\n"), 30_000)
 	if len(w) != 3 || w[0].Bytes != 10 || w[1].Bytes != 0 || w[2].Bytes != 30 {
 		t.Fatalf("a window without packets stays in the list: %+v", w)
@@ -83,6 +86,7 @@ func TestParseVideoPacketsEmptyWindowsAndShortFile(t *testing.T) {
 }
 
 func TestParseKeyframeLuma(t *testing.T) {
+	t.Parallel()
 	stderr := "ffmpeg version x\n" +
 		"[Parsed_metadata_2 @ 0x6000] lavfi.signalstats.YAVG=99.0\n" + // no frame line before it
 		"[Parsed_metadata_2 @ 0x6000] frame:0    pts:0       pts_time:0\n" +
@@ -129,6 +133,7 @@ func qTestWindows(n int, spike map[int]int64) []QWindow {
 }
 
 func TestPickWindows(t *testing.T) {
+	t.Parallel()
 	// 600 s, 60 windows, the first and last 18 s (windows 0, 1 and 58, 59
 	// are in them) are the edges.
 	all := qTestWindows(60, map[int]int64{
@@ -179,6 +184,7 @@ func TestPickWindows(t *testing.T) {
 }
 
 func TestPickWindowsSpacing(t *testing.T) {
+	t.Parallel()
 	// Heavy windows come in clusters: every pick keeps 60 s from the others.
 	spike := map[int]int64{}
 	for i := 10; i < 50; i++ {
@@ -204,6 +210,7 @@ func TestPickWindowsSpacing(t *testing.T) {
 }
 
 func TestPickWindowsDarkThresholds(t *testing.T) {
+	t.Parallel()
 	// Flat bytes: the heavy windows are the first three that keep their
 	// distance (2, 8, 14), so the dark candidates sit well away from them.
 	all := qTestWindows(60, nil)
@@ -227,6 +234,7 @@ func TestPickWindowsDarkThresholds(t *testing.T) {
 }
 
 func TestPickWindowsDarkNotInCredits(t *testing.T) {
+	t.Parallel()
 	// 2000 s: the last 8 % is 1840-2000 s, the end credits. Window 184 is
 	// the darkest but starts there; 183 ends exactly at 1840 s and is dark.
 	// The heaviest window, 192, lies in the credits too: heavy keeps the
@@ -256,6 +264,7 @@ func TestPickWindowsDarkNotInCredits(t *testing.T) {
 }
 
 func TestPickWindowsMedian(t *testing.T) {
+	t.Parallel()
 	// 120 s: windows 1-10 are inside the edges. Bytes grow with the index, so
 	// the heavy ones are 10 and, 60 s away, 4. Eight windows are left (1, 2, 3,
 	// 5-9): the median of an even count is the upper one, window 6.
@@ -275,6 +284,7 @@ func TestPickWindowsMedian(t *testing.T) {
 }
 
 func TestPickWindowsEdgeBoundaries(t *testing.T) {
+	t.Parallel()
 	// 1000 s: the edge is 30 s. Window 3 starts exactly at it and window 96
 	// ends exactly 30 s before the end: both are inside. Windows 2 and 97
 	// are the heaviest but reach into the edges.
@@ -294,6 +304,7 @@ func TestPickWindowsEdgeBoundaries(t *testing.T) {
 }
 
 func TestPickWindowsShortAndBlack(t *testing.T) {
+	t.Parallel()
 	// 25 s: two whole windows, the first one in the edge (3 % is 0.75 s).
 	got := PickWindows(qTestWindows(2, nil), nil, 25_000)
 	if len(got) < 1 || len(got) > 2 {
@@ -335,6 +346,7 @@ func TestPickWindowsShortAndBlack(t *testing.T) {
 }
 
 func TestVideoPacketsArgs(t *testing.T) {
+	t.Parallel()
 	got := PacketArgs("/m/film.mkv", 2)
 	want := []string{"-v", "error", "-protocol_whitelist", "file", "-select_streams", "2",
 		"-show_entries", "packet=pts_time,dts_time,size:format=start_time", "-of", "csv=p=0", "file:/m/film.mkv"}
@@ -351,6 +363,7 @@ func TestVideoPacketsArgs(t *testing.T) {
 }
 
 func TestLumaArgs(t *testing.T) {
+	t.Parallel()
 	got := strings.Join(LumaArgs("/m/film.mkv", 1), " ")
 	want := "-hide_banner -nostdin -skip_frame nokey -protocol_whitelist file -i file:/m/film.mkv -map 0:1 " +
 		"-vf scale=160:-2,format=yuv420p,signalstats,metadata=print:key=lavfi.signalstats.YAVG -f null -"
@@ -364,6 +377,7 @@ func TestLumaArgs(t *testing.T) {
 
 // MarkDark marks the windows PickWindows would judge dark, and no other.
 func TestMarkDark(t *testing.T) {
+	t.Parallel()
 	all := []QWindow{{StartMs: 0}, {StartMs: 10_000}, {StartMs: 20_000}, {StartMs: 30_000, Kind: QKindHeavy}, {StartMs: 40_000}}
 	luma := map[int64]LumaStat{
 		0: {Mean: 30, Min: 25}, // dark

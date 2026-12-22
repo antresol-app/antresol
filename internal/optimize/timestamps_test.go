@@ -13,6 +13,7 @@ import (
 )
 
 func TestCountCollisions(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, out          string
 		collisions, frames int
@@ -41,6 +42,7 @@ func TestCountCollisions(t *testing.T) {
 // The check's ffprobe of the encode (and, when the encode has collisions, of
 // the source) is asked for the packet timestamps of the main video stream.
 func TestWorkerTimestampCollisions(t *testing.T) {
+	t.Parallel()
 	const (
 		clean = "0\n42\n83\n125\n"
 		stuck = "0\n42\n42\n83\n125\n125\n" // 2 collisions
@@ -102,6 +104,7 @@ func TestWorkerTimestampCollisions(t *testing.T) {
 // picture before it moves it, and so does a data stream of the source, which
 // the encode leaves out.
 func TestWorkerTimestampCollisionsStreamIndex(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	// a cover (0), the film (1), audio (2), a data stream (3): the encode
@@ -140,6 +143,7 @@ func TestWorkerTimestampCollisionsStreamIndex(t *testing.T) {
 // here: with ffmpeg's default time base (1/frame_rate) the frames of the
 // faster part share ticks, which the check counts.
 func TestOptimizedMixedRateSourceKeepsItsTimestamps(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")

@@ -12,6 +12,7 @@ import (
 // The dial itself is checked, so a name that answers a LAN address, a
 // redirect, an IPv4-mapped or a metadata address all stop at the socket.
 func TestRelayClientsCheckEveryDial(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
 	defer srv.Close()
 	get := func(c *http.Client, u string) error {

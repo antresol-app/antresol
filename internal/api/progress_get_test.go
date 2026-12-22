@@ -31,6 +31,7 @@ func (e *libEnv) getProgress(id int64, hdr ...string) (int, progressOut, map[str
 }
 
 func TestProgressGet(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	movie, _ := e.movie("Брат", "16+", "x")
@@ -91,6 +92,7 @@ func TestProgressGet(t *testing.T) {
 // «Снять отметку»: another device's offline queue sent later cannot bring
 // the mark (or the old position) back; GET shows the unmark's time.
 func TestUnwatchedOutlivesOfflineQueue(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "x")
 	rfc := func(d time.Duration) string { return time.Now().Add(d).UTC().Format(time.RFC3339) }

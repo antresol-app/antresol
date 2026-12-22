@@ -52,6 +52,7 @@ func (e *tvEnv) list(c *http.Cookie) listAnswer {
 }
 
 func TestListMergesExternalWithNumbersAndStream(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	e.withDuration()
@@ -129,6 +130,7 @@ func (e *tvEnv) firstSourceID() int64 {
 }
 
 func TestGuideMergesExternalProgrammes(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	e.p.put("/epg.xml", liveGuide(time.Now()))
@@ -168,6 +170,7 @@ func (e *tvEnv) iptvLink(set int64) string {
 }
 
 func TestIPTVM3UIncludesSetExternalsWithHeaders(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	e.withDuration()
@@ -196,6 +199,7 @@ func TestIPTVM3UIncludesSetExternalsWithHeaders(t *testing.T) {
 }
 
 func TestIPTVHideURLsRedirects(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	e.do("PUT", "/api/tv/sources/"+itoa(src.ID), `{"hideUrls":true}`, e.admin)
@@ -219,6 +223,7 @@ func TestIPTVHideURLsRedirects(t *testing.T) {
 }
 
 func TestIPTVXMLTVIncludesExternal(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	e.p.put("/epg.xml", liveGuide(time.Now()))
@@ -261,6 +266,7 @@ func TestIPTVXMLTVIncludesExternal(t *testing.T) {
 // channels head the list and the guide grid in number order, the rest
 // follow in number order; off, the list is in number order only.
 func TestFavoritesFirstOrder(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	m1, _ := e.movie("Один", "12+", "a")
 	e.withDuration()
@@ -317,6 +323,7 @@ func TestFavoritesFirstOrder(t *testing.T) {
 // An IPTV player asks for every logo of its playlist at once: the link's
 // view of the channels is built once for them, and again after its TTL.
 func TestLinkViewsShareOneBuild(t *testing.T) {
+	t.Parallel()
 	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	v := &extViews{now: func() time.Time { return clock }}
 	var builds atomic.Int32

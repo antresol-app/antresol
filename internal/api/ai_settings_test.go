@@ -265,6 +265,7 @@ func TestAISettingsOldShapePut(t *testing.T) {
 // list: one entry per distinct model, in the order medium, light, powerful,
 // each with the tiers that pointed at it; the ids are the same on every read.
 func TestAISettingsMigration(t *testing.T) {
+	t.Parallel()
 	old := AISettings{URL: "http://x/v1", Key: "k", Models: AIModels{Light: "a", Medium: "b", Powerful: "a"}}
 	got := old.migrated()
 	if got.URL != "" || got.Key != "" || got.Models != (AIModels{}) {
@@ -554,6 +555,7 @@ const goodJSON = `{"ok":true}`
 // model may fix: 5xx and 429, a refused key or model, a bad request, an
 // answer that is no JSON — and the failure is what the entry's status shows.
 func TestAIChainFallsBack(t *testing.T) {
+	t.Parallel()
 	for name, fail := range map[string]func(int) (int, string){
 		"5xx":      always(503, ""),
 		"429":      always(429, ""),
@@ -584,6 +586,7 @@ func TestAIChainFallsBack(t *testing.T) {
 // 401/403/404 sit the entry out until it is edited or checked well; a
 // timeout, 5xx or 429 for two minutes; a 400 or a bad answer not at all.
 func TestAIChainCoolDown(t *testing.T) {
+	t.Parallel()
 	t.Run("a refused key waits for an edit", func(t *testing.T) {
 		bad, good := newScripted(t, always(401, "")), newScripted(t, always(200, goodJSON))
 		c := newChainEnv(t, entry("a", bad), entry("b", good))
@@ -660,6 +663,7 @@ func TestAIChainCoolDown(t *testing.T) {
 // A call asks at most three models, whatever the list's length; the entries
 // that are off, lack a key or serve another weight of task are not asked.
 func TestAIChainBudgetAndEligibility(t *testing.T) {
+	t.Parallel()
 	var bad []*scripted
 	var list []AIModel
 	for _, id := range []string{"a", "b", "c", "d", "e"} {
@@ -714,6 +718,7 @@ func TestAIChainBudgetAndEligibility(t *testing.T) {
 
 // A caller that goes away is no model's failure: no status, no cool-down.
 func TestAIChainCallerCancelled(t *testing.T) {
+	t.Parallel()
 	slow := httptest.NewServer(http.HandlerFunc(hang))
 	defer slow.Close()
 	good := newScripted(t, always(200, goodJSON))
@@ -732,6 +737,7 @@ func TestAIChainCallerCancelled(t *testing.T) {
 // Real task calls keep the stored status current without a write storm: it
 // is written when its state changes and otherwise once a minute.
 func TestAIChainStatusWritesAreThrottled(t *testing.T) {
+	t.Parallel()
 	good := newScripted(t, always(200, goodJSON))
 	c := newChainEnv(t, entry("a", good))
 	at := func() time.Time { return c.stored()["a"].At }
@@ -774,6 +780,7 @@ func TestAIChainStatusWritesAreThrottled(t *testing.T) {
 // A status belongs to the entry as it was asked: an entry edited meanwhile
 // does not take the old answer's.
 func TestAIChainStatusKeepsToItsEntry(t *testing.T) {
+	t.Parallel()
 	good := newScripted(t, always(200, goodJSON))
 	c := newChainEnv(t, entry("a", good))
 	l := llmSource(c.db, AppSettings{}, nil)(context.Background(), channels.FeatureDescribe, channels.TierMedium)
@@ -789,6 +796,7 @@ func TestAIChainStatusKeepsToItsEntry(t *testing.T) {
 }
 
 func TestAISettingsKeyStaysWithItsHost(t *testing.T) {
+	t.Parallel()
 	gem := "https://generativelanguage.googleapis.com/v1beta/openai"
 	stored := AISettings{List: []AIModel{{ID: "a1", URL: gem, Model: "g", Key: "AIza-old", Tiers: normalizeTiers(nil)}}}
 	merge := func(e AIModel) AIModel { return AISettings{List: []AIModel{e}}.merged(stored, nil).List[0] }

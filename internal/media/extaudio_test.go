@@ -17,6 +17,7 @@ import (
 // The external file comes from outside: file protocol and the audio
 // demuxers only (the names are ffmpeg's: ffmpeg -demuxers).
 func TestExternalAudioInputWhitelist(t *testing.T) {
+	t.Parallel()
 	want := "-protocol_whitelist file -format_whitelist matroska,webm,ac3,eac3,dts,aac,flac,mp3,wav,ogg,mov,mp4,m4a,truehd,mlp -i file:/m/a.mka"
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioInput: "/m/a.mka"}
 	if j := strings.Join(BuildArgs("none", "/m/v.mkv", d, 0, "/w"), " "); !strings.Contains(j, want) {
@@ -30,6 +31,7 @@ func TestExternalAudioInputWhitelist(t *testing.T) {
 
 // ProbeAudioFile reads an audio file, never another format under its name.
 func TestProbeAudioFileWhitelist(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("ffmpeg not installed")
@@ -55,6 +57,7 @@ func TestProbeAudioFileWhitelist(t *testing.T) {
 }
 
 func TestDeviceCopyExternalAudio(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "matroska", Video: &VideoStream{Codec: "h264", Height: 1080, BitDepth: 8},
 		Audio: []AudioStream{{Index: 1, Codec: "aac", Default: true}}, Subs: []SubStream{{Index: 2, Codec: "subrip", Lang: "eng"}}}
 	ext := []ExternalSub{{Path: "/m/a.ru.srt", Lang: "ru", Codec: "subrip"}}
@@ -81,6 +84,7 @@ func TestDeviceCopyExternalAudio(t *testing.T) {
 
 // Without an external track the copy's command is what it always was.
 func TestDeviceCopyArgsNoExternalAudioUnchanged(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCopy: true, VideoCodec: "h264", AudioIndex: 1, AudioCopy: true,
 		ExternalSubs: []ExternalSub{{Path: "/m/a.ru.srt", Lang: "ru", Codec: "subrip"}}}
 	j := strings.Join(DeviceCopyArgs("none", "/m/a.mkv", pl, "/d/x.part.mp4"), " ")
@@ -91,6 +95,7 @@ func TestDeviceCopyArgsNoExternalAudioUnchanged(t *testing.T) {
 
 // Review focus 5: another external track, or none, is another copy.
 func TestDeviceCopyKeyExternalAudio(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	a, b := filepath.Join(dir, "a.ac3"), filepath.Join(dir, "b.ac3")
 	os.WriteFile(a, []byte("a"), 0o644)
@@ -119,6 +124,7 @@ func TestDeviceCopyKeyExternalAudio(t *testing.T) {
 // Review focus 1: a resume at 40 min seeks the external audio to the same
 // place as the video (input -ss on both inputs).
 func TestBuildArgsExternalAudioSeeksBothInputs(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioIndex: 0,
 		AudioInput: "/m/RUS Sound/Show.S01E02.ac3", AudioInputCodec: "ac3"}
 	a := BuildArgs("none", "/m/Show.S01E02.mkv", d, 2400, "/w/s1")
@@ -162,6 +168,7 @@ func TestBuildArgsExternalAudioSeeksBothInputs(t *testing.T) {
 }
 
 func TestBuildArgsExternalAudioFromStart(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", VideoCodec: "hevc", AudioIndex: 0, AudioInput: "/m/a.mka", AudioInputCodec: "dts"}
 	a := BuildArgs("none", "/m/v.mkv", d, 0, "/w/s1")
 	if slices.Contains(a, "-ss") {
@@ -176,6 +183,7 @@ func TestBuildArgsExternalAudioFromStart(t *testing.T) {
 
 // Without an external track the command is what it always was.
 func TestBuildArgsNoExternalAudioUnchanged(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioIndex: 1}
 	j := strings.Join(BuildArgs("none", "/m/in.mkv", d, 30, "/w/s1"), " ")
 	if strings.Count(j, "-i ") != 1 || strings.Count(j, "-ss ") != 1 || !strings.Contains(j, "-map 0:1") {
@@ -185,6 +193,7 @@ func TestBuildArgsNoExternalAudioUnchanged(t *testing.T) {
 
 // Review focus 4: an external track never plays direct.
 func TestDecideExternalForcesHLS(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mp4", Video: &VideoStream{Codec: "h264", Width: 1920, Height: 1080},
 		Audio: []AudioStream{{Index: 1, Codec: "aac", Channels: 2, Default: true}}}
 	if d := Decide(p, safariCaps, 1); d.Mode != "direct" {
@@ -219,6 +228,7 @@ func TestDecideExternalForcesHLS(t *testing.T) {
 // on its own input: in the HLS session (before its seek) and in the
 // device copy. 0: no option.
 func TestExternalAudioInputOffset(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioInput: "/m/a.mka", AudioInputOffsetMs: 21}
 	j := strings.Join(BuildArgs("none", "/m/v.mkv", d, 30, "/w"), " ")
 	if !strings.Contains(j, "-i file:/m/v.mkv -itsoffset 0.021 -ss 30 -protocol_whitelist file") {
@@ -244,6 +254,7 @@ func TestExternalAudioInputOffset(t *testing.T) {
 
 // DecideExternalAudio is DecideExternal of an ExternalAudio, its offset kept.
 func TestDecideExternalAudioOffset(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mp4", Video: &VideoStream{Codec: "h264", Width: 1920, Height: 1080},
 		Audio: []AudioStream{{Index: 1, Codec: "aac", Channels: 2, Default: true}}}
 	e := ExternalAudio{Path: "/d/audio/1-2.mka", Kind: "cleaned", CleanedOf: 2, OffsetMs: 21, Stream: AudioStream{Codec: "eac3", Channels: 6}}
@@ -269,6 +280,7 @@ func TestDecideExternalAudioOffset(t *testing.T) {
 // The probe keeps where the file's timeline begins (format start_time):
 // what ffmpeg subtracts from every stream of the file it reads.
 func TestParseProbeStartTime(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"matroska,webm","duration":"10.0","start_time":"1.521000"},"streams":[]}`
 	r, err := parseProbe([]byte(js), "/m/a.mkv")
 	if err != nil || r.StartMs == nil || *r.StartMs != 1521 {
@@ -284,6 +296,7 @@ func TestParseProbeStartTime(t *testing.T) {
 // the session's start times the tempo (the track runs faster on its own
 // time) and shifted by its offset. Device copies the same, from the start.
 func TestExternalAudioTempo(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mp4", Video: &VideoStream{Codec: "h264", Width: 1920, Height: 1080},
 		Audio: []AudioStream{{Index: 1, Codec: "aac", Channels: 2, Default: true}}}
 	e := ExternalAudio{Path: "/m/v.ru.LostFilm.ac3", OffsetMs: 1200, Tempo: 0.959, Stream: AudioStream{Codec: "aac", Channels: 2}}
@@ -318,6 +331,7 @@ func TestExternalAudioTempo(t *testing.T) {
 // over tcp, the audio demuxers, the same reconnect flags as the video's
 // http input, the URL as given; seeked like the video before its -i.
 func TestHTTPAudioInputArgs(t *testing.T) {
+	t.Parallel()
 	const u = "http://127.0.0.1:8420/api/audio/x/3?k=s"
 	got := AudioInputArgs(u)
 	want := append([]string{"-protocol_whitelist", "http,tcp", "-format_whitelist", AudioFormats}, httpReconnectArgs...)
@@ -346,6 +360,7 @@ func TestHTTPAudioInputArgs(t *testing.T) {
 }
 
 func TestAudioInputRejectsRemoteURL(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{"http://example.org/a.mka", "https://127.0.0.1/a.mka", "concat:a|b.mka", "ftp://127.0.0.1/a"} {
 		if AudioInputArgs(in) != nil {
 			t.Fatalf("%s accepted", in)
@@ -359,6 +374,7 @@ func TestAudioInputRejectsRemoteURL(t *testing.T) {
 }
 
 func TestLocalAudioInputUnchanged(t *testing.T) {
+	t.Parallel()
 	got := strings.Join(AudioInputArgs("/m/a.mka"), " ")
 	if got != "-protocol_whitelist file -format_whitelist "+AudioFormats+" -i file:/m/a.mka" {
 		t.Fatal(got)
@@ -371,6 +387,7 @@ func TestLocalAudioInputUnchanged(t *testing.T) {
 // A raw constant-bitrate stream knows its byte rate (and its AC-3 frame
 // size); a container or a stream without a bitrate gets none.
 func TestRawAudioByteSeek(t *testing.T) {
+	t.Parallel()
 	ac3 := ProbeResult{Container: "ac3", DurationMs: 1_800_000, Audio: []AudioStream{{Codec: "ac3", BitRate: 384000, SampleRate: 48000}}}
 	if b := RawAudioByteSeek(ac3); b != (ByteSeek{Format: "ac3", BytesPerSec: 48000, FrameBytes: 1536, DurationSec: 1800}) {
 		t.Fatalf("ac3 %+v", b)
@@ -394,6 +411,7 @@ func TestRawAudioByteSeek(t *testing.T) {
 // point (no -ss for it: that would read everything before); a local file
 // and a seek past the end keep -ss.
 func TestHTTPRawAudioByteSeekArgs(t *testing.T) {
+	t.Parallel()
 	const u = "http://127.0.0.1:8420/api/audio/x/3?k=s"
 	bs := ByteSeek{Format: "ac3", BytesPerSec: 48000, FrameBytes: 1536, DurationSec: 1800}
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioIndex: 0, AudioInput: u, AudioInputByteSeek: bs}

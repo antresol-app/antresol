@@ -11,6 +11,7 @@ import (
 // Gemini's OpenAI-compatible address ends in /v1beta/openai, not /v1: it
 // must be asked at /chat/completions, not Ollama's /api/chat.
 func TestOpenAIEndpointKinds(t *testing.T) {
+	t.Parallel()
 	for url, want := range map[string]bool{
 		"https://api.openai.com/v1":                                true,
 		"https://api.groq.com/openai/v1":                           true,
@@ -27,6 +28,7 @@ func TestOpenAIEndpointKinds(t *testing.T) {
 }
 
 func TestGeminiAddressAsksChatCompletions(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1beta/openai/chat/completions" || r.Header.Get("Authorization") != "Bearer AIza-k" {
 			http.Error(w, "not found", http.StatusNotFound)

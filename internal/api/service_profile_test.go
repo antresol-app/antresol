@@ -57,6 +57,7 @@ func (e *libEnv) serviceProfile(name string) (auth.User, *http.Cookie) {
 // administrator's list of people; the administrator finds it in its own
 // list, and cannot change or remove it there.
 func TestServiceProfileIsHiddenFromThePeopleLists(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, mom := e.profile(`{"name":"Мама"}`)
 	svc, svcCookie := e.serviceProfile("playback-check")
@@ -100,6 +101,7 @@ func TestServiceProfileIsHiddenFromThePeopleLists(t *testing.T) {
 
 // Its sign-in is in no list of devices.
 func TestServiceProfileSignInIsInNoDeviceList(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	svc, _ := e.serviceProfile("playback-check")
 	w := e.do("GET", "/api/admin/devices", "", e.admin)
@@ -126,6 +128,7 @@ func TestServiceProfileSignInIsInNoDeviceList(t *testing.T) {
 
 // It is in no family view, however its row would be read.
 func TestServiceProfileIsNoFamily(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.profile(`{"name":"Мама"}`)
 	svc, _ := e.serviceProfile("playback-check")
@@ -149,6 +152,7 @@ func TestServiceProfileIsNoFamily(t *testing.T) {
 // It plays like any profile; what it reports leaves no trace, and no
 // request fails over it.
 func TestServiceProfilePlaysAndLeavesNoHistory(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "0123456789")
 	track := e.item("track", "Группа крови")

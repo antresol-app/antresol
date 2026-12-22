@@ -38,6 +38,7 @@ var inventoryRe = regexp.MustCompile("(?ms)^```inventory-([a-z-]+)\n(.*?)^```$")
 // (AddonContributions in registry.ts), the SDK's shared names (SHARED in
 // vite-plugin.mjs) and the addon's environment (the supervisor's childEnv).
 func TestContractDocInventories(t *testing.T) {
+	t.Parallel()
 	inv := docInventories(t, readFile(t, contractDocPath))
 	code := map[string][]string{
 		"routes":        contractRoutes(t),
@@ -75,6 +76,7 @@ var degradeBullets = []string{
 // TestContractDocLines: lines of contract.md the code relies on an addon
 // reading.
 func TestContractDocLines(t *testing.T) {
+	t.Parallel()
 	doc := readFile(t, contractDocPath)
 
 	// the stable profile key, in the proxy's header and in GET /users

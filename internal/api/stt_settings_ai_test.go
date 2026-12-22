@@ -9,6 +9,7 @@ import (
 // Only what is asked of the models counts as a change of them: what they
 // last answered does not.
 func TestAIAsksTheSame(t *testing.T) {
+	t.Parallel()
 	a := AISettings{List: []AIModel{
 		{ID: "1", URL: "http://a/v1", Model: "m", Key: "k", Tiers: []channels.Tier{channels.TierMedium}},
 		{ID: "2", URL: "http://b/v1", Model: "n"},

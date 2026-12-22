@@ -32,6 +32,7 @@ func (e *libEnv) newKey(who *http.Cookie, scope string) string {
 }
 
 func TestAPIKeyLifecycle(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	key := e.newKey(e.admin, auth.ScopeRead)
 	if w := e.do("GET", "/api/me", "", nil, bearer(key)...); w.Code != 200 || !strings.Contains(w.Body.String(), `"isAdmin":false`) {
@@ -67,6 +68,7 @@ func TestAPIKeyLifecycle(t *testing.T) {
 }
 
 func TestAPIKeyScopes(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	id, _ := e.movie("Матрица", "", "x")
 	read, act, admin := e.newKey(e.admin, auth.ScopeRead), e.newKey(e.admin, auth.ScopeAct), e.newKey(e.admin, auth.ScopeAdmin)
@@ -103,6 +105,7 @@ func TestAPIKeyScopes(t *testing.T) {
 // MCP tools need: it cannot install, update or remove an addon, change the
 // settings or touch files (a leaked key would run code or redirect mail).
 func TestAPIKeyAdminWritesAreAllowListed(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	k := &libEnv{env: e.env, admin: e.admin}
 	admin, act := k.newKey(e.admin, auth.ScopeAdmin), k.newKey(e.admin, auth.ScopeAct)
@@ -135,6 +138,7 @@ func TestAPIKeyAdminWritesAreAllowListed(t *testing.T) {
 }
 
 func TestAPIKeyWhoMayCreate(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	kid := e.kid("")
 	if w := e.do("POST", "/api/me/api-keys", `{"name":"x","scope":"read"}`, kid); w.Code != 403 {
@@ -154,6 +158,7 @@ func TestAPIKeyWhoMayCreate(t *testing.T) {
 }
 
 func TestAPIKeyRateLimit(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	key := e.newKey(e.admin, auth.ScopeRead)
 	var last int
@@ -170,6 +175,7 @@ func TestAPIKeyRateLimit(t *testing.T) {
 }
 
 func TestAPIKeyPasswordlessRemote(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	masha := e.login(`{"name":"Маша"}`)
 	key := e.newKey(masha, auth.ScopeRead)

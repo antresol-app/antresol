@@ -3,6 +3,7 @@ package channels
 import "testing"
 
 func TestMatchCountriesLanguagesKeywords(t *testing.T) {
+	t.Parallel()
 	units := []Unit{
 		{ID: 1, Kind: "movie", Year: 1975, Countries: []string{"SU"}, OrigLang: "ru", Keywords: []string{"space"}},
 		{ID: 2, Kind: "movie", Year: 1999, Countries: []string{"FR", "IT"}, OrigLang: "fr"},

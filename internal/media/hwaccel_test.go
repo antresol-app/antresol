@@ -3,6 +3,7 @@ package media
 import (
 	"context"
 	"errors"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"path/filepath"
 	"slices"
@@ -250,6 +251,7 @@ func TestResolveHWTimeout(t *testing.T) {
 }
 
 func TestProbeArgs(t *testing.T) {
+	t.Parallel()
 	for mode, want := range map[string]string{
 		HWQSV:          "-f lavfi -i testsrc2=size=640x360:rate=25:duration=0.5 -vf format=nv12 -c:v h264_qsv -low_power 1",
 		HWVAAPI:        "-init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -f lavfi -i testsrc2=size=640x360:rate=25:duration=0.5 -vf format=nv12,hwupload,scale_vaapi=w=320:h=180:format=nv12 -c:v h264_vaapi -b:v",
@@ -307,6 +309,7 @@ func TestBuildArgsVAAPI(t *testing.T) {
 }
 
 func TestBuildArgsNVENC(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080, AudioIndex: -1}
 	a := strings.Join(BuildArgs(HWNVENC, "/m/in.mkv", d, 0, "/w"), " ")
 	if !strings.Contains(a, "-hwaccel cuda -protocol_whitelist") || strings.Contains(a, "hwaccel_output_format") ||
@@ -322,6 +325,7 @@ func TestBuildArgsNVENC(t *testing.T) {
 }
 
 func TestDeviceCopyArgsGPUModes(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 720, AudioIndex: 1}
 	a := strings.Join(DeviceCopyArgs(HWVAAPI, "/m/a.mkv", pl, "/d/x.part.mp4"), " ")
 	if !strings.Contains(a, "-hwaccel vaapi -hwaccel_device /dev/dri/renderD128 -hwaccel_output_format vaapi") ||
@@ -335,6 +339,7 @@ func TestDeviceCopyArgsGPUModes(t *testing.T) {
 }
 
 func TestLiveArgsGPUModes(t *testing.T) {
+	t.Parallel()
 	in := LiveInput{Input: "/m/a.mkv", OutDir: "/o", Playlist: "v.m3u8", VideoCodec: "h264", PixFmt: "yuv420p", SrcWidth: 1440, SrcHeight: 1080,
 		Width: 1920, Height: 1080, Audio: []LiveAudio{{Index: LiveFirstAudio}}}
 	a := strings.Join(LiveArgs(HWVAAPI, in), " ")
@@ -364,6 +369,7 @@ func TestLiveArgsGPUModes(t *testing.T) {
 // on one tick; the CPU's costs cores), and the encoder runs in a time base
 // finer than any frame spacing.
 func TestLiveArgsQSVKeepsTimestamps(t *testing.T) {
+	t.Parallel()
 	const (
 		dev = "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv"
 		pad = "pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black,setsar=1"
@@ -430,13 +436,14 @@ func TestLiveArgsQSVKeepsTimestamps(t *testing.T) {
 // Every GPU mode falls back to software when its ffmpeg exits before the
 // first segment (an encoder that cannot open, a driver missing at run time).
 func TestHLSSoftwareFallbackGPUModes(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}
 	script := "#!/bin/sh\ncase \"$*\" in *_vaapi*|*_nvenc*|*_qsv*) echo gpu-boom >&2; exit 1;; esac\n" +
 		"for a; do last=$a; done\nprintf '#EXTM3U\\n#EXTINF:6.0,\\nseg00000.ts\\n' > \"$last\"\nexec sleep 1000\n"
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(p, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	for _, hw := range []string{HWVAAPI, HWNVENC} {
@@ -507,6 +514,7 @@ func TestResolveHWProblem(t *testing.T) {
 // The reason of a failed test encode is ffmpeg's first error lines, not
 // libva's chatter or the consequences after them.
 func TestProbeError(t *testing.T) {
+	t.Parallel()
 	out := "libva info: VA-API version 1.22.0\nlibva info: Trying to open /usr/lib/x86_64-linux-gnu/dri/iHD_drv_video.so\n" +
 		"[h264_qsv @ 0x1] Error creating a MFX session: -9.\n" +
 		"[vost#0:0/h264_qsv @ 0x2] Error while opening encoder - maybe incorrect parameters such as bit_rate, rate, width or height.\n" +

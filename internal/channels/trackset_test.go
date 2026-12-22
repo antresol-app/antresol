@@ -44,6 +44,7 @@ func setProgs(o PlanOptions) []Tracks {
 }
 
 func TestBuildSetRanksAcrossProgrammes(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	set := BuildSet(setProgs(o), o)
 	// favourite first, then Russian by frequency (LostFilm in two), then
@@ -70,6 +71,7 @@ func TestBuildSetRanksAcrossProgrammes(t *testing.T) {
 }
 
 func TestBuildSetCaps(t *testing.T) {
+	t.Parallel()
 	var as []media.AudioStream
 	var ss []media.SubStream
 	for i, l := range []string{"rus", "eng", "fre", "ger", "spa", "ita", "jpn", "kor", "chi", "pol"} {
@@ -100,6 +102,7 @@ func TestBuildSetCaps(t *testing.T) {
 }
 
 func TestBuildSetCleanedAndSidecar(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{Audio: []media.AudioStream{aud(1, "eng", ""), aud(2, "rus", "LostFilm")}}
 	ext := []media.ExternalAudio{
 		{Path: "/m/F.Кураж-Бамбей.mka", Studio: "Кураж-Бамбей", Stream: media.AudioStream{Lang: "ru"}},
@@ -121,6 +124,7 @@ func TestBuildSetCleanedAndSidecar(t *testing.T) {
 }
 
 func TestUniqueNamesAndQuotes(t *testing.T) {
+	t.Parallel()
 	g := []Rendition{{Name: "English"}, {Name: "English"}, {Name: "English 2"}, {Name: `Say "hi"` + "\n"}}
 	uniqueNames(g)
 	if got := []string{g[0].Name, g[1].Name, g[2].Name, g[3].Name}; !reflect.DeepEqual(got, []string{"English", "English 2", "English 2 2", "Say 'hi'"}) {
@@ -132,6 +136,7 @@ func TestUniqueNamesAndQuotes(t *testing.T) {
 // own voice, its track in the key's language, its Russian one, its
 // default — never silence; subtitles it lacks are empty.
 func TestRenditionsFallback(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	progs := setProgs(o)
 	set := BuildSet(progs, o)
@@ -191,6 +196,7 @@ func TestRenditionsFallback(t *testing.T) {
 // The API lists only the renditions a programme really has, named as the
 // master names them, labelled in the viewer's language.
 func TestLabelsOnlyWhatTheProgrammeHas(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	progs := setProgs(o)
 	set := BuildSet(progs, o)
@@ -242,6 +248,7 @@ func TestLabelsOnlyWhatTheProgrammeHas(t *testing.T) {
 // A set's NAMEs in a viewer's language: the same keys, languages, flags and
 // order; only the names change (and stay unique).
 func TestTrackSetLocalized(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	set := BuildSet(setProgs(o), o)
 	en := set.Localized("en")
@@ -277,6 +284,7 @@ func TestTrackSetLocalized(t *testing.T) {
 // The master's DEFAULT follows the profile («Мои языки»): its first audio
 // language the set has; subtitles in its languages when it shows them.
 func TestTrackSetWithDefaults(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{Studios: []string{"Кубик в Кубе"}}
 	set := BuildSet(setProgs(o), o)
 	def := func(g []Rendition) string {
@@ -328,6 +336,7 @@ func TestTrackSetWithDefaults(t *testing.T) {
 // rendition whose voice it shares (the original), with every language of
 // the horizon kept in the set.
 func TestEveryTrackOfTheProgrammeHasARendition(t *testing.T) {
+	t.Parallel()
 	o := PlanOptions{}
 	var progs []Tracks
 	// on air: two Russian voices no other programme has, and the original

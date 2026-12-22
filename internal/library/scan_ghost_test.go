@@ -22,6 +22,7 @@ func emptyVisible(t *testing.T, s *Scanner) (empty int) {
 // An episode .nfo that renumbers the episode moves its file to another
 // episode item: the scan that does it leaves no empty one behind.
 func TestRescanThatMovesAFileLeavesNoEmptyEpisode(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Show", "Season 1", "Show.S01E01.mkv"), "x")
 	ep := filepath.Join(sr, "Show", "Season 1", "Show.S01E02.mkv")
@@ -45,6 +46,7 @@ func TestRescanThatMovesAFileLeavesNoEmptyEpisode(t *testing.T) {
 
 // A season folder emptied by the same kind of move goes with its episode.
 func TestRescanThatMovesTheLastFileOfASeasonLeavesNoEmptySeason(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	ep := filepath.Join(sr, "Show", "Season 2", "Show.S02E01.mkv")
 	touch(t, ep, "x")
@@ -60,6 +62,7 @@ func TestRescanThatMovesTheLastFileOfASeasonLeavesNoEmptySeason(t *testing.T) {
 // A tvshow.nfo that names another series moves every episode to a new
 // series: the old one does not stay in the lists empty.
 func TestRescanThatMovesASeriesLeavesNoEmptySeries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Show", "tvshow.nfo"), `<tvshow><title>Old Name</title></tvshow>`)

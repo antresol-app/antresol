@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,7 @@ import (
 )
 
 func TestPlayRemoteUsesHomeNetworkRule(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.Keyframe = func(context.Context, string, float64) (float64, error) { return 0, errors.New("no") }
 	})
@@ -60,6 +62,7 @@ func (e *libEnv) play(f int64, body string, c *http.Cookie) (int, playOut) {
 }
 
 func TestPlayRemoteQualityCap(t *testing.T) {
+	t.Parallel()
 	var remote atomic.Bool
 	var database *sql.DB
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
@@ -111,6 +114,7 @@ func TestPlayRemoteQualityCap(t *testing.T) {
 }
 
 func TestPlayRemuxReportsKeyframeStart(t *testing.T) {
+	t.Parallel()
 	var asked []float64
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.Keyframe = func(_ context.Context, _ string, at float64) (float64, error) {
@@ -136,6 +140,7 @@ func TestPlayRemuxReportsKeyframeStart(t *testing.T) {
 }
 
 func TestPlaySessionLimitsAreRussian(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "x")
 	e.probeJSON(f, hevcProbe)
@@ -152,6 +157,7 @@ func TestPlaySessionLimitsAreRussian(t *testing.T) {
 }
 
 func TestPlayReplacesOnlyOwnSession(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "x")
 	e.probeJSON(f, hevcProbe)
@@ -175,6 +181,7 @@ func TestPlayReplacesOnlyOwnSession(t *testing.T) {
 }
 
 func TestHLSHeartbeatAndRetryableErrors(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "x")
 	e.probeJSON(f, hevcProbe)
@@ -208,13 +215,14 @@ func subtitleFFmpeg(t *testing.T, delay string) (path, counter string) {
 	counter = filepath.Join(dir, "runs")
 	path = filepath.Join(dir, "ffmpeg")
 	script := "#!/bin/sh\necho run >> " + counter + "\nsleep " + delay + "\nfor a; do last=$a; done\nprintf 'WEBVTT\\n\\n00:01.000 --> 00:02.000\\nПривет\\n' > \"$last\"\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(path, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return path, counter
 }
 
 func TestEmbeddedSubtitleSurvivesCancelledRequest(t *testing.T) {
+	t.Parallel()
 	ff, counter := subtitleFFmpeg(t, "0.5")
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FFmpeg = ff })
 	_, f := e.movie("Брат", "16+", "x")

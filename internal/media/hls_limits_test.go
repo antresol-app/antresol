@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +48,7 @@ while :; do
 done
 `, size, every)
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(p, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -76,6 +77,7 @@ func segCount(dir string) int {
 }
 
 func TestHLSWipesStaleSessionDirsOnStart(t *testing.T) {
+	t.Parallel()
 	work := t.TempDir()
 	stale := filepath.Join(work, "0123456789abcdef")
 	os.MkdirAll(stale, 0o755)
@@ -95,6 +97,7 @@ func TestHLSWipesStaleSessionDirsOnStart(t *testing.T) {
 }
 
 func TestHLSSessionLimits(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", UserLimit: 2, GlobalLimit: 3}
 	defer m.Close()
 	a := start(t, m, 1)
@@ -127,6 +130,7 @@ func TestHLSSessionLimits(t *testing.T) {
 }
 
 func TestHLSRefusesStartWhenDiskIsFull(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", MinFreeBytes: 1 << 62}
 	defer m.Close()
 	_, err := m.Start(context.Background(), StartOptions{UserID: 1, Input: "in", Decision: tdec, AudioIndex: -1})
@@ -137,6 +141,7 @@ func TestHLSRefusesStartWhenDiskIsFull(t *testing.T) {
 
 // The sweep lists and stats every file of every session dir: not every second.
 func TestHLSSweepIntervalDefault(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none"}
 	defer m.Close()
 	m.init()
@@ -146,6 +151,7 @@ func TestHLSSweepIntervalDefault(t *testing.T) {
 }
 
 func TestHLSPausesFFmpegFarAheadAndResumes(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: segWriter(t, 10, "0.02"), WorkDir: t.TempDir(), HW: "none",
 		AheadSegments: 6, SweepInterval: 20 * time.Millisecond}
 	defer m.Close()
@@ -180,6 +186,7 @@ func TestHLSPausesFFmpegFarAheadAndResumes(t *testing.T) {
 }
 
 func TestHLSTrimsSegmentsFarBehind(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: segWriter(t, 10, "0.01"), WorkDir: t.TempDir(), HW: "none",
 		AheadSegments: 1000, KeepBehind: 3, SweepInterval: 20 * time.Millisecond}
 	defer m.Close()
@@ -202,6 +209,7 @@ func TestHLSTrimsSegmentsFarBehind(t *testing.T) {
 }
 
 func TestHLSByteBudgetEvictsOldestIdleSession(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	m := &HLSManager{FFmpeg: segWriter(t, 4096, "0.01"), WorkDir: t.TempDir(), HW: "none",
 		MaxBytes: 64 << 10, AheadSegments: 1000, KeepBehind: 1000, IdleTimeout: time.Hour,
@@ -217,6 +225,7 @@ func TestHLSByteBudgetEvictsOldestIdleSession(t *testing.T) {
 }
 
 func TestHLSTouchKeepsPausedSessionAlive(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none",
 		IdleTimeout: 60 * time.Second, SweepInterval: 10 * time.Millisecond, Now: clk.Now}
@@ -237,6 +246,7 @@ func TestHLSTouchKeepsPausedSessionAlive(t *testing.T) {
 }
 
 func TestHLSPlaylistNotReadyWhileFFmpegRuns(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", PlaylistWait: 100 * time.Millisecond}
 	defer m.Close()
 	id := start(t, m, 1)
@@ -263,6 +273,7 @@ func TestHLSCloseIsQuickWithManySessions(t *testing.T) {
 }
 
 func TestBuildArgsThrottleAndRemoteInput(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "remux", VideoCopy: true, AudioCopy: true, VideoCodec: "h264", AudioIndex: 1}
 	args := strings.Join(BuildArgsThrottled("none", "http://127.0.0.1:1/s", d, 30, "/w", Throttle{Rate: 2, Burst: 30}), " ")
 	i := strings.Index(args, "-i http://")
@@ -288,6 +299,7 @@ func TestBuildArgsThrottleAndRemoteInput(t *testing.T) {
 }
 
 func TestBuildArgsQSVScaleKeepsTimestamps(t *testing.T) {
+	t.Parallel()
 	// vpp_qsv scaling duplicated ~40 frames at the start (A/V offset);
 	// passthrough keeps the source timestamps. The QSV scalers also round
 	// every frame's timestamp to 1/frame_rate: a segment that runs faster
@@ -357,6 +369,7 @@ func TestBuildArgsQSVNoFilterWhenNothingToDo(t *testing.T) {
 // CPU's chain, not a download of frames that were never on the GPU, and no
 // VA-API device to scale them.
 func TestBuildArgsQSVBurnUsesSystemFrames(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", AudioIndex: 1, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 720, BurnSub: 4}
 	args := strings.Join(BuildArgs("qsv", "/m/x.mkv", d, 0, "/w"), " ")
 	if strings.Contains(args, "hwdownload") || strings.Contains(args, "vpp_qsv") || strings.Contains(args, "-hwaccel") ||
@@ -374,6 +387,7 @@ func TestBuildArgsQSVBurnUsesSystemFrames(t *testing.T) {
 // output's frame rate, and the frames are multiplied to 90000 a second
 // (TestSoftwareHLSDoesNotMultiplyFrames).
 func TestBuildArgsOtherEncodersKeepTimeBase(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", TargetHeight: 720, VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, AudioIndex: 1}
 	for _, hw := range []string{"", HWVAAPI, HWNVENC, HWVideoToolbox} {
 		if a := strings.Join(BuildArgs(hw, "/m/in.mkv", d, 0, "/w"), " "); strings.Contains(a, "enc_time_base") {
@@ -383,6 +397,7 @@ func TestBuildArgsOtherEncodersKeepTimeBase(t *testing.T) {
 }
 
 func TestKeyframeBefore(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := filepath.Join(t.TempDir(), "gop.mkv")
 	// Keyframes every 2 s (GOP 50 at 25 fps).
@@ -406,6 +421,7 @@ func TestKeyframeBefore(t *testing.T) {
 }
 
 func TestHLSRemuxReadRateIsThrottled(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := makeClip(t, ff, 40)
 	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none", ReadRate: 1, ReadBurst: 6}
@@ -426,6 +442,7 @@ func TestHLSRemuxReadRateIsThrottled(t *testing.T) {
 }
 
 func TestHLSSameFileStartReplacesOldSession(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", UserLimit: 2, GlobalLimit: 4}
 	defer m.Close()
 	a := start(t, m, 1) // file 1
@@ -449,6 +466,7 @@ func TestHLSSameFileStartReplacesOldSession(t *testing.T) {
 }
 
 func TestHLSStartRefusedWhenBudgetFull(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", MaxBytes: 1 << 20}
 	defer m.Close()
 	a := start(t, m, 1)
@@ -468,6 +486,7 @@ func TestHLSStartRefusedWhenBudgetFull(t *testing.T) {
 // A device copy on QSV scales on the GPU as the on-demand transcode does, and
 // opens the VA-API device for it only then.
 func TestDeviceCopyArgsQSVScalesOnTheGPU(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160, TargetHeight: 1080, AudioIndex: 1}
 	a := strings.Join(DeviceCopyArgs(HWQSV, "/m/a.mkv", pl, "/d/x.part.mp4"), " ")
 	if !strings.Contains(a, "-init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=qs@va -filter_hw_device qs -hwaccel qsv -hwaccel_output_format qsv") ||

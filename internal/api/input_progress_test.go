@@ -99,6 +99,7 @@ func (e *relayEnv) movie() int64 {
 }
 
 func TestInputProgress_SavesCoreProgress(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withHooks(true)
 	tok := e.session(e.uid)
@@ -130,6 +131,7 @@ func TestInputProgress_SavesCoreProgress(t *testing.T) {
 }
 
 func TestInputProgress_NoItem(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withHooks(true)
 	tok := e.session(e.uid)
@@ -168,6 +170,7 @@ func TestInputProgress_Undeclared(t *testing.T) {
 }
 
 func TestInputProgress_Throttle(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	clock := e.withClock()
 	e.withHooks(true)
@@ -242,6 +245,7 @@ func TestInputProgress_NotBlocking(t *testing.T) {
 }
 
 func TestInputProgress_Bad(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withHooks(true)
 	tok := e.session(e.uid)
@@ -269,6 +273,7 @@ func TestInputProgress_Bad(t *testing.T) {
 }
 
 func TestInputProgress_OtherProfile404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withHooks(true)
 	item := e.movie()
@@ -348,6 +353,7 @@ func (s *syncBuf) String() string {
 // Keepalive and end saves are bounded: one hook call in flight per input,
 // a 1 s floor, and the end is still delivered.
 func TestInputProgress_KeepaliveBounded(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	clock := e.withClock()
 	e.withHooks(true)
@@ -395,6 +401,7 @@ func TestInputProgress_KeepaliveBounded(t *testing.T) {
 
 // Without a call in flight, keepalives are held to the 1 s floor.
 func TestInputProgress_KeepaliveFloor(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	clock := e.withClock()
 	e.withHooks(true)

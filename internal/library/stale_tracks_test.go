@@ -10,6 +10,7 @@ import (
 // nothing («NOT IN ()» is true of every row: it would take them all); a
 // list drops the tracks whose start is not in it.
 func TestDropStaleTracks(t *testing.T) {
+	t.Parallel()
 	r, ctx := newRepo(t), context.Background()
 	var in []TrackInput
 	for i, start := range []int64{0, 60000, 120000} {

@@ -13,6 +13,7 @@ import (
 // A comic volume that is a folder of images has no file to stream or
 // download: the reader opens it page by page.
 func TestStreamFolderRow404(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	dir := filepath.Join(e.media, "Берсерк", "Том 1")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -41,6 +42,7 @@ func TestStreamFolderRow404(t *testing.T) {
 // A kid gets 404 on a volume of an 18+ series, by item and by file, even
 // when the volume row carries a lower rating of its own.
 func TestKidComicVolume404(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	p := filepath.Join(e.media, "v01.cbz")
 	if err := os.WriteFile(p, []byte("PK\x05\x06"+strings.Repeat("\x00", 18)), 0o644); err != nil {

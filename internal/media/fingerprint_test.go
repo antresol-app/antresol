@@ -12,6 +12,7 @@ import (
 
 // The analysis ffmpeg is a background reader: one thread, lowest priority.
 func TestAnalysisRunsAtLowPriority(t *testing.T) {
+	t.Parallel()
 	var seen []*exec.Cmd
 	capture := func(cmd *exec.Cmd) error { seen = append(seen, cmd); return nil }
 	if _, err := Fingerprint(context.Background(), "ffmpeg", "/media/a.mkv", 1, 0, 10, capture); err != nil {
@@ -35,6 +36,7 @@ func TestAnalysisRunsAtLowPriority(t *testing.T) {
 }
 
 func TestParseRawFingerprint(t *testing.T) {
+	t.Parallel()
 	got := parseRawFingerprint([]byte{1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 9})
 	if !reflect.DeepEqual(got, []uint32{1, 0xffffffff}) {
 		t.Fatalf("%v", got)
@@ -42,6 +44,7 @@ func TestParseRawFingerprint(t *testing.T) {
 }
 
 func TestParseBlackdetect(t *testing.T) {
+	t.Parallel()
 	log := "[blackdetect @ 0x55] black_start:1.5 black_end:4.25 black_duration:2.75\n" +
 		"frame= 10\n[blackdetect @ 0x55] black_start:30 black_end:31 black_duration:1\n"
 	got := parseBlackdetect(log, 100)
@@ -67,6 +70,7 @@ func ffmpegFixture(t *testing.T) string {
 }
 
 func TestBlackRunsLive(t *testing.T) {
+	t.Parallel()
 	p := ffmpegFixture(t)
 	runs, err := BlackRuns(context.Background(), "ffmpeg", p, 0, 20, 1, false, nil)
 	if err != nil {
@@ -79,6 +83,7 @@ func TestBlackRunsLive(t *testing.T) {
 
 // Needs the chromaprint muxer (the server image's ffmpeg); skipped elsewhere.
 func TestFingerprintLive(t *testing.T) {
+	t.Parallel()
 	p := ffmpegFixture(t)
 	if !HasMuxer(context.Background(), "ffmpeg", "chromaprint") {
 		t.Skip("ffmpeg without the chromaprint muxer")

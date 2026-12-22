@@ -47,6 +47,7 @@ func voiceOverStereoMix(orig [][]float32, delay int, dub, mono bool) [][]float32
 }
 
 func TestEligibleStereoOver51(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 31)
 	path := muxTracks(t, ff, voiceOverStereo(orig, 0, false), orig)
@@ -62,6 +63,7 @@ func TestEligibleStereoOver51(t *testing.T) {
 }
 
 func TestEligibleStereoDubRejected(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 32)
 	path := muxTracks(t, ff, voiceOverStereo(orig, 0, true), orig)
@@ -71,6 +73,7 @@ func TestEligibleStereoDubRejected(t *testing.T) {
 }
 
 func TestCleanStereoOver51(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 33)
 	vo := voiceOverStereo(orig, 0, false)
@@ -127,6 +130,7 @@ func TestCleanStereoOver51(t *testing.T) {
 // A mono voice-over in two channels: measured by its dialogue and lag,
 // cleaned the same way; its mono dub is still refused.
 func TestStereoMonoVoiceOver(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 34)
 	vo := voiceOverStereoMix(orig, 0, false, true)
@@ -157,6 +161,7 @@ func TestStereoMonoVoiceOver(t *testing.T) {
 // (the sides once had none, and indexing them by the centre's length ran
 // past their end).
 func TestCleanStereoOver51Late(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 33)
 	vo := voiceOverStereo(orig, 30*sr/1000, false)
@@ -177,6 +182,7 @@ func TestCleanStereoOver51Late(t *testing.T) {
 // read in their own sizes) keeps the three the same length: stepStereo
 // indexes the sides by the centre's length.
 func TestLeadInKeepsSidesWithCentre(t *testing.T) {
+	t.Parallel()
 	c := &cleanJob{ch: 2, och: 6, stereo: true}
 	c.leadIn(512)
 	if len(c.or) != 512 || len(c.orL) != 512 || len(c.orR) != 512 {

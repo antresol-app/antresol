@@ -15,6 +15,7 @@ import (
 )
 
 func TestLyricsFromLRCLIB(t *testing.T) {
+	t.Parallel()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"syncedLyrics":"[00:01.00]Из сети","plainLyrics":"Из сети"}`))
 	}))
@@ -30,6 +31,7 @@ func TestLyricsFromLRCLIB(t *testing.T) {
 
 // LRCLIB down (its 502s, a timeout): 503 with a message, not «no words» (404).
 func TestLyricsLRCLIBDown(t *testing.T) {
+	t.Parallel()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
@@ -44,6 +46,7 @@ func TestLyricsLRCLIBDown(t *testing.T) {
 // hasLyrics: always with an online source; without one only for tracks
 // whose file had words (the apps hide the lyrics button otherwise).
 func TestTrackHasLyrics(t *testing.T) {
+	t.Parallel()
 	has := func(e *libEnv, album int64) []bool {
 		t.Helper()
 		d := decodeJSON[albumDetailOut](t, e.do("GET", "/api/music/albums/"+itoa(album), "", e.admin).Body.Bytes())
@@ -76,6 +79,7 @@ func TestTrackHasLyrics(t *testing.T) {
 // Words LRCLIB gave are kept: with LRCLIB down later the player still
 // gets them (and the kept answer is not asked for again).
 func TestLyricsKeptForWhenLRCLIBIsDown(t *testing.T) {
+	t.Parallel()
 	var down atomic.Bool
 	var hits atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +112,7 @@ func TestLyricsKeptForWhenLRCLIBIsDown(t *testing.T) {
 // Words the background queue stored are served with LRCLIB unreachable or
 // off; the file's synced words still win over them.
 func TestLyricsServesStoredWords(t *testing.T) {
+	t.Parallel()
 	for _, online := range []bool{false, true} {
 		e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 			if online {
@@ -150,6 +155,7 @@ func TestLyricsServesStoredWords(t *testing.T) {
 // (clamped to ±10 s), not by a kid; kept across a refetch of the words, and
 // settable on a track whose synced words come from its file (no stored row).
 func TestLyricsOffset(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, tr := e.simpleAlbum("Кино", "Группа крови", 2)
 	ctx := context.Background()

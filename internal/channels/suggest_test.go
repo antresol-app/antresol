@@ -10,6 +10,7 @@ import (
 )
 
 func TestSuggestWords(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text string
 		want Rules
@@ -37,6 +38,7 @@ func TestSuggestWords(t *testing.T) {
 }
 
 func TestSuggestWithModel(t *testing.T) {
+	t.Parallel()
 	// a small model that says Russia for «советские» and adds a theme
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any

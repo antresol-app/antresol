@@ -61,6 +61,7 @@ func newDiskEnv(t *testing.T) *diskEnv {
 }
 
 func TestStatsDiskBreakdown(t *testing.T) {
+	t.Parallel()
 	e := newDiskEnv(t)
 	p := filepath.Join(e.root, "dl", "Shared", "s.mkv")
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -121,6 +122,7 @@ func TestStatsDiskBreakdown(t *testing.T) {
 
 // Without the file browser there is nothing to break down.
 func TestStatsDiskBreakdownNoFiles(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	if w := e.do("GET", "/api/stats/disk/movies", "", e.admin); w.Code != http.StatusNotFound {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -139,6 +141,7 @@ type diskCategoriesResp struct {
 // both readers of the report: «Файлы» (/api/files/usage) and «Статистика»
 // (/api/stats); the library categories carry none.
 func TestStats_AddonSegmentLabelled(t *testing.T) {
+	t.Parallel()
 	e := newDiskEnv(t)
 	if err := os.MkdirAll(filepath.Join(e.root, "dl"), 0o755); err != nil {
 		t.Fatal(err)

@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -120,6 +121,7 @@ func TestHLSEndToEnd(t *testing.T) {
 }
 
 func TestHLSTranscodeSoftware(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := makeClip(t, ff, 8)
 	m := &HLSManager{FFmpeg: ff, WorkDir: t.TempDir(), HW: "none"}
@@ -140,13 +142,14 @@ func fakeFFmpeg(t *testing.T) string {
 		t.Skip("process tests skipped in -short")
 	}
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte("#!/bin/sh\nexec sleep 1000\n"), 0o755); err != nil {
+	if err := testexec.Write(p, []byte("#!/bin/sh\nexec sleep 1000\n")); err != nil {
 		t.Fatal(err)
 	}
 	return p
 }
 
 func TestHLSStopKillsProcess(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none"}
 	defer m.Close()
 	// Endless live source: ffmpeg would run forever unless killed.
@@ -165,6 +168,7 @@ func TestHLSStopKillsProcess(t *testing.T) {
 }
 
 func TestHLSCtxCancelKeepsSessionCloseKills(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none"}
 	ctx, cancel := context.WithCancel(context.Background())
 	id, err := m.Start(ctx, StartOptions{FileID: 1, Input: "in", Decision: Decision{Mode: "transcode", VideoCodec: "h264", AudioIndex: -1}, AudioIndex: -1, StartSec: 0})
@@ -187,6 +191,7 @@ func TestHLSCtxCancelKeepsSessionCloseKills(t *testing.T) {
 }
 
 func TestHLSStartCanceledCtx(t *testing.T) {
+	t.Parallel()
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none"}
 	defer m.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -197,6 +202,7 @@ func TestHLSStartCanceledCtx(t *testing.T) {
 }
 
 func TestHLSSoftwareFallback(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}
@@ -204,7 +210,7 @@ func TestHLSSoftwareFallback(t *testing.T) {
 	script := "#!/bin/sh\ncase \"$*\" in *qsv*) echo qsv-boom >&2; exit 1;; esac\n" +
 		"for a; do last=$a; done\nprintf '#EXTM3U\\n#EXTINF:6.0,\\nseg00000.ts\\n' > \"$last\"\nexec sleep 1000\n"
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(p, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	m := &HLSManager{FFmpeg: p, WorkDir: t.TempDir(), HW: "qsv"}
@@ -221,7 +227,7 @@ func TestHLSSoftwareFallback(t *testing.T) {
 	}
 	// With software also failing, the error is reported (no retry loop).
 	bad := filepath.Join(t.TempDir(), "ffmpeg")
-	os.WriteFile(bad, []byte("#!/bin/sh\necho dead >&2\nexit 1\n"), 0o755)
+	testexec.Write(bad, []byte("#!/bin/sh\necho dead >&2\nexit 1\n"))
 	m2 := &HLSManager{FFmpeg: bad, WorkDir: t.TempDir(), HW: "qsv"}
 	defer m2.Close()
 	id2, _ := m2.Start(context.Background(), StartOptions{FileID: 1, Input: "in", Decision: Decision{Mode: "transcode", AudioIndex: -1}, AudioIndex: -1, StartSec: 0})
@@ -231,6 +237,7 @@ func TestHLSSoftwareFallback(t *testing.T) {
 }
 
 func TestHLSFallbackOnEncoderInitAfterPlaylist(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}
@@ -241,7 +248,7 @@ func TestHLSFallbackOnEncoderInitAfterPlaylist(t *testing.T) {
 		"  echo 'Error initializing output stream: some encoding parameters are not supported by the QSV runtime' >&2; exit 218;; esac\n" +
 		"printf '#EXTM3U\\n#EXTINF:6.0,\\nseg00000.ts\\n' > \"$last\"\nexec sleep 1000\n"
 	p := filepath.Join(t.TempDir(), "ffmpeg")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(p, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	m := &HLSManager{FFmpeg: p, WorkDir: t.TempDir(), HW: "qsv"}
@@ -275,6 +282,7 @@ func (c *fakeClock) Add(d time.Duration) {
 }
 
 func TestHLSIdleSessionKilled(t *testing.T) {
+	t.Parallel()
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none",
 		IdleTimeout: 60 * time.Second, SweepInterval: 10 * time.Millisecond, Now: clk.Now}
@@ -299,6 +307,7 @@ func TestHLSIdleSessionKilled(t *testing.T) {
 }
 
 func TestHLSFlacRemuxUsesFMP4(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := filepath.Join(t.TempDir(), "flac.mkv")
 	if b, err := exec.Command(ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25",
@@ -334,6 +343,7 @@ func TestHLSFlacRemuxUsesFMP4(t *testing.T) {
 }
 
 func TestTailBufRedactsStreamToken(t *testing.T) {
+	t.Parallel()
 	tb := &tailBuf{max: 4096}
 	tb.Write([]byte(`http://127.0.0.1:8420/api/addon-input/ab/0?k=0123abcd: Connection refused`))
 	if s := tb.String(); strings.Contains(s, "0123abcd") || !strings.Contains(s, "?k=…") {
@@ -342,6 +352,7 @@ func TestTailBufRedactsStreamToken(t *testing.T) {
 }
 
 func TestBuildArgsBurnsImageSubtitle(t *testing.T) {
+	t.Parallel()
 	d := Decision{Mode: "transcode", AudioIndex: 1, AudioCopy: true, VideoCodec: "h264", SourcePixFmt: "yuv420p", BurnSub: 4}
 	for _, hw := range []string{"", "qsv"} {
 		a := strings.Join(BuildArgs(hw, "/m/x.mkv", d, 0, "/tmp/o"), " ")
@@ -354,6 +365,7 @@ func TestBuildArgsBurnsImageSubtitle(t *testing.T) {
 
 // A play or a seek makes the manager IOBusy for ioBusyWindow; then it is free.
 func TestIOBusyAfterStart(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 30)
 	now := time.Now()

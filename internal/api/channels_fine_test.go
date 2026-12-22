@@ -50,6 +50,7 @@ func (e *libEnv) upload(path string, data []byte, c *http.Cookie) *httptest.Resp
 }
 
 func TestChannelsPicksSearchAndFolders(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	roots := channels.LibraryRoots(e.media)
 	svc.SetRoots(roots)
@@ -139,6 +140,7 @@ func TestChannelsPicksSearchAndFolders(t *testing.T) {
 }
 
 func TestChannelsLogoUpload(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	m1, _ := e.movie("Один", "", "a")
 	e.withDuration()

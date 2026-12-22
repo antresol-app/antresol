@@ -75,6 +75,7 @@ func relayHeadersSafe(t *testing.T, what string, w *httptest.ResponseRecorder) {
 }
 
 func TestRelayNeverServesProviderTypesOnOurOrigin(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	up := hostileUpstream(t)
 	c := e.addRelaySource("#EXTM3U\n#EXTINF:-1,X\n"+up.URL+"/html\n", e.p.srv.URL)["X"]
@@ -156,6 +157,7 @@ func (e *tvEnv) publicSource(pl string) map[string]channelJSON {
 // loopback, the LAN or the cloud metadata address: the entry's own host
 // decides nothing, the address the admin typed does.
 func TestRelayInternetSourceCannotReachLocalAddresses(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	up := newRelayUpstream(t)
 	c := e.publicSource("#EXTM3U\n#EXTINF:-1,X\n" + up.srv.URL + "/hls/entry\n")["X"]
@@ -210,6 +212,7 @@ func TestRelayLANSourceStillRefusesLinkLocal(t *testing.T) {
 // The per-viewer limit holds when several streams start at once (the check
 // and the count are one step), and the total limit too.
 func TestRelayLimitsHoldUnderConcurrentStarts(t *testing.T) {
+	t.Parallel()
 	rl := newExtRelay(nil)
 	rl.perUser, rl.total = 3, 5
 	rl.sourceLAN = func(context.Context, int64) bool { time.Sleep(30 * time.Millisecond); return false } // a slow store
@@ -250,6 +253,7 @@ func TestRelayLimitsHoldUnderConcurrentStarts(t *testing.T) {
 
 // One viewer cannot open any number of parallel requests on one stream.
 func TestRelayCapsRequestsPerStream(t *testing.T) {
+	t.Parallel()
 	rl := newExtRelay(nil)
 	k := relayKey{user: 1, channel: 1}
 	var rels []func()
@@ -314,6 +318,7 @@ func TestRelayStalledProviderBeforeFirstBytes(t *testing.T) {
 // plays and never asks the master again: that reference must outlast a
 // channel left on for days, while a segment's, key's or map's stays short.
 func TestRelayVariantReferencesOutlastAViewing(t *testing.T) {
+	t.Parallel()
 	e, _, chans := newExtRelayEnv(t)
 	c := chans["HLS"]
 	master := e.do("GET", c.Stream.Relay, "", e.admin)

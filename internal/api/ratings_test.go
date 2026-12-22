@@ -20,6 +20,7 @@ func (f *fakeRatings) Get(_ context.Context, id string) ratings.Ratings {
 }
 
 func TestRatingsEndpoint(t *testing.T) {
+	t.Parallel()
 	f := &fakeRatings{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Ratings = f })
 	id, _ := e.movie("Интерстеллар", "12+", "x")
@@ -49,6 +50,7 @@ func TestRatingsEndpoint(t *testing.T) {
 }
 
 func TestRatingsWithoutSourcesAndBadMetaID(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(*Deps, *sql.DB) {})
 	id, _ := e.movie("Фильм", "", "x")
 	if _, err := e.db.Exec(`UPDATE items SET meta_json='{"imdb_id":"not-an-id"}' WHERE id=?`, id); err != nil {
@@ -67,6 +69,7 @@ func TestRatingsWithoutSourcesAndBadMetaID(t *testing.T) {
 // A kid's profile gets ratings only of the library's titles it may open:
 // it cannot make the server look up arbitrary ids outside.
 func TestRatingsKidOnlyOwnTitles(t *testing.T) {
+	t.Parallel()
 	f := &fakeRatings{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Ratings = f })
 	ok, _ := e.movie("Интерстеллар", "12+", "x")

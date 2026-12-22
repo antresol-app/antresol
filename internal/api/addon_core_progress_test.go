@@ -142,6 +142,7 @@ func watchTimeMs(f *progFix, user, item int64) int64 {
 // with the time of the write; only the profile's own, only what was asked;
 // the stale-write rule of the store holds (an older write changes nothing).
 func TestAddonProgress_SaveAndRead(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	f.put("tok-prog", save(f.masha, f.movie, 600_000, 8_160_000, at, false), 204)
@@ -191,6 +192,7 @@ func TestAddonProgress_SaveAndRead(t *testing.T) {
 // (played: false) or reported by a player (played: true); only the report
 // adds played time.
 func TestAddonProgress_PlayedMarksWatched(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	at := time.Now().Add(-time.Minute)
 	f.put("tok-prog", save(f.masha, f.movie, 7_600_000, 8_160_000, at, true), 204)
@@ -218,6 +220,7 @@ func TestAddonProgress_PlayedMarksWatched(t *testing.T) {
 // An item over the profile's limit is 404 «Элемент медиатеки не найден»,
 // as one that does not exist: nothing says it is there, nothing is written.
 func TestAddonProgress_HiddenItem404(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	f.limit("6+", "16+", "0+")
 	body := f.put("tok-prog", save(f.masha, f.movie, 1_000, 8_160_000, time.Time{}, false), 404)
@@ -243,6 +246,7 @@ func TestAddonProgress_HiddenItem404(t *testing.T) {
 
 // A kid profile has no progress to read or write here: 400.
 func TestAddonProgress_KidRefused(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	body := f.put("tok-prog", save(f.vasya, f.movie, 1_000, 8_160_000, time.Time{}, false), 400)
 	if got := progErrText(t, body); got != "Детскому профилю это недоступно" {
@@ -264,6 +268,7 @@ func TestAddonProgress_KidRefused(t *testing.T) {
 // Only a movie or an episode has progress here: a season, a series, an
 // album or a book is «Это не фильм и не серия».
 func TestAddonProgress_SeasonRefused(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for name, id := range map[string]int64{"season": f.season, "series": f.show, "album": f.album, "book": f.book} {
 		body := f.put("tok-prog", save(f.masha, id, 1_000, 2_000, time.Time{}, false), 400)
@@ -281,6 +286,7 @@ func TestAddonProgress_SeasonRefused(t *testing.T) {
 
 // «at» may run at most 5 minutes ahead of the server's clock.
 func TestAddonProgress_FutureAt400(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	f.put("tok-prog", save(f.masha, f.movie, 1_000, 8_160_000, time.Now().Add(10*time.Minute), false), 400)
 	if _, err := f.prog.Get(context.Background(), f.masha, f.movie); err == nil {
@@ -297,6 +303,7 @@ func TestAddonProgress_FutureAt400(t *testing.T) {
 // Without the progress permission every call is 403, before the request
 // is looked at.
 func TestAddonProgress_WithoutPermission403(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for _, tok := range []string{"tok-lib", "tok-hello", "tok-ppl", "tok-both"} {
 		f.get(tok, "/progress?userId=x&items=y", 403, nil)
@@ -314,6 +321,7 @@ func TestAddonProgress_WithoutPermission403(t *testing.T) {
 
 // At most 500 ids per GET.
 func TestAddonProgress_501Ids400(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	many := make([]int64, 501)
 	for i := range many {
@@ -330,6 +338,7 @@ func TestAddonProgress_501Ids400(t *testing.T) {
 // movie or an episode) rather than refuse: it says nothing of what was
 // watched there.
 func TestAddonProgress_GetOmitsHidden(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	ctx := context.Background()
 	for _, id := range []int64{f.movie, f.eps[0], f.season, f.show, f.book} {
@@ -358,6 +367,7 @@ func TestAddonProgress_GetOmitsHidden(t *testing.T) {
 
 // What a malformed request gets.
 func TestAddonProgress_BadRequests(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for _, q := range []string{
 		"/progress?items=1",                                    // no profile
@@ -388,6 +398,7 @@ func TestAddonProgress_BadRequests(t *testing.T) {
 
 // Both routes of the progress API are mounted.
 func TestAddonProgress_RoutesMounted(t *testing.T) {
+	t.Parallel()
 	_, routes := addonCoreRoutes(t)
 	for _, rt := range []string{"GET /api/addon-core/v1/progress", "PUT /api/addon-core/v1/progress"} {
 		if !routes[rt] {
@@ -400,6 +411,7 @@ func TestAddonProgress_RoutesMounted(t *testing.T) {
 // member's row changes nothing: the row stays the Family's and the
 // member's own mark is kept. The member's real playback still writes.
 func TestAddonProgress_FamilyMirrorKeepsOwnMark(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	ctx := context.Background()
 	users := auth.NewStore(f.db)

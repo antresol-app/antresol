@@ -35,6 +35,7 @@ func writeChapteredM4B(t *testing.T, path string, titles []string) {
 }
 
 func TestChaptersFFprobe(t *testing.T) {
+	t.Parallel()
 	ffprobe, err := exec.LookPath("ffprobe")
 	if err != nil {
 		t.Skip("ffprobe not installed")

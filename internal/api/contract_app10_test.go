@@ -143,6 +143,7 @@ func app10Device(userID int64, password string) string {
 // direct, one it gets as HLS) and asks it what build 1.0 asks, the way it
 // asks: health, setup, profiles, auth/token, me, a card list and play.
 func TestApp10Contract(t *testing.T) {
+	t.Parallel()
 	contract := loadContract(t)
 	e := newLibEnv(t) // the administrator «Папа», password adminPass
 	kid := e.do("POST", "/api/users", `{"name":"Ребёнок","isKid":true,"maxRating":"12+"}`, e.admin)
@@ -242,6 +243,7 @@ func TestApp10Contract(t *testing.T) {
 // The check itself: a new key passes; a removed or retyped key, or a mode
 // the app does not know, fails.
 func TestApp10ContractCheck(t *testing.T) {
+	t.Parallel()
 	contract := loadContract(t)
 	me := contract["me"].Shape
 	ok := func(js string) []string {
@@ -284,6 +286,7 @@ func TestApp10ContractCheck(t *testing.T) {
 // app never decodes (onServer) may be missing. The app decodes ids and
 // indexes as Int: a fraction there fails, a whole number fits a "number".
 func TestApp10ContractOptionality(t *testing.T) {
+	t.Parallel()
 	contract := loadContract(t)
 	check := func(name, js string) []string {
 		t.Helper()
@@ -325,6 +328,7 @@ func TestApp10ContractOptionality(t *testing.T) {
 }
 
 func TestJSONTypeInteger(t *testing.T) {
+	t.Parallel()
 	num := &contractShape{Type: "number"}
 	integer := &contractShape{Type: "integer"}
 	if errs := checkShape("n", num, float64(3)); len(errs) > 0 {

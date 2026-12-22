@@ -18,6 +18,7 @@ func extPair() Pair {
 // start cut off: shifted by its fit's offset it lies on the original, is
 // measured eligible at no lag and cleaned like a track of the file.
 func TestExternalVoiceOverCleaned(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(testSeconds*sr, 9)
 	vo := voiceOver51(orig, 0)

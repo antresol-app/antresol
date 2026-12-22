@@ -12,6 +12,7 @@ import (
 )
 
 func TestFranchisesAPI(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	var ids []int64
 	for _, n := range []string{"Один", "Два", "Три", "Четыре", "Пять"} {

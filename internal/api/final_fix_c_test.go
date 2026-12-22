@@ -16,6 +16,7 @@ import (
 
 // F15: the series page carries its TMDB id so missing seasons can be offered.
 func TestSeriesDetailHasTmdbID(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	epID, err := e.repo.UpsertEpisode(ctx, library.EpisodeInput{SeriesTitle: "Разделение", SeriesTmdbID: 95396, Season: 1, Episode: 1,
@@ -37,6 +38,7 @@ func TestSeriesDetailHasTmdbID(t *testing.T) {
 
 // F22: shutdown closes the bus, and every open /api/events stream ends.
 func TestEventsEndOnBusClose(t *testing.T) {
+	t.Parallel()
 	bus := &events.Bus{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Events = bus })
 	srv := httptest.NewServer(e.h)

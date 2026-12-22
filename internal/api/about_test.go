@@ -70,6 +70,7 @@ func TestAboutEmptySourceURLOmitted(t *testing.T) {
 // The licence and the third-party notices travel with the binary and are
 // served as text, without a session.
 func TestAboutLicenceTexts(t *testing.T) {
+	t.Parallel()
 	for path, want := range map[string]string{
 		"/api/about/license":     "GNU AFFERO GENERAL PUBLIC LICENSE",
 		"/api/about/third-party": "Third-party licences",
@@ -85,6 +86,7 @@ func TestAboutLicenceTexts(t *testing.T) {
 // GET /api/about/local tells a signed-in user the address to open on the
 // home network, once the name is claimed; without a session it is refused.
 func TestAboutLocalName(t *testing.T) {
+	t.Parallel()
 	st := &discovery.Status{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.LocalName = st })
 	if w := e.do("GET", "/api/about/local", "", nil); w.Code != http.StatusUnauthorized {

@@ -49,6 +49,7 @@ func (e *libEnv) progressOf(c *http.Cookie, item int64) famProgress {
 }
 
 func TestSeparateHistoryRoutesHistoryNotChoices(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Film", "", "x")
 	other, _ := e.movie("Other", "", "y")
@@ -151,6 +152,7 @@ func TestSeparateHistoryRoutesHistoryNotChoices(t *testing.T) {
 }
 
 func TestSeparateHistoryKeepReusesAccount(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Film", "", "x")
 	tv := e.tv("tv-living-02")
@@ -175,6 +177,7 @@ func TestSeparateHistoryKeepReusesAccount(t *testing.T) {
 }
 
 func TestManagedAccountsAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	mamaID, mama := e.profile(`{"name":"Mama"}`)
 	w := e.do("POST", "/api/me/managed", `{"name":"Гостиная"}`, e.admin)
@@ -281,6 +284,7 @@ func (e *libEnv) currentDevice(c *http.Cookie) int64 {
 }
 
 func TestKidDeviceHistoryKeepsKidLimits(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	adult, _ := e.movie("Adult", "18+", "x")
 	_, kid := e.profile(`{"name":"Kid","isKid":true,"maxRating":"6+"}`)
@@ -305,6 +309,7 @@ func TestKidDeviceHistoryKeepsKidLimits(t *testing.T) {
 // delete, merge): that would erase what the family view shows of what it
 // watched. An administrator can.
 func TestKidCannotChangeSeparateHistories(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Film", "6+", "x")
 	kidID, kid := e.profile(`{"name":"Kid","isKid":true,"maxRating":"12+"}`)
@@ -383,6 +388,7 @@ func TestKidCannotChangeSeparateHistories(t *testing.T) {
 // TV that is still playing lands in the person's history, never in the
 // account that is going away.
 func TestMergeSwitchesDevicesOffBeforeItMoves(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Film", "", "x")
 	tv := e.tv("tv-living-03")
@@ -423,6 +429,7 @@ func TestMergeSwitchesDevicesOffBeforeItMoves(t *testing.T) {
 // Two «on» requests at once (a double tap, an app that retries) make one
 // account.
 func TestSeparateHistoryOnTwiceAtOnce(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tv := e.tv("tv-living-04")
 	const n = 6
@@ -460,6 +467,7 @@ func TestSeparateHistoryOnTwiceAtOnce(t *testing.T) {
 
 // A managed account's name does not take a real profile's name.
 func TestManagedNameDoesNotBlockAProfile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	if w := e.do("POST", "/api/me/managed", `{"name":"Гостиная"}`, e.admin); w.Code != 201 {
 		t.Fatalf("create %d %s", w.Code, w.Body)
@@ -478,6 +486,7 @@ func TestManagedNameDoesNotBlockAProfile(t *testing.T) {
 // A managed account never signs in: a session row it got some other way is
 // no session.
 func TestManagedAccountSessionRowIs401(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	acc, err := e.store.CreateManaged(t.Context(), 1, "Гостиная")
 	if err != nil {

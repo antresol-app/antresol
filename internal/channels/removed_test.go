@@ -38,6 +38,7 @@ func byKey(t *testing.T, st *Store) map[string]Channel {
 // pass make it. (The tester: «каналы только выключаются? их не удалить?»;
 // the row used to stay as a disabled, edited one.)
 func TestDeleteGeneratedIsRemembered(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	ann, _ := libraryFor(f)
@@ -145,6 +146,7 @@ func TestDeleteGeneratedIsRemembered(t *testing.T) {
 // A deleted «Моя медиатека» is a profile's own: it is remembered with its
 // owner and only the owner (or an admin, for a shared one) gives it back.
 func TestDeletePersonalGeneratedAndWhoRestores(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	ann, _ := libraryFor(f)
@@ -194,6 +196,7 @@ func TestDeletePersonalGeneratedAndWhoRestores(t *testing.T) {
 // A channel an admin edited and then deleted is deleted all the same; what
 // the generator keeps of edited channels is no reason to keep a deleted one.
 func TestDeleteEditedGeneratedAndHandMade(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	libraryFor(f)

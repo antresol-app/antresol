@@ -52,6 +52,7 @@ func (e *env) uploadPhoto(id int64, data []byte, c *http.Cookie, header bool) *h
 }
 
 func TestProfilePhoto(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	var kid auth.User
@@ -168,6 +169,7 @@ func TestProfilePhoto(t *testing.T) {
 
 // the photo rides along wherever the profile's avatar does (me, family)
 func TestProfilePhotoInMe(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	var me auth.User
@@ -184,6 +186,7 @@ func TestProfilePhotoInMe(t *testing.T) {
 // /api/me is, so the web app can keep it in its session); a kid's is the
 // parents' (403), and nobody sets another's through it.
 func TestOwnPhoto(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	login := func(body string) (*http.Cookie, auth.User) {

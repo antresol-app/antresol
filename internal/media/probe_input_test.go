@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,7 +59,7 @@ func fakeProbe(t *testing.T, quick, full string, fail bool, metaQuickFails ...bo
 		"*) cat " + filepath.Join(dir, "full.json") + ";;\n" +
 		"esac\n"
 	bin = filepath.Join(dir, "ffprobe")
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(bin, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return bin, log
@@ -80,6 +81,7 @@ func limited(run string) bool {
 // A started input is probed with the quick limits, once, when the streams
 // come back whole; a library file keeps the defaults.
 func TestProbeInputQuickLook(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeVideoAudio, probeVideoAudio, false)
 	r, err := ProbeInput(context.Background(), bin, "http://127.0.0.1:9/x.mkv")
 	if err != nil {
@@ -103,6 +105,7 @@ func TestProbeInputQuickLook(t *testing.T) {
 // A quick look that finds no audio (it ended before the first audio packet)
 // is repeated once with the defaults, and the full answer is the result.
 func TestProbeInputRetriesWithoutAudio(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeVideoOnly, probeVideoAudio, false)
 	r, err := ProbeInput(context.Background(), bin, "http://127.0.0.1:9/x.mkv")
 	if err != nil {
@@ -120,6 +123,7 @@ func TestProbeInputRetriesWithoutAudio(t *testing.T) {
 // An audio stream without its channels, or a video without its size, is
 // incomplete too.
 func TestProbeInputRetriesIncompleteStreams(t *testing.T) {
+	t.Parallel()
 	for name, quick := range map[string]string{"channels": probeAudioNoChannels, "size": probeNoSize} {
 		t.Run(name, func(t *testing.T) {
 			bin, log := fakeProbe(t, quick, probeVideoAudio, false)
@@ -139,6 +143,7 @@ func TestProbeInputRetriesIncompleteStreams(t *testing.T) {
 
 // A file that has no audio at all is probed twice at most, and answers.
 func TestProbeInputNoAudioAnywhere(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeVideoOnly, probeVideoOnly, false)
 	r, err := ProbeInput(context.Background(), bin, "/tmp/x.mkv")
 	if err != nil {
@@ -154,6 +159,7 @@ func TestProbeInputNoAudioAnywhere(t *testing.T) {
 
 // A failing quick look is an error: not retried (the input is not read twice).
 func TestProbeInputErrorNotRetried(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, "", probeVideoAudio, true)
 	if _, err := ProbeInput(context.Background(), bin, "/tmp/x.mkv"); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
@@ -173,6 +179,7 @@ func TestProbeInputErrorNotRetried(t *testing.T) {
 
 // The HDR10 metadata look of an input uses the quick limits too.
 func TestProbeInputHDRMetaLook(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeHDRVideo, probeHDRVideo, false)
 	r, err := ProbeInput(context.Background(), bin, "/tmp/x.mkv")
 	if err != nil {
@@ -190,6 +197,7 @@ func TestProbeInputHDRMetaLook(t *testing.T) {
 // An HDR10 picture whose quick metadata look found no frame (a first frame
 // bigger than the limit) is probed again with the defaults.
 func TestProbeInputHDRMetaRetried(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeHDRVideo, probeHDRVideo, false, true)
 	r, err := ProbeInput(context.Background(), bin, "/tmp/x.mkv")
 	if err != nil {
@@ -206,6 +214,7 @@ func TestProbeInputHDRMetaRetried(t *testing.T) {
 
 // An audio-only input is whole with its audio: one quick run.
 func TestProbeInputAudioOnly(t *testing.T) {
+	t.Parallel()
 	bin, log := fakeProbe(t, probeAudioOnly, probeAudioOnly, false)
 	r, err := ProbeInput(context.Background(), bin, "/tmp/x.flac")
 	if err != nil {

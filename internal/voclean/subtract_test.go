@@ -67,6 +67,7 @@ func rms(x []float32) float64 {
 }
 
 func TestFFTRoundTrip(t *testing.T) {
+	t.Parallel()
 	f := dsp.NewFFT(16)
 	in := make([]complex128, 16)
 	for i := range in {
@@ -95,6 +96,7 @@ func TestFFTRoundTrip(t *testing.T) {
 }
 
 func TestSubtractorRemovesOriginal(t *testing.T) {
+	t.Parallel()
 	vo, orig, voice, speaking := synth(20)
 	out := run(vo, orig, 4096)
 	if len(out) != len(vo) {
@@ -125,6 +127,7 @@ func TestSubtractorRemovesOriginal(t *testing.T) {
 }
 
 func TestSubtractorBlockSizeIndependent(t *testing.T) {
+	t.Parallel()
 	vo, orig, _, _ := synth(6)
 	whole := run(vo, orig, 0)
 	for _, block := range []int{1000, 48000, 1, 513} {
@@ -143,6 +146,7 @@ func TestSubtractorBlockSizeIndependent(t *testing.T) {
 }
 
 func TestSubtractorLengthAndAlignment(t *testing.T) {
+	t.Parallel()
 	// orig silent: nothing to subtract, the output is the input, aligned
 	for _, n := range []int{0, 1, 100, 2047, 2048, 2049, 48000 + 17} {
 		vo := make([]float32, n)
@@ -162,6 +166,7 @@ func TestSubtractorLengthAndAlignment(t *testing.T) {
 }
 
 func TestSubtractorBoundedMemory(t *testing.T) {
+	t.Parallel()
 	s := NewSubtractor(sr)
 	rng := rand.New(rand.NewPCG(3, 4))
 	block := 4800
@@ -191,6 +196,7 @@ func TestSubtractorBoundedMemory(t *testing.T) {
 // English track) carries the original's centre above the experiment's
 // bound of 1.5: the bound follows the voice-over's level (GainCap).
 func TestSubtractorLoudVoiceOver(t *testing.T) {
+	t.Parallel()
 	vo, orig, voice, speaking := synth(20)
 	for i := range vo {
 		vo[i] = (vo[i]-voice[i])*2.45/0.55 + voice[i] // the original at up to 2.45×

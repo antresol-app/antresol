@@ -22,6 +22,7 @@ func clears(n string) []string {
 // left out; the mov_text subtitle at input 7 is output 5 (one data stream
 // and one audio track before it are left out).
 func TestOptimizeRemuxArgs(t *testing.T) {
+	t.Parallel()
 	v := OptimizeVideo{Index: 0, MovTextSubs: []int{7}, DataStreams: []int{2},
 		Audio: []OptimizeAudio{
 			{Index: 1, Action: AudioCopy},
@@ -50,6 +51,7 @@ func TestOptimizeRemuxArgs(t *testing.T) {
 // The picture re-encoded and the audio slimmed in the same pass: the
 // encoder's options name the video by its output index, the audio by a:N.
 func TestOptimizeVideoArgsWithAudio(t *testing.T) {
+	t.Parallel()
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	v := OptimizeVideo{Index: 2, Rate: RateControl{Mode: RateVBR, Bitrate: 7_000_000}, Src: src,
 		Audio: []OptimizeAudio{{Index: 0, Action: AudioDrop}, {Index: 1, Action: AudioEncode, Bitrate: 640_000}}}
@@ -76,6 +78,7 @@ func TestOptimizeVideoArgsWithAudio(t *testing.T) {
 }
 
 func TestOptimizeAudioArgsRefused(t *testing.T) {
+	t.Parallel()
 	for _, au := range []OptimizeAudio{{Index: 1, Action: AudioEncode}, {Index: 1, Action: "mix"}} {
 		if _, err := OptimizeRemuxArgs("/m/in.mkv", "/m/.out.mkv", OptimizeVideo{Audio: []OptimizeAudio{au}}); err == nil {
 			t.Errorf("%+v accepted", au)
@@ -86,6 +89,7 @@ func TestOptimizeAudioArgsRefused(t *testing.T) {
 // The statistics tags of a Matroska stream: NUMBER_OF_BYTES and BPS, bare
 // or with mkvmerge's -eng.
 func TestProbeAudioStatTags(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"matroska,webm","duration":"7814.08"},
 "streams":[
 {"index":0,"codec_type":"video","codec_name":"hevc","width":1920,"height":1080},

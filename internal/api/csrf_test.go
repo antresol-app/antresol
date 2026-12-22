@@ -11,6 +11,7 @@ import (
 // extension's background fetch names its own origin) but not the JSON one;
 // a cookie, a session token or a form keep the old answers.
 func TestCSRFAPIKeyFromExtension(t *testing.T) {
+	t.Parallel()
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h := csrf(ok)
 	ext := []string{"Origin", "chrome-extension://abcdefghijklmnop", "Sec-Fetch-Site", "cross-site"}

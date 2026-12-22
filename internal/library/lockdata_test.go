@@ -13,6 +13,7 @@ import (
 )
 
 func TestParseNFOLockData(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		element string
 		want    bool
@@ -91,6 +92,7 @@ func rewrite(t *testing.T, path, content string, after int) {
 }
 
 func TestScanKeepsLockedMovie(t *testing.T) {
+	t.Parallel()
 	s, nfo := lockedMovie(t)
 	dir := filepath.Dir(nfo)
 	check := func(when string) {
@@ -117,6 +119,7 @@ func TestScanKeepsLockedMovie(t *testing.T) {
 }
 
 func TestScanUnlocksWhenFieldRemoved(t *testing.T) {
+	t.Parallel()
 	s, nfo := lockedMovie(t)
 	step := func(when string, minutes int, content string, locked bool) {
 		t.Helper()
@@ -149,6 +152,7 @@ func TestScanUnlocksWhenFieldRemoved(t *testing.T) {
 // An .nfo that says nothing now (an editor is rewriting it, or it cannot be
 // read) leaves the mark.
 func TestScanKeepsLockWhenNfoEmpty(t *testing.T) {
+	t.Parallel()
 	s, nfo := lockedMovie(t)
 	for i, c := range []struct{ name, content string }{
 		{"empty", ""},
@@ -166,6 +170,7 @@ func TestScanKeepsLockWhenNfoEmpty(t *testing.T) {
 }
 
 func TestScanIgnoresLockOutsideMovies(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	dir := filepath.Join(sr, "Show", "Season 1")
 	touch(t, filepath.Join(sr, "Show", "tvshow.nfo"), `<tvshow><title>Show</title><genre>Drama</genre><lockdata>true</lockdata></tvshow>`)
@@ -188,6 +193,7 @@ func TestScanIgnoresLockOutsideMovies(t *testing.T) {
 // The mark does not make a tvshow.nfo count: one without a title, TMDB id or
 // episode says nothing about its series.
 func TestScanIgnoresTitlelessLockedShowNFO(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Show", "tvshow.nfo"), `<tvshow><plot>About</plot><genre>Drama</genre><lockdata>true</lockdata></tvshow>`)
 	touch(t, filepath.Join(sr, "Show", "Season 1", "Show.S01E01.mkv"), "x")
@@ -201,6 +207,7 @@ func TestScanIgnoresTitlelessLockedShowNFO(t *testing.T) {
 // A mark the database does not have yet is read by the full scan (the one
 // every start makes), not by a scan of what changed.
 func TestExistingLockDataPickedUpByFullScanOnly(t *testing.T) {
+	t.Parallel()
 	s, _ := lockedMovie(t)
 	if _, err := s.Repo.db.Exec(`UPDATE items SET meta_json=json_remove(meta_json,'$.lockdata')`); err != nil {
 		t.Fatal(err)
@@ -219,6 +226,7 @@ func TestExistingLockDataPickedUpByFullScanOnly(t *testing.T) {
 }
 
 func TestSetMetadataLeavesLockedItem(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	yes, no := true, false

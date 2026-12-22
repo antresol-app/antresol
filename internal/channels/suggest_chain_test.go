@@ -120,6 +120,7 @@ func TestChainRules(t *testing.T) {
 }
 
 func TestListModels(t *testing.T) {
+	t.Parallel()
 	var path, key string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, key = r.URL.Path, r.Header.Get("Authorization")+r.Header.Get("x-api-key")

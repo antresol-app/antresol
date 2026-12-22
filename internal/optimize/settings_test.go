@@ -40,6 +40,7 @@ func addFile(t *testing.T, d *sql.DB, path string) int64 {
 }
 
 func TestDefaultsAllOff(t *testing.T) {
+	t.Parallel()
 	s := Defaults()
 	if s.Video.MaxHeight != 0 || s.Video.HEVC || s.Music.Lossless || s.Auto || s.AnyRule() {
 		t.Errorf("a rule is on by default: %+v", s)
@@ -56,6 +57,7 @@ func TestDefaultsAllOff(t *testing.T) {
 }
 
 func TestLoadDefaultsWhenAbsent(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	s, err := Load(context.Background(), d)
 	if err != nil {
@@ -67,6 +69,7 @@ func TestLoadDefaultsWhenAbsent(t *testing.T) {
 }
 
 func TestSaveWatermarkOnEveryOffToOn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	addFile(t, d, "/m/a.mkv")
@@ -176,6 +179,7 @@ func TestSaveWatermarkOnEveryOffToOn(t *testing.T) {
 }
 
 func TestSaveRejectsInvalidAndStoresNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	s := Defaults()
@@ -189,6 +193,7 @@ func TestSaveRejectsInvalidAndStoresNothing(t *testing.T) {
 }
 
 func TestValidateRejects(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*Settings){
 		"MaxHeight 900":    func(s *Settings) { s.Video.MaxHeight = 900 },
 		"Quality x":        func(s *Settings) { s.Video.Quality = "x" },
@@ -217,6 +222,7 @@ func TestValidateRejects(t *testing.T) {
 }
 
 func TestParamsFor(t *testing.T) {
+	t.Parallel()
 	s := Defaults()
 	s.Video = VideoRule{MaxHeight: 1080, HEVC: true, Quality: "compact"}
 	s.Music.MP3 = "v0"
@@ -232,6 +238,7 @@ func TestParamsFor(t *testing.T) {
 // field reads as mode now with an empty list of windows (the web app reads a
 // list, never null), and it is not checked.
 func TestScheduleIsAlwaysNow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	check := func(what string, s Settings) {
@@ -283,6 +290,7 @@ func TestScheduleIsAlwaysNow(t *testing.T) {
 // «Когда» is the shared window until it is chosen: a row from before the
 // setting, and one with a null list, read as that.
 func TestWhenDefaultsAndLoad(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	check := func(what string, s Settings, mode string) {
@@ -320,6 +328,7 @@ func TestWhenDefaultsAndLoad(t *testing.T) {
 }
 
 func TestWhenValidates(t *testing.T) {
+	t.Parallel()
 	win := []schedule.Window{{Days: []int{1, 2}, From: "22:00", To: "06:00"}}
 	for what, w := range map[string]When{
 		"inherit":                       {Mode: WhenInherit, Windows: []schedule.Window{}},
@@ -351,6 +360,7 @@ func TestWhenValidates(t *testing.T) {
 
 // The window the optimizer's old work waits for.
 func TestWhenWindow(t *testing.T) {
+	t.Parallel()
 	shared := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{{Days: []int{0}, From: "01:00", To: "05:00"}}}
 	own := []schedule.Window{{Days: []int{1}, From: "22:00", To: "06:00"}}
 	if got := (When{Mode: WhenInherit, Windows: own}).Window(shared); got.Mode != "windows" || got.Windows[0].From != "01:00" {
@@ -368,6 +378,7 @@ func TestWhenWindow(t *testing.T) {
 }
 
 func TestSaveKeepsWhatWhenWasChosen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	s := Defaults()
@@ -385,6 +396,7 @@ func TestSaveKeepsWhatWhenWasChosen(t *testing.T) {
 // A film judged too long for the windows of that time is looked at again when
 // «Когда» changes, and left alone while it does not.
 func TestSaveForgetsFilmsTooLongForTheWindowsWhenTheyChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	st := Defaults()
@@ -430,6 +442,7 @@ func TestSaveForgetsFilmsTooLongForTheWindowsWhenTheyChange(t *testing.T) {
 // track choice changed while on, it moves the watermark like any rule; a
 // choice the worker does not know is refused.
 func TestAudioRuleSettings(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openDB(t)
 	addFile(t, d, "/m/a.mkv")

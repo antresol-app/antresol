@@ -13,6 +13,7 @@ import (
 )
 
 func TestStatsTranscoding(t *testing.T) {
+	t.Parallel()
 	if (&stats{}).transcoding() != nil {
 		t.Fatal("reported without hardware settings")
 	}
@@ -59,6 +60,7 @@ func newTranscodingEnv(t *testing.T, segs ...Segmenter) (*env, *media.Accel, *[]
 // «Перекодирование» says whether ffmpeg can analyse episodes (chromaprint);
 // without the segments worker it says nothing.
 func TestTranscodingFingerprint(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		segs Segmenter
 		want string

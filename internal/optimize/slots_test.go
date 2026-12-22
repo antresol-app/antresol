@@ -37,6 +37,7 @@ func waitsFor(t *testing.T, what string, got <-chan heavy.Turn, d time.Duration)
 // encode: another task's CPU job waits for the probes and runs beside the
 // encode.
 func TestGPUEncodeLeavesTheCPU(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.scores(26, valueRange(14, 36)...)
@@ -74,6 +75,7 @@ func TestGPUEncodeLeavesTheCPU(t *testing.T) {
 // With the CPU's encoder the job is all on the CPU, as with one slot: another
 // task's CPU job waits for its encode.
 func TestCPUEncodeKeepsTheCPU(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0))
@@ -104,6 +106,7 @@ func TestCPUEncodeKeepsTheCPU(t *testing.T) {
 // the GPU's slot, measurements on the CPU's) choose what one after another
 // does on no queue.
 func TestParallelProbesOnTheQueue(t *testing.T) {
+	t.Parallel()
 	seq, seqRounds, _ := paceRun(t, PaceBackground)
 	par, parRounds, parTop := paceRun(t, PaceNormal, func(x *wfx) { x.scheduler(at(12, 0)) })
 	if seq.State != StateDone || par.State != StateDone {
@@ -120,6 +123,7 @@ func TestParallelProbesOnTheQueue(t *testing.T) {
 // The fast pace with a GPU encoder on the server's queue: two files in one
 // turn, both done, the turn released.
 func TestFastPaceGPUOnTheQueue(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.settings(func(s *Settings) { s.Pace, s.Parallel = PaceFast, 2 })

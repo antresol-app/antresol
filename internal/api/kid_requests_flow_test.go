@@ -166,6 +166,7 @@ func TestKidRequestsSetting(t *testing.T) {
 
 // RequestsSwitch: open until the settings say off.
 func TestRequestsSwitch(t *testing.T) {
+	t.Parallel()
 	var s RequestsSwitch
 	if !s.Open(context.Background()) {
 		t.Fatal("a new switch is closed")

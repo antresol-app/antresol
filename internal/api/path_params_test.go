@@ -17,6 +17,7 @@ func pathRequest(name, value string) *http.Request {
 }
 
 func TestPathID(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   string
 		want int64
@@ -33,6 +34,7 @@ func TestPathID(t *testing.T) {
 }
 
 func TestPageParams(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		query         string
 		limit, offset int

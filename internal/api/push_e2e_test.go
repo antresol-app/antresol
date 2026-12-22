@@ -100,6 +100,7 @@ func (e *libEnv) addEpisodes(title string, from, to int) {
 // notification is opened, in a message of its own after a minute; signing
 // out takes the device, and nothing goes any more.
 func TestPushEndToEnd(t *testing.T) {
+	t.Parallel()
 	relay := newFakeRelayServer(t)
 	clock := &pushClock{t: time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)}
 	var svc *notify.Service

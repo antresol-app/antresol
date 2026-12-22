@@ -36,6 +36,7 @@ func (e *libEnv) trailersOf(id int64, hdr ...string) []Trailer {
 }
 
 func TestTrailersOrderAndSeries(t *testing.T) {
+	t.Parallel()
 	f := &fakeTrailers{vs: []tmdb.Video{
 		{Name: "de", Site: "YouTube", Key: "de1", Type: "Trailer", Lang: "de", Official: true},
 		{Name: "en teaser", Site: "YouTube", Key: "en2", Type: "Teaser", Lang: "en", Official: true},
@@ -84,6 +85,7 @@ func TestTrailersOrderAndSeries(t *testing.T) {
 }
 
 func TestTrailersWithoutTMDB(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Фильм", "", "0123456789abcdef")
 	if _, err := e.db.Exec(`UPDATE items SET tmdb_id=603 WHERE id=?`, movie); err != nil {

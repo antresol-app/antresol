@@ -46,6 +46,7 @@ func (c *coreTracking) call(tok, method, path, body string) *httptest.ResponseRe
 }
 
 func TestAddonCoreTracking_EnsureAndGet(t *testing.T) {
+	t.Parallel()
 	c := newCoreTracking(t)
 	body := `{"kind":"series","tmdbId":126308,"name":"Сёгун","poster":"/p.jpg"}`
 	w := c.call("tok-tr", "POST", "/tracking/titles", body)
@@ -119,6 +120,7 @@ func (f *fakeKick) kick(id int64) {
 }
 
 func TestAddonCoreTracking_Kick(t *testing.T) {
+	t.Parallel()
 	c := newCoreTracking(t)
 	ti, err := c.svc.Store.EnsureTitle(context.Background(), "movie", 603, "Матрица", "")
 	if err != nil {
@@ -181,6 +183,7 @@ func putTrackingSources(t *testing.T, st *tracking.Store, ti tracking.Title, ite
 }
 
 func TestAddonCoreTracking_EpisodesSources(t *testing.T) {
+	t.Parallel()
 	c := newCoreTracking(t)
 	ti, err := c.svc.Store.EnsureTitle(context.Background(), "series", 126308, "Сёгун", "")
 	if err != nil {
@@ -239,6 +242,7 @@ func TestAddonCoreTracking_EpisodesSources(t *testing.T) {
 }
 
 func TestAddonCoreTracking_NoPermission(t *testing.T) {
+	t.Parallel()
 	c := newCoreTracking(t)
 	for _, rt := range [][3]string{{"POST", "/tracking/titles", `{"kind":"movie","tmdbId":603}`},
 		{"GET", "/tracking/titles?kind=movie&tmdbId=603", ""}, {"GET", "/tracking/titles/1", ""},
@@ -273,6 +277,7 @@ func TestAddonCoreTracking_NoPermission(t *testing.T) {
 }
 
 func TestAddonCoreTracking_NoInternalIDs(t *testing.T) {
+	t.Parallel()
 	c := newCoreTracking(t)
 	ctx := context.Background()
 	ti, err := c.svc.Store.EnsureTitle(ctx, "series", 126308, "Сёгун", "")

@@ -21,6 +21,7 @@ func kinoAlbum(t *testing.T, r *Repo) int64 {
 }
 
 func TestFindAlbumByMBID(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id := kinoAlbum(t, r)
@@ -47,6 +48,7 @@ func TestFindAlbumByMBID(t *testing.T) {
 }
 
 func TestFindAlbumByMBIDFromTags(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	const rg = "11111111-2222-3333-4444-555555555555"
@@ -61,6 +63,7 @@ func TestFindAlbumByMBIDFromTags(t *testing.T) {
 }
 
 func TestAlbumFolderTracks(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	id := kinoAlbum(t, r)

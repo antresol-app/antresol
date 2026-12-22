@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -48,6 +49,7 @@ func subURL(id string, n int) string {
 }
 
 func TestInputPlayListsSubs(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -76,6 +78,7 @@ func TestInputPlayListsSubs(t *testing.T) {
 }
 
 func TestInputSubsServesVTT(t *testing.T) {
+	t.Parallel()
 	inputNeedFFmpeg(t)
 	e := newRelayEnv(t)
 	e.withPlay(nil)
@@ -100,6 +103,7 @@ func TestInputSubsServesVTT(t *testing.T) {
 }
 
 func TestInputSubsDecodesCP1251(t *testing.T) {
+	t.Parallel()
 	inputNeedFFmpeg(t)
 	b, err := charmap.Windows1251.NewEncoder().String(inputSrt)
 	if err != nil {
@@ -115,6 +119,7 @@ func TestInputSubsDecodesCP1251(t *testing.T) {
 }
 
 func TestInputSubsTooLarge(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withPlay(func(d *Deps) { d.FFmpeg = "false" })
 	tok := e.session(e.uid)
@@ -140,6 +145,7 @@ func TestInputSubsTooLarge(t *testing.T) {
 // A conversion that failed is remembered for a while: the next fetches
 // fail at once, without asking the addon again.
 func TestInputSubsFailureRemembered(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	clock := e.withClock()
 	e.withPlay(func(d *Deps) { d.FFmpeg = "false" })
@@ -166,6 +172,7 @@ func TestInputSubsFailureRemembered(t *testing.T) {
 // The addon's file at the same path changed (another length): a new input
 // of it serves the new cue, not the old conversion.
 func TestInputSubsReplacedFile(t *testing.T) {
+	t.Parallel()
 	inputNeedFFmpeg(t)
 	e := newRelayEnv(t)
 	e.withPlay(nil)
@@ -191,6 +198,7 @@ func TestInputSubsReplacedFile(t *testing.T) {
 }
 
 func TestInputSubsOtherProfile404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withPlay(nil)
 	id := e.subsInput(e.uid, []addonkit.SubtitleSidecar{{Name: "Film/x.srt"}}, []byte(inputSrt))
@@ -208,6 +216,7 @@ func TestInputSubsOtherProfile404(t *testing.T) {
 }
 
 func TestInputSubsBadIndex404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -225,6 +234,7 @@ func TestInputSubsBadIndex404(t *testing.T) {
 // A subtitle sidecar without a Content-Length is cut at maxInputSub while
 // it is read: 413, remembered.
 func TestInputSubsTooLargeChunked(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withPlay(func(d *Deps) { d.FFmpeg = "false" })
 	tok := e.session(e.uid)
@@ -250,6 +260,7 @@ func TestInputSubsTooLargeChunked(t *testing.T) {
 // Converted input subtitles unused for InputTTL are removed when another
 // is converted; library subtitles and fresh ones stay.
 func TestInputSubsCachePruned(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	e.withPlay(func(d *Deps) { d.FFmpeg = "false" })
 	tok := e.session(e.uid)
@@ -295,7 +306,7 @@ func newBlockingConverter(t *testing.T) *blockingConverter {
 		"r=" + c.dir + "/running/$$\n: > \"$r\"\n" +
 		"while [ -e " + c.dir + "/gate ]; do sleep 0.02; done\n" +
 		"printf 'WEBVTT\\n' > \"$last\"\nrm -f \"$r\"\n"
-	if err := os.WriteFile(c.path(), []byte(script), 0o755); err != nil {
+	if err := testexec.Write(c.path(), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.open) // never leave a run waiting
@@ -350,6 +361,7 @@ func (e *relayEnv) subsInputs(n int) []string {
 // a third one waits for a slot, and past the wait it is 503 (not
 // remembered as a failure); once a slot is free it runs.
 func TestInputSubs_ServerWideCap(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	conv := newBlockingConverter(t)
 	e.withPlay(func(d *Deps) { d.FFmpeg = conv.path(); d.inputSubWait = 50 * time.Millisecond })
@@ -384,6 +396,7 @@ func TestInputSubs_ServerWideCap(t *testing.T) {
 
 // A converted sidecar is served from the cache with every slot taken.
 func TestInputSubs_CachedTakesNoSlot(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	conv := newBlockingConverter(t)
 	e.withPlay(func(d *Deps) { d.FFmpeg = conv.path(); d.inputSubWait = 50 * time.Millisecond })

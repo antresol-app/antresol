@@ -12,6 +12,7 @@ import (
 // GET /watched: of the items and series asked about, the ones the profile
 // watched (a series: every episode); another profile's marks never show.
 func TestAddonCoreWatched(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	ctx := context.Background()
 	var admin, masha int64
@@ -81,6 +82,7 @@ func TestAddonCoreWatched(t *testing.T) {
 // GET /users: each profile's «Языки»: its own audio languages, else the
 // household's.
 func TestAddonCoreUsers_Languages(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var masha, vasya int64
 	c.db.QueryRow(`SELECT id FROM users WHERE name='Маша'`).Scan(&masha)

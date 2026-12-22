@@ -10,6 +10,7 @@ import (
 )
 
 func TestDisplayNamesInViewerLanguage(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		ch         Channel
 		lang, want string
@@ -32,6 +33,7 @@ func TestDisplayNamesInViewerLanguage(t *testing.T) {
 // is exempt from the Russian-literals scan (its names are stored data), so
 // a channel added there without a catalog entry would show in Russian.
 func TestGeneratedChannelNamesAreTranslated(t *testing.T) {
+	t.Parallel()
 	f, err := parser.ParseFile(token.NewFileSet(), "generate.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 // The one body decoder answers what each of the handlers that used to read
 // a body by hand answered.
 func TestDecodeBody(t *testing.T) {
+	t.Parallel()
 	const bad = "Не удалось разобрать запрос"
 	for _, tc := range []struct {
 		name, body string

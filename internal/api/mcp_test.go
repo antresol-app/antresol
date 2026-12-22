@@ -42,6 +42,7 @@ func toolText(t *testing.T, res map[string]any) (string, bool) {
 }
 
 func TestMCPInitializeListCall(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	id, _ := e.movie("Матрица", "", "x")
 	key := e.newKey(e.admin, auth.ScopeAct)
@@ -104,6 +105,7 @@ func TestMCPInitializeListCall(t *testing.T) {
 }
 
 func TestMCPScopes(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	id, _ := e.movie("Матрица", "", "x")
 	read, admin := e.newKey(e.admin, auth.ScopeRead), e.newKey(e.admin, auth.ScopeAdmin)
@@ -132,6 +134,7 @@ func TestMCPScopes(t *testing.T) {
 }
 
 func TestMCPNeedsAKey(t *testing.T) {
+	t.Parallel()
 	e := newAPIKeyEnv(t)
 	// a browser session is not a key
 	w := e.do("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, e.admin)
@@ -150,6 +153,7 @@ func TestMCPNeedsAKey(t *testing.T) {
 // The download tools go to the addon that fulfils the kids' requests,
 // through the addon proxy, only when one is on.
 func TestMCPDownloadToolsNeedTheAddon(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	k := &libEnv{env: e.env, admin: e.admin}
 	key := k.newKey(e.user, auth.ScopeAct)

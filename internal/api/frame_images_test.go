@@ -40,6 +40,7 @@ func (f *fakeFrames) calls() int {
 }
 
 func TestFrameImage(t *testing.T) {
+	t.Parallel()
 	ff := &fakeFrames{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FrameRunner = ff.run })
 	ctx := context.Background()
@@ -92,6 +93,7 @@ func TestFrameImage(t *testing.T) {
 
 // Every slot busy: a quick 503, nothing queued for long.
 func TestFrameImageBusy(t *testing.T) {
+	t.Parallel()
 	ff := &fakeFrames{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FrameRunner = ff.run })
 	id, _ := e.movie("Занято", "", "0123456789abcdef")
@@ -111,6 +113,7 @@ func TestFrameImageBusy(t *testing.T) {
 
 // A file ffmpeg cannot read is not read again at once.
 func TestFrameImageFailureRemembered(t *testing.T) {
+	t.Parallel()
 	ff := &fakeFrames{fail: true}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FrameRunner = ff.run })
 	id, _ := e.movie("Битый", "", "0123456789abcdef")

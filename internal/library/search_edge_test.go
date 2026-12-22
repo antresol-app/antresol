@@ -6,6 +6,7 @@ import (
 )
 
 func TestSearchSeriesYoWildcardsAndEpisodes(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	r.UpsertEpisode(ctx, EpisodeInput{SeriesTitle: "Ёжик в тумане", Season: 1, Episode: 1, File: FileInput{Path: "/s/1.mkv"}})

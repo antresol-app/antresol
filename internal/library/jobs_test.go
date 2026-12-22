@@ -15,6 +15,7 @@ type countEnricher struct{ n atomic.Int32 }
 func (c *countEnricher) EnrichPending(context.Context) error { c.n.Add(1); return nil }
 
 func TestJobsRunOnceScanEnrichProbe(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Брат (1997)", "Брат (1997).mkv"), "x")
 	touch(t, filepath.Join(mv, "Брат 2 (2000)", "Брат 2 (2000).mkv"), "x")
@@ -44,6 +45,7 @@ func TestJobsRunOnceScanEnrichProbe(t *testing.T) {
 }
 
 func TestJobsTriggerCoalesces(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newScanner(t)
 	en := &countEnricher{}
 	j := &Jobs{Scanner: s, Enrichers: []Enricher{en}, Interval: time.Hour}
@@ -88,6 +90,7 @@ func (n namedEnricher) EnrichPending(context.Context) error {
 }
 
 func TestJobsMultipleEnrichers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newScanner(t)
 	var order []string
 	j := &Jobs{Scanner: s, Enrichers: []Enricher{namedEnricher{"tmdb", &order}, nil, namedEnricher{"musicbrainz", &order}}}
@@ -98,6 +101,7 @@ func TestJobsMultipleEnrichers(t *testing.T) {
 }
 
 func TestJobsRunsAllScanners(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newScanner(t)
 	third := false
 	s.extraOverride = []scanFunc{
@@ -125,6 +129,7 @@ func TestJobsRunsAllScanners(t *testing.T) {
 }
 
 func TestProbeSkipsBooksAndArchives(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	book := insItem(t, r, KindBook, 0, "Книга", "")
@@ -151,6 +156,7 @@ func TestProbeSkipsBooksAndArchives(t *testing.T) {
 // movie: videos go first, and a Trigger (a finished download) ends the
 // pass after the current file so the next run scans and enriches first.
 func TestProbeVideoFirstAndYieldsToTrigger(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	for i := 1; i <= 3; i++ {
@@ -180,6 +186,7 @@ func TestProbeVideoFirstAndYieldsToTrigger(t *testing.T) {
 
 // AfterScan runs once per run, after the scan and the fast enrichers.
 func TestJobsAfterScanRunsAfterEnrichers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newScanner(t)
 	en := &countEnricher{}
 	var after []int

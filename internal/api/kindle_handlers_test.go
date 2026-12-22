@@ -303,6 +303,7 @@ func TestKindleBrokenFB2(t *testing.T) {
 }
 
 func TestMailPasswordNeverLeavesTheServer(t *testing.T) {
+	t.Parallel()
 	e := newKindleEnv(t)
 	put := e.putSettings(`"mail":{"host":"smtp.gmail.com","port":587,"username":"me@example.com","password":"abcd efgh ijkl","from":"me@example.com"}`)
 	if put.Code != 200 || strings.Contains(put.Body.String(), "abcd") {
@@ -345,6 +346,7 @@ func TestMailPasswordNeverLeavesTheServer(t *testing.T) {
 }
 
 func TestMailSettingsAdminOnlyAndValidated(t *testing.T) {
+	t.Parallel()
 	e := newKindleEnv(t)
 	_, c := e.profile(`{"name":"Взрослый"}`)
 	if w := e.do("GET", "/api/settings", "", c); w.Code != 403 {
@@ -367,6 +369,7 @@ func TestMailSettingsAdminOnlyAndValidated(t *testing.T) {
 }
 
 func TestKindleAddressValidatedAndPrivate(t *testing.T) {
+	t.Parallel()
 	e := newKindleEnv(t)
 	id, c := e.profile(`{"name":"Читатель"}`)
 	_, other := e.profile(`{"name":"Другой"}`)

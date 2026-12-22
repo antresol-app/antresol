@@ -11,6 +11,7 @@ import (
 // to it with the same name start, and paths with non-ASCII names, are
 // told apart by the path range.
 func TestRemoveMissingStaysInsideItsRoot(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	in := insItem(t, r, KindMovie, 0, "Брат", "")

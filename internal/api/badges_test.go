@@ -20,6 +20,7 @@ func fileWithProbe(t *testing.T, path string, size int64, p media.ProbeResult) l
 }
 
 func TestMusicBadges(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		a    media.AudioStream
@@ -44,6 +45,7 @@ func TestMusicBadges(t *testing.T) {
 }
 
 func TestVideoBadges(t *testing.T) {
+	t.Parallel()
 	p := media.ProbeResult{
 		Video: &media.VideoStream{Height: 2160, HDR: true},
 		Audio: []media.AudioStream{{Lang: "rus"}, {Lang: "eng"}, {Lang: "rus"}},
@@ -74,6 +76,7 @@ func TestVideoBadges(t *testing.T) {
 
 // The tier counts the width too: scope films are not 720p.
 func TestResolutionTiers(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		w, h int
 		want string
@@ -91,6 +94,7 @@ func TestResolutionTiers(t *testing.T) {
 }
 
 func TestBookBadges(t *testing.T) {
+	t.Parallel()
 	files := []library.File{{Path: "/b/x.epub", Size: 100}}
 	if got, want := bookBadges(bookMeta{Lang: "ru"}, files), []string{"RU", "EPUB"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
@@ -110,6 +114,7 @@ func TestBookBadges(t *testing.T) {
 // showCache drops one entry past showCacheMax rather than growing for good
 // or starting over; an update of a cached show drops nothing.
 func TestShowCacheBounded(t *testing.T) {
+	t.Parallel()
 	var c showCache
 	for id := int64(0); id < showCacheMax; id++ {
 		c.put(id, showEntry{key: "k"}, showCacheMax)

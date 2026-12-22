@@ -108,6 +108,7 @@ func noSecrets(t *testing.T, what, body string) {
 }
 
 func TestSourcesAPIMasksSecrets(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("Провайдер")
 	w := e.do("GET", "/api/tv/sources", "", e.admin)
@@ -158,6 +159,7 @@ func TestSourcesAPIMasksSecrets(t *testing.T) {
 }
 
 func TestSourcesAPIXtreamOffByDefault(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	body := `{"name":"X","kind":"xtream","xtream":{"server":"http://x.example.test:8080","user":"u1","password":"secret9"}}`
 	if w := e.do("POST", "/api/tv/sources", body, e.admin); w.Code != 400 {
@@ -205,6 +207,7 @@ func (e *tvEnv) channels(srcID int64, q string) tvChannels {
 }
 
 func TestEditorPatchAndWhy(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	c := e.channels(src.ID, "")
@@ -265,6 +268,7 @@ func TestEditorPatchAndWhy(t *testing.T) {
 }
 
 func TestManualEPGBinding(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	w := e.do("GET", "/api/tv/epg/search?q=синемир", "", e.admin)
@@ -301,6 +305,7 @@ func TestManualEPGBinding(t *testing.T) {
 }
 
 func TestDevicesAndSets(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	w := e.do("POST", "/api/tv/sets", `{"name":"Спальня","sources":[`+itoa(src.ID)+`],"hiddenGroups":["Кино"]}`, e.admin)
@@ -355,6 +360,7 @@ func TestDevicesAndSets(t *testing.T) {
 }
 
 func TestLinksCreateTokenWithSet(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	w := e.do("POST", "/api/tv/sets", `{"name":"ТВ 5","sources":[`+itoa(src.ID)+`]}`, e.admin)
@@ -400,6 +406,7 @@ func TestLinksCreateTokenWithSet(t *testing.T) {
 }
 
 func TestPendingDropRejectAndConfirm(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	e.p.put("/get.php", "#EXTM3U\n#EXTINF:-1,Кино 1\nhttp://stream.example.test/x.ts\n")
@@ -426,6 +433,7 @@ func TestPendingDropRejectAndConfirm(t *testing.T) {
 }
 
 func TestDeleteIPTVLink(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	var uid int64
 	e.db.QueryRow(`SELECT id FROM users LIMIT 1`).Scan(&uid)
@@ -444,6 +452,7 @@ func TestDeleteIPTVLink(t *testing.T) {
 }
 
 func TestSourceDefaultName(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	e.p.put("/plain.m3u", tvPlaylist)
 	e.p.put("/titled.m3u", strings.Replace(tvPlaylist, "#EXTM3U\n", "#EXTM3U\n#PLAYLIST:Акция ТВ\n", 1))
@@ -488,6 +497,7 @@ func TestSourceDefaultName(t *testing.T) {
 }
 
 func TestShowAllHiddenByDefault(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	e.p.put("/big.m3u", tvPlaylist)
 	w := e.do("POST", "/api/tv/sources", `{"name":"Большой","url":"`+e.p.srv.URL+`/big.m3u","defaultShown":false}`, e.admin)
@@ -516,6 +526,7 @@ func TestShowAllHiddenByDefault(t *testing.T) {
 // A managed account has no IPTV link, and a token it got some other way
 // opens nothing.
 func TestIPTVLinkRefusesAManagedAccount(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	acc, err := e.store.CreateManaged(context.Background(), 1, "Гостиная")
 	if err != nil {
@@ -543,6 +554,7 @@ func TestIPTVLinkRefusesAManagedAccount(t *testing.T) {
 // admin makes an entry a channel of its own, or a variant of another, and
 // gives it back to the rules.
 func TestVariantOverride(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	src := e.addSource("П")
 	e.p.put("/get.php", "#EXTM3U\n#EXTINF:-1,Кино 1\nhttp://stream.example.test/1.ts\n#EXTINF:-1,Кино 1 HD\nhttp://stream.example.test/2.ts\n"+
@@ -598,6 +610,7 @@ func TestVariantOverride(t *testing.T) {
 // in the adult category only; «Взрослые» is one by its title and can be
 // unmarked. Every channel of one language is hidden and shown at once.
 func TestGroupAdultAndLanguageBulk(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	e.p.put("/l.m3u", "#EXTM3U\n"+
 		"#EXTINF:-1 group-title=\"Премиум\",Ночь\nhttp://stream.example.test/1.ts\n"+
@@ -668,6 +681,7 @@ func TestGroupAdultAndLanguageBulk(t *testing.T) {
 // The devices list every profile's browsers too (read-only rows): one per
 // profile, browser and system, the last 30 days only.
 func TestDevicesListBrowsersOfEveryProfile(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	ctx := context.Background()
 	ss := auth.NewSessions(e.db)

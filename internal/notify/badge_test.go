@@ -69,6 +69,7 @@ func (f *fixture) seenAt(t *testing.T, uid int64, key string) bool {
 // The group of an event: its series when it has one, else its item, else
 // its key (a download has none of them).
 func TestGroupOf(t *testing.T) {
+	t.Parallel()
 	sum := sha256.Sum256([]byte("dl:abc"))
 	for _, c := range []struct {
 		item, group int64
@@ -90,6 +91,7 @@ func TestGroupOf(t *testing.T) {
 
 // Five new episodes of one series and a film are two things on the badge.
 func TestBadgeCountsTitlesNotEpisodes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -116,6 +118,7 @@ func TestBadgeCountsTitlesNotEpisodes(t *testing.T) {
 // badge, playing the film takes the film; an item with nothing waiting
 // changes nothing.
 func TestBadgeSeenByPlaying(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -174,6 +177,7 @@ func TestBadgeSeenByPlaying(t *testing.T) {
 // with an episode played, as those with a group do, and the memory of the
 // profile does not keep hitting afterwards.
 func TestBadgeSeenByPlayingSeriesKeyedEvents(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -220,6 +224,7 @@ func TestBadgeSeenByPlayingSeriesKeyedEvents(t *testing.T) {
 // A tracked title's events carry a negative group id and no item: five new
 // episodes of it are one thing, opened by its group.
 func TestBadgeTrackedTitleIsOneGroup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -241,6 +246,7 @@ func TestBadgeTrackedTitleIsOneGroup(t *testing.T) {
 // The requests waiting are on an admin's badge only while the admin hears
 // request_pending by push: the topic on and an app (PushOn says both).
 func TestBadgeAdminPendingNeedsTopicAndDevice(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	topicOff := f.user(t, "Аня", true, false)
 	noApp := f.user(t, "Вера", true, false)
@@ -266,6 +272,7 @@ func TestBadgeAdminPendingNeedsTopicAndDevice(t *testing.T) {
 // A thing with no library item (a finished download) is opened by its
 // group, which the app sends back from the notification.
 func TestBadgeSeenGroup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
@@ -314,6 +321,7 @@ func TestBadgeSeenGroup(t *testing.T) {
 
 // SeenKeyAll marks the event of that key seen for every profile it went to.
 func TestSeenKeyAll(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a, b := f.user(t, "Аня", true, false), f.user(t, "Боря", true, false)
 	for i, u := range []auth.User{a, b} {
@@ -340,6 +348,7 @@ func TestSeenKeyAll(t *testing.T) {
 // An admin's badge also counts the requests waiting for an answer; asked for
 // at most once a minute, and again when a request changed.
 func TestBadgeAdminPendingRequests(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := f.user(t, "Аня", true, false)
 	person := f.user(t, "Боря", false, false)
@@ -387,6 +396,7 @@ func TestBadgeAdminPendingRequests(t *testing.T) {
 // server_health events are never on it; what is older than a month is no
 // news.
 func TestBadgeIgnoresTopicsOff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", true, false)
 	f.device(t, u, "dev1")
@@ -443,6 +453,7 @@ func TestBadgeIgnoresTopicsOff(t *testing.T) {
 // seconds): the profile's unseen things are kept in memory, and an item
 // that is not among them is let go.
 func TestSeenItemNoWriteWhenNothingUnseen(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	idle := f.user(t, "Боря", false, false)
@@ -475,6 +486,7 @@ func TestSeenItemNoWriteWhenNothingUnseen(t *testing.T) {
 // The unseen things are read from the database when first needed, so a
 // restart forgets nothing.
 func TestSeenItemAcrossRestart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -492,6 +504,7 @@ func TestSeenItemAcrossRestart(t *testing.T) {
 // An event queued after the profile's unseen things were read is among them,
 // and one seen another way leaves them.
 func TestSeenItemFindsEventsQueuedLater(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -532,6 +545,7 @@ func TestSeenItemFindsEventsQueuedLater(t *testing.T) {
 // badgeDirty marks the profiles whose badge may differ from what their
 // devices were told; takeDirtyBadges hands them over once.
 func TestBadgeDirtyMarks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.personalTopic()
 	a := f.user(t, "Аня", true, false)
@@ -606,6 +620,7 @@ func TestBadgeDirtyMarks(t *testing.T) {
 // events belong to the person, so playing there leaves the person's badge,
 // and another person's managed account touches nothing of this one.
 func TestSeenPlayedByManagedAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -667,6 +682,7 @@ func TestSeenPlayedByManagedAccount(t *testing.T) {
 // requests) and an addon's personal topic; another addon's topic may be on
 // for push and still not be on the badge.
 func TestBadgeCountsOnlyTheNamedTopics(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
@@ -692,6 +708,7 @@ func TestBadgeCountsOnlyTheNamedTopics(t *testing.T) {
 // SeenTopic marks seen every event of the topic the profile has (the page
 // that shows them was opened), nobody else's and no other topic's.
 func TestSeenTopic(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.personalTopic()
 	u := f.user(t, "Аня", false, false)
@@ -743,6 +760,7 @@ func TestSeenTopic(t *testing.T) {
 // A topic counts on the badge as a personal one only while its addon
 // declares it so.
 func TestBadgePersonalTopicNeedsTheDeclaration(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")

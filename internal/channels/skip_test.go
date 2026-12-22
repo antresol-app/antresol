@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 	"fmt"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestKeptPieces(t *testing.T) {
+	t.Parallel()
 	const dur = 22 * 60_000 // a 22-minute episode
 	sec := func(s float64) int64 { return int64(s * 1000) }
 	cases := []struct {
@@ -81,6 +83,7 @@ func segFixture(t *testing.T) (*fixture, int64, []int64, []int64) {
 }
 
 func TestBuildSkipsEpisodeSegments(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	c := f.create(Channel{Name: "Sitcom", Rules: Rules{Titles: []int64{s}, Order: OrderOrdered, SkipSegments: true}})
@@ -114,6 +117,7 @@ func TestBuildSkipsEpisodeSegments(t *testing.T) {
 }
 
 func TestBuildSkipOffOrMovieUntouched(t *testing.T) {
+	t.Parallel()
 	f, s, _, _ := segFixture(t)
 	ctx := context.Background()
 	m := f.movie("Film", 100, itemOpt{})
@@ -147,6 +151,7 @@ func TestBuildSkipOffOrMovieUntouched(t *testing.T) {
 // one programme, a repeat of the episode is a new one, an edit keeps the
 // piece after the intro of the episode on air, and the encoder seeks there.
 func TestCutProgrammePlayoutOffset(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	f.exec(`DELETE FROM file_segments WHERE file_id=? AND kind='recap'`, files[0])
@@ -195,7 +200,7 @@ func TestCutProgrammePlayoutOffset(t *testing.T) {
 	dir := t.TempDir()
 	argsFile := filepath.Join(dir, "args")
 	ff := filepath.Join(dir, "ffmpeg")
-	if err := os.WriteFile(ff, []byte("#!/bin/sh\necho \"$@\" >> "+argsFile+"\nexit 1\n"), 0o755); err != nil {
+	if err := testexec.Write(ff, []byte("#!/bin/sh\necho \"$@\" >> "+argsFile+"\nexit 1\n")); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -244,6 +249,7 @@ func (s oneProg) Program(_ context.Context, ch int64, t time.Time) (Program, err
 // An episode in two files plays each file cut by its own segments: the
 // first without its intro, the second without its credits, one programme.
 func TestBuildSkipsMultiFileEpisode(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	f.exec(`DELETE FROM file_segments`)
@@ -283,6 +289,7 @@ func TestBuildSkipsMultiFileEpisode(t *testing.T) {
 // yet are made again cut; the one on air and the rows before stay, the
 // new rows are numbered on from the last kept.
 func TestRecutAfterSegmentsFound(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	c := f.create(Channel{Name: "Sitcom", Rules: Rules{Titles: []int64{s}, Order: OrderOrdered, SkipSegments: true}})
@@ -351,6 +358,7 @@ func TestRecutAfterSegmentsFound(t *testing.T) {
 // A programme starting within recutLead is not touched (the encoder may be
 // into it); the next one of the files is.
 func TestRecutKeepsTheNextProgrammeStartingSoon(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	c := f.create(Channel{Name: "Sitcom", Rules: Rules{Titles: []int64{s}, Order: OrderOrdered, SkipSegments: true}})
@@ -377,6 +385,7 @@ func TestRecutKeepsTheNextProgrammeStartingSoon(t *testing.T) {
 // The service redoes every enabled channel with the rule and leaves the
 // others (SegmentsChanged's debounced work).
 func TestServiceRecutSegments(t *testing.T) {
+	t.Parallel()
 	f, s, eps, files := segFixture(t)
 	ctx := context.Background()
 	svc := New(f.db, nil)

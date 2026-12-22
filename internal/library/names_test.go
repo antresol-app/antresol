@@ -13,6 +13,7 @@ import (
 // familyWords' words (none where no word list is supplied), and no file
 // reads the old download column: addon_file_refs says what a download holds.
 func TestNamesAreNeutral(t *testing.T) {
+	t.Parallel()
 	words := familyWords(t)
 	ents, err := os.ReadDir(".")
 	if err != nil {

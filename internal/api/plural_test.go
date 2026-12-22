@@ -7,6 +7,7 @@ import (
 )
 
 func TestPlural(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int]string{0: "томов", 1: "том", 2: "тома", 4: "тома", 5: "томов", 11: "томов", 12: "томов", 14: "томов",
 		21: "том", 22: "тома", 25: "томов", 101: "том", 111: "томов", 1004: "тома"} {
 		if got := i18n.PluralL(i18n.RU, n, "том", "тома", "томов"); got != itoa(int64(n))+" "+want {

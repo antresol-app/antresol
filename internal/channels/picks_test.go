@@ -63,6 +63,7 @@ func itemsOf(es []Entry) []int64 {
 }
 
 func TestPicksNormalize(t *testing.T) {
+	t.Parallel()
 	c := Channel{Name: "x", Rules: Rules{Titles: []int64{5, 6}, Picks: []Pick{
 		{Kind: PickFolder, Path: "/series/Show/Season 2/"}, {Kind: PickItem, ID: 9, Path: "junk"}, {Kind: PickTitle, ID: 6},
 	}}}
@@ -96,6 +97,7 @@ func TestPicksNormalize(t *testing.T) {
 // order, round and round; missing files, files without a duration and
 // titles above the channel's limit are left out.
 func TestPicksOrderedMixedKinds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -153,6 +155,7 @@ func TestPicksOrderedMixedKinds(t *testing.T) {
 // Shuffled picks: each pick is a unit, a folder plays in order within
 // itself.
 func TestPicksShuffleUnits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -198,6 +201,7 @@ func TestPicksShuffleUnits(t *testing.T) {
 // A folder of a series is the series: it is not on air while another
 // channel shows the series.
 func TestPicksNoTitleOnTwoChannels(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -227,6 +231,7 @@ func TestPicksNoTitleOnTwoChannels(t *testing.T) {
 }
 
 func TestBrowseFolders(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -265,6 +270,7 @@ func TestBrowseFolders(t *testing.T) {
 }
 
 func TestSearchOptions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -297,6 +303,7 @@ func TestSearchOptions(t *testing.T) {
 // A search reads what it finds, not the library: titles and episodes it
 // does not find may be unreadable without it noticing.
 func TestSearchReadsOnlyWhatItFinds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l := newPicksLib(f)
@@ -316,6 +323,7 @@ func TestSearchReadsOnlyWhatItFinds(t *testing.T) {
 }
 
 func TestDescribePicks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	l := newPicksLib(f)
 	cat := Catalog{DB: f.db, Roots: LibraryRoots("/lib/movies", "/lib/series")}

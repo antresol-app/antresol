@@ -19,6 +19,7 @@ import (
 // the profile may not open is not news for it, and in its calendar it is
 // not available yet.
 func TestFeed_OnlyKindsTheProfileMayOpen(t *testing.T) {
+	t.Parallel()
 	e := newTrackEnv(t)
 	// "adm" is open to admins only and scans the kind gamma
 	e.addons.installed["adm"] = scanAddon("adm", "admins", true, "gamma")

@@ -146,6 +146,7 @@ func (fx *wfix) waitState(t *testing.T, s *heavy.Scheduler, state string, calls 
 // how old, and who asked (the title is being watched, or its voice-over was
 // just found; both lapse after two days).
 func TestWorkerAsksTheQueue(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	gate := &heavytest.Gate{Grant: make(chan struct{})}
 	fx.w.Queue, fx.w.ProbeTrack = gate, stubProbe
@@ -189,6 +190,7 @@ func TestWorkerAsksTheQueue(t *testing.T) {
 // The episode after the one a profile watches is asked for too; a file's own
 // age counts before its title's.
 func TestWorkerAskedForTheNextEpisode(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	gate := &heavytest.Gate{Grant: make(chan struct{})}
 	fx.w.Queue = gate
@@ -211,6 +213,7 @@ func TestWorkerAskedForTheNextEpisode(t *testing.T) {
 // «Обработать всю медиатеку» asks for every old file: it is new work to the
 // queue, in its place by age; a later request keeps its own time.
 func TestWorkerBackfillAsksForOldFiles(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	gate := &heavytest.Gate{Grant: make(chan struct{})}
 	fx.w.Queue = gate
@@ -237,6 +240,7 @@ func TestWorkerBackfillAsksForOldFiles(t *testing.T) {
 // the episode after it are cleaned, with one thread; then new files, then
 // the old library.
 func TestWorkerOrderByClass(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	show := fx.itemAt("series", 0, "S", fx.now.Add(-month), 0, 0)
 	s1 := fx.itemAt("season", show, "S1", fx.now.Add(-month), 1, 0)
@@ -275,6 +279,7 @@ func TestWorkerOrderByClass(t *testing.T) {
 // «Run Now» with nobody watching measures and cleans with every thread;
 // while someone watches, with one.
 func TestWorkerRunNowThreads(t *testing.T) {
+	t.Parallel()
 	for name, watched := range map[string]bool{"nobody watches": false, "someone watches": true} {
 		t.Run(name, func(t *testing.T) {
 			fx := newWFix(t)
@@ -305,6 +310,7 @@ func TestWorkerRunNowThreads(t *testing.T) {
 // The old library is cleaned in the window; with «Обработать всю медиатеку»
 // whenever nobody watches. Never beside a viewer.
 func TestWorkerBackfillTakesOldFilesOutOfTheWindow(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	sched := quickScheduler()
 	sched.SetWindow(closedNow())
@@ -333,6 +339,7 @@ func TestWorkerBackfillTakesOldFilesOutOfTheWindow(t *testing.T) {
 // voice-over cleaned at once; the old file is set aside, no failure counted
 // and nothing half-written left, and cleaned once it is quiet again.
 func TestWorkerPlayingTitleSetsAsideBacklog(t *testing.T) {
+	t.Parallel()
 	for _, during := range []string{"measurement", "cleaning"} {
 		t.Run(during, func(t *testing.T) {
 			fx := newWFix(t)
@@ -418,6 +425,7 @@ func TestWorkerPlayingTitleSetsAsideBacklog(t *testing.T) {
 // A file that arrives while the worker waits for the window with an old one
 // is cleaned now.
 func TestWorkerNewFileWhileWaitingForWindow(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	sched := quickScheduler()
 	sched.SetWindow(closedNow())
@@ -441,6 +449,7 @@ func TestWorkerNewFileWhileWaitingForWindow(t *testing.T) {
 // A voice-over found for a file the pass has cleaned already is cleaned in
 // the same pass, while the old library waits.
 func TestWorkerNewVoiceOverWhileWaitingForWindow(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	sched := quickScheduler()
 	sched.SetWindow(closedNow())
@@ -466,6 +475,7 @@ func TestWorkerNewVoiceOverWhileWaitingForWindow(t *testing.T) {
 // The wait may have lasted all night: a file gone meanwhile or a disk that
 // filled up is no failure.
 func TestWorkerLooksAgainAfterWaiting(t *testing.T) {
+	t.Parallel()
 	for _, what := range []string{"the file went", "the disk filled up"} {
 		t.Run(what, func(t *testing.T) {
 			fx := newWFix(t)
@@ -498,6 +508,7 @@ func TestWorkerLooksAgainAfterWaiting(t *testing.T) {
 // A job that failed is not set aside again and again: only work the pass
 // would really bid next does it.
 func TestWorkerUrgentOnlyDueFiles(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	items := map[string]int64{"current": fx.oldFile("current", month)}
@@ -589,6 +600,7 @@ func TestWorkerUrgentOnlyDueFiles(t *testing.T) {
 
 // A read held for a viewer stops with the server.
 func TestHeldReadStopsWithTheContext(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	orig := original51(5*sr, 25)
 	path := muxTracks(t, ff, voiceOver51(orig, 0), orig)
@@ -619,6 +631,7 @@ func TestHeldReadStopsWithTheContext(t *testing.T) {
 // The real ffmpeg takes the one-thread arguments of a viewer's turn, for the
 // reads and the encoder.
 func TestFFmpegInAViewersTurn(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	ffprobe, err := exec.LookPath("ffprobe")
 	if err != nil {

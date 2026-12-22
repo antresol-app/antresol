@@ -20,6 +20,7 @@ func (w *wrote) Write(b []byte) (int, error) { w.v.Store(true); return len(b), n
 // reaches it, or a signal it handles would never be delivered, and it is not
 // stopped again after it.
 func TestRunYieldingCancelWhileStopped(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh")
 	}

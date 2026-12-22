@@ -504,6 +504,7 @@ func TestSelfCheckTMDB(t *testing.T) {
 }
 
 func TestSelfCheckTMDBWithoutAKey(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	want(t, "no key", getSelfCheck(t, e, "").of("tmdb"), "warn", "unset")
 	w := e.do("POST", "/api/admin/selfcheck/tmdb", "", e.admin)

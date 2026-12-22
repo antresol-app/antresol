@@ -80,6 +80,7 @@ func (c *coreNotify) prefs(name, email string, topics ...string) {
 }
 
 func TestAddonCoreNotify(t *testing.T) {
+	t.Parallel()
 	c := newCoreNotify(t)
 	c.prefs("Папа", "a@example.com", "downloads", "news")
 	c.prefs("Маша", "m@example.com", "news")
@@ -131,6 +132,7 @@ func TestAddonCoreNotify(t *testing.T) {
 }
 
 func TestAddonCoreNotify_NoService(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	e.fake.mu.Lock()
 	in := e.fake.installed["hello"]
@@ -144,6 +146,7 @@ func TestAddonCoreNotify_NoService(t *testing.T) {
 }
 
 func TestNotifyPrefs_AddonTopics(t *testing.T) {
+	t.Parallel()
 	e, svc, _ := newNotifyEnv(t)
 	svc.SetAddonTopics(notifyTopics)
 	momID, mom := e.profile(`{"name":"Мама"}`)

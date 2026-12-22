@@ -26,6 +26,7 @@ var updateGolden = flag.Bool("update-golden", false, "rewrite testdata/assembly 
 // A deliberate change of an answer rewrites them: go test -run
 // AssemblyGolden -update-golden.
 func TestAssemblyGolden(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	probe := func(w, h int, dur int64) string {

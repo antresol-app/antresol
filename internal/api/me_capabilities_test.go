@@ -9,6 +9,7 @@ import (
 
 // me.libraryOnly: VAULT_LIBRARY_ONLY, false (and present) otherwise.
 func TestMeLibraryOnly(t *testing.T) {
+	t.Parallel()
 	off := newEnv(t)
 	want := `"libraryOnly":false`
 	if libraryEdition {

@@ -15,6 +15,7 @@ import (
 // item with no sort_title by its title. The sort_title index serves the
 // plain order; a library with an empty sort_title takes the expression.
 func TestListSortName(t *testing.T) {
+	t.Parallel()
 	for _, withEmpty := range []bool{false, true} {
 		t.Run(fmt.Sprint("empty sort_title: ", withEmpty), func(t *testing.T) {
 			r := newRepo(t)

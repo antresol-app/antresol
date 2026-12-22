@@ -14,6 +14,7 @@ import (
 // A single-track copy's command line is what it always was (an old app
 // asks for one track, or none, and gets the same copy).
 func TestDeviceCopyArgsSingleTrackUnchanged(t *testing.T) {
+	t.Parallel()
 	own := DeviceCopyPlan{VideoCopy: true, VideoCodec: "h264", AudioIndex: 2, AudioLang: "eng", AudioTitle: "Original",
 		ExternalSubs: []ExternalSub{{Path: "/m/a.ru.srt", Lang: "ru", Codec: "subrip"}}}
 	want := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-i", "file:/m/a.mkv",
@@ -40,6 +41,7 @@ func TestDeviceCopyArgsSingleTrackUnchanged(t *testing.T) {
 // the subtitles), copied or AAC stereo by its own codec, tagged with its
 // ISO 639-2 language and title; the first is the default one.
 func TestDeviceCopyArgsMultiAudio(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCopy: true, VideoCodec: "h264", AudioIndex: 1, AudioCopy: true, AudioLang: "eng", AudioTitle: "Original",
 		MoreAudio: []DeviceCopyAudio{
 			{Input: "/m/S/a.ac3", Copy: true, Lang: "ru", Title: "Studio A", OffsetMs: 21},
@@ -75,6 +77,7 @@ func TestDeviceCopyArgsMultiAudio(t *testing.T) {
 }
 
 func TestDeviceCopyFileAndExternalAudio(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Audio: []AudioStream{{Index: 1, Codec: "eac3", Lang: "eng", Title: "Original"}, {Index: 2, Codec: "dts", Lang: "rus"}}}
 	if a, ok := DeviceCopyFileAudio(p, 1); !ok || !a.Copy || a.Index != 1 || a.Lang != "eng" || a.Title != "Original" || a.Input != "" {
 		t.Fatalf("%+v", a)
@@ -105,6 +108,7 @@ func TestDeviceCopyFileAndExternalAudio(t *testing.T) {
 }
 
 func TestLang639_2(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"ru": "rus", "RUS": "rus", "en": "eng", "deu": "ger", "fr": "fre", "zh": "chi", "jpn": "jpn",
 		"tur": "tur", "": "und", "und": "und", "Russian": "und", "r1": "und", "x": "und"} {
 		if got := Lang639_2(in); got != want {
@@ -116,6 +120,7 @@ func TestLang639_2(t *testing.T) {
 // The further tracks are part of the copy's id, in order; without them
 // the id is the one a single-track copy always had.
 func TestDeviceCopyKeyMoreAudio(t *testing.T) {
+	t.Parallel()
 	k := DeviceCopyKey{FileID: 7, Size: 100, ModTime: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), AudioIndex: 1, ExtSubsHash: ExternalSubsHash(nil)}
 	single := k.ID()
 	k.MoreAudio = []string{}
@@ -141,6 +146,7 @@ func TestDeviceCopyKeyMoreAudio(t *testing.T) {
 }
 
 func TestDeviceCopySizes(t *testing.T) {
+	t.Parallel()
 	const ms = 3_600_000 // an hour
 	aac := DeviceCopyAACBitRate * int64(ms) / 8000
 	for _, c := range []struct {
@@ -202,6 +208,7 @@ func TestDeviceCopySizes(t *testing.T) {
 // carry their languages and titles, the first one the default (ffmpeg on
 // this machine; skipped without it).
 func TestDeviceCopyMultiAudioFFmpeg(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}

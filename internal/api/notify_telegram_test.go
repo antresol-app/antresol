@@ -99,6 +99,7 @@ func newTelegramEnv(t *testing.T) (*libEnv, *notify.Service, *fakeBot) {
 }
 
 func TestTelegramBotSettingsAreTheAdminsAndNeverShowTheToken(t *testing.T) {
+	t.Parallel()
 	e, _, _ := newTelegramEnv(t)
 	_, mom := e.profile(`{"name":"Мама"}`)
 	// the bot is the administrator's
@@ -150,6 +151,7 @@ func TestTelegramBotSettingsAreTheAdminsAndNeverShowTheToken(t *testing.T) {
 }
 
 func TestTelegramLinkingFromTheProfile(t *testing.T) {
+	t.Parallel()
 	e, svc, bot := newTelegramEnv(t)
 	_, mom := e.profile(`{"name":"Мама"}`)
 	_, kid := e.profile(`{"name":"Вася","isKid":true}`)
@@ -256,6 +258,7 @@ func TestTelegramLinkingFromTheProfile(t *testing.T) {
 // administrator makes it one, and the administrator can let go of a kid's
 // chat that is still there.
 func TestAKidHasNoTelegramChat(t *testing.T) {
+	t.Parallel()
 	e, svc, _ := newTelegramEnv(t)
 	adult, _ := e.profile(`{"name":"Дядя"}`)
 	_, mom := e.profile(`{"name":"Мама"}`)

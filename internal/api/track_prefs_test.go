@@ -52,6 +52,7 @@ func (e *libEnv) trackPrefsOf(itemID int64, c *http.Cookie) trackPrefsOut {
 // A profile's defaults: the household's languages until it saves its own;
 // its own are checked, kept per profile and dropped by DELETE.
 func TestPlaybackPrefsPerProfile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, mom := e.profile(`{"name":"Мама"}`)
 	p := e.prefsOf("/api/me/playback-prefs", mom)
@@ -96,6 +97,7 @@ func TestPlaybackPrefsPerProfile(t *testing.T) {
 // A kid's defaults are the parents' choice: the kid reads them, only an
 // administrator changes them (PUT /api/users/{id}/playback-prefs).
 func TestPlaybackPrefsKidAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	kidID, kid := e.profile(`{"name":"Вася","isKid":true}`)
 	body := `{"audioLangs":["ru"],"subMode":"always","subLangs":["en"],"subSize":"l","subBackground":"none"}`
@@ -126,6 +128,7 @@ func TestPlaybackPrefsKidAdminOnly(t *testing.T) {
 // The tracks chosen in an episode are remembered for the whole series and
 // that profile; a movie has no series to remember them for.
 func TestSeriesTracksRemembered(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, eps := e.series("Смешарики", "6+", 3)
 	_, mom := e.profile(`{"name":"Мама"}`)
@@ -175,6 +178,7 @@ func TestSeriesTracksRemembered(t *testing.T) {
 // «Субтитры раньше / позже» is kept per file and per profile, within ±60 s
 // and on the 50 ms grid; 0 clears it.
 func TestSubtitleOffsetPerFile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, file := e.movie("Брат", "6+", "0123456789")
 	_, mom := e.profile(`{"name":"Мама"}`)
@@ -215,6 +219,7 @@ func TestSubtitleOffsetPerFile(t *testing.T) {
 
 // A kid cannot reach the tracks of a title above its age limit.
 func TestTrackPrefsHiddenItem(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, file := e.movie("Брат", "18+", "0123456789")
 	kid := e.kid("12+")
@@ -228,6 +233,7 @@ func TestTrackPrefsHiddenItem(t *testing.T) {
 
 // The household's defaults put the profile's interface language first.
 func TestPlaybackPrefsFollowInterfaceLanguage(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	// english's defaults put the profile's interface language first
 	if w := e.do("PUT", "/api/me/ui-language", `{"language":"en"}`, e.admin); w.Code >= 300 {

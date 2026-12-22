@@ -38,6 +38,7 @@ func makePreviews(t *testing.T, e *libEnv, dir string, id int64) trickplay.Index
 }
 
 func TestTrickplayRoutes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tp := &fakeTrickplay{Worker: &trickplay.Worker{Dir: dir}}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Trickplay = tp })
@@ -106,6 +107,7 @@ func TestTrickplayRoutes(t *testing.T) {
 
 // A play puts a file without previews first in their queue.
 func TestPlayWantsPreviews(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	tp := &fakeTrickplay{Worker: &trickplay.Worker{Dir: dir}}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Trickplay = tp })
@@ -126,6 +128,7 @@ func TestPlayWantsPreviews(t *testing.T) {
 
 // Without a worker the routes answer 404.
 func TestTrickplayNone(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	w := e.do("GET", "/api/files/"+itoa(f)+"/trickplay", "", e.admin)
@@ -136,6 +139,7 @@ func TestTrickplayNone(t *testing.T) {
 
 // «Превью при перемотке»: on by default, a PUT turns it off and back on.
 func TestSettingsTrickplay(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	get := func() bool {
 		w := e.do("GET", "/api/settings", "", e.admin)

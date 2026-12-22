@@ -115,6 +115,7 @@ func (x *svcFx) filePath(id int64) string {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 func TestEstimateLibrary(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -159,6 +160,7 @@ func TestEstimateLibrary(t *testing.T) {
 }
 
 func TestEnqueuePassPriority(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -197,6 +199,7 @@ func TestEnqueuePassPriority(t *testing.T) {
 }
 
 func TestEnqueueManualAndNow(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -218,6 +221,7 @@ func TestEnqueueManualAndNow(t *testing.T) {
 }
 
 func TestEnqueueRuleOffAndNoProbe(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	// only the video rule is on: a lossless track is not the optimizer's business
@@ -246,6 +250,7 @@ func TestEnqueueRuleOffAndNoProbe(t *testing.T) {
 }
 
 func TestEnqueueRemembersJudgedFile(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -264,6 +269,7 @@ func TestEnqueueRemembersJudgedFile(t *testing.T) {
 }
 
 func TestAutoEnqueueOnlyNewFiles(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	old, _ := x.video("old.mkv", gib, 10*time.Minute)
@@ -293,6 +299,7 @@ func TestAutoEnqueueOnlyNewFiles(t *testing.T) {
 }
 
 func TestRevertRestoresAndSkips(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -338,6 +345,7 @@ func TestRevertRestoresAndSkips(t *testing.T) {
 }
 
 func TestRevertOnlyLatest(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -366,6 +374,7 @@ func TestRevertOnlyLatest(t *testing.T) {
 }
 
 func TestRevertAfterPurge(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -387,6 +396,7 @@ func TestRevertAfterPurge(t *testing.T) {
 }
 
 func TestPurgeDue(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -428,6 +438,7 @@ func TestPurgeDue(t *testing.T) {
 }
 
 func TestPurgeLeavesOtherFiles(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -448,6 +459,7 @@ func TestPurgeLeavesOtherFiles(t *testing.T) {
 }
 
 func TestDeleteOriginalsNow(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -479,6 +491,7 @@ func TestDeleteOriginalsNow(t *testing.T) {
 }
 
 func TestCancelAndRetry(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -545,6 +558,7 @@ func TestCancelAndRetry(t *testing.T) {
 // A job that failed because the result's name was taken is not retried while
 // the name still is: it would fail the same way. Once the name is free it is.
 func TestRetryNameTaken(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -573,6 +587,7 @@ func TestRetryNameTaken(t *testing.T) {
 // The failed list holds what still asks for a hand: a failure whose file was
 // queued again, or ended another way since, is left out of it.
 func TestListFailedLeavesSupersededOut(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	ctx := context.Background()
 	x.settings(nil)
@@ -600,6 +615,7 @@ func TestListFailedLeavesSupersededOut(t *testing.T) {
 // a pass would queue them, at most once a day, and a file that is queued,
 // reverted, cancelled or failed is not queued again.
 func TestAutoLibraryEnqueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	now := t0
@@ -695,6 +711,7 @@ func TestAutoLibraryEnqueue(t *testing.T) {
 // Switching it off and on again looks at the library at once; with no rule
 // there is nothing to look for.
 func TestAutoLibraryEnqueueSwitchedOnLooksAtOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	now := t0
@@ -736,6 +753,7 @@ func TestAutoLibraryEnqueueSwitchedOnLooksAtOnce(t *testing.T) {
 // made with and whatever the rule is now; the stamp of the rule's own
 // choice would not know it. A hand pick still takes it.
 func TestAutoLibraryEnqueueNeverTakesWhatSomebodyUndid(t *testing.T) {
+	t.Parallel()
 	handPick := Params{Kind: "video", MaxHeight: 720, HEVC: true, Quality: "compact"}
 	ruleParams := Params{Kind: "video", HEVC: true, Quality: "balanced"}
 	for _, state := range []string{StateReverted, StateCancelled, StateFailed} {
@@ -810,6 +828,7 @@ func TestAutoLibraryEnqueueNeverTakesWhatSomebodyUndid(t *testing.T) {
 // good, while a file whose jobs all went well (done) is not: only the three
 // states count.
 func TestAutoLibraryEnqueueTakesWhatWasNotUndone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	x.settings(func(s *Settings) { s.AutoLibrary = true })
@@ -834,6 +853,7 @@ func TestAutoLibraryEnqueueTakesWhatWasNotUndone(t *testing.T) {
 // The scan of the library keeps to the rules of the work: not while someone
 // watches, and only while the window of «Когда» is open.
 func TestAutoLibraryEnqueueKeepsToWhenAndViewers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	night := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{nightly("01:00", "05:00")}}
 	for name, c := range map[string]struct {
@@ -878,6 +898,7 @@ func TestAutoLibraryEnqueueKeepsToWhenAndViewers(t *testing.T) {
 // A scan that fails is tried again after 10 minutes, then 30, then an hour,
 // then once a day; one that works starts the day over.
 func TestAutoLibraryEnqueueBacksOffAfterAnError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	now := t0
@@ -929,6 +950,7 @@ func TestAutoLibraryEnqueueBacksOffAfterAnError(t *testing.T) {
 // queues it in its next window, with nobody asking: the skip row is gone and
 // the pass forgot that it ran less than a day ago.
 func TestRuleChangeMigrationOffersSkippedFilesAgain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newSvcFx(t)
 	now := t0

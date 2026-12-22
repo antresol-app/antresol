@@ -81,6 +81,7 @@ func filePathByID(t *testing.T, r *Repo, itemID, fileID int64) string {
 }
 
 func TestParseAudiobookFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in, author, title, narrator string
 		year                        int
@@ -106,6 +107,7 @@ func TestParseAudiobookFolder(t *testing.T) {
 }
 
 func TestAudiobookFolderNaturalOrder(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Толстой Лев - Война и мир [Клюквин Александр, 2012, 128 kbps, MP3]")
 	for _, n := range []string{"10.mp3", "1.mp3", "2.mp3"} {
@@ -175,6 +177,7 @@ func TestAudiobook200FilesNoTags(t *testing.T) {
 }
 
 func TestAudiobookCDSubfolders(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	junkAudio(t, filepath.Join(root, "Книга", "CD2", "01.mp3"))
 	junkAudio(t, filepath.Join(root, "Книга", "CD1", "01.mp3"))
@@ -198,6 +201,7 @@ func TestAudiobookCDSubfolders(t *testing.T) {
 }
 
 func TestAudiobookSeriesLayout(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	junkAudio(t, filepath.Join(root, "Стругацкие", "Мир Полудня", "1 - Полдень, XXII век", "01.mp3"))
 	junkAudio(t, filepath.Join(root, "Стругацкие", "Пикник на обочине", "01.mp3")) // Автор/Название
@@ -283,6 +287,7 @@ func probeChapters(t *testing.T, calls *atomic.Int64) func(ctx context.Context, 
 }
 
 func TestAudiobookABSLayoutM4B(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	var calls atomic.Int64
 	s.Chapters = probeChapters(t, &calls)
@@ -313,6 +318,7 @@ func TestAudiobookABSLayoutM4B(t *testing.T) {
 }
 
 func TestAudiobookM4BInAuthorFolder(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	var calls atomic.Int64
 	s.Chapters = probeChapters(t, &calls)
@@ -344,6 +350,7 @@ func TestAudiobookM4BInAuthorFolder(t *testing.T) {
 }
 
 func TestAudiobookTagsAndEmbeddedCover(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Без имени")
 	cover := testJPEG(t, color.RGBA{200, 30, 30, 255})
@@ -382,6 +389,7 @@ func TestAudiobookTagsAndEmbeddedCover(t *testing.T) {
 }
 
 func TestAudiobookSidecars(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Автор", "Книга")
 	junkAudio(t, filepath.Join(dir, "01.mp3"))
@@ -399,6 +407,7 @@ func TestAudiobookSidecars(t *testing.T) {
 }
 
 func TestRescanAudiobooksIdempotent(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Автор", "Книга")
 	for _, n := range []string{"1.mp3", "2.mp3", "3.mp3"} {
@@ -432,6 +441,7 @@ func TestRescanAudiobooksIdempotent(t *testing.T) {
 }
 
 func TestAudiobooksAndMusicStaySeparate(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	music := filepath.Join(filepath.Dir(filepath.Dir(root)), "music")
 	s.Music = music
@@ -454,6 +464,7 @@ func TestAudiobooksAndMusicStaySeparate(t *testing.T) {
 }
 
 func TestAudiobookSeriesPrefixes(t *testing.T) {
+	t.Parallel()
 	for i, name := range []string{"Книга 3 - Полдень", "Vol. 2 - Полдень", "#3 - Полдень", "03. Полдень", "Том 2. Полдень"} {
 		s, root := audiobookScanner(t)
 		junkAudio(t, filepath.Join(root, "Стругацкие", "Мир Полудня", name, "01.mp3"))
@@ -468,6 +479,7 @@ func TestAudiobookSeriesPrefixes(t *testing.T) {
 }
 
 func TestAudiobookM4BParts(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	junkAudio(t, filepath.Join(root, "Автор", "Книга", "Part2.m4b"))
 	junkAudio(t, filepath.Join(root, "Автор", "Книга", "Part1.m4b"))
@@ -539,6 +551,7 @@ func oneAudiobookTitled(t *testing.T, r *Repo, title string) (Item, []Chapter) {
 }
 
 func TestAudiobookChaptersRetriedAfterNoProbe(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	p := filepath.Join(root, "Стругацкие", "Пикник на обочине", "Пикник на обочине.m4b")
 	writeM4B(t, p, nil, []string{"Пролог", "Глава 1", "Глава 2"})
@@ -574,6 +587,7 @@ func TestAudiobookChaptersRetriedAfterNoProbe(t *testing.T) {
 }
 
 func TestAudiobookM4BPartsKeepInnerChapters(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	var calls atomic.Int64
 	s.Chapters = probeChapters(t, &calls)
@@ -640,6 +654,7 @@ func cp1251(t *testing.T, s string) []byte {
 }
 
 func TestAudiobookCP1251Tags(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	writeBytes(t, filepath.Join(root, "Книга", "01.mp3"), id3v23(map[string][]byte{
 		"TALB": cp1251(t, "Война и мир"), "TPE1": cp1251(t, "Толстой Лев"), "TIT2": cp1251(t, "Том первый")}))
@@ -660,6 +675,7 @@ func TestAudiobookCP1251Tags(t *testing.T) {
 }
 
 func TestFixTagText(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Âîéíà è ìèð":              "Война и мир", // CP1251 read as Latin-1
 		"Café":                     "Café",
@@ -683,6 +699,7 @@ func TestFixTagText(t *testing.T) {
 }
 
 func TestAudiobookChapterNumbersFromZero(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	for _, n := range []string{"00 - Вступление.mp3", "01.mp3", "02.mp3"} {
 		junkAudio(t, filepath.Join(root, "Книга", n))
@@ -694,6 +711,7 @@ func TestAudiobookChapterNumbersFromZero(t *testing.T) {
 }
 
 func TestAudiobookSidecarsBeatTagsAndNarratorFilters(t *testing.T) {
+	t.Parallel()
 	s, root := audiobookScanner(t)
 	dir := filepath.Join(root, "Автор", "Книга")
 	writeAudio(t, filepath.Join(dir, "01.mp3"), map[string]string{"album": "Книга", "narrator": "Из тега", "comment": "Длинное описание из тега, которое проиграет"}, 1, nil)
@@ -714,6 +732,7 @@ func TestAudiobookSidecarsBeatTagsAndNarratorFilters(t *testing.T) {
 }
 
 func TestAudiobookMixedNamesOneBook(t *testing.T) {
+	t.Parallel()
 	for _, names := range [][]string{
 		{"Пролог.mp3", "Глава первая.mp3", "Эпилог.mp3"},
 		{"01 Пролог.mp3", "02 Глава.mp3", "Эпилог.mp3"},

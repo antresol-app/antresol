@@ -52,6 +52,7 @@ func remoteOf(t *testing.T, w *httptest.ResponseRecorder) bool {
 }
 
 func TestRemotePasswordlessLoginRefused(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	masha := e.addUser(`{"name":"Маша"}`, admin)
@@ -83,6 +84,7 @@ func TestRemotePasswordlessLoginRefused(t *testing.T) {
 }
 
 func TestForwardedForOnlyFromTrustedProxy(t *testing.T) {
+	t.Parallel()
 	npm := netip.MustParsePrefix("192.168.1.2/32")
 	e := newNetEnv(t, &auth.Network{Proxies: []netip.Prefix{npm}, Trusted: []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10")}})
 	admin := e.setup()
@@ -118,6 +120,7 @@ func TestForwardedForOnlyFromTrustedProxy(t *testing.T) {
 }
 
 func TestDefaultNetworkTreatsUnconfiguredProxyAsRemote(t *testing.T) {
+	t.Parallel()
 	// No VAULT_TRUSTED_PROXIES: NPM on the LAN forwards an internet client.
 	e := newEnv(t)
 	admin := e.setup()
@@ -129,6 +132,7 @@ func TestDefaultNetworkTreatsUnconfiguredProxyAsRemote(t *testing.T) {
 }
 
 func TestSetupOnlyFromHome(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.peer = internetPeer
 	g := e.do("GET", "/api/setup", "", nil)
@@ -149,6 +153,7 @@ func TestSetupOnlyFromHome(t *testing.T) {
 }
 
 func TestSetupAdminPasswordMin6(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if w := e.do("POST", "/api/setup", `{"name":"Папа","password":"123456789"}`, nil); w.Code != 400 || !strings.Contains(w.Body.String(), "не короче 10") {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -156,6 +161,7 @@ func TestSetupAdminPasswordMin6(t *testing.T) {
 }
 
 func TestLoginThrottle(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	e.peer = internetPeer
@@ -185,6 +191,7 @@ func TestLoginThrottle(t *testing.T) {
 }
 
 func TestLoginThrottlePerAddress(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	for _, n := range []string{"А", "Б", "В", "Г", "Д", "Е"} {
@@ -216,6 +223,7 @@ func TestLoginLongPasswordRejectedCheaply(t *testing.T) {
 }
 
 func TestRemovePasswordAndRevokeOnSet(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	u := e.addUser(`{"name":"Дед","password":"ded1"}`, admin)
@@ -250,6 +258,7 @@ func TestRemovePasswordAndRevokeOnSet(t *testing.T) {
 }
 
 func TestEventsKidGetsNoLibraryDetails(t *testing.T) {
+	t.Parallel()
 	bus := &events.Bus{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Events = bus })
 	kid := e.kid("6+")

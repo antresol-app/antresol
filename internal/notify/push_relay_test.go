@@ -35,6 +35,7 @@ func newRelayServer(t *testing.T, status int) *relayServer {
 }
 
 func TestRelayStatuses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		status int
 		want   error
@@ -69,6 +70,7 @@ func TestRelayStatuses(t *testing.T) {
 // A connection that is dropped, one refused and a relay that is too slow are
 // all worth another try.
 func TestRelayNetworkFailureRetries(t *testing.T) {
+	t.Parallel()
 	drop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, _, err := w.(http.Hijacker).Hijack()
 		if err == nil {
@@ -100,6 +102,7 @@ func TestRelayNetworkFailureRetries(t *testing.T) {
 
 // A send cut short by the caller is no failure of the relay.
 func TestRelayCancelledIsNotRetry(t *testing.T) {
+	t.Parallel()
 	rs := newRelayServer(t, http.StatusAccepted)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -110,6 +113,7 @@ func TestRelayCancelledIsNotRetry(t *testing.T) {
 }
 
 func TestRelayBodyShape(t *testing.T) {
+	t.Parallel()
 	rs := newRelayServer(t, http.StatusAccepted)
 	// a trailing slash on the address changes nothing
 	r := NewHTTPRelay(rs.URL+"/", nil)
@@ -161,6 +165,7 @@ func TestRelayBodyShape(t *testing.T) {
 }
 
 func TestRelayDefaultTimeout(t *testing.T) {
+	t.Parallel()
 	r := NewHTTPRelay("http://relay.example", nil).(*httpRelay)
 	if r.hc == nil || r.hc.Timeout != 15*time.Second {
 		t.Fatalf("client %+v, want a 15 s timeout", r.hc)
@@ -248,6 +253,7 @@ func (f *fixture) retryState(t *testing.T, id int64) pushRetryState {
 // Each failure of the relay doubles the wait, from two minutes up to an
 // hour; the event keeps waiting for push.
 func TestPushRetryBackoffAndGiveUp(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -296,6 +302,7 @@ func TestPushRetryBackoffAndGiveUp(t *testing.T) {
 
 // Several events fail together; each keeps its own count.
 func TestPushRetryManyAtOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -326,6 +333,7 @@ func TestPushRetryManyAtOnce(t *testing.T) {
 // nothing sent. The waiting for quiet hours before the first try is not
 // counted.
 func TestPushGiveUpFromFirstTry(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -365,6 +373,7 @@ func TestPushGiveUpFromFirstTry(t *testing.T) {
 
 // Exactly six hours is the end.
 func TestPushGiveUpBoundary(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")
@@ -391,6 +400,7 @@ func TestPushGiveUpBoundary(t *testing.T) {
 // A refusal is final: done at once, and said in the log. A dead token is the
 // caller's (it drops the device); the events are left as they are.
 func TestPushFailedRejectedAndGone(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	var logged bytes.Buffer
 	f.svc.Log = slog.New(slog.NewTextHandler(&logged, nil))
@@ -424,6 +434,7 @@ func TestPushFailedRejectedAndGone(t *testing.T) {
 // attached is still a refusal, an error of no known kind is a failure to
 // try again.
 func TestPushFailedKinds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	f.device(t, u, "dev1")

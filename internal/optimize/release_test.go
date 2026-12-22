@@ -51,6 +51,7 @@ func (f *fakeReleaser) Release(_ context.Context, files map[int64]string) (map[i
 // The list of left-out files says what can be done with each: let go (an
 // addon keeps it and can be asked), or forced (a hand pick takes it).
 func TestSkippedMarksReleasableAndForcible(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	why, _ := x.libraryOfReasons()
@@ -74,6 +75,7 @@ func TestSkippedMarksReleasableAndForcible(t *testing.T) {
 // «Отпустить»: what an addon lets go is queued as a hand pick; a refusal
 // and a file no addon keeps say why; an eligible file is queued as it is.
 func TestReleaseFilesLetsGoAndQueues(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	ctx := context.Background()
@@ -132,6 +134,7 @@ func TestReleaseFilesLetsGoAndQueues(t *testing.T) {
 
 // Without a releaser (no addons) a kept file stays kept.
 func TestReleaseFilesWithoutAddons(t *testing.T) {
+	t.Parallel()
 	x := newSvcFx(t)
 	x.settings(nil)
 	reffed, _ := x.video("reffed.mkv", 9*gib, 2*time.Hour)

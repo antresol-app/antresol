@@ -72,6 +72,7 @@ func enabledFranchiseChannels(t *testing.T, st *Store) map[string]Channel {
 // a smaller id, a cluster merge): the admin's order goes with them and the
 // old key makes no second channel.
 func TestFranchiseKeyChangeCarriesOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -118,6 +119,7 @@ func TestFranchiseKeyChangeCarriesOrder(t *testing.T) {
 // Franchises merged into a cluster (Wikidata, the model): the order of the
 // one that vanished moves to the cluster.
 func TestFranchiseClusterMergeCarriesOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	im := f.titled(f.movie("Железный человек", 120, itemOpt{year: 2008}), 1726)
@@ -157,6 +159,7 @@ func TestFranchiseClusterMergeCarriesOrder(t *testing.T) {
 }
 
 func TestReconcileFranchises(t *testing.T) {
+	t.Parallel()
 	order := func(ids ...int64) *FranchiseManual { return &FranchiseManual{Order: ids} }
 	fr := func(key string, m *FranchiseManual, items ...int64) Franchise {
 		return Franchise{Key: key, Items: items, Manual: m}
@@ -207,6 +210,7 @@ func TestReconcileFranchises(t *testing.T) {
 // A franchise TMDB no longer finds is kept for its admin's order but has no
 // titles: it makes no channel; the titles coming back find the order.
 func TestFranchiseKeptOrderPlaysNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -238,6 +242,7 @@ func TestFranchiseKeptOrderPlaysNothing(t *testing.T) {
 }
 
 func TestFranchiseModelOutageRetried(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, tm := starWars(f)
@@ -284,6 +289,7 @@ func TestFranchiseModelOutageRetried(t *testing.T) {
 // A later failure leaves the last good answer in place (the library's new
 // title put after its predecessor).
 func TestFranchiseFailedAskKeepsGoodAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -320,6 +326,7 @@ func TestFranchiseFailedAskKeepsGoodAnswer(t *testing.T) {
 }
 
 func TestFranchiseBackoff(t *testing.T) {
+	t.Parallel()
 	for n, want := range map[int]time.Duration{0: 30 * time.Minute, 1: 30 * time.Minute, 2: time.Hour, 3: 2 * time.Hour, 6: 16 * time.Hour,
 		7: 24 * time.Hour, 20: 24 * time.Hour, 500: 24 * time.Hour} {
 		if got := franchiseBackoff(n); got != want {
@@ -330,6 +337,7 @@ func TestFranchiseBackoff(t *testing.T) {
 
 // A cluster the model fails on is not asked again on every pass.
 func TestFranchiseFailedClusterBacksOff(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, tm := starWars(f)
@@ -391,6 +399,7 @@ func TestFranchiseFailedClusterBacksOff(t *testing.T) {
 // TMDB not answering for everything: the model is not asked (the input
 // would change when it does) and the last good answers stay.
 func TestFranchiseIncompletePassDoesNotAsk(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -419,6 +428,7 @@ func TestFranchiseIncompletePassDoesNotAsk(t *testing.T) {
 }
 
 func TestFranchiseNamesFit(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("слово ", 20)
 	got := fitFranchiseName(long + "(Коллекция)")
 	if n := len([]rune(got)); n > 80 || n < 40 || !strings.HasSuffix(got, "слово") {
@@ -440,6 +450,7 @@ func TestFranchiseNamesFit(t *testing.T) {
 // A collection TMDB gives no usable name, or one too long for a channel,
 // does not stop the channels: the pass makes a fit name, Sync goes on.
 func TestFranchiseBadNamesDoNotStopChannels(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, tm := starWars(f)
@@ -477,6 +488,7 @@ func TestFranchiseBadNamesDoNotStopChannels(t *testing.T) {
 
 // One franchise channel the store refuses does not stop the others.
 func TestSyncSkipsFranchiseItCannotMake(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, tm := starWars(f)
@@ -495,6 +507,7 @@ func TestSyncSkipsFranchiseItCannotMake(t *testing.T) {
 
 // An edition replaced by one of the same TMDB id is noticed.
 func TestFranchiseFingerprintSeesReplacedEdition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -514,6 +527,7 @@ func TestFranchiseFingerprintSeesReplacedEdition(t *testing.T) {
 // Wikidata down when the cache has expired: the cached facts still serve,
 // so the clusters' inputs stay as they were and nothing is asked again.
 func TestFranchiseStaleFactsServeWhenWikidataDown(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)
@@ -542,6 +556,7 @@ func TestFranchiseStaleFactsServeWhenWikidataDown(t *testing.T) {
 // answer): the admin sees why and the next pass asks again, without a
 // change in the library, and the facts it then gets are used.
 func TestFranchiseWikidataFailureRetried(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := starWars(f)

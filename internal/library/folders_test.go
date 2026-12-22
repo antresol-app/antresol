@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseAlbumFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in            string
 		artist, album string
@@ -28,6 +29,7 @@ func TestParseAlbumFolder(t *testing.T) {
 }
 
 func TestParseTrackFile(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in    string
 		no    int
@@ -53,6 +55,7 @@ func TestParseTrackFile(t *testing.T) {
 }
 
 func TestDiscFolderAndAlbumSuffix(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int{"CD1": 1, "cd 2": 2, "Disc 3": 3, "Диск 1": 1, "Disk2 (Bonus)": 2, "Bonus": 0, "CDs": 0} {
 		if got := discFolder(in); got != want {
 			t.Errorf("discFolder(%q) = %d, want %d", in, got, want)
@@ -81,6 +84,7 @@ func TestDiscFolderAndAlbumSuffix(t *testing.T) {
 }
 
 func TestPrimaryArtist(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"Eminem":                   "Eminem",
 		"Eminem feat. Dido":        "Eminem",
@@ -100,6 +104,7 @@ func TestPrimaryArtist(t *testing.T) {
 }
 
 func TestParseYear(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]int{
 		"1973": 1973, "1973-03-01": 1973, " 1973-03 ": 1973, "1973-03-01T00:00:00Z": 1973, "2999": 2999, "1000": 1000,
 		"": 0, "1": 0, "0001": 0, "0001-01-01": 0, "999": 0, "0999": 0, "3000": 0, "19730": 0, "abcd": 0, "x1973": 0,
@@ -121,6 +126,7 @@ func TestParseYear(t *testing.T) {
 // Garbage years never reach the album: the most common plausible year wins,
 // and a rescan repairs a garbage year stored earlier.
 func TestUpsertAlbumTracksYears(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	mk := func(years ...int) []TrackInput {

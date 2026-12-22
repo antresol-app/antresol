@@ -71,6 +71,7 @@ func (f *fakeVoclean) RetryFailed(context.Context) (int, error) {
 }
 
 func TestVocleanAdmin(t *testing.T) {
+	t.Parallel()
 	f := &fakeVoclean{st: voclean.Status{Done: 7, Queued: 3, Failed: 1, NotEligible: 2}}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
 	ctx := context.Background()
@@ -124,6 +125,7 @@ func TestVocleanAdmin(t *testing.T) {
 // a failed one (409 on one that is not failed), «Повторить все
 // неудавшиеся»; admins only.
 func TestVocleanAdminTracks(t *testing.T) {
+	t.Parallel()
 	f := &fakeVoclean{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
 	if w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin); w.Code != 200 || w.Body.String() != `{"tracks":[]}`+"\n" {
@@ -172,6 +174,7 @@ func TestVocleanAdminTracks(t *testing.T) {
 // «Указать язык»: admins only, the tracks handed on by index, the worker's
 // refusals answered as they are.
 func TestVocleanLanguages(t *testing.T) {
+	t.Parallel()
 	f := &fakeVoclean{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
 	const path = "/api/admin/voclean/files/7/languages"
@@ -208,6 +211,7 @@ func TestVocleanLanguages(t *testing.T) {
 
 // The lists are capped: ?limit= is handed on, and what is left out is said.
 func TestVocleanTracksLimit(t *testing.T) {
+	t.Parallel()
 	f := &fakeVoclean{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
 	for query, want := range map[string]int{"": voclean.ListLimit, "?limit=400": 400, "?limit=-1": voclean.ListLimit, "?limit=999999": vocleanMaxLimit} {
@@ -227,6 +231,7 @@ func TestVocleanTracksLimit(t *testing.T) {
 // A file probed when it is first played gets the stated languages in that
 // very answer, not only from the next read of the cache.
 func TestFirstProbeHasStatedLanguages(t *testing.T) {
+	t.Parallel()
 	probe := media.ProbeResult{Container: "mkv", Video: &media.VideoStream{Codec: "h264"},
 		Audio: []media.AudioStream{{Index: 1, Codec: "aac", Channels: 2}}}
 	e := newLibEnv(t)
@@ -258,6 +263,7 @@ func (f *fakeVoclean) Line() (*voclean.Working, []voclean.Queued) { return f.cur
 // The queue names the file being cleaned with how far it is and what waits in
 // order; a turn held for a viewer says so, and «Сейчас» has the same percent.
 func TestVocleanQueue(t *testing.T) {
+	t.Parallel()
 	q := func(id int64) voclean.Queued { return voclean.Queued{FileID: id, ItemID: id, Work: voclean.WorkModel} }
 	f := &fakeVoclean{cur: &voclean.Working{Queued: q(1), Known: true, Percent: 41.5, Left: 10 * time.Minute}}
 	for i := range int64(vocleanQueueMax + 3) {

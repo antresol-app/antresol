@@ -66,6 +66,7 @@ func outputsOf(t *testing.T, run []string) []string {
 }
 
 func TestMeasureArgs(t *testing.T) {
+	t.Parallel()
 	runs := MeasureArgs(measureSpec())
 	if len(runs) != 1 {
 		t.Fatalf("got %d runs without Lift, want 1", len(runs))
@@ -150,6 +151,7 @@ func TestMeasureArgs(t *testing.T) {
 }
 
 func TestMeasureArgsDownscale(t *testing.T) {
+	t.Parallel()
 	m := measureSpec()
 	m.Downscale = true
 	run := MeasureArgs(m)[0]
@@ -164,6 +166,7 @@ func TestMeasureArgsDownscale(t *testing.T) {
 }
 
 func TestMeasureArgsLiftAndVMAF(t *testing.T) {
+	t.Parallel()
 	m := measureSpec()
 	m.Lift, m.VMAF = true, true
 	m.RefStream, m.DistStream = 2, 1
@@ -230,6 +233,7 @@ func TestMeasureArgsLiftAndVMAF(t *testing.T) {
 }
 
 func TestMeasureArgsVMAFWithoutLift(t *testing.T) {
+	t.Parallel()
 	// The VMAF run is the last run whether or not the lift is there; the
 	// first run never carries libvmaf.
 	m := measureSpec()
@@ -247,6 +251,7 @@ func TestMeasureArgsVMAFWithoutLift(t *testing.T) {
 }
 
 func TestMeasureArgsEscapesPaths(t *testing.T) {
+	t.Parallel()
 	m := measureSpec()
 	m.VMAF = true
 	m.StatsDir = `/w/a:b c,d'e[f];g\h`
@@ -312,6 +317,7 @@ func ExampleMeasureArgs() {
 // header, to the file named by QM_CMDS_OUT (skipped without it); that is how
 // the file for trying them on another machine is made.
 func TestWriteMeasureCmds(t *testing.T) {
+	t.Parallel()
 	out := os.Getenv("QM_CMDS_OUT")
 	if out == "" {
 		t.Skip("QM_CMDS_OUT not set")
@@ -326,6 +332,7 @@ func TestWriteMeasureCmds(t *testing.T) {
 }
 
 func TestMeasureArgsBadInput(t *testing.T) {
+	t.Parallel()
 	// An input InputArgs refuses (a LAN URL) must not become a command that
 	// reads it: it reads /dev/null and fails, like the other probe commands.
 	m := measureSpec()
@@ -352,6 +359,7 @@ const (
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func TestParseScores(t *testing.T) {
+	t.Parallel()
 	lift := "n:1 Y:0.900000 U:0.995000 V:0.996000 All:0.950000 (13.01)\n" +
 		"n:2 Y:0.800000 U:0.985000 V:0.986000 All:0.940000 (12.22)\n"
 	q, err := ParseScores([]byte(ssimFixture), []byte(lift), []byte(xpsnrFixture), []byte(vmafFixture))
@@ -383,6 +391,7 @@ func TestParseScores(t *testing.T) {
 }
 
 func TestParseScoresPercentile(t *testing.T) {
+	t.Parallel()
 	// 100 frames All = 0.001 * n (n 1..100) in a scrambled order: the 5th
 	// percentile frame (nearest rank) is the 5th lowest, 0.005.
 	var b strings.Builder
@@ -411,6 +420,7 @@ func TestParseScoresPercentile(t *testing.T) {
 }
 
 func TestParseScoresOptionalLogs(t *testing.T) {
+	t.Parallel()
 	// Only the ssim log: the rest is not measured and 0, no error.
 	q, err := ParseScores([]byte(ssimFixture), nil, nil, nil)
 	if err != nil {
@@ -434,6 +444,7 @@ func TestParseScoresOptionalLogs(t *testing.T) {
 }
 
 func TestParseScoresErrors(t *testing.T) {
+	t.Parallel()
 	for name, ssim := range map[string]string{"empty": "", "blank": "\n\n", "junk": "Error linking filters\n", "no All": "n:1 Y:0.9\n"} {
 		if _, err := ParseScores([]byte(ssim), nil, nil, nil); err == nil {
 			t.Errorf("%s ssim log: no error", name)
@@ -446,6 +457,7 @@ func TestParseScoresErrors(t *testing.T) {
 }
 
 func TestHasFilter(t *testing.T) {
+	t.Parallel()
 	list := []byte("Filters:\n" +
 		"  T.. = Timeline support\n" +
 		"  .S. = Slice threading\n" +
@@ -472,6 +484,7 @@ func TestHasFilter(t *testing.T) {
 // run of MeasureArgs and ParseScores on the files they wrote, with a stats
 // directory whose name needs the filtergraph escapes.
 func TestMeasureRealRun(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	out, err := exec.Command(ff, "-hide_banner", "-filters").Output()
 	if err != nil {
@@ -583,6 +596,7 @@ func TestMeasureRealRun(t *testing.T) {
 // pairs with the source frame for frame: SSIM above .97. A window shifted
 // by a few frames (the QSV decoder's fault on the server) scores far under.
 func TestOptimizeWindowMeasuredAligned(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	fp, err := exec.LookPath("ffprobe")
 	if err != nil {

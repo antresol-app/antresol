@@ -144,6 +144,7 @@ func (c *coreLib) get(tok, path string, wantCode int, out any) string {
 func qe(s string) string { return url.QueryEscape(s) }
 
 func TestAddonCoreLibraryItems(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var it addonkit.Item
 	c.get("tok-lib", fmt.Sprintf("/library/items/%d", c.movie), 200, &it)
@@ -174,6 +175,7 @@ func TestAddonCoreLibraryItems(t *testing.T) {
 }
 
 func TestAddonCoreLibraryTMDB(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var it addonkit.Item
 	c.get("tok-lib", "/library/tmdb/movie/603", 200, &it)
@@ -203,6 +205,7 @@ func TestAddonCoreLibraryTMDB(t *testing.T) {
 }
 
 func TestAddonCoreLibraryFind(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var it addonkit.Item
 	c.get("tok-lib", "/library/find/title?kind=movie&tmdbId=603", 200, &it)
@@ -244,6 +247,7 @@ func TestAddonCoreLibraryFind(t *testing.T) {
 }
 
 func TestAddonCoreLibrarySeries(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var eps [][2]int
 	c.get("tok-lib", "/library/series/42/episodes", 200, &eps)
@@ -285,6 +289,7 @@ func TestAddonCoreLibrarySeries(t *testing.T) {
 }
 
 func TestAddonCoreLibraryAlbums(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var dir struct{ Path string }
 	c.get("tok-lib", fmt.Sprintf("/library/albums/%d/dir", c.album), 200, &dir)
@@ -304,6 +309,7 @@ func TestAddonCoreLibraryAlbums(t *testing.T) {
 }
 
 func TestAddonCoreLibraryFiles(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var files []addonkit.File
 	c.get("tok-lib", "/library/files?under="+qe(c.series), 200, &files)
@@ -351,6 +357,7 @@ func TestAddonCoreLibraryFiles(t *testing.T) {
 }
 
 func TestAddonCoreLibrarySearch(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var items []addonkit.Item
 	c.get("tok-lib", "/library/search?kind=movie&title="+qe("МАТРИЦА"), 200, &items)
@@ -366,6 +373,7 @@ func TestAddonCoreLibrarySearch(t *testing.T) {
 }
 
 func TestAddonCoreLibraryRefs(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var refs []addonkit.RefFile
 	c.get("tok-lib", "/library/refs/r1", 200, &refs)
@@ -402,6 +410,7 @@ func TestAddonCoreLibraryRefs(t *testing.T) {
 }
 
 func TestAddonCoreLibraryUsers(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var ids [3]int64
 	for i, n := range []string{"", "Маша", "Вася"} {
@@ -458,6 +467,7 @@ func TestAddonCoreLibraryUsers(t *testing.T) {
 // own, a kid without one of its own: 12+, and nothing for an unlimited
 // adult.
 func TestAddonCoreUsers_MaxRating(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	// Маша gets a limit of her own; the admin and Вася (a kid, whose own
 	// limit the fixture sets: cleared) have none
@@ -494,6 +504,7 @@ func TestAddonCoreUsers_MaxRating(t *testing.T) {
 // TestAddonCoreLibraryPermissions: every route answers 403 to an addon
 // without its permission, before it looks at the request.
 func TestAddonCoreLibraryPermissions(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	routes := []string{
 		"/library/items/1", "/library/items/1/files", "/library/tmdb/movie/603", "/library/tmdb/movie?ids=603",
@@ -517,6 +528,7 @@ func TestAddonCoreLibraryPermissions(t *testing.T) {
 }
 
 func TestAddonCore_FileByID(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var byPath []addonkit.File
 	c.get("tok-lib", "/library/files?path="+qe(c.moviePath), 200, &byPath)
@@ -538,6 +550,7 @@ func TestAddonCore_FileByID(t *testing.T) {
 }
 
 func TestAddonCore_Studios(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	var got struct {
 		Studios []string `json:"studios"`
@@ -561,6 +574,7 @@ func TestAddonCore_Studios(t *testing.T) {
 // (item_titles minus the title and the original title, as stored); []
 // when none.
 func TestAddonCoreItem_Aliases(t *testing.T) {
+	t.Parallel()
 	c := newCoreLib(t)
 	ctx := context.Background()
 	p := filepath.Join(c.movies, "Billions (2016)", "Billions.mkv")
@@ -627,6 +641,7 @@ func (c *coreLib) addEpisode(season, episode int, name string) int64 {
 // two episodes gives both the item that holds it. Whoever asks (an
 // admin, an adult with a limit the series is under) gets them.
 func TestAddonEpisodeItems_Visible(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	s2e1 := f.addEpisode(2, 1, "Shogun.S02E01.mkv") // before the others: the order is the numbers', not the ids'
 	s1e3 := f.addEpisode(1, 3, "Shogun.S01E03-E04.mkv")
@@ -669,6 +684,7 @@ func TestAddonEpisodeItems_Visible(t *testing.T) {
 // limited profile does not see) has no episodes for it: an empty list, not
 // an error; a profile with no limit still gets them.
 func TestAddonEpisodeItems_HiddenOverLimitOmitted(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	f.limit("12+", "12+", "18+")
 	if body := f.get("tok-lib", fmt.Sprintf("/library/series/42/episode-items?userId=%d", f.masha), 200, nil); strings.TrimSpace(body) != `{"episodes":[]}` {
@@ -694,6 +710,7 @@ func TestAddonEpisodeItems_HiddenOverLimitOmitted(t *testing.T) {
 
 // A kid profile is refused (400), as a missing or unknown one is.
 func TestAddonEpisodeItems_KidRefused(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for _, c := range []struct {
 		path string
@@ -718,6 +735,7 @@ func TestAddonEpisodeItems_KidRefused(t *testing.T) {
 // A series the library lacks is 404 «Не найдено», as on the pair route; a
 // bad id is 400.
 func TestAddonEpisodeItems_UnknownSeries404(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for _, tmdb := range []string{"7", "603"} { // 603 is a movie
 		for _, route := range []string{"episodes", "episode-items"} {
@@ -741,6 +759,7 @@ func TestAddonEpisodeItems_UnknownSeries404(t *testing.T) {
 // An episode with no file left, a missing episode item or season is not
 // listed; the rest still is.
 func TestAddonEpisodeItems_MissingFileOmitted(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	s2e1 := f.addEpisode(2, 1, "Shogun.S02E01.mkv")
 	s3e1 := f.addEpisode(3, 1, "Shogun.S03E01.mkv")
@@ -775,6 +794,7 @@ func TestAddonEpisodeItems_MissingFileOmitted(t *testing.T) {
 // The route is library.read's: an addon without it is refused before the
 // request is looked at, whatever else it may do.
 func TestAddonEpisodeItems_WithoutPermission403(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	for _, tok := range []string{"tok-hello", "tok-prog", "tok-ppl"} { // no permissions, progress only, users.read only
 		for _, p := range []string{fmt.Sprintf("/library/series/42/episode-items?userId=%d", f.masha), "/library/series/x/episode-items"} {

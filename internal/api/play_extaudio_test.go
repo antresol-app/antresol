@@ -80,6 +80,7 @@ func (x *extAudioEnv) play(body string) (extPlayOut, int, string) {
 const extDirectCaps = `"caps":{"videoCodecs":["h264"],"audioCodecs":["aac","ac3"],"containers":["mp4"]}`
 
 func TestPlayListsExternalAudio(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	out, code, body := x.play(`{` + extDirectCaps + `}`)
 	if code != 200 || out.Mode != "direct" || out.AudioIndex != 1 {
@@ -104,6 +105,7 @@ func TestPlayListsExternalAudio(t *testing.T) {
 // probed together (each is a read of the media disk), in the order of their
 // paths, as one after another would list them.
 func TestItemDetailProbesExternalAudioTogether(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	x.probeDelay = 40 * time.Millisecond
 	names := []string{"Брат.Kubik.mka", "Брат.Jaskier.mka", "Брат.Studio.mka"}
@@ -144,6 +146,7 @@ func TestItemDetailProbesExternalAudioTogether(t *testing.T) {
 // Review focus 4: choosing the external track plays HLS, with the file as
 // the second input, even for a file that plays direct.
 func TestPlayExternalAudioForcesHLS(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	out, code, body := x.play(`{` + extDirectCaps + `,"audioIndex":2000,"audioSrc":"` + extaudio.ID(x.ext) + `","startSec":2400}`)
 	if code != 200 || out.Mode != "remux" || out.AudioIndex != externalAudioBase || !strings.HasPrefix(out.URL, "/api/hls/") {
@@ -165,6 +168,7 @@ func TestPlayExternalAudioForcesHLS(t *testing.T) {
 // A track gone meanwhile (a stale id, a position past the list): the
 // file's default track plays, as for an unknown embedded index.
 func TestPlayExternalAudioStaleSrc(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	out, code, body := x.play(`{` + extDirectCaps + `,"audioIndex":2000,"audioSrc":"deadbeef"}`)
 	if code != 200 || out.Mode != "direct" || out.AudioIndex != 1 {
@@ -181,6 +185,7 @@ func TestPlayExternalAudioStaleSrc(t *testing.T) {
 // The item page and the player describe the track against the same
 // (probed) duration: one probe, whatever the scan stored.
 func TestExternalAudioOneDurationSource(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	if _, err := x.db.Exec(`UPDATE files SET duration_ms=59000 WHERE id=?`, x.file); err != nil {
 		t.Fatal(err)
@@ -196,6 +201,7 @@ func TestExternalAudioOneDurationSource(t *testing.T) {
 
 // Review focus 3: an unreadable track is left out; the file plays as before.
 func TestPlayExternalAudioUnreadable(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	x.probeErr = errors.New("ffprobe: invalid data")
 	out, code, body := x.play(`{` + extDirectCaps + `}`)
@@ -205,6 +211,7 @@ func TestPlayExternalAudioUnreadable(t *testing.T) {
 }
 
 func TestItemFilesListExternalAudio(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	w := x.do("GET", "/api/items/"+itoa(x.item), "", x.admin)
 	var d struct {
@@ -221,6 +228,7 @@ func TestItemFilesListExternalAudio(t *testing.T) {
 // Review focus 5: the external track is the copy's second input, and
 // another track (or none) is another copy.
 func TestDeviceCopyExternalAudio(t *testing.T) {
+	t.Parallel()
 	var probes atomic.Int32
 	c := newCopyEnv(t, func(d *Deps, _ *sql.DB) {
 		d.Probe = func(_ context.Context, p string) (media.ProbeResult, error) {
@@ -275,6 +283,7 @@ func TestDeviceCopyExternalAudio(t *testing.T) {
 // switched to one (a profile's «Очищено» included). A newer app says it
 // understands them (X-Vault-Caps), and a browser always gets them.
 func TestExternalAudioOnlyForClientsThatKnowIt(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	tok := x.deviceLogin(1, adminPass, "phone-0001")
 	tracks := func(hdr ...string) int {

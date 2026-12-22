@@ -27,6 +27,7 @@ func (f *fixture) eventsOf(t *testing.T, uid int64, topic string) int {
 // A kid's new request is queued for the admins who have an app and nobody
 // else; the same request is queued once. Mail and Telegram never wait for it.
 func TestRequestAskedQueuesAdminsOnly(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	a := f.user(t, "Аня", true, false)
 	b := f.user(t, "Боря", true, false) // an admin with no app
@@ -85,6 +86,7 @@ func TestRequestAskedQueuesAdminsOnly(t *testing.T) {
 // A request answered before its message went is not told as waiting: the
 // answer ends it for every admin, the unsent message with it.
 func TestDecidedRequestIsNotPushed(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	a, b := f.user(t, "Аня", true, false), f.user(t, "Боря", true, false)
 	f.pushDevice(t, a, "a", PushAPNs, "ru")
@@ -123,6 +125,7 @@ func TestDecidedRequestIsNotPushed(t *testing.T) {
 // when asked for, not queued for it (nor for an adult who is no admin) even
 // with a stray row that has the topic on.
 func TestKidNeverGetsServerTopics(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	k := f.user(t, "Вася", false, true)
 	adult := f.user(t, "Вера", false, false)
@@ -191,6 +194,7 @@ func TestKidNeverGetsServerTopics(t *testing.T) {
 // once (telegram_instant.go), never by a letter: they are not among the
 // topics of a letter. Their switches are the push ones, for Telegram too.
 func TestServerTopicsNoLetters(t *testing.T) {
+	t.Parallel()
 	f, _ := pushFixture(t)
 	for _, topic := range AllTopics {
 		if topic == RequestPending || topic == ServerHealth {
@@ -252,6 +256,7 @@ func TestServerTopicsNoLetters(t *testing.T) {
 // A problem is told once a day for each kind, to the admins who turned the
 // topic on (it is off by default), in both languages.
 func TestServerProblemOncePerDay(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	on := f.user(t, "Аня", true, false)
 	off := f.user(t, "Боря", true, false)
@@ -325,6 +330,7 @@ func TestServerProblemOncePerDay(t *testing.T) {
 // An addon the server updated by itself is told once a version, in the
 // reader's language, to the admins with «Состояние сервера» on.
 func TestAddonUpdated(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	ru := f.user(t, "Аня", true, false)
 	en := f.user(t, "Вера", true, false)
@@ -357,6 +363,7 @@ func TestAddonUpdated(t *testing.T) {
 // The disk's levels become problems of their own kinds, with the fill in
 // percent.
 func TestDiskProblem(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		u          disk.Usage
 		kind, subj string
@@ -424,6 +431,7 @@ func (a *fakeAfter) advance(d time.Duration) {
 // An addon that is down for ten minutes is told once; one that is back
 // sooner is not told at all.
 func TestAddonDownAfter10Min(t *testing.T) {
+	t.Parallel()
 	clock := &fakeAfter{}
 	var mu sync.Mutex
 	var fired []string
@@ -480,6 +488,7 @@ func TestAddonDownAfter10Min(t *testing.T) {
 
 // What the watch fires becomes the admins' message, «Аддон <имя> не работает».
 func TestAddonDownIsServerProblem(t *testing.T) {
+	t.Parallel()
 	f, r := pushFixture(t)
 	admin := f.user(t, "Аня", true, false)
 	f.pushDevice(t, admin, "a", PushAPNs, "ru")

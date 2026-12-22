@@ -10,6 +10,7 @@ import (
 // years…) never pick a title of a folder «Скрыть из общих подборок»; a
 // channel of picked titles still may
 func TestChannelsFolderMarks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	adult := f.movie("Взрослый", 90, itemOpt{rating: "0+", genres: []string{"Комедия"}})
 	hidden := f.movie("Скрытый", 90, itemOpt{rating: "0+", genres: []string{"Комедия"}})

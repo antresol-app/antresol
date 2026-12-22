@@ -6,6 +6,7 @@ import "testing"
 // the page's own: «Смотреть вместе» needs it); a handler that
 // sets its own policy (the relay's no-referrer) still wins.
 func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	for _, p := range []string{"/api/health", "/api/profiles", "/api/me", "/nope"} {
 		h := e.do("GET", p, "", e.admin).Header()

@@ -8,6 +8,7 @@ import (
 // ItemsByTMDB: the top-level items of each kind's TMDB ids; ids the library
 // lacks are left out, a kind with none is an empty map.
 func TestItemsByTMDB(t *testing.T) {
+	t.Parallel()
 	r, ctx := newRepo(t), context.Background()
 	a, err := r.UpsertMovie(ctx, MovieInput{Title: "Матрица", Year: 1999, File: FileInput{Path: "/v/a.mkv", Size: 1}})
 	if err != nil {

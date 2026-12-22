@@ -93,6 +93,7 @@ func (e *libEnv) myProgress(id int64, c *http.Cookie) famProgress {
 // Every kind with progress keeps one position per profile, end to end:
 // the save, the read back, «Продолжить» / «Читаю сейчас» and the watched mark.
 func TestProgressIsPerProfile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "0123456789")
 	_, eps := e.series("Сёгун", "16+", 2)
@@ -146,6 +147,7 @@ func TestProgressIsPerProfile(t *testing.T) {
 }
 
 func TestFamilyViewMovieAndBooks(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "0123456789")
 	book := e.book("Мастер", ".epub")
@@ -181,6 +183,7 @@ func TestFamilyViewMovieAndBooks(t *testing.T) {
 }
 
 func TestFamilyViewSeriesWhereEveryoneIs(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	series, eps := e.series("Сёгун", "16+", 3)
 	_, mom := e.profile(`{"name":"Мама"}`)
@@ -214,6 +217,7 @@ func TestFamilyViewSeriesWhereEveryoneIs(t *testing.T) {
 }
 
 func TestFamilyVisibility(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Ёжик", "6+", "0123456789")
 	_, mom := e.profile(`{"name":"Мама"}`)
@@ -261,6 +265,7 @@ func TestFamilyVisibility(t *testing.T) {
 }
 
 func TestAdoptWritesOnlyOwnProgress(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "0123456789")
 	book := e.book("Мастер", ".epub")
@@ -316,6 +321,7 @@ func TestAdoptWritesOnlyOwnProgress(t *testing.T) {
 }
 
 func TestFamilyRespectsRatingLimit(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	adult, _ := e.movie("Брат", "18+", "0123456789")
 	_, mom := e.profile(`{"name":"Мама"}`)
@@ -327,6 +333,7 @@ func TestFamilyRespectsRatingLimit(t *testing.T) {
 }
 
 func TestHomeFamilyShelf(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	movie, _ := e.movie("Брат", "16+", "0123456789")
 	adult, _ := e.movie("Ночь", "18+", "0123456789")
@@ -392,6 +399,7 @@ func TestHomeFamilyShelf(t *testing.T) {
 // A member's series card in the family view shows its own watching: the
 // next episode comes from its own rows, not from what the Family wrote.
 func TestFamilyViewNextEpisodeIsOwn(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	series, eps := e.series("Show", "16+", 3)
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -449,6 +457,7 @@ func (e *libEnv) ownProgress(method string, id int64, c *http.Cookie, want int) 
 // progress of an item says where the Family took it from (viaFamily) and
 // what the member's own mark is; the restore gives the mark back.
 func TestOwnMarkAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	series, eps := e.series("Show", "16+", 3)
 	movie, _ := e.movie("Film", "16+", "0123456789")
@@ -548,6 +557,7 @@ func (e *libEnv) homeShelf(c *http.Cookie, query, id string) *shelf {
 // title page and on «Семья смотрит» of a profile that is not a member, not
 // the place of a member the row was carried to.
 func TestFamilyShelfSkipsFannedRows(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	series, eps := e.series("Show", "16+", 3)
@@ -591,6 +601,7 @@ func TestFamilyShelfSkipsFannedRows(t *testing.T) {
 // a member's own place carries the member (viewer), one card a title, the
 // newest; what the Family wrote into a member is the Family's, not theirs.
 func TestFamilyContinueShowsMembers(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	filmA, _ := e.movie("Film A", "16+", "0123456789")
 	filmB, _ := e.movie("Film B", "16+", "0123456789")
@@ -686,6 +697,7 @@ func TestFamilyContinueShowsMembers(t *testing.T) {
 // the Family shows it without a viewer, and a member's carried row gives no
 // card of its own.
 func TestFamilyContinueNoViewerForOwnFanout(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	_, eps := e.series("Show", "16+", 3)
@@ -719,6 +731,7 @@ func TestFamilyContinueNoViewerForOwnFanout(t *testing.T) {
 // (POST /api/progress/{id}/adopt) and plays from it. After it the Family's
 // own row is that place, and the card is the Family's.
 func TestFamilyContinueCardAdoptsMemberPlace(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -753,6 +766,7 @@ func TestFamilyContinueCardAdoptsMemberPlace(t *testing.T) {
 // Adopting from a member takes the member's own place only: the row the
 // Family wrote into Boris is the Family's, and is not adoptable as his.
 func TestAdoptSkipsRowsAFamilyWrote(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	borisID, _ := e.profile(`{"name":"Boris"}`)
@@ -780,6 +794,7 @@ func TestAdoptSkipsRowsAFamilyWrote(t *testing.T) {
 // adult member has a full shelf of newer 18+ places still shows the older
 // 12+ one, and so does a kid member's own shelf under the Family's 18+ rows.
 func TestFamilyContinueFilledAfterVisibility(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	safe, _ := e.movie("Safe", "12+", "0123456789")
 	var adult []int64

@@ -14,6 +14,7 @@ import (
 // it, over a re-probe after a rescan, and not over a file replaced by one
 // with other tracks.
 func TestSetProbeKeepsStatedLanguages(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	in := MovieInput{Title: "Film", File: FileInput{Path: "/x/film.mkv", Size: 100, Mtime: 1}}

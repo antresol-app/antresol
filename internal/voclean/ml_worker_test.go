@@ -135,6 +135,7 @@ func (fx *wfix) reasonOf(name string) string {
 // Without the models a stereo pair stays «stereo»; once they are there
 // exactly those rows are measured again, and the track is cleaned as «ml».
 func TestWorkerStereoWaitsForTheModel(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(false)
 	fx := stereoFix(t, m)
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
@@ -160,6 +161,7 @@ func TestWorkerStereoWaitsForTheModel(t *testing.T) {
 
 // A worker with no models at all (no helper) keeps the reason.
 func TestWorkerStereoWithoutModels(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, nil)
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
 	fx.pass()
@@ -174,6 +176,7 @@ func TestWorkerStereoWithoutModels(t *testing.T) {
 
 // Cheap work goes before the model's, within a class.
 func TestWorkerCheapBeforeModel(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	fx.file("surround", fx.item("movie", 0, "Surround", 1, 0, 0), probeOf(lfEng, "eng:"))
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 2, 0, 0), probeOf(stereoVo, stereoOrig)) // newer
@@ -191,6 +194,7 @@ func TestWorkerCheapBeforeModel(t *testing.T) {
 
 // Too little memory: the track waits, no try counted, and it is done later.
 func TestWorkerLowMemory(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	free := int64(1 << 30)
 	fx.w.Memory = func() (int64, error) { return free, nil }
@@ -217,6 +221,7 @@ func TestWorkerLowMemory(t *testing.T) {
 
 // A model killed for memory is tried once more a day later, then given up on.
 func TestWorkerModelKilled(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
 	fx.cleanErr["stereo/1"] = audioml.ErrKilled
@@ -233,6 +238,7 @@ func TestWorkerModelKilled(t *testing.T) {
 
 // Switching the models off ends the run without counting a failure.
 func TestWorkerSwitchedOffMidway(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	fx := stereoFix(t, m)
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
@@ -280,6 +286,7 @@ func byLevel(loud, quiet audioml.Guess) func(float64) audioml.Guess {
 // Untagged tracks are heard, stored as detected, and the file is cleaned in
 // the same pass; it is heard once.
 func TestWorkerHearsLanguages(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	m.langs = byLevel(sure("rus"), sure("eng"))
 	fx := hearFix(t, m)
@@ -305,6 +312,7 @@ func TestWorkerHearsLanguages(t *testing.T) {
 // What the model is unsure of stays in the list, said so, and is not heard
 // again until the file changes.
 func TestWorkerUnsureLanguage(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	m.langs = byLevel(sure("rus"), audioml.Guess{Lang: "eng", Prob: 0.3, Probs: map[string]float64{"eng": 0.3}})
 	fx := hearFix(t, m)
@@ -326,6 +334,7 @@ func TestWorkerUnsureLanguage(t *testing.T) {
 // Excerpts the model finds no speech in are no answer: further places are
 // tried.
 func TestWorkerSilentExcerpts(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	m.langs = func(float64) audioml.Guess { return audioml.Guess{Silent: true} }
 	fx := hearFix(t, m)
@@ -341,6 +350,7 @@ func TestWorkerSilentExcerpts(t *testing.T) {
 // A person's word wins: a track with a manual statement is not heard, and a
 // manual one over a detected one stays.
 func TestWorkerManualBeforeHeard(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	m.langs = byLevel(sure("ger"), sure("eng"))
 	fx := hearFix(t, m)
@@ -359,6 +369,7 @@ func TestWorkerManualBeforeHeard(t *testing.T) {
 
 // A listening that fails is tried again later, a killed one only once more.
 func TestWorkerHearingFails(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	m.broken = errors.Join(audioml.ErrKilled)
 	fx := hearFix(t, m)
@@ -380,6 +391,7 @@ func TestWorkerHearingFails(t *testing.T) {
 // deleting them does not wait for a file being measured; switched off
 // meanwhile, the track stays queued.
 func TestWorkerTakesModelsOnlyToClean(t *testing.T) {
+	t.Parallel()
 	m := newFakeModels(true)
 	fx := stereoFix(t, m)
 	fx.file("stereo", fx.item("movie", 0, "Stereo", 1, 0, 0), probeOf(stereoVo, stereoOrig))
@@ -413,6 +425,7 @@ func TestWorkerTakesModelsOnlyToClean(t *testing.T) {
 // stands before it starts and in the middle, and goes on where it was, with
 // all threads.
 func TestWorkerModelStandsWhileWatched(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	movie := fx.item("movie", 0, "Stereo", 1, 0, 0)
 	fx.file("stereo", movie, probeOf(stereoVo, stereoOrig))
@@ -446,6 +459,7 @@ func TestWorkerModelStandsWhileWatched(t *testing.T) {
 
 // A model's job under way is not set aside for more of its own kind.
 func TestWorkerModelNotUrgent(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	movie := fx.item("movie", 0, "Stereo", 1, 0, 0)
 	fx.file("stereo", movie, probeOf(stereoVo, stereoOrig))
@@ -469,6 +483,7 @@ func TestWorkerModelNotUrgent(t *testing.T) {
 // The next episode first, then the later ones, other titles, and the episode
 // watched and those before it last.
 func TestWorkerModelNextEpisodeFirst(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	fx.w.Backfill = func(context.Context) bool { return true }
 	show := fx.item("series", 0, "S", 1, 0, 0)
@@ -496,6 +511,7 @@ func TestWorkerModelNextEpisodeFirst(t *testing.T) {
 // Line: the file being cleaned with how far it is and what is left, those
 // after it in order; a hold for a viewer does not count as work.
 func TestWorkerLine(t *testing.T) {
+	t.Parallel()
 	fx := stereoFix(t, newFakeModels(true))
 	fx.w.Backfill = func(context.Context) bool { return true }
 	show := fx.item("series", 0, "S", 1, 0, 0)

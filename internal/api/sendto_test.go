@@ -167,6 +167,7 @@ func (e *sendEnv) accept(tok string, id int64) (int, string) {
 }
 
 func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "6+", "0123456789")
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -239,6 +240,7 @@ func TestSendtoTargetsAdultSeesAllKidSeesOwn(t *testing.T) {
 }
 
 func TestSendtoOfferAndAccept(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	_, anna := e.profile(`{"name":"Anna"}`)
@@ -272,6 +274,7 @@ func TestSendtoOfferAndAccept(t *testing.T) {
 }
 
 func TestSendtoReplacesPrevious(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	film2, _ := e.movie("Film B", "16+", "9876543210")
@@ -344,6 +347,7 @@ func TestSendtoExpires30Min(t *testing.T) {
 }
 
 func TestSendtoRefusedForKidTV(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	kidID, _ := e.profile(`{"name":"Kira","isKid":true}`)
@@ -366,6 +370,7 @@ func TestSendtoRefusedForKidTV(t *testing.T) {
 }
 
 func TestSendtoOnlineRefusedByRating(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	borisID, _ := e.profile(`{"name":"Boris","maxRating":"12+"}`)
@@ -394,6 +399,7 @@ func TestSendtoOnlineRefusedByRating(t *testing.T) {
 // between the send and «Смотреть»: pending hides it, accept is 403 with the
 // reason; a new send to it is refused at once.
 func TestSendtoAcceptRechecks(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, newTitleTMDB(t, "18+", false).client)
 	e.adoptAddon("seed")
 	film, _ := e.movie("Film A", "16+", "0123456789")
@@ -441,6 +447,7 @@ func TestSendtoAcceptRechecks(t *testing.T) {
 // A sender who hides their progress from the family view can still send:
 // hide_progress closes reading, not this.
 func TestSendtoIgnoresHideProgress(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	_, anna := e.profile(`{"name":"Anna"}`)
@@ -462,6 +469,7 @@ func TestSendtoIgnoresHideProgress(t *testing.T) {
 
 // A TV under a Family writes the Family's row, which reaches its members.
 func TestSendtoAcceptAsFamilyFansOut(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -486,6 +494,7 @@ func TestSendtoAcceptAsFamilyFansOut(t *testing.T) {
 }
 
 func TestSendtoOnlineCallsFamilyAdopt(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	e.adoptAddon("seed")
 	_, anna := e.profile(`{"name":"Anna"}`)
@@ -536,6 +545,7 @@ func TestSendtoOnlineCallsFamilyAdopt(t *testing.T) {
 }
 
 func TestSendtoPendingOnlyForTV(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	annaID, anna := e.profile(`{"name":"Anna"}`)
@@ -576,6 +586,7 @@ func TestSendtoPendingOnlyForTV(t *testing.T) {
 }
 
 func TestSendtoRefusesAPIKey(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	film, _ := e.movie("Film A", "16+", "0123456789")
 	tv := e.tv(1, "tv-living", "Living room")
@@ -605,6 +616,7 @@ func TestSendtoRefusesAPIKey(t *testing.T) {
 // routes), and the addon must take a place over (family.adopt): else the
 // send is refused at once, whatever the TV's profile could do.
 func TestSendtoOnlineSenderMayUseAddon(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	e.adoptAddon("seed")
 	_, anna := e.profile(`{"name":"Anna"}`)
@@ -684,6 +696,7 @@ func newCountingTMDB(t *testing.T) *countingTMDB {
 // The rating of an addon's title is asked of TMDB once (the 24 h rating
 // cache), and a TMDB that is down is a 503 with the reason, not a 500.
 func TestSendtoOnlineRatingCachedAndTMDBDown(t *testing.T) {
+	t.Parallel()
 	tm := newCountingTMDB(t)
 	e := newSendEnv(t, tm.client)
 	e.adoptAddon("seed")
@@ -713,6 +726,7 @@ func TestSendtoOnlineRatingCachedAndTMDBDown(t *testing.T) {
 // App passwords (Subsonic, OPDS, Jellyfin clients) are not sessions: they
 // do not reach /api/sendto.
 func TestSendtoRefusesAppPassword(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	e.tv(1, "tv-living", "Living room")
 	w := e.do("POST", "/api/me/app-password", "", e.admin)

@@ -6,6 +6,7 @@ import (
 )
 
 func TestBooksByISBN(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	hyphen, err := r.UpsertBook(ctx, BookInput{Files: []FileInput{{Path: "/b/a/Dune.epub", Size: 1, Mtime: 1}}, Title: "Dune", Authors: []string{"Frank Herbert"}, ISBN: "978-0-441-17271-9"})
@@ -36,6 +37,7 @@ func TestBooksByISBN(t *testing.T) {
 }
 
 func TestFindBooksIsStrict(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	add := func(path, title, series string, authors ...string) int64 {

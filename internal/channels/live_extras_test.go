@@ -16,6 +16,7 @@ import (
 )
 
 func TestLiveArgsReadsALoopbackURLWithItsHeaders(t *testing.T) {
+	t.Parallel()
 	in := media.LiveInput{URL: "http://127.0.0.1:5/s/x.m3u8", Headers: map[string]string{"X-B": "2", "X-A": "1"}, Audio: []media.LiveAudio{{Index: media.LiveFirstAudio}},
 		OutDir: "/o", Playlist: "run.m3u8"}
 	if err := in.Check(); err != nil {
@@ -77,6 +78,7 @@ func (s *seqSource) Program(_ context.Context, ch int64, t time.Time) (Program, 
 // then the library again: the channel never stops, the dead one leaves no
 // segments, the good one does, and its stream is released.
 func TestLiveSkipsAnExtraThatFailsAndGoesOn(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
 		t.Skip("no ffmpeg")
 	}

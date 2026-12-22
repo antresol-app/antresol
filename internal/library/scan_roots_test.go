@@ -13,6 +13,7 @@ import (
 // a kind with several folders: each is scanned, a missing one does not stop
 // the others, and pruning stays inside each folder
 func TestScanSeveralFoldersOfAKind(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, sr := newScanner(t)
 	more := filepath.Join(filepath.Dir(mv), "more-movies")
@@ -57,6 +58,7 @@ func TestScanSeveralFoldersOfAKind(t *testing.T) {
 
 // the extra scanners (music, books…) walk each folder of their kind too
 func TestScanAllWalksEveryBookFolder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	a, b := filepath.Join(root, "ebooks"), filepath.Join(root, "adult-books")
@@ -76,6 +78,7 @@ func TestScanAllWalksEveryBookFolder(t *testing.T) {
 // unlimited profiles do; an unlisted one is off the shelves; the marks
 // follow the folders' at each scan, and parents carry their children's
 func TestFolderMarks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, sr := newScanner(t)
 	adult := filepath.Join(filepath.Dir(mv), "adult")
@@ -149,6 +152,7 @@ func TestFolderMarks(t *testing.T) {
 // a file stored in a marked folder marks its title at once, before the scan
 // ends (no window where a kid sees it)
 func TestFolderMarkAtUpsert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := newRepo(t)
 	r.SetFolderFlags(FolderFlags{Adult: []string{"/m/adult"}})
@@ -172,6 +176,7 @@ func TestFolderMarkAtUpsert(t *testing.T) {
 // taking a folder out of the library hides what came from it (the files
 // stay), and nothing of the other folders
 func TestForgetFolder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, _ := newScanner(t)
 	more := filepath.Join(filepath.Dir(mv), "more")

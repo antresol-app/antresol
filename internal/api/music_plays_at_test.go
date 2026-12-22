@@ -39,6 +39,7 @@ func (e *libEnv) plays(track int64) []string {
 }
 
 func TestPlaysAt(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tr := e.track("Кукушка")
 	post := func(body string) int {
@@ -86,6 +87,7 @@ func TestPlaysAt(t *testing.T) {
 }
 
 func TestPlaysAtIdempotent(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tr := e.track("Кукушка")
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Millisecond).Format(time.RFC3339Nano)
@@ -112,6 +114,7 @@ func TestPlaysAtIdempotent(t *testing.T) {
 // the same play (same trackId and at) records nothing new and keeps the
 // first stored time.
 func TestPlaysAtClampedRetryIdempotent(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tr := e.track("Кукушка")
 	body := `{"trackId":` + itoa(tr) + `,"at":"` + time.Now().Add(72*time.Hour).UTC().Format(time.RFC3339Nano) + `"}`

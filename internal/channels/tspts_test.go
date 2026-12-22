@@ -30,6 +30,7 @@ func tsPacket(pts int64, adapt bool) []byte {
 }
 
 func TestParsePTS(t *testing.T) {
+	t.Parallel()
 	pat := make([]byte, 188)
 	copy(pat, []byte{0x47, 0x40, 0x00, 0x10, 0x00, 0x00, 0xB0, 0x0D})
 	for _, pts := range []int64{0, 126000, ptsWrap - 1, 1<<32 + 12345} {
@@ -50,6 +51,7 @@ func TestParsePTS(t *testing.T) {
 }
 
 func TestFirstPTSOfAnFFmpegSegment(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("ffmpeg"); err != nil || testing.Short() {
 		t.Skip("no ffmpeg")
 	}

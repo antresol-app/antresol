@@ -7,6 +7,7 @@ import (
 )
 
 func TestSingleThread(t *testing.T) {
+	t.Parallel()
 	cmd := exec.Command("/bin/ffmpeg", "-nostdin", "-i", "a", "-ss", "1", "-i", "b", "-f", "null", "-")
 	lowPriorityWith(cmd, "/usr/bin/nice", "/usr/bin/ionice")
 	SingleThread(cmd)

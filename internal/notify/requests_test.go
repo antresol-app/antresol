@@ -24,6 +24,7 @@ func (f *fixture) arrived(t *testing.T, title string, at time.Time) int64 {
 
 // Turning «Запросы» on is no news of old requests whose title came before.
 func TestRequestsInLibraryCollector(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	kid := f.user(t, "Маша", false, true)
 	f.svc.RequestsOpen = func(context.Context) bool { return true } // the core build has none otherwise
@@ -50,6 +51,7 @@ func TestRequestsInLibraryCollector(t *testing.T) {
 }
 
 func TestKidRequestApprovedAndInLibrary(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	kid := f.user(t, "Маша", false, true)
 	f.svc.RequestsOpen = func(context.Context) bool { return true }
@@ -84,6 +86,7 @@ func TestKidRequestApprovedAndInLibrary(t *testing.T) {
 
 // RequestsOpen offers «Запросы» to kids (and only to them), in either edition.
 func TestTopicsRequestsOpen(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	kid := f.user(t, "Маша", false, true)

@@ -17,6 +17,7 @@ import (
 // are one category (named in the request's language), the sources when
 // there are two.
 func TestListCategories(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	// what the AI helper answered before (iptv Categorize keeps it)
 	if _, err := e.db.Exec(`INSERT INTO iptv_channel_ai (name_key, cats_json, lang) VALUES ('новости 1', '["news"]', 'ru')`); err != nil {
@@ -54,6 +55,7 @@ func TestListCategories(t *testing.T) {
 // Categories of one count read as a person reads them: numbers by value
 // («Группа 2» before «Группа 10»), case aside; a bigger one still first.
 func TestCategoriesNaturalOrder(t *testing.T) {
+	t.Parallel()
 	a := &channelsAPI{}
 	r := httptest.NewRequest("GET", "/api/channels", nil)
 	lists := [][]string{{"group:Группа 10"}, {"group:Группа 2"}, {"group:группа 1"}, {"group:Кино"}, {"group:Кино"}, {"group:Группа 1a"}}
@@ -71,6 +73,7 @@ func TestCategoriesNaturalOrder(t *testing.T) {
 // last; groups of no topic are cleaned, and only the MaxTags most common
 // stay.
 func TestCategoriesDedupeCapAdult(t *testing.T) {
+	t.Parallel()
 	a := &channelsAPI{}
 	r := httptest.NewRequest("GET", "/api/channels", nil)
 	ext := func(name string, ai []string, groups ...string) []string {
@@ -126,6 +129,7 @@ func TestCategoriesDedupeCapAdult(t *testing.T) {
 // the library's generated channels are «Из медиатеки» (no tag of their
 // group for a franchise).
 func TestCategoriesAdultGroupsLangsOwn(t *testing.T) {
+	t.Parallel()
 	a := &channelsAPI{}
 	r := httptest.NewRequest("GET", "/api/channels", nil)
 	ext := func(x iptv.ExtChannel) []string { return extCats(x, 1) }

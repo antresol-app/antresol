@@ -15,6 +15,7 @@ import (
 // TestHomeShelvesLanguage: /api/home titles its shelves in the request
 // language; no Accept-Language keeps Russian.
 func TestHomeShelvesLanguage(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.movie("Брат", "16+", "0123456789abcdef")
 	if err := e.prog.Save(context.Background(), 1, id, 1000, 4000); err != nil {
@@ -47,6 +48,7 @@ func TestHomeShelvesLanguage(t *testing.T) {
 }
 
 func TestBooksHomeEnglish(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.audiobook("Война и мир", 1)
 	e.comic("Берсерк", "", 2)
@@ -66,6 +68,7 @@ func TestBooksHomeEnglish(t *testing.T) {
 
 // TestErrorBodyLanguage: a JSON error reads in the request language.
 func TestErrorBodyLanguage(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	w := e.do("GET", "/api/books?kind=movie", "", e.admin, "Accept-Language", "en")
 	if w.Code != 400 {
@@ -83,6 +86,7 @@ func TestErrorBodyLanguage(t *testing.T) {
 // TestBookChaptersLanguage: generic chapter titles («Глава 1») follow the
 // request language.
 func TestBookChaptersLanguage(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.audiobook("Анна Каренина", 2)
 	chapters := func(hdr ...string) []string {
@@ -106,6 +110,7 @@ func TestBookChaptersLanguage(t *testing.T) {
 
 // TestCardTextEnglish: card subtitles and badges the API builds.
 func TestCardTextEnglish(t *testing.T) {
+	t.Parallel()
 	en := i18n.WithLanguage(context.Background(), i18n.EN)
 	if got := episodeLabel(en, 2, 5); got != "Season 2, Episode 5" {
 		t.Errorf("%q", got)
@@ -144,6 +149,7 @@ func TestCardTextEnglish(t *testing.T) {
 // TestEventLocalized: display text of an event payload follows the
 // subscriber's language; unknown text and numbers stay as they are.
 func TestEventLocalized(t *testing.T) {
+	t.Parallel()
 	in := []byte(`{"id":12345678901234567,"lastError":"Не найдено","title":"Брат","list":[{"status":"Файл не найден"}]}`)
 	if got := string(localizeEvent(i18n.RU, in)); got != string(in) {
 		t.Errorf("ru: %s", got)
@@ -160,6 +166,7 @@ func TestEventLocalized(t *testing.T) {
 // TestScanLabelsLocalized: titles the scanner stored in Russian read in
 // the request language; real titles stay as they are.
 func TestScanLabelsLocalized(t *testing.T) {
+	t.Parallel()
 	en := i18n.WithLanguage(context.Background(), i18n.EN)
 	for in, want := range map[string]string{"Сезон 2": "Season 2", "Спецвыпуски": "Specials", "Серия 3": "Episode 3",
 		"Трек 4": "Track 4", "Том 1 · Глава 5": "Volume 1 · Chapter 5", "Без альбома": "No Album",
@@ -180,6 +187,7 @@ func TestScanLabelsLocalized(t *testing.T) {
 // TestPlaybackCapsLanguage: the decision's reasons are asked for in the
 // request language.
 func TestPlaybackCapsLanguage(t *testing.T) {
+	t.Parallel()
 	h := &lib{Deps: Deps{ClientIsRemote: func(*http.Request) bool { return false }}}
 	r := httptest.NewRequest("GET", "/", nil)
 	if c, _ := h.playbackCaps(r.WithContext(i18n.WithLanguage(r.Context(), i18n.EN)), media.ClientCaps{}, qualityAuto); c.Lang != i18n.EN {

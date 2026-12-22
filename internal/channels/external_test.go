@@ -14,6 +14,7 @@ func (f *fixture) external(number int, name, key string) int64 {
 }
 
 func TestLiveSkipsExternal(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
@@ -48,6 +49,7 @@ func TestLiveSkipsExternal(t *testing.T) {
 }
 
 func TestGeneratorLeavesExternalRows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 6; i++ {

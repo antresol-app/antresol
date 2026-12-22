@@ -41,6 +41,7 @@ func newSettingsEnv(t *testing.T) *settingsEnv {
 }
 
 func TestSettingsRemoteQuality(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	var s struct {
 		RemoteQuality string `json:"remoteQuality"`

@@ -35,6 +35,7 @@ func buildServerTree(t *testing.T) (*Scanner, string, string) {
 }
 
 func TestSampleServerLayout(t *testing.T) {
+	t.Parallel()
 	s, mv, sr := buildServerTree(t)
 	// a few nfo contents
 	touch(t, filepath.Join(sr, "Green Earth II", "tvshow.nfo"),
@@ -123,6 +124,7 @@ func TestSampleServerLayout(t *testing.T) {
 }
 
 func TestEpisodeLeadingNumberInSeasonDir(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Сериал", "Сезон 1", "01. Название серии.mkv"), "")
 	touch(t, filepath.Join(sr, "Сериал", "Сезон 1", "02. Вторая.mkv"), "")
@@ -150,6 +152,7 @@ func TestEpisodeLeadingNumberInSeasonDir(t *testing.T) {
 }
 
 func TestSeriesKeepsIDWhenNfoAppears(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Shogun", "Season 1", "Shogun.S01E01.mkv"), "")
 	ctx := context.Background()
@@ -173,6 +176,7 @@ func TestSeriesKeepsIDWhenNfoAppears(t *testing.T) {
 // TestUpgradedFileKeepsItem: a movie whose file is replaced by a better copy
 // under a new name (a media manager's upgrade) stays the same item.
 func TestUpgradedFileKeepsItem(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	d := filepath.Join(mv, "A (2001)")
 	old := filepath.Join(d, "A (2001) WEBDL-1080p.mkv")
@@ -193,6 +197,7 @@ func TestUpgradedFileKeepsItem(t *testing.T) {
 }
 
 func TestMultiVideoFolderReadsMovieNfo(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	d := filepath.Join(mv, "B (2005)")
 	touch(t, filepath.Join(d, "B (2005) - cd1.mkv"), "")
@@ -208,6 +213,7 @@ func TestMultiVideoFolderReadsMovieNfo(t *testing.T) {
 }
 
 func TestRatingForms(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"16": "16+", "12": "12+", "PG13": "12+", "TV-Y7-FV": "6+", "TV-G": "0+", "Rated R": "16+", "RU-18+": "18+", "NR": "NR", "": ""} {
 		if got := NormalizeRating(in); got != want {
 			t.Errorf("%q -> %q, want %q", in, got, want)

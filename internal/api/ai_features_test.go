@@ -441,6 +441,7 @@ func TestAIEntryWithTheServersKey(t *testing.T) {
 // The page lists the features it knows by id (web/src/pages/manage/aiFeatureList.ts):
 // it must be exactly the server's.
 func TestAIFeatureIDsAreThePages(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../web/src/pages/manage/aiFeatureList.ts")
 	if err != nil {
 		t.Skip("the web sources are not here")

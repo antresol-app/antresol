@@ -45,6 +45,7 @@ func (e *libEnv) shuffleIDs(query string, c *http.Cookie) []int64 {
 }
 
 func TestShuffleEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	f := e.shuffleLib()
 	if got := e.shuffleIDs("source=all", e.admin); !musictest.SameSet(got, musictest.Set(f.First, f.Comp, f.Adult, f.NoArtist)) {
@@ -94,6 +95,7 @@ func TestShuffleEndpoint(t *testing.T) {
 }
 
 func TestShuffleKidNeverHearsHidden(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	f := e.shuffleLib()
 	kid := e.kid("")
@@ -122,6 +124,7 @@ func TestShuffleKidNeverHearsHidden(t *testing.T) {
 }
 
 func TestGenresEndpoint(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	e.shuffleLib()
 	type genre struct {

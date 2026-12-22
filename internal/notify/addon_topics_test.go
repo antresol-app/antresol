@@ -86,6 +86,7 @@ func (f *fixture) count(t *testing.T, query string, args ...any) int {
 func subj(s string) map[string]string { return map[string]string{"ru": s, "en": s + " (en)"} }
 
 func TestQueueAddon_AudienceAdmins(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a1, a2 := f.user(t, "Админ", true, false), f.user(t, "Админ 2", true, false)
@@ -106,6 +107,7 @@ func TestQueueAddon_AudienceAdmins(t *testing.T) {
 }
 
 func TestQueueAddon_KidRefused(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -127,6 +129,7 @@ func TestQueueAddon_KidRefused(t *testing.T) {
 }
 
 func TestQueueAddon_UndeclaredTopic(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	for _, e := range []AddonEvent{{Addon: "dl", Topic: "nope"}, {Addon: "other", Topic: "news"}, {Addon: "hello", Topic: "news"}} {
@@ -138,6 +141,7 @@ func TestQueueAddon_UndeclaredTopic(t *testing.T) {
 }
 
 func TestQueueAddon_NarrowOnly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -168,6 +172,7 @@ func TestQueueAddon_NarrowOnly(t *testing.T) {
 }
 
 func TestQueueAddon_LinkRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -190,6 +195,7 @@ func TestQueueAddon_LinkRules(t *testing.T) {
 }
 
 func TestQueueAddon_KeyDedup(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -212,6 +218,7 @@ func TestQueueAddon_KeyDedup(t *testing.T) {
 }
 
 func TestAddonPref_LegacyColumnDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -238,6 +245,7 @@ func TestAddonPref_LegacyColumnDefault(t *testing.T) {
 // writes it, so the addon topic without a row still reads the old choice;
 // the core's prefs have no topic of that name.
 func TestAddonPref_SaveKeepsLegacyColumn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -262,6 +270,7 @@ func TestAddonPref_SaveKeepsLegacyColumn(t *testing.T) {
 }
 
 func TestLetter_AddonSection(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -289,6 +298,7 @@ func TestLetter_AddonSection(t *testing.T) {
 }
 
 func TestUnsubscribeAddonTopic(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -315,6 +325,7 @@ func TestUnsubscribeAddonTopic(t *testing.T) {
 }
 
 func TestUnsubscribeAll_IncludesAddonTopics(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -338,6 +349,7 @@ func TestUnsubscribeAll_IncludesAddonTopics(t *testing.T) {
 }
 
 func TestQueueAddon_PosterRule(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -369,6 +381,7 @@ func TestQueueAddon_PosterRule(t *testing.T) {
 }
 
 func TestDigest_AddonSectionsAfterCore(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -389,6 +402,7 @@ func TestDigest_AddonSectionsAfterCore(t *testing.T) {
 }
 
 func TestDropAddon(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -415,6 +429,7 @@ func TestDropAddon(t *testing.T) {
 }
 
 func TestTopicsFor_AddonAudience(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)
@@ -434,6 +449,7 @@ func TestTopicsFor_AddonAudience(t *testing.T) {
 // More waiting lines of an addon that is now off than a digest reads at
 // once never hold back the profile's other lines.
 func TestDigest_OffAddonBacklogDoesNotBlock(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	u := f.user(t, "Аня", false, false)
@@ -465,6 +481,7 @@ func TestDigest_OffAddonBacklogDoesNotBlock(t *testing.T) {
 // A profile edited after its addon lines were queued (turned kid, or an
 // admin demoted) gets none of them: the audience is checked again at send.
 func TestDigest_AddonAudienceRecheckedAtSend(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.addonTopics()
 	a := f.user(t, "Админ", true, false)

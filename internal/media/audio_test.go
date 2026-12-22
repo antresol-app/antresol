@@ -16,6 +16,7 @@ import (
 )
 
 func TestAudioDecideFLACHomeDirect(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true, Accept: []string{"flac"}})
 	if !p.Direct {
 		t.Fatalf("%+v", p)
@@ -23,6 +24,7 @@ func TestAudioDecideFLACHomeDirect(t *testing.T) {
 }
 
 func TestAudioDecideMaxBitRate128Transcodes(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true, BitrateKbps: 900, MaxKbps: 128})
 	if p.Direct || p.Codec != "aac" || p.Kbps != 128 || p.ContentType != "audio/aac" || p.Reason == "" {
 		t.Fatalf("%+v", p)
@@ -30,6 +32,7 @@ func TestAudioDecideMaxBitRate128Transcodes(t *testing.T) {
 }
 
 func TestAudioDecideMP3UnderLimitDirect(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "mp3", BitrateKbps: 128, MaxKbps: 192})
 	if !p.Direct {
 		t.Fatalf("%+v", p)
@@ -40,6 +43,7 @@ func TestAudioDecideMP3UnderLimitDirect(t *testing.T) {
 }
 
 func TestAudioDecideOpusFormat(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true, Format: "opus"})
 	if p.Direct || p.Codec != "opus" || p.ContentType != "audio/ogg; codecs=opus" {
 		t.Fatalf("%+v", p)
@@ -53,6 +57,7 @@ func TestAudioDecideOpusFormat(t *testing.T) {
 }
 
 func TestAudioDecideCueSegment(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true, Segment: true})
 	if p.Direct || p.Codec != "flac" || p.ContentType != "audio/flac" {
 		t.Fatalf("lossless: %+v", p)
@@ -67,6 +72,7 @@ func TestAudioDecideCueSegment(t *testing.T) {
 }
 
 func TestAudioDecideUnsupportedCodec(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "ape", Lossless: true, Accept: []string{"flac", "mp3", "aac"}})
 	if p.Direct || p.Codec != "aac" || p.Kbps != 256 {
 		t.Fatalf("%+v", p)
@@ -74,12 +80,14 @@ func TestAudioDecideUnsupportedCodec(t *testing.T) {
 }
 
 func TestAudioDecideEmptyAcceptDefaults(t *testing.T) {
+	t.Parallel()
 	if p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true}); !p.Direct {
 		t.Fatalf("%+v", p)
 	}
 }
 
 func TestAudioDecideOpusClamp(t *testing.T) {
+	t.Parallel()
 	p := AudioDecide(AudioRequest{Codec: "flac", Lossless: true, Format: "opus", MaxKbps: 512})
 	if p.Codec != "opus" || p.Kbps != 256 {
 		t.Fatalf("%+v", p)
@@ -90,6 +98,7 @@ func TestAudioDecideOpusClamp(t *testing.T) {
 }
 
 func TestAudioArgsWhitelistAndDuration(t *testing.T) {
+	t.Parallel()
 	end := int64(2000)
 	args, err := AudioArgs("/m/a.flac", AudioPlan{Codec: "aac", Kbps: 128}, 1000, &end)
 	if err != nil {
@@ -168,6 +177,7 @@ func probeStream(t *testing.T, ffprobe string, b []byte, ext string) ProbeResult
 }
 
 func TestTranscodeProducesAudio(t *testing.T) {
+	t.Parallel()
 	ff, fp, in := sineFLAC(t, 3)
 	tr := &AudioTranscoder{FFmpeg: ff, Limit: 4}
 	var buf bytes.Buffer
@@ -181,6 +191,7 @@ func TestTranscodeProducesAudio(t *testing.T) {
 }
 
 func TestTranscodeMP3AndOpus(t *testing.T) {
+	t.Parallel()
 	ff, fp, in := sineFLAC(t, 2)
 	tr := &AudioTranscoder{FFmpeg: ff, Limit: 4}
 	for _, c := range []struct{ codec, ext, probed string }{{"mp3", ".mp3", "mp3"}, {"opus", ".ogg", "opus"}} {
@@ -198,6 +209,7 @@ func TestTranscodeMP3AndOpus(t *testing.T) {
 }
 
 func TestTranscodeSegment(t *testing.T) {
+	t.Parallel()
 	ff, fp, in := sineFLAC(t, 3)
 	tr := &AudioTranscoder{FFmpeg: ff, Limit: 4}
 	var buf bytes.Buffer
@@ -225,6 +237,7 @@ func (b *blockingWriter) Write(p []byte) (int, error) {
 }
 
 func TestTranscoderLimit(t *testing.T) {
+	t.Parallel()
 	ff, _, in := sineFLAC(t, 3)
 	tr := &AudioTranscoder{FFmpeg: ff, Limit: 1}
 	bw := &blockingWriter{started: make(chan struct{}), release: make(chan struct{})}
@@ -249,6 +262,7 @@ func TestTranscoderLimit(t *testing.T) {
 }
 
 func TestProbeAudioFields(t *testing.T) {
+	t.Parallel()
 	js := `{"format":{"format_name":"flac","duration":"3.0","bit_rate":"900000"},"streams":[
 	 {"index":0,"codec_type":"audio","codec_name":"flac","channels":2,"sample_rate":"96000","bits_per_raw_sample":"24"},
 	 {"index":1,"codec_type":"video","codec_name":"mjpeg","disposition":{"attached_pic":1}}]}`

@@ -84,6 +84,7 @@ func (e *relayEnv) dropAccess() {
 }
 
 func TestInputInfo(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	tok := e.session(e.uid)
 	media := t.TempDir()
@@ -152,6 +153,7 @@ func TestInputInfo(t *testing.T) {
 }
 
 func TestInputDirect_Range(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	tok := e.session(e.uid)
 	id := e.addFor(e.uid, "/media/1", addonkit.InputRequest{})
@@ -186,6 +188,7 @@ func TestInputDirect_Range(t *testing.T) {
 }
 
 func TestInputDirect_MediaKeyCap(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	tok := e.session(e.uid)
 	key := e.mediaKey(tok)
@@ -257,6 +260,7 @@ func TestInputDirect_MediaKeyCap(t *testing.T) {
 }
 
 func TestInputPlay_OtherProfile404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.addFor(e.uid, "/media/1", addonkit.InputRequest{})
 	_, adult := e.profile(auth.NewUser{Name: "Петя"})
@@ -308,6 +312,7 @@ func TestInputPlay_OtherProfile404(t *testing.T) {
 }
 
 func TestInputPlay_AccessDropped404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	tok := e.session(e.uid)
 	id := e.addFor(e.uid, "/media/1", addonkit.InputRequest{})
@@ -334,6 +339,7 @@ func TestInputPlay_AccessDropped404(t *testing.T) {
 }
 
 func TestInputPlay_DeadInput404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	tok := e.session(e.uid)
 	id := e.addFor(e.uid, "/media/1", addonkit.InputRequest{})
@@ -466,6 +472,7 @@ func shortProbeWait(t *testing.T, d time.Duration) {
 }
 
 func TestInputPlay_Direct(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, hls := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -501,6 +508,7 @@ func TestInputPlay_Direct(t *testing.T) {
 }
 
 func TestInputPlay_HLSThroughRelay(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, hls := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -625,6 +633,7 @@ func TestInputPlay_ProbeFailRedacted(t *testing.T) {
 }
 
 func TestInputPlay_NoLoopback503BeforeProbe(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, base, token string }{{"no base", "", relayToken}, {"no token", "http://127.0.0.1:1", ""}} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newRelayEnv(t)

@@ -439,6 +439,7 @@ func scrubTimes(b []byte) []byte {
 }
 
 func TestScrubTimes(t *testing.T) {
+	t.Parallel()
 	in := `{"a":"2026-11-17T00:59:44.867877Z","b":"0001-01-01T00:00:00Z","c":"2026-11-01T12:00:00+03:00"}`
 	want := `{"a":"{time}","b":"0001-01-01T00:00:00Z","c":"{time}"}`
 	if got := string(scrubTimes([]byte(in))); got != want {

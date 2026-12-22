@@ -40,6 +40,7 @@ func (f *fixture) pushDevices(t *testing.T, uid int64) []PushDevice {
 }
 
 func TestRegisterPushReplacesSameSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	sess := f.session(t, u, "dev1")
@@ -78,6 +79,7 @@ func TestRegisterPushReplacesSameSession(t *testing.T) {
 // it first registered, which its poll feed starts from; another session's
 // device has its own.
 func TestRegisterPushKeepsCreatedAtOfTheSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	sess := f.session(t, u, "dev1")
@@ -103,6 +105,7 @@ func TestRegisterPushKeepsCreatedAtOfTheSession(t *testing.T) {
 }
 
 func TestPushDeviceGoneWithSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	sess := f.session(t, u, "dev1")
@@ -121,6 +124,7 @@ func TestPushDeviceGoneWithSession(t *testing.T) {
 // the registration of the old one goes with it: the new session registers
 // afresh.
 func TestPushDeviceGoneWhenSessionReplaced(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	old := f.session(t, u, "dev1")
@@ -137,6 +141,7 @@ func TestPushDeviceGoneWhenSessionReplaced(t *testing.T) {
 }
 
 func TestPushTokenMovesBetweenProfiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -164,6 +169,7 @@ func TestPushTokenMovesBetweenProfiles(t *testing.T) {
 
 // Poll devices have no token; two of them never take each other's place.
 func TestPushPollDevicesDoNotShareEmptyToken(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -179,6 +185,7 @@ func TestPushPollDevicesDoNotShareEmptyToken(t *testing.T) {
 }
 
 func TestRegisterPushRejects(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	sess := f.session(t, u, "dev1")
@@ -227,6 +234,7 @@ func TestRegisterPushRejects(t *testing.T) {
 // device at the token a refused registration names is still there (the
 // deletes of the registration are rolled back).
 func TestRegisterPushNeedsTheProfilesSession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -252,6 +260,7 @@ func TestRegisterPushNeedsTheProfilesSession(t *testing.T) {
 }
 
 func TestUnregisterPush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	s1, s2 := f.session(t, u, "dev1"), f.session(t, u, "dev2")
@@ -273,6 +282,7 @@ func TestUnregisterPush(t *testing.T) {
 }
 
 func TestDropPushToken(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	for i, d := range []PushDevice{
@@ -308,6 +318,7 @@ func TestDropPushToken(t *testing.T) {
 // events a profile had before it count as sent (0102 did the same for
 // Telegram), whether or not their letter went.
 func TestMigrationBackfillsPushSent(t *testing.T) {
+	t.Parallel()
 	const pushMigration = "0123_push.sql"
 	dir := filepath.Join("..", "db", "migrations")
 	files, err := os.ReadDir(dir)

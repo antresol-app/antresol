@@ -76,6 +76,7 @@ func (e *uploadEnv) names() []string {
 }
 
 func TestUploadAppearsInLibraryAsUploadersBook(t *testing.T) {
+	t.Parallel()
 	e := newUploadEnv(t)
 	_, reader := e.profile(`{"name":"Читатель"}`)
 	_, other := e.profile(`{"name":"Другой"}`)
@@ -110,6 +111,7 @@ func TestUploadAppearsInLibraryAsUploadersBook(t *testing.T) {
 }
 
 func TestUploadRefusals(t *testing.T) {
+	t.Parallel()
 	e := newUploadEnv(t)
 	_, c := e.profile(`{"name":"Читатель"}`)
 	if w := e.post("a.fb2", []byte(testFB2), c, false); w.Code != 403 {
@@ -140,6 +142,7 @@ func TestUploadRefusals(t *testing.T) {
 }
 
 func TestUploadStaysInTheBooksFolder(t *testing.T) {
+	t.Parallel()
 	e := newUploadEnv(t)
 	for _, name := range []string{"../../evil.fb2", `..\..\evil2.fb2`, "/etc/evil3.fb2", "...evil4.fb2"} {
 		if w := e.post(name, []byte(testFB2+name), e.admin, true); w.Code != 201 {
@@ -158,6 +161,7 @@ func TestUploadStaysInTheBooksFolder(t *testing.T) {
 }
 
 func TestUploadNeverReplacesAFile(t *testing.T) {
+	t.Parallel()
 	e := newUploadEnv(t)
 	_, a := e.profile(`{"name":"Первый"}`)
 	_, b := e.profile(`{"name":"Второй"}`)
@@ -202,6 +206,7 @@ func TestUploadTooLarge(t *testing.T) {
 }
 
 func TestSafeBookNameNormalizes(t *testing.T) {
+	t.Parallel()
 	// the й of macOS: и + combining breve
 	if got := safeBookName("Войнай.epub"); got != "Войнай.epub" {
 		t.Errorf("%q", got)

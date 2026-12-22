@@ -12,6 +12,7 @@ import (
 // The body carries the sources build's required fields (the core build
 // ignores them).
 func TestSettingsStudiosBothEditions(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	put := func(extra string) int {
 		return e.do("PUT", "/api/settings", `{"quality":1080,"voice":"dub","streamCacheGB":20`+extra+`}`, e.admin).Code

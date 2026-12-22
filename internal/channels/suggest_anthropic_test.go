@@ -50,6 +50,7 @@ func anthropicLLM(srv *httptest.Server, key string) *LLM {
 }
 
 func TestIsAnthropicURL(t *testing.T) {
+	t.Parallel()
 	for url, want := range map[string]bool{
 		"https://api.anthropic.com":    true,
 		"https://api.anthropic.com/v1": true,
@@ -64,6 +65,7 @@ func TestIsAnthropicURL(t *testing.T) {
 }
 
 func TestAnthropicSuggestMapping(t *testing.T) {
+	t.Parallel()
 	var body map[string]any
 	answer := `{"name":"Комедии 90-х","kinds":["movie"],"genres":["комедия"],"countries":[],"languages":[],"yearFrom":1990,"yearTo":1999,"keywords":[]}`
 	reply, _ := json.Marshal(map[string]any{
@@ -112,6 +114,7 @@ func TestAnthropicSuggestMapping(t *testing.T) {
 }
 
 func TestAnthropicRefusal(t *testing.T) {
+	t.Parallel()
 	reply := `{"id":"msg_2","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"refusal",
 		"stop_details":{"type":"refusal","category":null,"explanation":"policy"},
 		"content":[],"usage":{"input_tokens":1,"output_tokens":0}}`
@@ -124,6 +127,7 @@ func TestAnthropicRefusal(t *testing.T) {
 }
 
 func TestAnthropicPingAndError(t *testing.T) {
+	t.Parallel()
 	srv := anthropicServer(t, `{"id":"m","type":"message","role":"assistant","model":"claude-opus-5-5","stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`, nil)
 	l := anthropicLLM(srv, "sk-test")
 	if out, err := l.Ping(context.Background()); err != nil || out != "ok" {
@@ -146,6 +150,7 @@ const okReply = `{"id":"m","type":"message","role":"assistant","model":"claude-o
 // People copy /v1 out of habit (the OpenAI-compatible addresses end in it):
 // the SDK adds /v1/messages itself, so only the host is used.
 func TestAnthropicAddressWithPathStillCallsV1Messages(t *testing.T) {
+	t.Parallel()
 	srv := anthropicServer(t, okReply, nil) // fails on any path but /v1/messages
 	for _, u := range []string{"https://api.anthropic.com", "https://api.anthropic.com/", "https://api.anthropic.com/v1", "https://api.anthropic.com/v1/",
 		"https://api.anthropic.com/v1/messages", "HTTPS://API.ANTHROPIC.COM/v1?x=1"} {
@@ -213,6 +218,7 @@ func TestAnthropicRefusesAnEmptyKey(t *testing.T) {
 // AskSchema holds the answer to the schema with structured outputs
 // (output_config.format), beside the effort.
 func TestAnthropicAskSchema(t *testing.T) {
+	t.Parallel()
 	var got map[string]any
 	srv := anthropicServer(t, `{"id":"m","type":"message","role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"text","text":"{\"entries\":[]}"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`, &got)
 	schema := map[string]any{"type": "object", "properties": map[string]any{"entries": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}}},
@@ -231,6 +237,7 @@ func TestAnthropicAskSchema(t *testing.T) {
 // An OpenAI-compatible endpoint gets a strict json_schema response format;
 // one that refuses it (400) is asked again for a plain JSON object.
 func TestOpenAIAskSchemaFallsBack(t *testing.T) {
+	t.Parallel()
 	var formats []any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any

@@ -101,6 +101,7 @@ func (c *copyEnv) waitReady(id string, ck *http.Cookie) media.CopyStatus {
 }
 
 func TestDeviceCopyFlow(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	_, f := c.movie("Брат", "16+", "0123456789")
 	c.probeJSON(f, remuxProbe)
@@ -131,6 +132,7 @@ func TestDeviceCopyFlow(t *testing.T) {
 }
 
 func TestDeviceCopyAutoQuality(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, func(d *Deps, _ *sql.DB) {
 		d.ClientIsRemote = func(*http.Request) bool { return true }
 	})
@@ -148,6 +150,7 @@ func TestDeviceCopyAutoQuality(t *testing.T) {
 }
 
 func TestDeviceCopyKidHidden(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	_, f := c.movie("Волк", "18+", "x")
 	c.probeJSON(f, remuxProbe)
@@ -166,6 +169,7 @@ func TestDeviceCopyKidHidden(t *testing.T) {
 }
 
 func TestDeviceCopyFileBeforeReady(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	c.gate = make(chan struct{})
 	defer close(c.gate)
@@ -179,6 +183,7 @@ func TestDeviceCopyFileBeforeReady(t *testing.T) {
 }
 
 func TestDeviceCopyBadQuality(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	_, f := c.movie("Брат", "16+", "x")
 	c.probeJSON(f, remuxProbe)
@@ -190,6 +195,7 @@ func TestDeviceCopyBadQuality(t *testing.T) {
 }
 
 func TestDeviceCopyTooMany(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	c.gate = make(chan struct{})
 	defer close(c.gate)
@@ -207,6 +213,7 @@ func TestDeviceCopyTooMany(t *testing.T) {
 }
 
 func TestDeviceCopyNoSpaceAndDisabled(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	c.free = 1
 	_, f := c.movie("Брат", "16+", "x")
@@ -223,6 +230,7 @@ func TestDeviceCopyNoSpaceAndDisabled(t *testing.T) {
 }
 
 func TestDeviceCopyUTF16SubDecoded(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, nil)
 	_, f := c.movie("Брат", "16+", "x")
 	c.probeJSON(f, remuxProbe)
@@ -270,6 +278,7 @@ func TestDeviceCopyUTF16SubDecoded(t *testing.T) {
 // A kid with a video limit makes no device copies and fetches none (a
 // copy plays offline, out of the clock's reach); without rules it may.
 func TestDeviceCopyScreenTime(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, func(d *Deps, db *sql.DB) { d.ScreenTime = screentime.New(db) })
 	_, f := c.movie("Смешарики", "0+", "0123456789")
 	c.probeJSON(f, remuxProbe)
@@ -297,6 +306,7 @@ func TestDeviceCopyScreenTime(t *testing.T) {
 // An app that declares HEVC gets a re-encoded copy in HEVC (hvc1, its own
 // copy id) when the hardware encodes it; without caps it is H.264 as before.
 func TestDeviceCopyHEVCForHEVCClient(t *testing.T) {
+	t.Parallel()
 	c := newCopyEnv(t, func(d *Deps, _ *sql.DB) {
 		d.ClientIsRemote = func(*http.Request) bool { return true } // «Авто» outside: 1080, re-encoded
 	})
@@ -342,6 +352,7 @@ func TestDeviceCopyHEVCForHEVCClient(t *testing.T) {
 // more: without mastering metadata its copy tone-maps on the CPU at once
 // (the GPU still encodes), and the cache keeps what was found.
 func TestDeviceCopyOldProbeGetsHDRMeta(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}

@@ -23,6 +23,7 @@ func tokenBodyPlatform(userID int64, password, deviceID, platform string) string
 }
 
 func TestPatchMeDevicePlatform(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	tok := e.deviceLogin(1, adminPass, "tv-living-001")
 	if got := e.platformOf("tv-living-001"); got != "" {
@@ -82,6 +83,7 @@ func TestPatchMeDevicePlatform(t *testing.T) {
 }
 
 func TestTokenAndPairingCarryPlatform(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	// sign-in names it
 	if w := e.do("POST", "/api/auth/token", tokenBodyPlatform(1, adminPass, "tv-token-001", "androidtv"), nil); w.Code != 200 {

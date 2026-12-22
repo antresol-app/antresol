@@ -42,6 +42,7 @@ func (x *wfx) state(fileID int64, lang string) {
 
 // The result replaces the file, so it says the stated language itself.
 func TestWorkerWritesStatedLanguages(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	_, _, j := statedFilm(x, `,"tags":{"language":"rus"}`)
 	x.cycle()
@@ -55,6 +56,7 @@ func TestWorkerWritesStatedLanguages(t *testing.T) {
 
 // A result that lost it does not take the file's place.
 func TestWorkerStatedLanguageLost(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, src, j := statedFilm(x, "")
 	x.cycle()
@@ -67,6 +69,7 @@ func TestWorkerStatedLanguageLost(t *testing.T) {
 // A language stated while the encode ran is not in it: the file is left and
 // the job runs again.
 func TestWorkerStatedDuringEncode(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, src, j := statedFilm(x, `,"tags":{"language":"rus"}`)
 	changed := false
@@ -98,6 +101,7 @@ func TestWorkerStatedDuringEncode(t *testing.T) {
 // over it; the row goes with the original, not before (a Revert needs it), and
 // one stated on the new file stays.
 func TestWorkerStatedRowsGoWithTheOriginal(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, _, j := statedFilm(x, `,"tags":{"language":"rus"}`)
 	x.cycle()
@@ -139,6 +143,7 @@ func TestWorkerStatedRowsGoWithTheOriginal(t *testing.T) {
 // the job runs again. (The trigger is the statement, saved at the last moment
 // one can be: when the job is marked swapping.)
 func TestWorkerStatedAtTheSwap(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	id, src, j := statedFilm(x, `,"tags":{"language":"rus"}`)
 	if _, err := x.svc.DB.Exec(`CREATE TRIGGER late AFTER UPDATE OF state ON optimize_jobs WHEN new.state='swapping'

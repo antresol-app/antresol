@@ -39,6 +39,7 @@ func (e *libEnv) userID(name string) int64 {
 // channel with fetching go; a generated one goes too, and the generator does
 // not make it again until it is given back from «Удалённые каналы».
 func TestChannelsDeleteKinds(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	ctx := context.Background()
 	svc.Generator.MinRuntime = time.Nanosecond
@@ -133,6 +134,7 @@ func TestChannelsDeleteKinds(t *testing.T) {
 // same: it comes when the library has enough, and the answer says it is not
 // there yet.
 func TestChannelsRestoreWithoutMaterial(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	ctx := context.Background()
 	c, err := svc.Store.Create(ctx, channels.Channel{Name: "Комедии", Category: channels.CatGenres, AutoKey: "genre:комедия", Enabled: true})
@@ -158,6 +160,7 @@ func TestChannelsRestoreWithoutMaterial(t *testing.T) {
 // медиатека»); nobody sees or gives back another's, and the shared ones are
 // the admin's.
 func TestChannelsRemovedPermissions(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	ctx := context.Background()
 	ann := e.login(`{"name":"Аня"}`)
@@ -209,6 +212,7 @@ func TestChannelsRemovedPermissions(t *testing.T) {
 // the decision is the admin's and outlives a refresh of the playlist, even
 // one that loses the entry for a while; showing it again undoes it.
 func TestExternalChannelHideOutlivesRefresh(t *testing.T) {
+	t.Parallel()
 	e := newTVEnv(t)
 	ctx := context.Background()
 	src := e.addSource("П")

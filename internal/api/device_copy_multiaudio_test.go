@@ -43,6 +43,7 @@ func (c *copyEnv) postBody(body string) (int, media.CopyStatus, string) {
 // first the default; the ordered set is the copy's id. One track asked as
 // a list is the copy the old single audioIndex/audioSrc names.
 func TestDeviceCopyMultiAudio(t *testing.T) {
+	t.Parallel()
 	c, _, f, src := newMultiAudioEnv(t)
 	fid := itoa(f)
 	code, multi, body := c.postBody(`{"fileId":` + fid + `,"quality":"original","audio":[{"src":"` + src + `"},{"index":1},{"index":2}]}`)
@@ -107,6 +108,7 @@ func TestDeviceCopyMultiAudio(t *testing.T) {
 }
 
 func TestDeviceCopyOptions(t *testing.T) {
+	t.Parallel()
 	c, it, f, src := newMultiAudioEnv(t)
 	if _, err := c.db.Exec(`UPDATE items SET meta_json='{"orig_lang":"en"}' WHERE id=?`, it); err != nil {
 		t.Fatal(err)

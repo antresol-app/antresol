@@ -272,6 +272,7 @@ func (e *togetherEnv) pushed(uid int64) []string {
 }
 
 func TestTogetherPeopleAdultAndKid(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	mama, mamaC := e.adult("Мама")
 	papa, _ := e.adult("Дядя")
@@ -350,6 +351,7 @@ func (e *togetherEnv) mustUser(nu auth.NewUser) auth.User {
 }
 
 func TestTogetherCreateRefusesNotAllowed(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	mama, mamaC := e.adult("Мама")
 	papa, _ := e.adult("Дядя")
@@ -401,6 +403,7 @@ func (e *togetherEnv) mustActive(user int64) []together.Session {
 // A token is for the one room and the one profile, signed with the
 // secret the admin's block carries.
 func TestTogetherJoinReturnsToken(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, mamaC := e.adult("Мама")
 	papa, papaC := e.adult("Дядя")
@@ -476,6 +479,7 @@ func statusIn(s together.Session, user int64) string {
 }
 
 func TestTogetherJoinFull(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	mama, mamaC := e.adult("Мама")
@@ -508,6 +512,7 @@ func TestTogetherJoinFull(t *testing.T) {
 }
 
 func TestTogetherStateStale(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, eps := e.series("Шрек", "6+", 2)
 	film, episode := eps[0], eps[1]
@@ -567,6 +572,7 @@ func TestTogetherStateStale(t *testing.T) {
 // playing, and only when every profile in the session (joined, or asked and
 // not yet out of date) may watch it; the same title is no move at all.
 func TestTogetherStateItemChange(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, eps := e.series("Сериал", "12+", 3)
 	_, other := e.series("Другой", "12+", 2)
@@ -635,6 +641,7 @@ func TestTogetherStateItemChange(t *testing.T) {
 }
 
 func TestTogetherListAndLeave(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	mama, mamaC := e.adult("Мама")
@@ -674,6 +681,7 @@ func TestTogetherListAndLeave(t *testing.T) {
 }
 
 func TestTogetherClock(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	before := time.Now().UnixMilli()
 	w := e.do("GET", "/api/me/together/clock", "", e.admin)
@@ -690,6 +698,7 @@ func TestTogetherClock(t *testing.T) {
 
 // What the events reach: the profiles they list and nobody else.
 func TestTogetherEventsOnlyToMembers(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	_, mamaC := e.adult("Мама")
@@ -748,6 +757,7 @@ func TestTogetherEventsOnlyToMembers(t *testing.T) {
 }
 
 func TestTogetherEventVisible(t *testing.T) {
+	t.Parallel()
 	ev := events.Together{SessionID: 3, UserIDs: []int64{7, 9}}
 	for _, typ := range []string{events.TogetherInvited, events.TogetherChanged, events.TogetherEnded} {
 		for _, c := range []struct {
@@ -770,6 +780,7 @@ func TestTogetherEventVisible(t *testing.T) {
 }
 
 func TestTogetherSweepPublishesEnded(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	mama, mamaC := e.adult("Мама")
@@ -798,6 +809,7 @@ func TestTogetherSweepPublishesEnded(t *testing.T) {
 }
 
 func TestTogetherAPIKeyForbidden(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	key := e.newKey(e.admin, auth.ScopeRead)
 	for _, p := range []string{"/api/me/together", "/api/me/together/config", "/api/me/together/people", "/api/me/together/clock"} {
@@ -875,6 +887,7 @@ func TestTogetherConfigBlockAdminOnly(t *testing.T) {
 // that it is not available, and an administrator, who is shown how to set it
 // up in the server's settings, gets the block and the reason all the same.
 func TestTogetherVoiceOff(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB, d.Events, d.Together, d.TogetherRTC = db, &events.Bus{}, &together.Store{DB: db}, ""
 	})
@@ -910,6 +923,7 @@ func TestTogetherVoiceOff(t *testing.T) {
 // requested, nothing goes to the address, and what an app asks when its event
 // stream opens is an empty list (a session left from when it was on included).
 func TestTogetherVoiceOffMakesNoRequestAndNoInvitations(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnvWith(t, false)
 	film, _ := e.movie("Шрек", "6+", "0123456789abcdef")
 	tetya, tetyaC := e.adult("Тётя")
@@ -962,6 +976,7 @@ func rtcUpgrade(t *testing.T, addr, uri string, hdr ...string) (*http.Response, 
 // session of the core, the prefix cut off and the query kept, and bytes go
 // both ways after the 101.
 func TestTogetherRTCProxyUpgrade(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
@@ -1045,6 +1060,7 @@ func TestTogetherRTCProxyUpgrade(t *testing.T) {
 // reads it too; a bearer that is no voice token (the core's own session)
 // still goes nowhere.
 func TestTogetherRTCProxySwiftClient(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	srv := httptest.NewServer(e.h)
 	defer srv.Close()
@@ -1118,6 +1134,7 @@ func TestTogetherRTCProxySwiftClient(t *testing.T) {
 }
 
 func TestTogetherRTCProxyOtherPaths404(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/together/rtc/"},
@@ -1154,6 +1171,7 @@ func TestTogetherRTCProxyOtherPaths404(t *testing.T) {
 }
 
 func TestSecurityHeadersAllowMic(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	for _, p := range []string{"/api/health", "/api/me", "/"} {
 		pp := e.do("GET", p, "", e.admin).Header().Get("Permissions-Policy")
@@ -1172,6 +1190,7 @@ func TestSecurityHeadersAllowMic(t *testing.T) {
 // the ones asked later too; one that has answered in the app is not
 // pushed what it has answered.
 func TestTogetherInvitationPush(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, mamaC := e.adult("Мама")
 	papa, papaC := e.adult("Дядя")
@@ -1224,6 +1243,7 @@ func TestTogetherInvitationPush(t *testing.T) {
 // date) is a new invitation and goes by push again; answering it keeps its
 // message from going, as it did the first.
 func TestTogetherReinvitePushes(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, mamaC := e.adult("Мама")
 	papa, papaC := e.adult("Дядя")
@@ -1268,6 +1288,7 @@ func TestTogetherReinvitePushes(t *testing.T) {
 // Only the profiles an invitation really adds are told of it: one that is
 // in the session already is not asked to join it.
 func TestTogetherInvitedOnlyNewlyAsked(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	_, mamaC := e.adult("Мама")
 	papa, papaC := e.adult("Дядя")
@@ -1311,6 +1332,7 @@ func TestTogetherInvitedOnlyNewlyAsked(t *testing.T) {
 // request that gives up goes at once, and requests that come together cost
 // the service one probe.
 func TestTogetherProbeSingleFlight(t *testing.T) {
+	t.Parallel()
 	e := newTogetherEnv(t)
 	hold := make(chan struct{})
 	e.mu.Lock()
@@ -1393,6 +1415,7 @@ func TestTogetherProbeSingleFlight(t *testing.T) {
 // moment a request reads it and the moment it answers it is a not-found
 // answer, not a server error.
 func TestTogetherAnswerRacesSweep(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, action, sweep string }{
 		{"leave, invitation swept", "leave", `DELETE FROM together_members WHERE session_id=? AND user_id=?`},
 		{"decline, invitation swept", "decline", `DELETE FROM together_members WHERE session_id=? AND user_id=?`},

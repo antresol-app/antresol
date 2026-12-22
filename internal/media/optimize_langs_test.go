@@ -10,6 +10,7 @@ import (
 // The real ffmpeg on a tiny generated file (silent synthetic audio, never
 // played): the stated language is in the Matroska output, on its stream.
 func TestOptimizeStatedLanguagesRealFFmpeg(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")

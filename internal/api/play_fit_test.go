@@ -35,6 +35,7 @@ func (x *extAudioEnv) fitTrack(state string, offsetMs, tempo float64) {
 // track) is listed after it, made from it (cleanedFrom: its index); gone
 // with it when the track is not offered.
 func TestPlayListsCleanedExternalVoiceOver(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	x.fitTrack(vofit.StateOK, 200, 1)
 	cleaned := filepath.Join(t.TempDir(), "7-e5.mka")
@@ -63,6 +64,7 @@ func TestPlayListsCleanedExternalVoiceOver(t *testing.T) {
 // rescan) hides the track until it is fitted again: a misfit never comes
 // back, a PAL track never plays without its tempo.
 func TestPlayHidesStaleFit(t *testing.T) {
+	t.Parallel()
 	for _, st := range []string{vofit.StateOK, vofit.StateMisfit} {
 		x := newExtAudioEnv(t)
 		x.fitTrack(st, 1200, 0.959)
@@ -87,6 +89,7 @@ func TestPlayHidesStaleFit(t *testing.T) {
 // slowed by atempo (re-encoded); a misfit (another cut), one still
 // waiting for its fit, unmeasured or whose fit failed is not listed.
 func TestPlayAppliesFit(t *testing.T) {
+	t.Parallel()
 	x := newExtAudioEnv(t)
 	x.fitTrack(vofit.StateOK, 1200, 0.959)
 	pick := `{` + extDirectCaps + `,"audioIndex":2000,"audioSrc":"` + extaudio.ID(x.ext) + `","startSec":100}`

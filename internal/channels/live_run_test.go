@@ -13,6 +13,7 @@ import (
 // goroutine still copies it in: that is a data race unless limited locks.
 // Run with -race.
 func TestFFmpegStderrReadWhileItRuns(t *testing.T) {
+	t.Parallel()
 	l := &Live{FFmpeg: "/bin/sh"}
 	stderr, exited, err := l.startFFmpeg(context.Background(),
 		[]string{"-c", "for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo word$i >&2; sleep 0.01; done"})
@@ -41,6 +42,7 @@ func TestFFmpegStderrReadWhileItRuns(t *testing.T) {
 }
 
 func TestLimitedKeepsTheFirstBytes(t *testing.T) {
+	t.Parallel()
 	w := &limited{n: 8}
 	w.Write([]byte("  hello "))
 	if n, _ := w.Write([]byte("world")); n != 5 {
@@ -53,6 +55,7 @@ func TestLimitedKeepsTheFirstBytes(t *testing.T) {
 
 // A playlist that has not changed since it was read is not read again.
 func TestFileStampReadsOnlyChangedFiles(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "run.m3u8")
 	var st fileStamp
 	if _, ok := st.readChanged(path); ok {

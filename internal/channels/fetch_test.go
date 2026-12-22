@@ -125,6 +125,7 @@ func (f *fetchFix) placeholderOf(c Channel, e int) (Entry, bool) {
 }
 
 func TestFetchNormalize(t *testing.T) {
+	t.Parallel()
 	r := Rules{Order: OrderShuffle, Extras: true, Picks: []Pick{{Kind: PickTitle, ID: 1}},
 		Fetch: &FetchRules{Titles: []FetchTitle{{Kind: "movie", TMDBID: 5, Season: 3}, {Kind: "movie", TMDBID: 5}}}}
 	if err := normalizeFetch(&r); err != nil {
@@ -147,6 +148,7 @@ func TestFetchNormalize(t *testing.T) {
 // time: the slots before it take what is on disk; the addon is asked for
 // one once its lead time comes.
 func TestFetchScheduleWithMissing(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 3, []int{1}, FetchRules{})
 	f.pass()
 	es := f.entries(c.ID)
@@ -182,6 +184,7 @@ func TestFetchScheduleWithMissing(t *testing.T) {
 // A fetch that turns late gives its slot to an available programme: the
 // schedule is cut there and built again, the programme on air untouched.
 func TestFetchLateFallsBack(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 3, []int{1}, FetchRules{})
 	f.pass()
 	ph, _ := f.placeholderOf(c, 2)
@@ -218,6 +221,7 @@ func TestFetchLateFallsBack(t *testing.T) {
 // A programme not on disk at its slot (the server was off) is never
 // played: Program cuts it and airs what is available.
 func TestFetchProgramSkipsMissing(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 3, []int{1}, FetchRules{})
 	f.pass()
 	ph, _ := f.placeholderOf(c, 2)
@@ -235,6 +239,7 @@ func TestFetchProgramSkipsMissing(t *testing.T) {
 // period it is removed — but nothing the library had before, and nothing
 // someone keeps.
 func TestFetchArrivesAndCleansUp(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 2, []int{1}, FetchRules{GraceHours: 2})
 	f.pass()
 	ph, _ := f.placeholderOf(c, 2)
@@ -286,6 +291,7 @@ func TestFetchArrivesAndCleansUp(t *testing.T) {
 }
 
 func TestFetchCleanupKeeps(t *testing.T) {
+	t.Parallel()
 	for _, keeper := range []string{"progress", "watchlist", "mark", "ahead", "addon"} {
 		t.Run(keeper, func(t *testing.T) {
 			f, c := newFetchFix(t, 2, []int{1}, FetchRules{GraceHours: 1})
@@ -340,6 +346,7 @@ func TestFetchCleanupKeeps(t *testing.T) {
 // A file someone else put there (not what arrived for the channel) keeps
 // the item.
 func TestFetchCleanupForeignFile(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 2, []int{1}, FetchRules{GraceHours: 1})
 	f.pass()
 	ph, _ := f.placeholderOf(c, 2)
@@ -358,6 +365,7 @@ func TestFetchCleanupForeignFile(t *testing.T) {
 
 // Nothing is scheduled or asked for beyond the disk budget.
 func TestFetchBudget(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 3, []int{1}, FetchRules{BudgetGB: 1})
 	f.pass()
 	if _, ok := f.placeholderOf(c, 2); ok {
@@ -384,6 +392,7 @@ func TestFetchBudget(t *testing.T) {
 
 // A channel with nothing on disk asks for its first programmes at once.
 func TestFetchBootstrap(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 4, nil, FetchRules{})
 	f.pass()
 	got := 0
@@ -401,6 +410,7 @@ func TestFetchBootstrap(t *testing.T) {
 }
 
 func TestFetchSpeedLearnt(t *testing.T) {
+	t.Parallel()
 	f, _ := newFetchFix(t, 1, nil, FetchRules{})
 	ctx := context.Background()
 	if err := f.st.sawFetchSpeed(ctx, 10_000_000); err != nil {
@@ -415,6 +425,7 @@ func TestFetchSpeedLearnt(t *testing.T) {
 // of what was fetched for it, by the clean-up's rules (no foreign key keeps
 // channel_fetch: a deleted channel's files still have to be cleaned up).
 func TestFetchChannelDeletedLetsGo(t *testing.T) {
+	t.Parallel()
 	f, c := newFetchFix(t, 3, []int{1}, FetchRules{GraceHours: 2})
 	f.pass()
 	ph, _ := f.placeholderOf(c, 2)

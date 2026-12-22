@@ -67,6 +67,7 @@ func actions(d Decision) map[int]string {
 func enc(dur float64, rate int64) int64 { return rate * int64(dur*1000) / 8000 }
 
 func TestSlimKnivesOutAllTracks(t *testing.T) {
+	t.Parallel()
 	in := knivesOut()
 	d := Decide(in, slim(TracksAll), 15, false)
 	if !d.Do || !d.AudioOnly || d.OutHeight != 1080 || d.Rate != (media.RateControl{}) || d.OutExt != ".mkv" {
@@ -91,6 +92,7 @@ func TestSlimKnivesOutAllTracks(t *testing.T) {
 }
 
 func TestSlimKnivesOutRussianAndOriginal(t *testing.T) {
+	t.Parallel()
 	in := knivesOut()
 	in.OrigLang = "en"
 	d := Decide(in, slim(TracksRuOrig), 15, false)
@@ -114,6 +116,7 @@ func TestSlimKnivesOutRussianAndOriginal(t *testing.T) {
 }
 
 func TestSlimCatchingFire(t *testing.T) {
+	t.Parallel()
 	in := catchingFire()
 	d := Decide(in, slim(TracksAll), 15, false)
 	want := map[int]string{1: "copy", 2: "encode", 3: "encode", 4: "encode", 5: "copy", 6: "encode"}
@@ -146,6 +149,7 @@ func TestSlimCatchingFire(t *testing.T) {
 // AC-3 at 640, E-AC-3 and a half-rate DTS core are left as they are: the
 // file conforms.
 func TestSlimLeavesLossyAlone(t *testing.T) {
+	t.Parallel()
 	for name, a := range map[string]media.AudioStream{
 		"ac3 640":  {Codec: "ac3", Channels: 6, Lang: "rus", BitRate: 640000},
 		"eac3":     {Codec: "eac3", Profile: "Dolby Digital Plus + Dolby Atmos", Channels: 6, Lang: "eng", BitRate: 768000},
@@ -162,6 +166,7 @@ func TestSlimLeavesLossyAlone(t *testing.T) {
 
 // A DTS core at full rate is heavy (Planet Earth II: 1509 kbit/s).
 func TestSlimDTSCoreFullRate(t *testing.T) {
+	t.Parallel()
 	in := film("h264", 7233450414, 3518.112,
 		media.AudioStream{Codec: "ac3", Channels: 6, Lang: "rus", Title: "VO (Jimmy J.)", BitRate: 640000, StatBitRate: 640000, StatBytes: 281448960},
 		media.AudioStream{Codec: "dts", Profile: "DTS", Channels: 6, Lang: "eng", Title: "DTS 5.1 @ 1509 kbps", BitRate: 1536000, StatBitRate: 1508994, StatBytes: 663024420})
@@ -196,6 +201,7 @@ func TestSlimDTSCoreFullRate(t *testing.T) {
 // A picture whose re-encode is not worth its share keeps the old rule (no
 // job for it), but heavy audio of 300 MB still makes an audio-only job.
 func TestSlimPictureNotWorthAudioIs(t *testing.T) {
+	t.Parallel()
 	in := film("h264", 20e9, 7200,
 		media.AudioStream{Codec: "dts", Profile: "DTS-HD MA", Channels: 6, Lang: "eng", StatBytes: 1e9})
 	in.Probe.Video.BitRate = 2_000_000 // already small: HEVC gains little
@@ -212,6 +218,7 @@ func TestSlimPictureNotWorthAudioIs(t *testing.T) {
 // Dubs, a Hebrew track and the original, all lossy (a series episode): the
 // track choice alone slims it.
 func TestSlimTrackChoiceDropsDubs(t *testing.T) {
+	t.Parallel()
 	in := film("h264", 2<<30, 2846.365,
 		media.AudioStream{Codec: "ac3", Channels: 6, Lang: "rus", Title: "TVShows", BitRate: 640000},
 		media.AudioStream{Codec: "eac3", Channels: 6, Lang: "rus", Title: "Пифагор", BitRate: 640000},
@@ -248,6 +255,7 @@ func TestSlimTrackChoiceDropsDubs(t *testing.T) {
 // cannot be one: a 5.1 voice-over over a Japanese stereo original keeps the
 // English 5.1 it is cleaned against.
 func TestSlimKeepsTheCleanedVoiceOversOriginal(t *testing.T) {
+	t.Parallel()
 	in := film("hevc", 3<<30, 1440,
 		media.AudioStream{Codec: "ac3", Channels: 6, Lang: "rus", Title: "AniLibria", BitRate: 448000},
 		media.AudioStream{Codec: "flac", Channels: 2, Lang: "jpn", StatBytes: 200 << 20},
@@ -271,6 +279,7 @@ func TestSlimKeepsTheCleanedVoiceOversOriginal(t *testing.T) {
 // A Russian film keeps its Russian track only; a file whose tracks say no
 // language keeps them all.
 func TestSlimTrackChoiceEdges(t *testing.T) {
+	t.Parallel()
 	in := film("hevc", 20<<30, 6000,
 		media.AudioStream{Codec: "truehd", Channels: 8, Lang: "rus", StatBytes: 3 << 30},
 		media.AudioStream{Codec: "ac3", Channels: 6, Lang: "eng", Title: "Dub", BitRate: 640000})
@@ -291,6 +300,7 @@ func TestSlimTrackChoiceEdges(t *testing.T) {
 // A lossless track without a size of its own is estimated at a nominal
 // rate; a 96 kHz one is resampled to 48 kHz.
 func TestSlimUnknownSizeAndRate(t *testing.T) {
+	t.Parallel()
 	in := film("hevc", 9<<30, 5387.325,
 		media.AudioStream{Codec: "ac3", Channels: 6, Lang: "rus", BitRate: 640000},
 		media.AudioStream{Codec: "dts", Profile: "DTS-HD MA", Channels: 6, Lang: "rus"},
@@ -312,6 +322,7 @@ func TestSlimUnknownSizeAndRate(t *testing.T) {
 // same pass; a Dolby Vision one, which the picture rule leaves alone, gets an
 // audio-only job.
 func TestSlimWithThePicture(t *testing.T) {
+	t.Parallel()
 	in := catchingFire()
 	p := hevcRule(0, "balanced").WithAudio(AudioRule{Slim: true, Tracks: TracksAll})
 	d := Decide(in, p, 15, false)
@@ -341,6 +352,7 @@ func TestSlimWithThePicture(t *testing.T) {
 
 // The rule's params leave the stamps of the jobs made before it alone.
 func TestSlimParamsStamp(t *testing.T) {
+	t.Parallel()
 	s := Defaults()
 	s.Video.HEVC = true
 	off := ParamsFor(s, "video")

@@ -94,6 +94,7 @@ func (e *env) setup() *http.Cookie {
 }
 
 func TestSetupOnlyOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	var s struct{ NeedsSetup bool }
 	json.Unmarshal(e.do("GET", "/api/setup", "", nil).Body.Bytes(), &s)
@@ -107,6 +108,7 @@ func TestSetupOnlyOnce(t *testing.T) {
 }
 
 func TestLoginWrongPassword401(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup()
 	if w := e.do("POST", "/api/login", `{"userId":1,"password":"bad"}`, nil); w.Code != 401 || session(w) != nil {
@@ -121,6 +123,7 @@ func TestLoginWrongPassword401(t *testing.T) {
 }
 
 func TestPasswordlessProfileLogin(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	w := e.do("POST", "/api/users", `{"name":"Маша"}`, admin)
@@ -152,6 +155,7 @@ func TestPasswordlessProfileLogin(t *testing.T) {
 func itoa(i int64) string { b, _ := json.Marshal(i); return string(b) }
 
 func TestKidCannotAdmin(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	if w := e.do("POST", "/api/users", `{"name":"Вася","isKid":true,"maxRating":"PG"}`, admin); w.Code != 201 {
@@ -172,6 +176,7 @@ func TestKidCannotAdmin(t *testing.T) {
 }
 
 func TestAdminMustHavePassword(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	if w := e.do("POST", "/api/users", `{"name":"Мама","isAdmin":true}`, admin); w.Code != 400 {
@@ -194,6 +199,7 @@ func TestAdminMustHavePassword(t *testing.T) {
 // A profile that becomes an administrator takes a new password of 10
 // characters or more: the one it has may be as short as a non-admin's.
 func TestPromotionNeedsANewPassword(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	mom := e.addUser(`{"name":"Мама","password":"abcd"}`, admin)
@@ -221,6 +227,7 @@ func TestPromotionNeedsANewPassword(t *testing.T) {
 }
 
 func TestSessionCookieFlags(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.setup()
 	if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.MaxAge != 400*24*3600 || c.Secure || c.Path != "/" {
@@ -245,6 +252,7 @@ func TestSessionCookieFlags(t *testing.T) {
 // Domain: a sibling subdomain cannot plant or replace it); on plain HTTP,
 // where a Secure cookie is dropped by browsers, it keeps the old name.
 func TestSessionCookieHostPrefix(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	plain := e.setup()
 	if plain.Name != auth.CookieName || plain.Secure {
@@ -305,6 +313,7 @@ func TestSessionCookieHostPrefix(t *testing.T) {
 }
 
 func TestLogoutRevokeFailure500(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.setup()
 	e.db.Close()
@@ -314,6 +323,7 @@ func TestLogoutRevokeFailure500(t *testing.T) {
 }
 
 func TestPasswordTooLong400(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	body := `{"name":"A","password":"` + strings.Repeat("x", 73) + `"}`
 	if w := e.do("POST", "/api/setup", body, nil); w.Code != 400 {
@@ -322,6 +332,7 @@ func TestPasswordTooLong400(t *testing.T) {
 }
 
 func TestAuthErrorsAreRussianJSON(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	w := e.do("GET", "/api/me", "", nil)
 	if w.Code != 401 || !strings.Contains(w.Body.String(), "Нужно войти") {
@@ -330,6 +341,7 @@ func TestAuthErrorsAreRussianJSON(t *testing.T) {
 }
 
 func TestAppPasswordEndpoints(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c := e.setup()
 	sub := &subsonic.Server{Users: e.store}
@@ -451,6 +463,7 @@ func subsonicPing(t *testing.T, st *auth.Store, name, pass string) int {
 // F3: a new, changed or removed login password ends the app password too,
 // so a session someone else held cannot keep /rest and /opds access.
 func TestPasswordChangeClearsAppPassword(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	ctx := context.Background()
@@ -491,6 +504,7 @@ func TestPasswordChangeClearsAppPassword(t *testing.T) {
 
 // F3: the admin resets another profile's app password without its session.
 func TestAdminResetsAppPassword(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	ctx := context.Background()
@@ -520,6 +534,7 @@ func TestAdminResetsAppPassword(t *testing.T) {
 // the old session lives until another profile signs in, and that sign-in
 // ends it. /api/me renews the browser's cookie (a rolling session).
 func TestSwitchProfileReplacesSessionOnlyOnSignIn(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	w := e.do("POST", "/api/users", `{"name":"Маша"}`, admin)
@@ -555,6 +570,7 @@ func TestSwitchProfileReplacesSessionOnlyOnSignIn(t *testing.T) {
 // /api/me tells a profile which Family profiles it belongs to, and only
 // those: a profile that is in none, and a Family itself, has no "families".
 func TestMeCarriesFamilies(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
@@ -605,6 +621,7 @@ func TestMeCarriesFamilies(t *testing.T) {
 // restrictions from it), and still no more: no Family's members, no
 // "families". It stays an array, as old clients read it.
 func TestProfilesMarkFamilyAndKid(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
@@ -648,6 +665,7 @@ func TestProfilesMarkFamilyAndKid(t *testing.T) {
 // whether they have a password. A kid never is on it, as a kid is refused
 // as a non-member at sign-in; what is no Family is no such profile.
 func TestFamilyMembersOpenListAdultsOnly(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -707,6 +725,7 @@ func TestFamilyMembersOpenListAdultsOnly(t *testing.T) {
 
 // An admin makes a Family profile and sets who is in it.
 func TestAdminFamilyMembersAPI(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	fam := e.addUser(`{"name":"Семья","family":true}`, admin)
@@ -830,6 +849,7 @@ func TestAdminFamilyMembersAPI(t *testing.T) {
 // A device signed in as the Family keeps no history of its own: the Family
 // writes under its own profile only.
 func TestFamilySessionRefusesSeparateHistory(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	admin := e.setup()
 	fam := e.addUser(`{"name":"Семья","family":true}`, admin)

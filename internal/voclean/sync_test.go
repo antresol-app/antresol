@@ -28,6 +28,7 @@ import (
 // 5.3 ms late, the 256 samples at 48 kHz of E-AC-3's encoder delay (ffmpeg 9:
 // no difference). Nobody hears that; the offset this test guards is seconds.
 func TestCleanedTrackPlaysInSync(t *testing.T) {
+	t.Parallel()
 	const tolerance = 0.006
 	ff := ffmpegPath(t)
 	probe := strings.TrimSuffix(ff, "ffmpeg") + "ffprobe"

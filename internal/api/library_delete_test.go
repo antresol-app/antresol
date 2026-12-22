@@ -13,6 +13,7 @@ import (
 )
 
 func TestItemDeleteAPI(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	ctx := context.Background()
 	mv, sr := filepath.Join(e.root, "media/movies"), filepath.Join(e.root, "media/series")
@@ -86,6 +87,7 @@ func TestItemDeleteAPI(t *testing.T) {
 // ?permanent=1 («Delete permanently, skip the Trash»): the files are gone
 // from the disk and the trash lists nothing.
 func TestItemDeletePermanent(t *testing.T) {
+	t.Parallel()
 	e := newFilesEnv(t)
 	ctx := context.Background()
 	mv := filepath.Join(e.root, "media/movies")

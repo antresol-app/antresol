@@ -39,6 +39,7 @@ func (f *fixture) showLibrary() {
 // A schedule that already reaches the horizon is not built again: no pool
 // (the library) is read for it, and nothing is asked of the warm hook.
 func TestBuildOfSettledScheduleReadsNoLibrary(t *testing.T) {
+	t.Parallel()
 	f, svc, c := refreshFixture(t)
 	ctx := context.Background()
 	before := f.entries(c.ID)
@@ -67,6 +68,7 @@ func TestBuildOfSettledScheduleReadsNoLibrary(t *testing.T) {
 // A schedule with a programme old enough to forget is not settled: the
 // build runs, and trims it.
 func TestBuildOfScheduleWithOldRowsTrims(t *testing.T) {
+	t.Parallel()
 	f, svc, c := refreshFixture(t)
 	ctx := context.Background()
 	old := func() (n int) {
@@ -95,6 +97,7 @@ func TestBuildOfScheduleWithOldRowsTrims(t *testing.T) {
 // only when a schedule needs more; a plan (a kick, the admin's request) reads
 // it, and a failed plan does not keep the schedules from being extended.
 func TestRefreshWithoutPlanLeavesTheLibraryAlone(t *testing.T) {
+	t.Parallel()
 	f, svc, c := refreshFixture(t)
 	ctx := context.Background()
 	f.hideLibrary()
@@ -126,6 +129,7 @@ func TestRefreshWithoutPlanLeavesTheLibraryAlone(t *testing.T) {
 // A series whose title is longer than a channel name takes does not stop
 // the generated channels: its channel is named by the title cut to fit.
 func TestSyncNamesSeriesChannelByFittedTitle(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	long := strings.Repeat("Очень длинное название сериала ", 4)
@@ -150,6 +154,7 @@ func TestSyncNamesSeriesChannelByFittedTitle(t *testing.T) {
 // A channel the store refuses is logged and passed over: the others are
 // still made.
 func TestSyncGoesOnPastAChannelTheStoreRefuses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 6; i++ {

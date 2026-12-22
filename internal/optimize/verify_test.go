@@ -48,6 +48,7 @@ func (x *wfx) resultMeasures() []string {
 // asked for: a padded picture that is not cropped fails verify, the source
 // stays as it was.
 func TestVerifyDecodedSize(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, size, part string
 		ok               bool
@@ -100,6 +101,7 @@ func TestVerifyDecodedSize(t *testing.T) {
 // scene_over_source (before any measurement), and black windows (under
 // 64 KiB in the source) that grew pass.
 func TestVerifySceneOverSource(t *testing.T) {
+	t.Parallel()
 	const win, res = 13_000_000, 12_000_000
 	for _, c := range []struct {
 		name      string
@@ -158,6 +160,7 @@ func TestVerifySceneOverSource(t *testing.T) {
 // tolerance too; the one that grew the most is named, of the ones over the
 // tolerance when there are any.
 func TestScenesOver(t *testing.T) {
+	t.Parallel()
 	ws := func(b ...int64) []media.QWindow {
 		var out []media.QWindow
 		for i, n := range b {
@@ -197,6 +200,7 @@ func TestScenesOver(t *testing.T) {
 // quality, the source stays; the job's report is the encode's, the probes'
 // encoder kept in it.
 func TestVerifyQualityFloor(t *testing.T) {
+	t.Parallel()
 	const win = 13_000_000
 	for _, c := range []struct {
 		name   string
@@ -300,6 +304,7 @@ func TestVerifyQualityFloor(t *testing.T) {
 // probes measured, kept in the report, and counts the source's packets
 // again; no keyframe luma scan.
 func TestVerifyReusedChoiceUsesStoredWindows(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	_, _, j := x.film("pass")
 	enc := x.w.optimizeEncoder()
@@ -334,6 +339,7 @@ func TestVerifyReusedChoiceUsesStoredWindows(t *testing.T) {
 // A choice kept without the windows its probes measured (an earlier build's
 // report) is not encoded at: the job probes again.
 func TestReusedChoiceWithoutWindowsProbesAgain(t *testing.T) {
+	t.Parallel()
 	x := newProbeFx(t)
 	x.vaapi()
 	x.scores(26, valueRange(14, 36)...)
@@ -361,6 +367,7 @@ func TestReusedChoiceWithoutWindowsProbesAgain(t *testing.T) {
 // tier's delta of the ref. The luma of this build would pick another dark
 // window (at 5000 s); the stored one at 3000 s is measured all the same.
 func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		refs LiftRefs
@@ -430,6 +437,7 @@ func TestVerifyReusedChoiceKeepsLiftRefs(t *testing.T) {
 // rates lies strictly between two frames, at least 0.4 of a frame from
 // each; with no rate, or one that is not a film's, it is the start.
 func TestSeekMs(t *testing.T) {
+	t.Parallel()
 	for _, r := range []media.Rational{{Num: 24000, Den: 1001}, {Num: 30000, Den: 1001}, {Num: 60000, Den: 1001}, {Num: 24, Den: 1}, {Num: 25, Den: 1}} {
 		v := media.VideoStream{Rate: r}
 		for start := int64(0); start <= 3*3600_000; start += 10_000 {
@@ -462,6 +470,7 @@ func TestSeekMs(t *testing.T) {
 // neighbour frames. From between the two frames around the start they pair
 // the same ones, and the likeness is that of identical pictures.
 func TestMeasureRemuxIdentical(t *testing.T) {
+	t.Parallel()
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")

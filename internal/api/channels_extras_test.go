@@ -44,6 +44,7 @@ func extrasAvailable(t *testing.T, e *libEnv, u *http.Cookie) bool {
 }
 
 func TestChannelOptionsExtrasAvailable(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	if extrasAvailable(t, e, e.admin) {
 		t.Fatal("extras offered without an implementation (the core build)")
@@ -60,6 +61,7 @@ func TestChannelOptionsExtrasAvailable(t *testing.T) {
 }
 
 func TestChannelProgrammesOutsideTheLibrary(t *testing.T) {
+	t.Parallel()
 	e, svc := newChannelsEnv(t)
 	for i := 0; i < 6; i++ {
 		e.movie(fmt.Sprintf("Фильм %d", i), "12+", fmt.Sprint(i))

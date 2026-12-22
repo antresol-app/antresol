@@ -87,6 +87,7 @@ func videoFixture(t *testing.T) (s *Scanner, mv, sr, dbFile string) {
 // The scan of a library that did not change reads no .nfo and writes
 // nothing: not a row, not an index entry.
 func TestSecondVideoScanWritesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, _, dbFile := videoFixture(t)
 	w := watchWrites(t, dbFile)
 	first := scanAllOK(t, s)
@@ -109,6 +110,7 @@ func TestSecondVideoScanWritesNothing(t *testing.T) {
 // A changed sidecar, a new file and a removed file are each picked up by the
 // next scan, and only they are written.
 func TestVideoScanWritesWhatChanged(t *testing.T) {
+	t.Parallel()
 	s, mv, sr, _ := videoFixture(t)
 	ctx := context.Background()
 	scanAllOK(t, s)
@@ -168,6 +170,7 @@ func TestVideoScanWritesWhatChanged(t *testing.T) {
 // Rescan makes the next scan read everything again; the one after reads
 // only what changed.
 func TestRescanReadsEverythingOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _, dbFile := videoFixture(t)
 	w := watchWrites(t, dbFile)
 	scanAllOK(t, s)
@@ -190,6 +193,7 @@ func TestRescanReadsEverythingOnce(t *testing.T) {
 // A library written before the signature existed is read once more, then
 // settles.
 func TestVideoScanAdoptsRowsWithoutSignature(t *testing.T) {
+	t.Parallel()
 	s, _, _, _ := videoFixture(t)
 	scanAllOK(t, s)
 	if _, err := s.Repo.db.Exec(`UPDATE files SET scan_sig=''`); err != nil {
@@ -206,6 +210,7 @@ func TestVideoScanAdoptsRowsWithoutSignature(t *testing.T) {
 // A file moved out of a movie folder leaves the folder's other movie alone
 // (the signature has "only movie in the folder" in it).
 func TestVideoScanSeesAFolderStopBeingSingle(t *testing.T) {
+	t.Parallel()
 	s, mv, _, _ := videoFixture(t)
 	scanAllOK(t, s)
 	touch(t, filepath.Join(mv, "Oppenheimer (2023)", "Another Film (2020).mkv"), "x")
@@ -217,6 +222,7 @@ func TestVideoScanSeesAFolderStopBeingSingle(t *testing.T) {
 // Two files that are one episode, or two folders that are one movie (the
 // same tmdb id), are each read once and then both left alone.
 func TestVideoScanSettlesWhenFilesShareAnItem(t *testing.T) {
+	t.Parallel()
 	s, mv, sr, _ := videoFixture(t)
 	touch(t, filepath.Join(sr, "Сёгун", "Season 1", "Сёгун.S01E01.1080p.mkv"), "xx")
 	touch(t, filepath.Join(mv, "Oppenheimer 4K", "Oppenheimer 4K.mkv"), "x")

@@ -6,6 +6,7 @@ import (
 )
 
 func TestPushFeed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	a := f.user(t, "Аня", false, false)
 	b := f.user(t, "Боря", false, false)
@@ -47,6 +48,7 @@ func TestPushFeed(t *testing.T) {
 
 // A device is told of what was made at or after the moment it registered.
 func TestPushFeedSince(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "Аня", false, false)
 	add := func(title string, at time.Time) int64 {

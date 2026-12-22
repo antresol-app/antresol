@@ -13,6 +13,7 @@ import (
 )
 
 func TestUILanguageFollowsTheProfile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	get := func() map[string]string {
 		var m map[string]string
@@ -54,6 +55,7 @@ func TestUILanguageFollowsTheProfile(t *testing.T) {
 // its request (addons, the guide), in its device's language: the one its
 // signed-in requests state, not its first audio language.
 func TestUILanguageWithoutAChoiceIsTheDevices(t *testing.T) {
+	t.Parallel()
 	seen := &i18n.Seen{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.DeviceLanguages = seen })
 	var uid int64

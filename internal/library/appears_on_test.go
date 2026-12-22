@@ -19,6 +19,7 @@ const appearsOnBefore = `SELECT ` + albumCols + ` FROM items i LEFT JOIN items a
 // query over every album did: compilations, case-insensitive, not the
 // artist's own albums, not missing tracks or albums.
 func TestAppearsOnSameAsBefore(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	n := 0

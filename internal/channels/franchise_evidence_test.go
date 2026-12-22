@@ -87,6 +87,7 @@ func evidenceLibrary(f *fixture) (evidenceLib, *fakeCollections) {
 // Hobbit and the Rings of Power, Marvel from films of three collections of
 // one and its series, Shrek; nothing of the unrelated titles.
 func TestFranchisesFromRecordedEvidence(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	l, tm := evidenceLibrary(f)

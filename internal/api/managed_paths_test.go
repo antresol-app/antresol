@@ -15,6 +15,7 @@ import (
 // play and «Слушали недавно» are the device's account's; stars stay the
 // person's.
 func TestSeparateHistoryTakesMusicPlays(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tr := e.track("Кукушка")
 	tv := e.tv("tv-living-01")
@@ -45,6 +46,7 @@ func TestSeparateHistoryTakesMusicPlays(t *testing.T) {
 // The managed account's own app password: its owner makes, reads and
 // revokes it; a kid only reads; another person's account is 404.
 func TestManagedAppPasswordAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	acc, err := e.store.CreateManaged(t.Context(), 1, "Гостиная")
 	if err != nil {
@@ -92,6 +94,7 @@ func TestManagedAppPasswordAPI(t *testing.T) {
 // Switching a device off with «Перенести» keeps an account that has an
 // app password: the TV's Jellyfin or music app still signs in with it.
 func TestMergeKeepsAnAccountWithAnAppPassword(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	tv := e.tv("tv-living-01")
 	on := e.switchHistory(tv, "current", `{"separate":true}`)
@@ -109,6 +112,7 @@ func TestMergeKeepsAnAccountWithAnAppPassword(t *testing.T) {
 // GET /users lists each person's histories, and the core API takes a
 // history's id for progress.
 func TestAddonsSeeTheSeparateHistory(t *testing.T) {
+	t.Parallel()
 	e := newAddonEnv(t)
 	withAdultsAddon(t, e)
 	tv := &http.Cookie{Name: "vault_session", Value: e.deviceLogin(1, adminPass, "tv-living-01")}
@@ -150,6 +154,7 @@ func TestAddonsSeeTheSeparateHistory(t *testing.T) {
 // a profile of their own), and PUT /progress takes a history's id, with
 // the person's limits.
 func TestAddonCoreUsersListHistories(t *testing.T) {
+	t.Parallel()
 	f := newProgFix(t)
 	store := auth.NewStore(f.db)
 	acc, err := store.CreateManaged(t.Context(), f.masha, "Гостиная")

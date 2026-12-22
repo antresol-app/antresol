@@ -82,6 +82,7 @@ func detailOf(t *testing.T, e *libEnv, id int64, lang string) ItemDetail {
 // In another language than the stored one, the page shows TMDB's text in
 // it; in the stored language TMDB is not asked.
 func TestItemDetailInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	e, f, id := translatedMovie(t)
 	d := detailOf(t, e, id, "ru")
 	if d.Title != "Интерстеллар" || d.Overview != "Космос" || d.Cast[0].Name != "Мэттью Макконахи" || len(f.gets)+len(f.peeks) != 0 {
@@ -104,6 +105,7 @@ func TestItemDetailInTheViewersLanguage(t *testing.T) {
 
 // TMDB down: the stored text.
 func TestItemDetailTranslationFailureKeepsStored(t *testing.T) {
+	t.Parallel()
 	e, f, id := translatedMovie(t)
 	f.down = true
 	d := detailOf(t, e, id, "en")
@@ -114,6 +116,7 @@ func TestItemDetailTranslationFailureKeepsStored(t *testing.T) {
 
 // Text the enricher marked as English is not translated for English.
 func TestItemDetailStoredLanguageFromMeta(t *testing.T) {
+	t.Parallel()
 	e, f, id := translatedMovie(t)
 	if _, err := e.db.Exec(`UPDATE items SET meta_json='{"tmdb_lang":"en-US"}' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
@@ -129,6 +132,7 @@ func TestItemDetailStoredLanguageFromMeta(t *testing.T) {
 // A locked movie shows its stored text in every language: TMDB is not asked
 // for it, by pages, cards, the TV guide or its warmer (all go by tmdbKind).
 func TestLockedMovieKeepsStoredTextInAnyLanguage(t *testing.T) {
+	t.Parallel()
 	e, f, id := translatedMovie(t)
 	if _, err := e.db.Exec(`UPDATE items SET meta_json='{"lockdata":true,"cast":[{"name":"Мэттью Макконахи","character":"Купер","profile":"/m.jpg"}]}' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
@@ -151,6 +155,7 @@ func TestLockedMovieKeepsStoredTextInAnyLanguage(t *testing.T) {
 
 // A series page shows its episodes' names and overviews in the language.
 func TestSeriesDetailEpisodesTranslated(t *testing.T) {
+	t.Parallel()
 	f := &fakeTranslator{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.Translations = f })
 	ctx := context.Background()
@@ -205,6 +210,7 @@ const (
 // Russian text and a logo stands for the title (the apps draw the title as
 // text). Episodes borrow the series' art in the language.
 func TestCardArtInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	f := &artTranslator{}
 	var art *tmdb.Photos
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
@@ -269,6 +275,7 @@ func TestCardArtInTheViewersLanguage(t *testing.T) {
 // /api/images/art serves TMDB posters and logos by file name only:
 // fetched once, then from the cache; never a path or another name.
 func TestArtImageServedFromCache(t *testing.T) {
+	t.Parallel()
 	var hits atomic.Int32
 	img := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
@@ -308,6 +315,7 @@ func TestArtImageServedFromCache(t *testing.T) {
 // the viewer's language or it has none (logo_lang, kept by the enricher);
 // otherwise none, and the apps draw the title as text.
 func TestLogoOnlyInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	f := &fakeTranslator{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.Translations = f

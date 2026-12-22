@@ -80,6 +80,7 @@ func TestKeyIndexMatchesFFprobe(t *testing.T) {
 }
 
 func TestKeyIndexRefusesOtherFiles(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	dir := t.TempDir()
 	// fragmented MP4: no sample tables in moov
@@ -104,6 +105,7 @@ func TestKeyIndexRefusesOtherFiles(t *testing.T) {
 }
 
 func TestKeyIndexCache(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mp4", 12)
 	c := KeyIndexCache{Dir: t.TempDir()}
@@ -135,6 +137,7 @@ func TestKeyIndexCache(t *testing.T) {
 // A cache entry with no keyframes (truncated, edited by hand) is a miss,
 // not an index: it is built again.
 func TestKeyIndexCacheEmptyEntryIsAMiss(t *testing.T) {
+	t.Parallel()
 	c := KeyIndexCache{Dir: t.TempDir()}
 	junk := filepath.Join(t.TempDir(), "x.mkv")
 	os.WriteFile(junk, []byte("not a film"), 0o644)

@@ -19,6 +19,7 @@ func (x *fx) job(state string, c, f time.Time, size int64) {
 }
 
 func TestRunNoneWhenQueueEmpty(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	st := Store{DB: x.db}
 	if _, ok, err := st.Run(context.Background()); err != nil || ok {
@@ -31,6 +32,7 @@ func TestRunNoneWhenQueueEmpty(t *testing.T) {
 }
 
 func TestRunSinceQueueWasLastEmpty(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	h := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Hour) }
 	// an earlier run: over before the next was queued
@@ -62,6 +64,7 @@ func TestRunSinceQueueWasLastEmpty(t *testing.T) {
 // the second it finished (a batch whose first job was skipped at once) is
 // part of the old run.
 func TestRunStartsAtAnEmptyQueue(t *testing.T) {
+	t.Parallel()
 	x := newFx(t)
 	x.job(StateDone, t0, t0.Add(time.Hour), 100)
 	x.job(StateQueued, t0.Add(time.Hour+time.Second), time.Time{}, 200)
@@ -78,6 +81,7 @@ func TestRunStartsAtAnEmptyQueue(t *testing.T) {
 }
 
 func TestDaySavings(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t)
 	x.done("/m/a.mkv", 100, 40, t0.Add(-time.Hour), nil) // today, original gone
 	until := t0.Add(48 * time.Hour)
@@ -113,6 +117,7 @@ func TestDaySavings(t *testing.T) {
 // The days are the server zone's: a job that finished at 23:30 UTC is the
 // next day's two zones east.
 func TestDaySavingsZone(t *testing.T) {
+	t.Parallel()
 	x := newSavingsFx(t)
 	x.done("/m/a.mkv", 100, 40, time.Date(2026, 11, 27, 23, 30, 0, 0, time.UTC), nil)
 	east := time.FixedZone("UTC+2", 2*3600)

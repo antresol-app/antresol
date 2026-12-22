@@ -413,6 +413,7 @@ func TestSetupWizardNotPendingOnAServerSetUpBefore(t *testing.T) {
 }
 
 func TestSetupWizardNotMarkedWithoutStorage(t *testing.T) {
+	t.Parallel()
 	// a server without the folder checks has no wizard to wait for
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db })
 	var n int

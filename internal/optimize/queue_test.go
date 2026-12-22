@@ -261,6 +261,7 @@ func released(t *testing.T, q *watched) {
 // file it is, how old, who asked, and how much of the window it needs. They
 // bid new work first, the newest first, and of equals the greater saving.
 func TestWorkerAsksTheQueue(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.setNow(time.Now().Truncate(time.Second))
@@ -354,6 +355,7 @@ func TestWorkerAsksTheQueue(t *testing.T) {
 // The window closes during the encode of an old file: ffmpeg is killed, the
 // temp file removed, and the job waits for the next window.
 func TestWorkerWindowCloseRequeues(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
@@ -382,6 +384,7 @@ func TestWorkerWindowCloseRequeues(t *testing.T) {
 // is skipped, not tried every night. The cached probe says so before a turn
 // is asked for, the fresh one after it.
 func TestWorkerWindowTooShort(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		cached  time.Duration
 		granted int
@@ -419,6 +422,7 @@ func TestWorkerWindowTooShort(t *testing.T) {
 // While the window is shut only the first old job is looked at: the rest of
 // the queue is not estimated every time the worker comes by.
 func TestWorkerShutWindowLooksAtTheFirstJobOnly(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "01:10"))
@@ -446,6 +450,7 @@ func TestWorkerShutWindowLooksAtTheFirstJobOnly(t *testing.T) {
 // An encode that makes no progress for as long as only a hung one does is
 // killed and failed like any broken encode, and the slot is free again.
 func TestWorkerStalledEncodeFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.w.stall = 500 * time.Millisecond
@@ -467,6 +472,7 @@ func TestWorkerStalledEncodeFails(t *testing.T) {
 
 // The time an encode is held stopped is not time without progress.
 func TestWorkerHeldEncodeIsNotStalled(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.w.stall = time.Second
@@ -493,6 +499,7 @@ func TestWorkerHeldEncodeIsNotStalled(t *testing.T) {
 // whichever of ffmpeg's figures shows it: with a sparse subtitle track ffmpeg
 // 7.1 leaves out_time_us where it is while the video goes on.
 func TestWorkerSlowEncodeIsNotStalled(t *testing.T) {
+	t.Parallel()
 	for name, moves := range map[string][]string{
 		"every figure":     nil,
 		"the frames alone": {"frame"},
@@ -500,6 +507,7 @@ func TestWorkerSlowEncodeIsNotStalled(t *testing.T) {
 		"the time alone":   {"out_time_us"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			x := newWfx(t)
 			x.settings(nil)
 			x.w.stall = 2 * time.Second
@@ -518,6 +526,7 @@ func TestWorkerSlowEncodeIsNotStalled(t *testing.T) {
 
 // A decode check of the result that hangs is stopped too.
 func TestWorkerHungDecodeCheckFails(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.w.stall = 3 * time.Second
@@ -536,12 +545,14 @@ func TestWorkerHungDecodeCheckFails(t *testing.T) {
 
 // So is an ffprobe of the result check that hangs, whichever of them it is.
 func TestWorkerHungProbeOfTheResultFails(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ hangs, reason string }{
 		"of the source":          {"probe-src.json", reasonVerify},
 		"of the result":          {"probe-part.json", reasonVerify},
 		"of the first HDR frame": {"frames-part.json", reasonHDRLost},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			x := newWfx(t)
 			x.settings(nil)
 			x.w.stall = 3 * time.Second
@@ -563,6 +574,7 @@ func TestWorkerHungProbeOfTheResultFails(t *testing.T) {
 
 // A closed window leaves the queue alone; the job runs once it opens.
 func TestWorkerWindowClosedWaits(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
@@ -589,6 +601,7 @@ func TestWorkerWindowClosedWaits(t *testing.T) {
 // Of the old files the one that fits what is left of the window goes first;
 // the one that does not waits for the next.
 func TestWorkerTakesWhatFitsTheWindow(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
@@ -611,6 +624,7 @@ func TestWorkerTakesWhatFitsTheWindow(t *testing.T) {
 // A job asked for by hand does not wait for the window, and the window's end
 // does not stop it.
 func TestWorkerManualRunsOutsideWindow(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ start, later time.Time }{
 		"outside the window": {at(12, 0), at(13, 0)},
 		"past its end":       {at(4, 59), at(5, 1)},
@@ -636,6 +650,7 @@ func TestWorkerManualRunsOutsideWindow(t *testing.T) {
 // A pass waits for the window even for a file just added; a pass started
 // «now» is a person's request and does not.
 func TestWorkerPassWaitsForWindow(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
@@ -656,6 +671,7 @@ func TestWorkerPassWaitsForWindow(t *testing.T) {
 // (inherit, the default), goes at any time nobody watches (now), or waits for
 // the windows of its own, whatever the shared window says.
 func TestWorkerWhenModes(t *testing.T) {
+	t.Parallel()
 	shared := nightly("01:00", "05:00")
 	for name, c := range map[string]struct {
 		when     When
@@ -705,6 +721,7 @@ func TestWorkerWhenModes(t *testing.T) {
 // Nobody watching is the guard in every mode: at any time (now) the encode
 // stands while someone watches and goes on after.
 func TestWorkerWhenNowStillWaitsForViewers(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) { s.When = When{Mode: WhenNow} })
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
@@ -725,6 +742,7 @@ func TestWorkerWhenNowStillWaitsForViewers(t *testing.T) {
 
 // A job asked for by hand is not held to the optimizer's windows either.
 func TestWorkerManualIgnoresTheOwnWindows(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) {
 		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "05:00")}}
@@ -742,6 +760,7 @@ func TestWorkerManualIgnoresTheOwnWindows(t *testing.T) {
 // An old encode that does not fit the longest window of its own is skipped,
 // as one that does not fit the shared window is.
 func TestWorkerOwnWindowTooShort(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) {
 		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "01:10")}}
@@ -761,6 +780,7 @@ func TestWorkerOwnWindowTooShort(t *testing.T) {
 // While the worker waits for the night with an old file, new work is done at
 // once: a hand pick, and a file the auto mode finds.
 func TestWorkerManualJobWhileWaitingForWindow(t *testing.T) {
+	t.Parallel()
 	for name, arrive := range map[string]func(x *wfx) int64{
 		"a hand pick": func(x *wfx) int64 {
 			_, j := x.add("picked.mp4", "manual", 720*time.Hour, 2*time.Hour, false)
@@ -800,6 +820,7 @@ func TestWorkerManualJobWhileWaitingForWindow(t *testing.T) {
 // «Run Now» does not wait for the window, but the encode still stands while
 // someone watches, with all the threads it had.
 func TestWorkerRunNowIgnoresWindowButPausesWhileWatched(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
@@ -843,6 +864,7 @@ func TestWorkerRunNowIgnoresWindowButPausesWhileWatched(t *testing.T) {
 // «Back to Schedule» outside the window stops the encode; that is not the
 // window's end killing it.
 func TestWorkerReturnedToScheduleWaits(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0), nightly("01:00", "05:00"))
@@ -865,6 +887,7 @@ func TestWorkerReturnedToScheduleWaits(t *testing.T) {
 // Playback that starts during the encode holds it stopped; it goes on
 // afterwards where it was, never started again.
 func TestWorkerPausesWhenBusy(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0))
@@ -889,6 +912,7 @@ func TestWorkerPausesWhenBusy(t *testing.T) {
 // New work of another task takes the slot from an old encode, which stands
 // until that work is done.
 func TestWorkerHeldForNewWork(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(2, 0), nightly("01:00", "05:00"))
@@ -921,6 +945,7 @@ func TestWorkerHeldForNewWork(t *testing.T) {
 // run as long as it needs, so neither a kill nor a speed is held against the
 // file.
 func TestWorkerWindowEndsWhilePaused(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(3, 0), nightly("01:00", "04:00"))
@@ -945,6 +970,7 @@ func TestWorkerWindowEndsWhilePaused(t *testing.T) {
 // window: however often the end kills it, the file stays queued and is done
 // in a night it has to itself.
 func TestWorkerHeldWholeWindowsStaysQueued(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(1, 0), nightly("01:00", "04:00"))
@@ -985,6 +1011,7 @@ func TestWorkerHeldWholeWindowsStaysQueued(t *testing.T) {
 // A cancel while the job waits for its turn ends the wait; a cancel the
 // worker has not seen yet is found by the claim, and the turn goes back.
 func TestWorkerCancelWhileWaiting(t *testing.T) {
+	t.Parallel()
 	t.Run("kicked", func(t *testing.T) {
 		x := newWfx(t)
 		x.settings(nil)
@@ -1043,6 +1070,7 @@ func TestWorkerCancelWhileWaiting(t *testing.T) {
 // The server stops while ffmpeg is held stopped: the pass ends, the job goes
 // back to the queue and leaves nothing behind.
 func TestWorkerStopWhilePausedRequeues(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0))
@@ -1064,6 +1092,7 @@ func TestWorkerStopWhilePausedRequeues(t *testing.T) {
 // A job the queue sets aside is not a failure: the encode goes, nothing is
 // recorded, and the same pass does it again.
 func TestWorkerSetAsideRequeues(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	s, q := x.scheduler(at(12, 0))
@@ -1089,6 +1118,7 @@ func TestWorkerSetAsideRequeues(t *testing.T) {
 // The checks of the result decode the file: they stand still when the turn
 // says so.
 func TestWorkerDecodeChecksStandStill(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	var held, hold atomic.Bool
@@ -1121,6 +1151,7 @@ func TestWorkerDecodeChecksStandStill(t *testing.T) {
 // The space is looked at again once the turn comes: the wait may have lasted
 // all night.
 func TestWorkerSpaceLookedAtAfterWaiting(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	var free atomic.Uint64
@@ -1147,6 +1178,7 @@ func TestWorkerSpaceLookedAtAfterWaiting(t *testing.T) {
 // that was killed maxWindowKills times, is skipped instead of taking every
 // night's window.
 func TestWorkerSlowEncodeNotRetriedForever(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, durUs int64, kills int) (*wfx, *heavy.Scheduler, int64, Job) {
 		x := newWfx(t)
 		x.settings(nil)
@@ -1250,6 +1282,7 @@ var stillTimes = map[string]string{"the time stands still": "60", "no time": "N/
 // A killed encode whose media time says nothing is measured by its frames: 60
 // µs of film in a second would be hours of encoding, and the file given up.
 func TestWorkerWindowKillMeasuredByFrames(t *testing.T) {
+	t.Parallel()
 	for name, still := range stillTimes {
 		t.Run(name, func(t *testing.T) {
 			x, q, s, j, stop, done := nightKill(t, 25, still, 0)
@@ -1270,6 +1303,7 @@ func TestWorkerWindowKillMeasuredByFrames(t *testing.T) {
 // Where nothing says how far it came, nothing is learned and no kill counted:
 // the file is not given up on a guess.
 func TestWorkerWindowKillOfUnknownProgress(t *testing.T) {
+	t.Parallel()
 	for name, still := range stillTimes {
 		t.Run(name, func(t *testing.T) {
 			x, q, s, j, stop, done := nightKill(t, 0, still, maxWindowKills-1)
@@ -1289,6 +1323,7 @@ func TestWorkerWindowKillOfUnknownProgress(t *testing.T) {
 // fast pace) ran at a shared machine's speed: nothing is learned of the file
 // and no kill counted, so it is not given up for a speed that is not its own.
 func TestWorkerWindowKillOfASharedRun(t *testing.T) {
+	t.Parallel()
 	x, q, s, j, stop, done := nightKillShared(t)
 	x.waitState(s, "window")
 	got := x.requeued(j.ID)
@@ -1325,6 +1360,7 @@ func nightKillShared(t *testing.T) (*wfx, *watched, *heavy.Scheduler, Job, conte
 // check: it runs in the job's turn. One that answers only once the limit has
 // passed has failed too: its look at the HDR metadata may be what hung.
 func TestWorkerHungProbeOfTheSourceFails(t *testing.T) {
+	t.Parallel()
 	for name, answers := range map[string]bool{"it fails": false, "it answers late": true} {
 		t.Run(name, func(t *testing.T) {
 			x := newWfx(t)
@@ -1354,6 +1390,7 @@ func TestWorkerHungProbeOfTheSourceFails(t *testing.T) {
 // The window of «Когда» closing while an encode runs puts the job back, as the
 // shared window's end does: the job's own window is the one it keeps to.
 func TestWorkerOwnWindowClosesMidEncode(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(func(s *Settings) {
 		s.When = When{Mode: WhenWindows, Windows: []schedule.Window{nightly("01:00", "04:00")}}
@@ -1381,6 +1418,7 @@ func TestWorkerOwnWindowClosesMidEncode(t *testing.T) {
 // the same ranking, not a copy of it. A hand pick queued after a library pass
 // is next to run, so it is first on the list.
 func TestWorkerOrderIsTheOrderItTakes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	x := newWfx(t)
 	x.settings(nil)

@@ -8,6 +8,7 @@ import (
 // F26: a file replaced in place (same path, other size or mtime) must be
 // probed again; a rescan of the unchanged file keeps its probe.
 func TestUpsertClearsProbeWhenFileChanges(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	in := MovieInput{Title: "Брат", Year: 1997, File: FileInput{Path: "/m/Брат.mkv", Size: 100, Mtime: 1000}}

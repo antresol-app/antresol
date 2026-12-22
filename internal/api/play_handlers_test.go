@@ -19,6 +19,7 @@ import (
 )
 
 func TestStreamRange(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789abcdefghij")
 	w := e.do("GET", "/api/stream/"+itoa(f), "", e.admin, "Range", "bytes=0-9")
@@ -31,6 +32,7 @@ func TestStreamRange(t *testing.T) {
 }
 
 func TestDownloadAttachment(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	w := e.do("GET", "/api/download/"+itoa(f), "", e.admin)
@@ -45,6 +47,7 @@ const hevcProbe = `{"Container":"mkv","DurationMs":5000,"Video":{"Codec":"hevc",
  "Subs":[{"Index":3,"Codec":"subrip","Lang":"rus"},{"Index":4,"Codec":"hdmv_pgs_subtitle","Lang":"eng"}]}`
 
 func TestPlayReturnsHLSForUnsupported(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	if _, err := e.db.Exec(`UPDATE files SET probe_json=? WHERE id=?`, hevcProbe, f); err != nil {
@@ -101,6 +104,7 @@ func TestPlayReturnsHLSForUnsupported(t *testing.T) {
 }
 
 func TestPlayDirectForSupported(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	e.probeJSON(f, `{"Container":"mp4","Video":{"Codec":"h264","Height":720,"BitDepth":8},"Audio":[{"Index":1,"Codec":"aac","Default":true}]}`)
@@ -147,6 +151,7 @@ func (p *previewsAfterTouch) Want(id int64) {
 // A play of a film or an episode says what plays now, before its previews are
 // asked for; a play of anything else does not.
 func TestPlayTouchesPlaying(t *testing.T) {
+	t.Parallel()
 	var playing touched
 	tp := &previewsAfterTouch{fakeTrickplay: &fakeTrickplay{Worker: &trickplay.Worker{Dir: t.TempDir()}}, playing: &playing}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
@@ -186,6 +191,7 @@ func TestPlayTouchesPlaying(t *testing.T) {
 }
 
 func TestExternalSubtitleToVTT(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	if _, err := lookFFmpeg(); err != nil {
 		t.Skip("ffmpeg not on PATH")
@@ -217,6 +223,7 @@ func TestExternalSubtitleToVTT(t *testing.T) {
 }
 
 func TestParseSubName(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, lang string
 		ok         bool
@@ -252,6 +259,7 @@ func (e *libEnv) playSubs(fileID int64) []SubTrack {
 }
 
 func TestSubtitleCommentaryName(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Movie", "16+", "x")
 	e.probeJSON(f, `{"Container":"mp4","Video":{"Codec":"h264","Height":720,"BitDepth":8},"Audio":[{"Index":1,"Codec":"aac","Default":true}]}`)
@@ -263,6 +271,7 @@ func TestSubtitleCommentaryName(t *testing.T) {
 }
 
 func TestExternalSubsKeepISOCode(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Movie", "16+", "x")
 	e.probeJSON(f, `{"Container":"mp4","Video":{"Codec":"h264","Height":720,"BitDepth":8},"Audio":[{"Index":1,"Codec":"aac","Default":true}]}`)
@@ -275,6 +284,7 @@ func TestExternalSubsKeepISOCode(t *testing.T) {
 }
 
 func TestExternalSubsInSubsFolder(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	if _, err := lookFFmpeg(); err != nil {
 		t.Skip("ffmpeg not on PATH")
@@ -300,6 +310,7 @@ func TestExternalSubsInSubsFolder(t *testing.T) {
 }
 
 func TestExternalSubsFromDataDir(t *testing.T) {
+	t.Parallel()
 	dataDir := t.TempDir()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.DataDir = dataDir })
 	_, f := e.movie("Movie", "16+", "x")
@@ -316,6 +327,7 @@ func TestExternalSubsFromDataDir(t *testing.T) {
 }
 
 func TestKidCannotFetchSubsOrArtOfAdultItem(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, f := e.movie("Брат", "18+", "x")
 	e.probeJSON(f, `{"Container":"mkv","Subs":[{"Index":2,"Codec":"subrip"}]}`)
@@ -333,6 +345,7 @@ func TestKidCannotFetchSubsOrArtOfAdultItem(t *testing.T) {
 }
 
 func TestHLSSessionBoundToUser(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "x")
 	e.probeJSON(f, hevcProbe)
@@ -361,6 +374,7 @@ func TestHLSSessionBoundToUser(t *testing.T) {
 // a POST with no body, the one request Safari still sends while it leaves
 // a page): the owner's stops it, anyone else's is 404 as for DELETE.
 func TestHLSStopBeacon(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "x")
 	e.probeJSON(f, hevcProbe)
@@ -380,6 +394,7 @@ func TestHLSStopBeacon(t *testing.T) {
 }
 
 func TestImagesRejectTraversal(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	id, _ := e.movie("Брат", "16+", "x")
 	if err := os.WriteFile(filepath.Join(e.media, "fanart.jpg"), []byte("JPEG"), 0o644); err != nil {
@@ -401,6 +416,7 @@ func lookFFmpeg() (string, error) { return exec.LookPath("ffmpeg") }
 // Subtitle inputs come from outside: ffmpeg may only read the file itself,
 // through the subtitle demuxer of its extension.
 func TestSubtitleInputsAreFileOnly(t *testing.T) {
+	t.Parallel()
 	s := extSub{path: "/m/a.ru.srt", codec: "subrip"}
 	cases := []struct {
 		data []byte
@@ -425,6 +441,7 @@ func TestSubtitleInputsAreFileOnly(t *testing.T) {
 // sorts ahead of Subs/Rus.srt. A player that loaded /api/play before still
 // gets the Russian file from the URL it holds.
 func TestExternalSubtitleURLSurvivesNewFile(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	if _, err := lookFFmpeg(); err != nil {
 		t.Skip("ffmpeg not on PATH")
@@ -461,6 +478,7 @@ func TestExternalSubtitleURLSurvivesNewFile(t *testing.T) {
 }
 
 func TestPlayBurnsImageSubtitle(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	e.probeJSON(f, `{"Container":"mp4","Video":{"Codec":"h264","Height":720,"BitDepth":8},"Audio":[{"Index":1,"Codec":"aac","Default":true}],
@@ -486,6 +504,7 @@ func TestPlayBurnsImageSubtitle(t *testing.T) {
 // A pass still being written: only its complete cues count; the quick
 // pass's cues join after the last of them.
 func TestPartialSubJoinsThePasses(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	out := filepath.Join(dir, "7-10.vtt")
 	full := "WEBVTT\n\n00:01.000 --> 00:02.000\nfirst\n\n00:03.000 --> 00:04.000\nsecond\n\n00:05.000 --> 00:06"

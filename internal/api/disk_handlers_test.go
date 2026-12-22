@@ -11,6 +11,7 @@ import (
 )
 
 func TestDiskRoute(t *testing.T) {
+	t.Parallel()
 	usage := disk.Usage{Used: 900, Total: 1000, Level: disk.LevelWarn}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.DiskUsage = func() (disk.Usage, error) { return usage, nil }
@@ -37,6 +38,7 @@ func TestDiskRoute(t *testing.T) {
 }
 
 func TestDiskRouteUnreadable(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.DiskUsage = func() (disk.Usage, error) { return disk.Usage{}, errors.New("statfs: boom") }
 	})
@@ -48,6 +50,7 @@ func TestDiskRouteUnreadable(t *testing.T) {
 
 // Without a disk monitor there is no /api/disk.
 func TestDiskRouteDisabled(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, nil)
 	if w := e.do("GET", "/api/disk", "", e.admin); w.Code != http.StatusNotFound {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -56,6 +59,7 @@ func TestDiskRouteDisabled(t *testing.T) {
 
 // The overview's disk figures come from DiskUsage when there is no file browser.
 func TestStatsDiskFromDiskUsage(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		d.DB = db
 		d.DiskUsage = func() (disk.Usage, error) { return disk.Usage{Used: 300, Total: 1000, Level: disk.LevelOK}, nil }

@@ -6,6 +6,7 @@ import (
 )
 
 func TestFindAlbumAndBook(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	albumID, err := r.UpsertAlbumTracks(ctx, "Кино", []TrackInput{{File: FileInput{Path: "/m/Кино/Группа крови/01.flac", Size: 1, Mtime: 1},
@@ -43,6 +44,7 @@ func TestFindAlbumAndBook(t *testing.T) {
 // FindTitle: a movie or series by its TMDB id, an album or book by creator
 // and title; other kinds have no lookup.
 func TestFindTitle(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	movie, err := r.UpsertMovie(ctx, MovieInput{Title: "Дюна", Year: 2021, TmdbID: 438631, Rating: "12+", File: FileInput{Path: "/m/dune.mkv"}})

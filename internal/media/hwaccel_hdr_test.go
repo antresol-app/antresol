@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"github.com/antresol-app/antresol/internal/testexec"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,6 +54,7 @@ func fakeAccel(cfg AccelConfig, st HWStatus) *Accel {
 }
 
 func TestAccelPlan(t *testing.T) {
+	t.Parallel()
 	all := HWStatus{Mode: HWVAAPI, HEVC: true, TonemapGPU: true, TonemapCPU: true}
 	on := AccelConfig{Mode: "auto", Tonemap: true, HEVC: true}
 	hdr := Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", HDRTransfer: "smpte2084", HEVCClient: true}
@@ -159,6 +161,7 @@ func TestEncodeArgsHEVCAndTonemap(t *testing.T) {
 }
 
 func TestProbeDecideHDRAndHEVCClient(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "mkv", Video: &VideoStream{Codec: "hevc", Height: 2160, PixFmt: "yuv420p10le", HDR: true, ColorTransfer: "arib-std-b67"}}
 	d := Decide(p, ClientCaps{VideoCodecs: []string{"h264", "hevc"}, MaxHeight: 1080}, -1)
 	if d.Mode != "transcode" || d.HDRTransfer != "arib-std-b67" || !d.HEVCClient {
@@ -178,6 +181,7 @@ func TestProbeDecideHDRAndHEVCClient(t *testing.T) {
 // A session that asked for HEVC with GPU tone mapping restarts in software
 // with H.264 and the CPU's tone mapping.
 func TestHLSFallbackDropsHEVCAndGPUTonemap(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip()
 	}
@@ -186,7 +190,7 @@ func TestHLSFallbackDropsHEVCAndGPUTonemap(t *testing.T) {
 	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$*\" in *_vaapi*) echo gpu-boom >&2; exit 1;; esac\n" +
 		"for a; do last=$a; done\nprintf '#EXTM3U\\n#EXTINF:6.0,\\nseg00000.m4s\\n' > \"$last\"\nexec sleep 1000\n"
 	p := filepath.Join(dir, "ffmpeg")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+	if err := testexec.Write(p, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	a := fakeAccel(AccelConfig{Mode: "vaapi", Tonemap: true, HEVC: true}, HWStatus{Mode: HWVAAPI, HEVC: true, TonemapGPU: true, TonemapCPU: true})

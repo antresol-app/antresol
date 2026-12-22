@@ -12,6 +12,7 @@ import (
 // keeps the item id, so watch progress, watchlist entries and TMDB metadata
 // survive; while it is in the trash the item is hidden.
 func TestTrashAndRestoreKeepsProgress(t *testing.T) {
+	t.Parallel()
 	s, mv, sr := newScanner(t)
 	ctx := context.Background()
 	movie := filepath.Join(mv, "Брат (1997)", "Брат (1997).mkv")
@@ -103,6 +104,7 @@ func TestTrashAndRestoreKeepsProgress(t *testing.T) {
 
 // Deferred M4 helper: the folder that already holds a series.
 func TestSeriesFolder(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	ctx := context.Background()
 	touch(t, filepath.Join(sr, "Planet Earth II", "tvshow.nfo"), `<tvshow><title>Planet Earth II</title><tmdbid>68595</tmdbid></tvshow>`)

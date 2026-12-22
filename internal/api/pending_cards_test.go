@@ -165,6 +165,7 @@ func keysOf(cs []LibraryPendingCard) []string {
 }
 
 func TestPending_MergesAddons(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	// "hello" sorts after "dl": the answer keeps addon-id order
 	e.addon("hello", cards(pcard("k2", "waiting")))
@@ -187,6 +188,7 @@ func TestPending_MergesAddons(t *testing.T) {
 }
 
 func TestPending_KidGetsNone(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards(pcard("k1", "active")))
 	if got := e.get(e.user(auth.NewUser{Name: "Петя", IsKid: true}), ""); len(got) != 0 {
@@ -198,6 +200,7 @@ func TestPending_KidGetsNone(t *testing.T) {
 }
 
 func TestPending_RatingLimitedGetsNone(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards(pcard("k1", "active")))
 	if got := e.get(e.user(auth.NewUser{Name: "Лена", MaxRating: "12+"}), ""); len(got) != 0 {
@@ -209,6 +212,7 @@ func TestPending_RatingLimitedGetsNone(t *testing.T) {
 }
 
 func TestPending_BadHrefDropped(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	ok, proto, abs := pcard("ok", "active"), pcard("proto", "active"), pcard("abs", "active")
 	ok.Pending.Href, proto.Pending.Href, abs.Pending.Href = "/addons/dl/x", "//x", "https://x"
@@ -226,6 +230,7 @@ func TestPending_BadHrefDropped(t *testing.T) {
 }
 
 func TestPending_ErrorOnlyAdmins(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards(pcard("bad", "error"), pcard("good", "paused")))
 	if k := strings.Join(keysOf(e.get(e.user(auth.NewUser{Name: "Аня"}), "")), ","); k != "dl:good" {
@@ -237,6 +242,7 @@ func TestPending_ErrorOnlyAdmins(t *testing.T) {
 }
 
 func TestPending_UnknownStatusDropped(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards(pcard("a", "active"), pcard("w", "waiting"), pcard("p", "paused"), pcard("o", "organizing"),
 		pcard("x", "bogus"), pcard("e", "")))
@@ -246,6 +252,7 @@ func TestPending_UnknownStatusDropped(t *testing.T) {
 }
 
 func TestPending_ScopeMine(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards())
 	tok := e.user(auth.NewUser{Name: "Аня"})
@@ -282,6 +289,7 @@ func TestPending_SlowAddonLeftOut(t *testing.T) {
 }
 
 func TestPending_BadJSONLeftOut(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", func(w http.ResponseWriter) {
 		w.Header().Set("Content-Type", "application/json")
@@ -298,6 +306,7 @@ func TestPending_BadJSONLeftOut(t *testing.T) {
 }
 
 func TestPending_PosterName(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	name := strings.Repeat("ab", 20) + ".jpg" // a name POST /images gives
 	cached, short, remote := pcard("c", "active"), pcard("s", "active"), pcard("r", "active")
@@ -316,6 +325,7 @@ func TestPending_PosterName(t *testing.T) {
 }
 
 func TestPending_NoAddonsEmptyList(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	if got := e.get(e.user(auth.NewUser{Name: "Аня"}), ""); len(got) != 0 {
 		t.Fatalf("got %v", keysOf(got))
@@ -329,6 +339,7 @@ func TestPending_NoAddonsEmptyList(t *testing.T) {
 }
 
 func TestPending_HintCleaned(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	ctl, long := pcard("c", "active"), pcard("l", "active")
 	ctl.Pending.Hint = " Ждёт\nместа\x00 на диске\t"
@@ -347,6 +358,7 @@ func TestPending_HintCleaned(t *testing.T) {
 }
 
 func TestPending_KindChecked(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	var cs []addonkit.PendingCard
 	for _, k := range []string{"movie", "series", "album", "book", "audiobook", "comic", "episode", "film", ""} {
@@ -369,6 +381,7 @@ func TestPending_KindChecked(t *testing.T) {
 // Outside the home network the profile in the header also carries the
 // height «Качество вне дома» caps «Авто» at; at home it does not.
 func TestPending_RemoteCapInHeader(t *testing.T) {
+	t.Parallel()
 	e := newPendingEnv(t)
 	e.addon("dl", cards(pcard("k1", "active")))
 	tok := e.user(auth.NewUser{Name: "Аня"})

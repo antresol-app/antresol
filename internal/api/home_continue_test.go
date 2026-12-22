@@ -160,6 +160,7 @@ func (e *contEnv) tmdbMovie(title string, tmdbID int64, rating string) int64 {
 // The addons' cards join the core's own «Продолжить» by when they were
 // last watched.
 func TestHomeContinue_MergedByUpdatedAt(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	lib, _ := e.movie("Брат", "12+", "0123456789abcdef")
 	now := time.Now()
@@ -184,6 +185,7 @@ func TestHomeContinue_MergedByUpdatedAt(t *testing.T) {
 // The core namespaces each key as addon:<id>:<key>; a card without a key,
 // or of a kind other than movie or series, is dropped.
 func TestHomeContinue_KeyNamespaced(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	now := time.Now()
 	album := ccard("album", 3, "12+", now)
@@ -210,6 +212,7 @@ func TestHomeContinue_KeyNamespaced(t *testing.T) {
 // A poster is an image name POST /images gave; any other value (an
 // outside URL) becomes "".
 func TestHomeContinue_PosterImageNameOnly(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	now := time.Now()
 	name := "0123456789abcdef0123456789abcdef01234567.jpg"
@@ -226,6 +229,7 @@ func TestHomeContinue_PosterImageNameOnly(t *testing.T) {
 // //, and holds no backslash and no control character (a browser reads
 // /\ as //). Another href is dropped; the card stays.
 func TestHomeContinue_HrefChecked(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	now := time.Now()
 	hrefs := []string{"/addons/seed/w?t=5", "//x.example", "http://x.example", "/\\x.example", "/a\\b", "/a\nb", "/a\tb", "/a\x7fb", "/a\x00b", "javascript:alert(1)"}
@@ -252,6 +256,7 @@ func TestHomeContinue_HrefChecked(t *testing.T) {
 
 // A kid's Home never asks the addons.
 func TestHomeContinue_NotForKids(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.addon("seed", "adults", contCards(ccard("k", 1, "0+", time.Now())))
 	kid := e.kid("")
@@ -293,6 +298,7 @@ func TestHomeContinue_HungAddonLeftOut(t *testing.T) {
 // Only a Home that asks with addons=1 calls the hook, with body {} and the
 // profile in the user header.
 func TestHomeContinue_OnlyWithAddonsParam(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.addon("seed", "", contCards(ccard("k", 1, "12+", time.Now())))
 	if got := e.cont("/api/home", e.admin); len(got) != 0 || len(e.callsOf("seed")) != 0 {
@@ -311,6 +317,7 @@ func TestHomeContinue_OnlyWithAddonsParam(t *testing.T) {
 // adult, the same rule as the bundles; one for adults is, with the
 // profile's limit in the header.
 func TestHomeContinue_AdminsOnlyAddonNotForAdults(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.addon("admins", "", contCards(ccard("a", 1, "6+", time.Now())))
 	e.addon("family", "adults", contCards(ccard("f", 2, "6+", time.Now())))
@@ -333,6 +340,7 @@ func TestHomeContinue_AdminsOnlyAddonNotForAdults(t *testing.T) {
 // A card for a library title rated above the profile's limit is dropped,
 // whatever rating the addon sent.
 func TestHomeContinue_CoreDropsOverLimit(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.tmdbMovie("Взрослое", 7, "18+")
 	e.addon("seed", "adults", contCards(ccard("over", 7, "6+", time.Now())))
@@ -348,6 +356,7 @@ func TestHomeContinue_CoreDropsOverLimit(t *testing.T) {
 // The core's item rating decides, not the card's: a 6+ library title is
 // kept for a 12+ profile though the addon called it 18+.
 func TestHomeContinue_LibraryRatingWins(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.tmdbMovie("Мультик", 8, "6+")
 	ser := ccard("series", 8, "6+", time.Now().Add(-time.Minute))
@@ -363,6 +372,7 @@ func TestHomeContinue_LibraryRatingWins(t *testing.T) {
 // An unrated card of a title the library does not have is dropped for a
 // rating-limited profile and kept for an unlimited one.
 func TestHomeContinue_UnratedDroppedWhenLimited(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	now := time.Now()
 	e.addon("seed", "adults", contCards(ccard("unrated", 99, "", now), ccard("rated", 98, "12+", now.Add(-time.Minute)),
@@ -379,6 +389,7 @@ func TestHomeContinue_UnratedDroppedWhenLimited(t *testing.T) {
 // Outside the home network the profile in the header also carries the
 // height «Качество вне дома» caps «Авто» at; at home it does not.
 func TestHomeContinue_RemoteCapInHeader(t *testing.T) {
+	t.Parallel()
 	e := newContEnv(t)
 	e.addon("capped", "", contCards(ccard("k", 1, "12+", time.Now())))
 	e.cont("/api/home?addons=1", e.admin)
@@ -395,6 +406,7 @@ func TestHomeContinue_RemoteCapInHeader(t *testing.T) {
 // downloaded) over the addon's own title, which is in whatever language the
 // addon kept. Uncached: the addon's title, no logo.
 func TestHomeContinue_TitleAndLogoInTheViewersLanguage(t *testing.T) {
+	t.Parallel()
 	f := &artTranslator{}
 	var art *tmdb.Photos
 	e := &contEnv{calls: map[string][]pendingCall{},

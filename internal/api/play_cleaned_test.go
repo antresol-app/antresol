@@ -92,6 +92,7 @@ func (x *cleanedEnv) prefs(c *http.Cookie) playbackPrefs {
 // track: kind "cleaned", its studio, method and the stream it was made
 // from; the title is the studio track's (the players add the badge).
 func TestPlayListsCleanedTrack(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, `"StartMs":21,`)
 	out, code, body := x.play(`{` + extDirectCaps + `}`)
 	if code != 200 || out.Mode != "direct" || out.AudioIndex != 1 || len(out.Audio) != 3 {
@@ -120,6 +121,7 @@ func TestPlayListsCleanedTrack(t *testing.T) {
 // Chosen, it plays through the second-input path; on a timeline that
 // began where it did, at offset 0.
 func TestPlayCleanedTrackSecondInput(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, `"StartMs":21,`)
 	out, code, body := x.play(`{` + extDirectCaps + `,"audioIndex":2000,"audioSrc":"` + extaudio.ID(x.cleaned) + `","startSec":30}`)
 	if code != 200 || out.Mode != "remux" || out.AudioIndex != externalAudioBase || len(x.hls.started) != 1 {
@@ -135,6 +137,7 @@ func TestPlayCleanedTrackSecondInput(t *testing.T) {
 // before where the cleaned track was made to start (its probe says 0), so
 // the track's input is shifted by +21 ms.
 func TestPlayCleanedTrackOffsetApplied(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, `"StartMs":0,`)
 	if _, code, body := x.play(`{` + extDirectCaps + `,"audioIndex":2000,"audioSrc":"` + extaudio.ID(x.cleaned) + `"}`); code != 200 {
 		t.Fatalf("%d %s", code, body)
@@ -152,6 +155,7 @@ func TestPlayCleanedTrackOffsetApplied(t *testing.T) {
 
 // A file replaced since (another size): its old cleaned track is not offered.
 func TestPlayCleanedTrackOfReplacedFile(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, `"StartMs":21,`)
 	if _, err := x.db.Exec(`UPDATE files SET size=size+1 WHERE id=?`, x.file); err != nil {
 		t.Fatal(err)
@@ -164,6 +168,7 @@ func TestPlayCleanedTrackOfReplacedFile(t *testing.T) {
 // «Выбирать очищенную озвучку»: the server's own choice (no track asked
 // for) takes the cleaned version of the track it would have played.
 func TestPlayPreferCleanedDefaultTrack(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, `"StartMs":21,`)
 	// LostFilm is the file's default
 	x.probeJSON(x.file, `{"Container":"mp4","DurationMs":60000,"StartMs":21,"Video":{"Codec":"h264","Height":720,"BitDepth":8},
@@ -191,6 +196,7 @@ func TestPlayPreferCleanedDefaultTrack(t *testing.T) {
 // The preference is a profile's, off by default, stored apart from its
 // languages: switching it keeps a profile on the household's «Языки».
 func TestPlaybackPrefsPreferCleaned(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, ``)
 	if p := x.prefs(x.admin); p.PreferCleaned || p.Custom {
 		t.Fatalf("%+v", p)
@@ -212,6 +218,7 @@ func TestPlaybackPrefsPreferCleaned(t *testing.T) {
 // The full PUT never changes it (a client that does not know it sends
 // none), «Как у семьи» (DELETE) keeps it.
 func TestPlaybackPrefsPreferCleanedSurvives(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, ``)
 	x.preferCleaned(true)
 	for _, b := range []string{
@@ -231,6 +238,7 @@ func TestPlaybackPrefsPreferCleanedSurvives(t *testing.T) {
 
 // A kid's is the administrator's, like the rest of «Звук и субтитры».
 func TestPreferCleanedKidAndAdmin(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, ``)
 	kid := x.kid("")
 	if w := x.do("PUT", "/api/me/playback-prefs/prefer-cleaned", `{"on":true}`, kid); w.Code != 403 {
@@ -259,6 +267,7 @@ func TestPreferCleanedKidAndAdmin(t *testing.T) {
 
 // A hand-picked cleaned track is remembered as such for the series.
 func TestSeriesMemoryKeepsCleanedKind(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, ``)
 	_, eps := x.series("Миллиарды", "16+", 1)
 	ep := eps[0]
@@ -285,6 +294,7 @@ func TestSeriesMemoryKeepsCleanedKind(t *testing.T) {
 // its title saying it is cleaned (the phone's player has no badge); with
 // the preference, a copy asked without a track takes it.
 func TestDeviceCopyCleanedTrack(t *testing.T) {
+	t.Parallel()
 	var dataDir string
 	c := newCopyEnv(t, func(d *Deps, db *sql.DB) {
 		d.DB, dataDir = db, d.DataDir
@@ -335,6 +345,7 @@ func TestDeviceCopyCleanedTrack(t *testing.T) {
 // Auto-skip is the profile's, kept beside «Выбирать очищенную озвучку»;
 // a PUT changes only the flags it names.
 func TestAutoSkipPerProfile(t *testing.T) {
+	t.Parallel()
 	x := newCleanedEnv(t, ``)
 	if p := x.prefs(x.admin); p.AutoSkip != (library.AutoSkip{}) {
 		t.Fatalf("default: %+v", p.AutoSkip)

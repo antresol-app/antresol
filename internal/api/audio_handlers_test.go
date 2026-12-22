@@ -53,6 +53,7 @@ func (e *libEnv) flacTrack() (trackID, fileID int64) {
 }
 
 func TestTrackStreamRemoteGetsAAC(t *testing.T) {
+	t.Parallel()
 	var remote atomic.Bool
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.ClientIsRemote = func(*http.Request) bool { return remote.Load() }
@@ -100,6 +101,7 @@ func TestTrackStreamRemoteGetsAAC(t *testing.T) {
 }
 
 func TestAudioFileStream(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {
 		d.ClientIsRemote = func(*http.Request) bool { return false }
 		d.AudioTranscoder = &media.AudioTranscoder{FFmpeg: "ffmpeg", Limit: 4}
@@ -116,6 +118,7 @@ func TestAudioFileStream(t *testing.T) {
 }
 
 func TestStreamContentTypeAudioBook(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	item, _ := e.movie("Брат", "16+", "x")
 	want := map[string]string{
@@ -153,6 +156,7 @@ func TestStreamContentTypeAudioBook(t *testing.T) {
 }
 
 func TestRemoteMusicSetting(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	var s struct {
 		RemoteMusic string `json:"remoteMusic"`

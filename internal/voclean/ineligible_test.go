@@ -8,6 +8,7 @@ import (
 
 // Every Why the measure and the reader write reads back as its code.
 func TestReason(t *testing.T) {
+	t.Parallel()
 	for why, want := range map[string]string{
 		"layouts differ: 2 and 6 channels":                                    ReasonLayoutsDiffer,
 		"stereo: not cleaned by subtraction (waits for the ML step)":          ReasonStereo,
@@ -36,6 +37,7 @@ func TestReason(t *testing.T) {
 // tracks, with the episode's show and the tracks' layouts; Retry and
 // RetryFailed queue the failed ones again, and only those.
 func TestWorkerNotCleanedAndRetry(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	show := fx.item("series", 0, "Тьма", 1, 0, 0)

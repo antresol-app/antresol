@@ -49,6 +49,7 @@ func uploadFiles(e *libEnv, files ...[2]string) *httptest.ResponseRecorder {
 // TestImportFilesCreatesPreview: an M3U upload makes a job in the
 // preview, in both editions.
 func TestImportFilesCreatesPreview(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	m3u := "#EXTM3U\n#EXTINF:401,Кино - Кукушка\n02.flac\n#EXTINF:300,Queen - Bohemian Rhapsody\n11.mp3\n"
 	w := uploadFiles(e, [2]string{"Дорога.m3u8", m3u})
@@ -75,6 +76,7 @@ func TestImportFilesCreatesPreview(t *testing.T) {
 // review can search a catalog: the page words its texts by these, not by
 // what else the addons offer.
 func TestImportServicesOffers(t *testing.T) {
+	t.Parallel()
 	var svc *playlistimport.Service
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		svc = &playlistimport.Service{Store: &playlistimport.Store{DB: db}, Bus: &events.Bus{}, Matcher: offlineMatcher{}}

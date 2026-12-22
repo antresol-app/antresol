@@ -95,6 +95,7 @@ func countExtras(es []Entry) (extras, lib int) {
 }
 
 func TestExtrasOffByDefault(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 20}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}})
 	if err := svc.BuildChannel(context.Background(), c); err != nil {
@@ -114,6 +115,7 @@ func TestExtrasOffByDefault(t *testing.T) {
 }
 
 func TestExtrasMixAtMostHalfNeverTwoInARow(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 50} // far more candidates than library titles
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	if err := svc.BuildChannel(context.Background(), c); err != nil {
@@ -156,6 +158,7 @@ func TestExtrasMixAtMostHalfNeverTwoInARow(t *testing.T) {
 }
 
 func TestExtrasDeterministic(t *testing.T) {
+	t.Parallel()
 	run := func() []Entry {
 		f, svc, c := extrasFixture(t, &fakeExtras{n: 10}, Rules{Genres: []string{"комедия"}, Extras: true})
 		if err := svc.BuildChannel(context.Background(), c); err != nil {
@@ -175,6 +178,7 @@ func TestExtrasDeterministic(t *testing.T) {
 }
 
 func TestExtrasAskedDailyAndKeptThroughCuts(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -228,6 +232,7 @@ func TestExtrasAskedDailyAndKeptThroughCuts(t *testing.T) {
 }
 
 func TestExtrasOnlyForShuffledMovieChannels(t *testing.T) {
+	t.Parallel()
 	for _, r := range []Rules{
 		{Extras: true, Order: OrderOrdered},
 		{Extras: true, Titles: []int64{1}},
@@ -255,6 +260,7 @@ func firstExtra(t *testing.T, es []Entry) Entry {
 }
 
 func TestProgramResolvesAnExtraAndDescribesIt(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8"}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -283,6 +289,7 @@ func TestProgramResolvesAnExtraAndDescribesIt(t *testing.T) {
 // access is judged by the channel's profile): Candidates and Resolve run
 // under WithChannel.
 func TestExtrasKnowTheirChannel(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8"}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -306,6 +313,7 @@ func TestExtrasKnowTheirChannel(t *testing.T) {
 }
 
 func TestProgramReplacesAnExtraThatWouldNotPlay(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8", fail: map[string]bool{}}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -352,6 +360,7 @@ func TestProgramReplacesAnExtraThatWouldNotPlay(t *testing.T) {
 // runtime ends early): a title resolved ahead whose time has not come yet
 // is resolved at once when it is due, never waited for.
 func TestProgramDoesNotWaitForAPrefetchThatIsNotDueYet(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8"}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -416,6 +425,7 @@ func (s *Service) prefetched(ch, seq int64) *prefetched {
 // stops, and a prefetch still waiting for its time ends then, without
 // leaving its title out.
 func TestPrefetchEndsWithRun(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8"}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()
@@ -452,6 +462,7 @@ func TestPrefetchEndsWithRun(t *testing.T) {
 }
 
 func TestPrefetchSweepLetsGoOfAnUntakenStream(t *testing.T) {
+	t.Parallel()
 	ex := &fakeExtras{n: 10, url: "http://127.0.0.1:9/s.m3u8"}
 	f, svc, c := extrasFixture(t, ex, Rules{Genres: []string{"комедия"}, Extras: true})
 	ctx := context.Background()

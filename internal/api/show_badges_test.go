@@ -30,6 +30,7 @@ func epFile(t *testing.T, ep int64, h int, hdr bool, tag string, audio, subs []s
 
 // A show's badges are what a strict majority of its probed episodes carry.
 func TestShowFacts(t *testing.T) {
+	t.Parallel()
 	files := []library.File{
 		epFile(t, 1, 2160, true, "", []string{"rus", "eng"}, []string{"eng"}),
 		epFile(t, 2, 2160, true, "", []string{"rus", "eng"}, []string{"eng", "rus"}),
@@ -70,6 +71,7 @@ func TestShowFacts(t *testing.T) {
 // The series card and title page (and a season's) carry the aggregated
 // badges; a new probe refreshes the cached ones.
 func TestSeriesBadgesAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	ctx := context.Background()
 	var series, season int64

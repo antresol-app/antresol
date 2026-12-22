@@ -33,7 +33,9 @@ func TestUpdates(t *testing.T) {
 	old := version.Version
 	t.Cleanup(func() { version.Version = old })
 	version.Version = "0.8.0"
-	rel := func(context.Context) (string, string, error) { return "v0.9.0", "https://github.com/o/r/releases/tag/v0.9.0", nil }
+	rel := func(context.Context) (string, string, error) {
+		return "v0.9.0", "https://github.com/o/r/releases/tag/v0.9.0", nil
+	}
 	if _, code := getUpdates(t, false, rel); code != 403 {
 		t.Fatalf("not an admin: %d", code)
 	}

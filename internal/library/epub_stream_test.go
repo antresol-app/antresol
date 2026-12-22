@@ -60,6 +60,7 @@ func dirEntries(t *testing.T, dir string) int {
 // A stage that changes nothing leaves nothing behind; one that does leaves
 // its one file, for the caller to remove.
 func TestStagesLeaveOnlyTheirResult(t *testing.T) {
+	t.Parallel()
 	clean := tZip(t, tEntry{"mimetype", "application/epub+zip", true}, tEntry{"OEBPS/a.xhtml", "x", false})
 	dirty := tZip(t, tEntry{"mimetype", "application/epub+zip", true}, tEntry{"stamp.exe", "x", true})
 	pics := imageBook(t)

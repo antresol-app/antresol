@@ -64,6 +64,7 @@ func codeBody(code string, userID int64) string {
 }
 
 func TestPairFlowIssuesDeviceToken(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	st := e.pairStart(tvStart)
 	if st.Interval != pairPollInterval || st.ServerID != "srv0123" || st.ExpiresAt == "" ||
@@ -102,6 +103,7 @@ func TestPairFlowIssuesDeviceToken(t *testing.T) {
 }
 
 func TestPairNeedsSession(t *testing.T) {
+	t.Parallel()
 	e, _ := newPairEnv(t)
 	st := e.pairStart(tvStart)
 	for _, p := range []string{"/api/auth/pair/lookup", "/api/auth/pair/approve", "/api/auth/pair/deny"} {
@@ -112,6 +114,7 @@ func TestPairNeedsSession(t *testing.T) {
 }
 
 func TestPairDeny(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	st := e.pairStart(tvStart)
 	if w := e.do("POST", "/api/auth/pair/deny", codeBody(st.Code, 0), admin); w.Code != 204 {
@@ -126,6 +129,7 @@ func TestPairDeny(t *testing.T) {
 }
 
 func TestPairWhoMayApproveForWhom(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	mama := e.addUser(`{"name":"Мама","password":"mama1"}`, admin)
 	kid := e.addUser(`{"name":"Маша","password":"masha","isKid":true}`, admin)
@@ -161,6 +165,7 @@ func TestPairWhoMayApproveForWhom(t *testing.T) {
 }
 
 func TestPairRemoteTVPasswordlessRefused(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	kid := e.addUser(`{"name":"Маша"}`, admin) // no password
 	e.peer = "8.8.8.8:4000"
@@ -180,6 +185,7 @@ func TestPairRemoteTVPasswordlessRefused(t *testing.T) {
 }
 
 func TestPairCodeGuessesThrottled(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	for i := range 5 {
 		if w := e.do("POST", "/api/auth/pair/lookup", codeBody("AAAAAA", 0), admin); w.Code != 404 {
@@ -194,6 +200,7 @@ func TestPairCodeGuessesThrottled(t *testing.T) {
 }
 
 func TestPairPollUnknownSecretThrottled(t *testing.T) {
+	t.Parallel()
 	e, _ := newPairEnv(t)
 	for range 5 {
 		if code, out := e.pairPoll("not-a-secret"); code != 410 || out["status"] != "expired" {
@@ -206,6 +213,7 @@ func TestPairPollUnknownSecretThrottled(t *testing.T) {
 }
 
 func TestPairStartChecks(t *testing.T) {
+	t.Parallel()
 	e, _ := newPairEnv(t)
 	if w := e.do("POST", "/api/auth/pair/start", `{"device":{"id":"x"}}`, nil); w.Code != 400 {
 		t.Fatalf("short device id %d", w.Code)
@@ -222,6 +230,7 @@ func TestPairStartChecks(t *testing.T) {
 // A managed account has no sign-in: an administrator cannot approve a QR
 // sign-in for one, whatever the request names.
 func TestPairApproveRefusesAManagedAccount(t *testing.T) {
+	t.Parallel()
 	e, admin := newPairEnv(t)
 	acc, err := e.store.CreateManaged(context.Background(), 1, "Гостиная")
 	if err != nil {
@@ -313,6 +322,7 @@ func choiceIDs(cs []pairLookupChoice) []int64 {
 }
 
 func TestPairLookupChoices(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -403,6 +413,7 @@ func TestPairLookupChoices(t *testing.T) {
 }
 
 func TestPairLookupHint(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	e := w.e
 	st := e.pairStart(tvStart)
@@ -457,6 +468,7 @@ func TestPairLookupHint(t *testing.T) {
 }
 
 func TestPairTargetedSwitch(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	e := w.e
 	st := e.startFor("tv-signin-01", w.d.ID)
@@ -507,6 +519,7 @@ func TestPairTargetedSwitch(t *testing.T) {
 // a request bound to a Family; the Family is what the TV gets, if Daria may
 // open it.
 func TestPairOldPhoneApprovesTargetFamily(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -530,6 +543,7 @@ func TestPairOldPhoneApprovesTargetFamily(t *testing.T) {
 // Review Focus 2: removed from the Family between the lookup and the
 // approval.
 func TestPairMemberRemovedBeforeApprove(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -562,6 +576,7 @@ func TestPairMemberRemovedBeforeApprove(t *testing.T) {
 // profile it signs in to. A member's password does not open a Family
 // without one.
 func TestPairRemoteFamilyRules(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -602,6 +617,7 @@ func TestPairRemoteFamilyRules(t *testing.T) {
 }
 
 func TestPairStartUnknownTarget(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	e := w.e
 	managed, err := e.store.CreateManaged(context.Background(), w.d.ID, "Гостиная")
@@ -630,6 +646,7 @@ func TestPairStartUnknownTarget(t *testing.T) {
 // Review Focus 4: the profile the TV waits for is deleted while it shows the
 // QR.
 func TestPairTargetDeletedExpires(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	e := w.e
 	st := e.startFor("tv-signin-01", w.d.ID)
@@ -646,6 +663,7 @@ func TestPairTargetDeletedExpires(t *testing.T) {
 }
 
 func TestPairPasswordlessApproverRefusedForPasswordFamily(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -662,6 +680,7 @@ func TestPairPasswordlessApproverRefusedForPasswordFamily(t *testing.T) {
 // The main anti-requirement: a kid never opens a Family, whichever way the
 // request names it.
 func TestPairKidCannotApproveFamily(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e
@@ -687,6 +706,7 @@ func TestPairKidCannotApproveFamily(t *testing.T) {
 }
 
 func TestPairAdminStillApprovesPasswordFamily(t *testing.T) {
+	t.Parallel()
 	w := newPairPeople(t)
 	w.families()
 	e := w.e

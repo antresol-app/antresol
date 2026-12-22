@@ -20,6 +20,7 @@ func job(file int64, src string) Job {
 }
 
 func TestEnqueueDedup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	f := addFile(t, s.DB, "/m/a.mkv")
@@ -52,6 +53,7 @@ func TestEnqueueDedup(t *testing.T) {
 }
 
 func TestEnqueueRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	f := addFile(t, s.DB, "/m/a.mkv")
@@ -87,6 +89,7 @@ func TestEnqueueRoundTrip(t *testing.T) {
 // Queued gives every queued job with its file's item and age, the greater
 // priority first, then the older job.
 func TestQueued(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	var ids [5]int64
@@ -138,6 +141,7 @@ func TestQueued(t *testing.T) {
 }
 
 func TestInStateAndList(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	var ids []int64
@@ -175,6 +179,7 @@ func TestInStateAndList(t *testing.T) {
 // The history (StateOver) lists the jobs that ended, whatever way, in the
 // order they ended; OverCounts counts them by state as List lists them.
 func TestListOverAndCounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	var ids []int64
@@ -221,6 +226,7 @@ func TestListOverAndCounts(t *testing.T) {
 
 // LibraryBytes sums the library's files that are on the disk.
 func TestLibraryBytes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	addFile(t, s.DB, "/m/a.mkv")
@@ -235,6 +241,7 @@ func TestLibraryBytes(t *testing.T) {
 }
 
 func TestLatestDoneAndDueOriginals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	f := addFile(t, s.DB, "/m/a.mkv")
@@ -265,6 +272,7 @@ func TestLatestDoneAndDueOriginals(t *testing.T) {
 }
 
 func TestTotals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	if tot, err := s.Totals(ctx); err != nil || tot.Freed != 0 || tot.NextPurge != nil || tot.Queued != 0 {
@@ -308,6 +316,7 @@ func TestTotals(t *testing.T) {
 // A 10 GB file squeezed to 5 GB frees nothing while the original is kept (the
 // disk holds 15 GB), and frees 5 GB once the original is gone.
 func TestTotalsOriginalKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	const gb = int64(1) << 30
@@ -331,6 +340,7 @@ func TestTotalsOriginalKept(t *testing.T) {
 }
 
 func TestJobSurvivesFileDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	f := addFile(t, s.DB, "/m/a.mkv")
@@ -351,6 +361,7 @@ func TestJobSurvivesFileDelete(t *testing.T) {
 }
 
 func TestSkip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	f := addFile(t, s.DB, "/m/a.mkv")
@@ -371,6 +382,7 @@ func TestSkip(t *testing.T) {
 }
 
 func TestStampChangesWithParams(t *testing.T) {
+	t.Parallel()
 	mt := time.Unix(1700000000, 5)
 	p := Params{Kind: "video", MaxHeight: 1080, HEVC: true, Quality: "balanced"}
 	base := Stamp(100, mt, p)
@@ -396,6 +408,7 @@ func TestStampChangesWithParams(t *testing.T) {
 
 // InFlight is what is being encoded or swapped, the older first.
 func TestInFlight(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	for i := 0; i < 5; i++ {
@@ -422,6 +435,7 @@ func TestInFlight(t *testing.T) {
 // UndoneFiles are the files with a job that was reverted, cancelled or failed,
 // whatever the job's parameters.
 func TestUndoneFiles(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	want := map[int64]bool{}
@@ -453,6 +467,7 @@ func TestUndoneFiles(t *testing.T) {
 // The summary is read in one transaction: Snapshot gives what Totals and
 // FreedJobs do, with the files as they are now.
 func TestSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := newStore(t)
 	a, b := addFile(t, s.DB, "/m/a.mkv"), addFile(t, s.DB, "/m/b.mkv")

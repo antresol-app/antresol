@@ -13,6 +13,7 @@ import (
 // What looks for new work after a scan (AfterChange) runs when the scan
 // found some, not on every tick; AfterScan runs on every one.
 func TestJobsAfterChangeOnlyWhenTheScanChanged(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Брат (1997)", "Брат (1997).mkv"), "x")
 	var scans, changes, probes int
@@ -48,6 +49,7 @@ func TestJobsAfterChangeOnlyWhenTheScanChanged(t *testing.T) {
 // The first run after a start and a manual scan read everything again, so
 // the workers are told even when nothing is new.
 func TestJobsFullScansAlwaysTellTheWorkers(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Брат (1997)", "Брат (1997).mkv"), "x")
 	var changes atomic.Int32
@@ -135,6 +137,7 @@ func wantEvents(t *testing.T, what string, got []string, want ...string) {
 // triggers Jobs) is not lost to the follow-up run, which finds everything in
 // place: the workers are still told.
 func TestJobsFollowUpOfAnImportScanKicksTheWorkers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, _ := newScanner(t)
 	var events []string
@@ -155,6 +158,7 @@ func TestJobsFollowUpOfAnImportScanKicksTheWorkers(t *testing.T) {
 // The request to read everything again is not lost either, when another scan
 // entry point takes it first.
 func TestJobsRescanTakenByAnotherScanStillKicks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Brat (1997)", "Brat (1997).mkv"), "x")
@@ -172,6 +176,7 @@ func TestJobsRescanTakenByAnotherScanStillKicks(t *testing.T) {
 
 // A book scanned on its own (an upload) is noted like any other change.
 func TestJobsFollowUpOfABookScanKicksTheWorkers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, root := bookScanner(t)
 	var events []string
@@ -188,6 +193,7 @@ func TestJobsFollowUpOfABookScanKicksTheWorkers(t *testing.T) {
 
 // What needs a file's probe is told after the probe pass, not before it.
 func TestJobsProbeDependentHookRunsAfterTheProbe(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, mv, _ := newScanner(t)
 	var events []string

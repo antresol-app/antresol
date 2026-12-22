@@ -30,6 +30,7 @@ func queryPlan(t *testing.T, r *Repo, q string, args ...any) string {
 // F13: a rescan reads each album folder's own rows through an index, so
 // it costs O(albums), not O(albums²).
 func TestMusicRescanQueriesUseIndexes(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	plan := queryPlan(t, r, albumSigsSQL, "/m/Кино - Группа крови")
 	if !strings.Contains(plan, "USING INDEX items_match (kind=? AND match_key>? AND match_key<?)") {
@@ -50,6 +51,7 @@ func TestMusicRescanQueriesUseIndexes(t *testing.T) {
 
 // The folder range must not catch a sibling folder whose name extends it.
 func TestUnchangedFolderOwnAlbumsOnly(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	for _, k := range []struct{ key, sig string }{{"/m/Кино|группа крови", "s1"}, {"/m/Кино 2|x", "other"}, {"/m/Кино/CD1|y", "other"}} {
@@ -76,6 +78,7 @@ func TestUnchangedFolderOwnAlbumsOnly(t *testing.T) {
 // F16: a flat dump of more audio files than SQLite binds in one query must
 // not fail (and so abort) the music scan.
 func TestUnchangedFolderManyFiles(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	if _, err := r.db.Exec(`INSERT INTO items(kind,title,sort_title,match_key,meta_json,added_at,updated_at) VALUES('album','a','a','/m|a',json_object('scan_sig','sig'),'t','t')`); err != nil {
 		t.Fatal(err)

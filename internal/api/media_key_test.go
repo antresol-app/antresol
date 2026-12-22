@@ -48,6 +48,7 @@ func (e *env) mediaKey(tok string) string {
 func mk(key string) string { return "mk=" + url.QueryEscape(key) }
 
 func TestMediaKeyOnlyMediaRoutes(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	item, f := e.movie("Брат", "16+", "0123456789abcdefghij")
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -101,6 +102,7 @@ func TestMediaKeyOnlyMediaRoutes(t *testing.T) {
 // receiver fetches the stream without the cookie); it opens the same media
 // routes only and ends with the session.
 func TestMediaKeyWebSession(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	w := e.do("POST", "/api/auth/media-key", "", e.admin)
@@ -143,6 +145,7 @@ func TestMediaKeyWebSession(t *testing.T) {
 }
 
 func TestMediaKeyPasswordlessRemote(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	_, f := e.movie("Простоквашино", "0+", "0123456789")
 	masha := e.addUser(`{"name":"Маша"}`, e.admin)
@@ -175,6 +178,7 @@ func TestMediaKeyPasswordlessRemote(t *testing.T) {
 }
 
 func TestMediaKeyVisibility(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	_, adult := e.movie("Брат", "18+", "0123456789")
 	_, kids := e.movie("Простоквашино", "0+", "0123456789")
@@ -189,6 +193,7 @@ func TestMediaKeyVisibility(t *testing.T) {
 }
 
 func TestMediaKeyDeviceRevoked(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	_, f := e.movie("Брат", "16+", "0123456789")
 	tok := e.deviceLogin(1, adminPass, "phone-0001")
@@ -219,6 +224,7 @@ const fmp4Playlist = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X
 	"#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000000,\nseg00000.m4s\n#EXTINF:6.000000,\nseg00001.m4s\n"
 
 func TestHLSPlaylistKeyed(t *testing.T) {
+	t.Parallel()
 	ph := &playlistHLS{body: fmp4Playlist}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
 		withMediaKeys(d, db)
@@ -269,6 +275,7 @@ func TestHLSPlaylistKeyed(t *testing.T) {
 // without a keyframe index) keeps ffmpeg's growing EVENT playlist byte for
 // byte.
 func TestHLSKeyedTranscodeIsComplete(t *testing.T) {
+	t.Parallel()
 	const vod = "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n" +
 		"#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000000,\nseg00000.m4s\n#EXTINF:6.000000,\nseg00001.m4s\n" +
 		"#EXTINF:6.000000,\nseg00002.m4s\n#EXT-X-ENDLIST\n"
@@ -325,6 +332,7 @@ func TestHLSKeyedTranscodeIsComplete(t *testing.T) {
 }
 
 func TestRewritePlaylistKeepsComments(t *testing.T) {
+	t.Parallel()
 	in := "#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=0\r\n#EXT-X-MAP:URI=\"init.mp4\"\r\n# a comment with URI=\"x\" stays as is\r\n\r\n#EXTINF:6.0,\r\nseg00000.ts?x=1\r\nseg00001.ts\r\n#EXT-X-ENDLIST\r\n"
 	got := rewritePlaylist(in, "v1.2.3.4.a+b/c=")
 	esc := url.QueryEscape("v1.2.3.4.a+b/c=")
@@ -345,6 +353,7 @@ func TestRewritePlaylistKeepsComments(t *testing.T) {
 // A media key reaches /api/stream only for video and audio (what AVPlayer
 // and AirPlay fetch); books and comics need the Bearer token.
 func TestMediaKeyStreamVideoAndAudioOnly(t *testing.T) {
+	t.Parallel()
 	e := newKeyEnv(t)
 	_, movie := e.movie("Брат", "16+", "0123456789")
 	tok := e.deviceLogin(1, adminPass, "phone-0001")

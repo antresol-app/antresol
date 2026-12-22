@@ -10,6 +10,7 @@ import (
 )
 
 func TestWriteM3U(t *testing.T) {
+	t.Parallel()
 	var b bytes.Buffer
 	chans := []Channel{{ID: 3, Number: 12, Name: `Кино "90-х", хиты`, Category: "Кино по десятилетиям"}, {ID: 4, Number: 300, Name: "Мой"}}
 	if err := WriteM3UWith(&b, "https://tv.example/iptv/tok", chans, nil); err != nil {
@@ -27,6 +28,7 @@ https://tv.example/iptv/tok/live/4/index.m3u8
 }
 
 func TestWriteXMLTVParsesBack(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	ch := Channel{ID: 3, Number: 12, Name: "Сериалы & <кино>"}
 	g := Guide{Base: "https://h/iptv/t", Channels: []Channel{ch},
@@ -67,6 +69,7 @@ func TestWriteXMLTVParsesBack(t *testing.T) {
 }
 
 func TestLogoIsAPNG(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Комедии", "Кино по десятилетиям: восьмидесятые", "Очень-очень-длинноеназваниеканалабезпробелов"} {
 		b, err := Logo(Channel{ID: 5, Name: name})
 		if err != nil {

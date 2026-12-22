@@ -32,6 +32,7 @@ func getAdmin(t *testing.T, deps Deps, path string, admin bool) (int, []byte) {
 // GET /api/admin/tasks: the admin's; the scan and every worker's progress
 // in one answer, workers [] when there are none.
 func TestTasks(t *testing.T) {
+	t.Parallel()
 	var tr bgtask.Tracker
 	tr.Begin(3, 10)
 	tr.Add(2)
@@ -66,6 +67,7 @@ func TestTasks(t *testing.T) {
 // row, the cleaned voice-overs' beside theirs; a task with no job in the
 // queue has no field.
 func TestTasksQueueStates(t *testing.T) {
+	t.Parallel()
 	conn, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +126,7 @@ func TestTasksQueueStates(t *testing.T) {
 // GET /api/admin/health/network: any answer is reached (a 404 too), a
 // refused connection is not.
 func TestHealthNetwork(t *testing.T) {
+	t.Parallel()
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }))
 	defer up.Close()
 	down := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

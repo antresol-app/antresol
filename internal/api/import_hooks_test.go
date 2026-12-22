@@ -172,6 +172,7 @@ func TestOAuthRedirect(t *testing.T) {
 
 // Without addons the callback is not connected anywhere.
 func TestOAuthRedirect_NoAddons(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	if w := e.do("GET", "/api/import/oauth/apple/callback?code=c&state=s", "", e.admin); w.Code != 404 || errText(w) != "Сервис не подключён" {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -181,6 +182,7 @@ func TestOAuthRedirect_NoAddons(t *testing.T) {
 // GET /api/import/services: the addons' tiles; an addon down leaves none,
 // so the page shows the file import.
 func TestImportServicesThroughHooks(t *testing.T) {
+	t.Parallel()
 	e := newImportHookEnv(t)
 	if w := e.do("GET", "/api/import/services", "", e.admin); w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"catalog":false,"downloads":false,"services":[]}` {
 		t.Fatalf("none %d %s", w.Code, w.Body)
@@ -195,6 +197,7 @@ func TestImportServicesThroughHooks(t *testing.T) {
 // «Найти вручную» through import.search: the candidates, or 503 with the
 // catalog's text when the addon says its catalog is offline.
 func TestImportSearchThroughHook(t *testing.T) {
+	t.Parallel()
 	e := newImportHookEnv(t)
 	// no addon searches: as without a catalog
 	if w := e.do("GET", "/api/import/search?q=x", "", e.admin); w.Code != 503 || errText(w) != playlistimport.CatalogOffline {
@@ -280,6 +283,7 @@ func (e *importHookEnv) waitJob(id int64) playlistimport.Job {
 // core's background reader at once, named by the addon's import.resolve,
 // then the preview with what stayed unknown counted.
 func TestTakeout_ResolveThroughHook(t *testing.T) {
+	t.Parallel()
 	e := newImportHookEnv(t)
 	var mu sync.Mutex
 	var asked [][]string
@@ -367,6 +371,7 @@ func TestTakeout_ResolveThroughHook(t *testing.T) {
 
 // A cancelled Takeout stops its naming at once.
 func TestTakeout_CancelStopsNaming(t *testing.T) {
+	t.Parallel()
 	e := newImportHookEnv(t)
 	stopped := make(chan struct{}, 1)
 	e.addon("alpha", func(w http.ResponseWriter, r *http.Request) {
@@ -405,6 +410,7 @@ func TestTakeout_CancelStopsNaming(t *testing.T) {
 // POST /api/import/groups/{id}/retry is the core's: «Повторить» puts an
 // album not found back in the queue, without any addon.
 func TestImportRetryInCore(t *testing.T) {
+	t.Parallel()
 	e := newCoreImportEnv(t)
 	w := e.do("POST", "/api/import/jobs", `{"service":"file","tracks":[{"key":"a","artist":"Кино","title":"Кукушка","album":"Чёрный альбом"}]}`, e.admin)
 	if w.Code != 201 {

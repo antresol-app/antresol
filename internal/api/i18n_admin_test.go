@@ -8,6 +8,7 @@ import (
 // TestAuthGuardLanguage: the session guard's own JSON errors follow the
 // request language.
 func TestAuthGuardLanguage(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	for _, c := range []struct{ lang, want string }{
 		{"", "Нужно войти"},

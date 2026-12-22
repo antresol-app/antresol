@@ -58,6 +58,7 @@ func (v externalView) of(id extsvc.ID) externalService {
 // notice; a choice applies to the switches at once and tells the server;
 // the environment's lock wins and shows; closing the notice keeps it closed.
 func TestExternalSettings(t *testing.T) {
+	t.Parallel()
 	e := newExternalEnv(t, map[extsvc.ID]bool{extsvc.Lyrics: false})
 	v := e.view("GET", "")
 	if v.Chosen || !v.Notice || len(v.Services) != len(extsvc.All) {
@@ -103,6 +104,7 @@ func TestExternalSettings(t *testing.T) {
 }
 
 func TestExternalNoticeDismissed(t *testing.T) {
+	t.Parallel()
 	e := newExternalEnv(t, nil)
 	v := e.view("PUT", `{"dismissNotice":true}`)
 	if v.Notice || v.Chosen {
@@ -114,6 +116,7 @@ func TestExternalNoticeDismissed(t *testing.T) {
 }
 
 func TestExternalSettingsAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := newExternalEnv(t, nil)
 	w := e.do("POST", "/api/users", `{"name":"Мама"}`, e.admin)
 	if w.Code != 201 {

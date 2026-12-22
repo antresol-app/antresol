@@ -43,6 +43,7 @@ func withDV(c ClientCaps, profiles ...int) ClientCaps {
 }
 
 func TestParseProbeDolbyVisionProfile(t *testing.T) {
+	t.Parallel()
 	v := dvP5(t).Video
 	if !v.DolbyVision || v.DVProfile != 5 || v.DVCompat != 0 || v.HDR || !v.DVNoCompatibleBase() || !v.DVSampleEntry() {
 		t.Fatalf("%+v", v)
@@ -50,6 +51,7 @@ func TestParseProbeDolbyVisionProfile(t *testing.T) {
 }
 
 func TestDVNoCompatibleBase(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		v    *VideoStream
@@ -75,6 +77,7 @@ func TestDVNoCompatibleBase(t *testing.T) {
 }
 
 func TestClientCapsDVProfilesJSON(t *testing.T) {
+	t.Parallel()
 	var none, empty, some ClientCaps
 	for js, c := range map[string]*ClientCaps{`{}`: &none, `{"dvProfiles":[]}`: &empty, `{"dvProfiles":[5,8]}`: &some} {
 		if err := json.Unmarshal([]byte(js), c); err != nil {
@@ -90,6 +93,7 @@ func TestClientCapsDVProfilesJSON(t *testing.T) {
 // transcode the RPU is not applied to) and showed it green and purple.
 // Now nothing plays it wrong: the decision says why it cannot play.
 func TestDecideDVP5ClientWithoutDV(t *testing.T) {
+	t.Parallel()
 	d := Decide(dvP5(t), withDV(androidCaps), -1)
 	if d.Mode != "transcode" || d.VideoCopy || d.Unplayable != MsgDolbyVisionUnplayable || !strings.Contains(d.Reason, "Dolby Vision профиля 5") {
 		t.Fatalf("%+v", d)
@@ -97,6 +101,7 @@ func TestDecideDVP5ClientWithoutDV(t *testing.T) {
 }
 
 func TestDecideDVP5ClientWithDV(t *testing.T) {
+	t.Parallel()
 	d := Decide(dvP5(t), withDV(androidCaps, 5, 8), -1)
 	if d.Mode != "direct" || d.Unplayable != "" {
 		t.Fatalf("%+v", d)
@@ -107,6 +112,7 @@ func TestDecideDVP5ClientWithDV(t *testing.T) {
 // keeps the Dolby Vision signalling (an hvc1 copy would drop it and tint
 // the picture).
 func TestDecideDVP5AppleRemuxKeepsDV(t *testing.T) {
+	t.Parallel()
 	d := Decide(dvP5(t), withDV(appleCaps, 5, 8), -1)
 	if d.Mode != "remux" || !d.VideoCopy || !d.KeepDV || !d.FMP4 || d.Unplayable != "" {
 		t.Fatalf("%+v", d)
@@ -125,6 +131,7 @@ func TestDecideDVP5AppleRemuxKeepsDV(t *testing.T) {
 // The quality caps would re-encode it, which tints it: a client that shows
 // it gets the original.
 func TestDecideDVP5QualityCapKeepsOriginal(t *testing.T) {
+	t.Parallel()
 	c := withDV(androidCaps, 5)
 	c.MaxHeight = 1080
 	d := Decide(dvP5(t), c, -1)
@@ -137,6 +144,7 @@ func TestDecideDVP5QualityCapKeepsOriginal(t *testing.T) {
 // before, except that a re-encode of profile 5 is refused and a remux
 // keeps the signalling.
 func TestDecideDVP5UnknownClient(t *testing.T) {
+	t.Parallel()
 	if d := Decide(dvP5(t), androidCaps, -1); d.Mode != "direct" {
 		t.Fatalf("direct: %+v", d)
 	}
@@ -148,6 +156,7 @@ func TestDecideDVP5UnknownClient(t *testing.T) {
 // Burning an image subtitle in re-encodes the picture: for a client that
 // shows profile 5 the refusal names the subtitle, not the device.
 func TestDecideDVP5BurnRefusal(t *testing.T) {
+	t.Parallel()
 	if d := DecideBurn(dvP5(t), withDV(androidCaps, 5), -1, 3); d.Unplayable != MsgDolbyVisionNoBurn {
 		t.Fatalf("shows P5: %+v", d)
 	}
@@ -163,6 +172,7 @@ func TestDecideDVP5BurnRefusal(t *testing.T) {
 // Vision decoder: everything that is not Dolby Vision without a compatible
 // base layer plays as before.
 func TestDecideAndroidWithoutDVPlaysTheRest(t *testing.T) {
+	t.Parallel()
 	c := withDV(androidCaps, 8)
 	for name, v := range map[string]*VideoStream{
 		"10-bit HEVC, no Dolby Vision":         {Codec: "hevc", CodecTag: "hev1", Height: 2160, BitDepth: 10, PixFmt: "yuv420p10le"},
@@ -181,6 +191,7 @@ func TestDecideAndroidWithoutDVPlaysTheRest(t *testing.T) {
 // Profile 8.1 to a client without Dolby Vision: its HDR10 base layer
 // plays; only a Dolby Vision sample entry is retagged by a remux.
 func TestDecideDVP8ClientWithoutDV(t *testing.T) {
+	t.Parallel()
 	d := Decide(dvP81("dvh1"), withDV(androidCaps), -1)
 	if d.Mode != "remux" || !d.VideoCopy || d.KeepDV || d.Unplayable != "" {
 		t.Fatalf("dvh1: %+v", d)
@@ -206,6 +217,7 @@ func TestDecideDVP8ClientWithoutDV(t *testing.T) {
 // shows it (even over the quality caps), refused for one that does not,
 // and never the tinted hvc1 copy an earlier server made.
 func TestDeviceCopyDVP5(t *testing.T) {
+	t.Parallel()
 	p := dvP5(t)
 	if pl := PlanDeviceCopy(p, nil, 1080, 0, -1); pl.Unplayable != MsgDolbyVisionUnplayable || pl.KeepDV {
 		t.Fatalf("not said: %+v", pl)

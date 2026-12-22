@@ -100,6 +100,7 @@ func qpPasses(qMax, sMin int) func(int) (bool, bool) {
 }
 
 func TestFloorTable(t *testing.T) {
+	t.Parallel()
 	want := map[string]Floor{
 		"high":     {SSIM: .985, SSIMP5: .975, Lift: .975, LiftDelta: .010, Slack: .005, SSIMDelta: .005},
 		"balanced": {SSIM: .980, SSIMP5: .968, Lift: .965, LiftDelta: .020, Slack: .005, SSIMDelta: .010},
@@ -119,6 +120,7 @@ func TestFloorTable(t *testing.T) {
 }
 
 func TestFloorMeets(t *testing.T) {
+	t.Parallel()
 	// the floors as they stand: the slack is TestFloorSlack's
 	f := floors["balanced"]
 	f.Slack = 0
@@ -181,6 +183,7 @@ func TestFloorMeets(t *testing.T) {
 // A dark window's lift passes at the tier's Lift or at its lift ref less
 // the tier's LiftDelta, whichever is lower.
 func TestFloorRelativeLift(t *testing.T) {
+	t.Parallel()
 	dark := func(lift float64) ProbeResult {
 		return ProbeResult{W: qwin(980_000, 1_000_000, media.QKindDark), Bytes: 400_000,
 			Score: media.QScore{SSIM: .99, SSIMP5: .985, Lift: lift, Frames: 240}}
@@ -245,6 +248,7 @@ func bruteLargest(lo, hi int, passes func(int) (bool, bool)) int {
 }
 
 func TestSearchFindsLargestPassing(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	for _, tc := range []struct {
 		mode   string
@@ -283,6 +287,7 @@ func TestSearchFindsLargestPassing(t *testing.T) {
 // The probes of the choice are those of its value, not of the last value
 // probed.
 func TestSearchChoiceCarriesItsOwnProbes(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 	passes := qpPasses(20, 14)
@@ -312,6 +317,7 @@ func TestSearchChoiceCarriesItsOwnProbes(t *testing.T) {
 // on both, or says unreachable when none does, in at most 5 rounds, and
 // never asks for a value twice.
 func TestSearchEveryThreshold(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	for _, tc := range []struct {
 		mode   string
@@ -357,6 +363,7 @@ func TestSearchEveryThreshold(t *testing.T) {
 }
 
 func TestSearchUnreachable(t *testing.T) {
+	t.Parallel()
 	// Even the best quality of the range does not reach the floors.
 	for _, mode := range []string{media.RateCQP, media.RateICQ, media.RateCRF} {
 		p := &fakeProber{t: t, ws: qwindows(), floor: floors["high"], passes: qpPasses(5, 0)}
@@ -381,6 +388,7 @@ func TestSearchUnreachable(t *testing.T) {
 }
 
 func TestSearchSizeCap(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 
@@ -424,6 +432,7 @@ func TestSearchSizeCap(t *testing.T) {
 // fits. The search gets there from a value that fails both ways, and
 // does not go on probing.
 func TestSearchQualityAndSizeDisagree(t *testing.T) {
+	t.Parallel()
 	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(20, 28)}
 	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil {
@@ -454,6 +463,7 @@ func TestSearchQualityAndSizeDisagree(t *testing.T) {
 }
 
 func TestSearchVBR(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 	// vbr: quality holds from qMin kbit/s up, the size cap up to sMax.
@@ -529,6 +539,7 @@ func TestSearchVBR(t *testing.T) {
 // the middle is the better try. The window 309..324 kbit/s is found; a last
 // round that probed the top of the range left would have missed it.
 func TestSearchVBRNarrowWindow(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 	vbr := func(qMin, sMax int) func(int) (bool, bool) {
@@ -572,6 +583,7 @@ func TestSearchVBRNarrowWindow(t *testing.T) {
 }
 
 func TestSearchErrors(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	boom := errors.New("encoder gone")
 
@@ -629,6 +641,7 @@ func TestSearchErrors(t *testing.T) {
 }
 
 func TestSearchUnknownTierIsBalanced(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	// Between the balanced floors and the high ones.
 	// the ref round's best is perfect: the tiers' floors as they stand
@@ -672,6 +685,7 @@ func TestSearchUnknownTierIsBalanced(t *testing.T) {
 
 // A dark window needs the lift; a window of any other kind does not.
 func TestSearchLiftOnDarkOnly(t *testing.T) {
+	t.Parallel()
 	f := floors["balanced"]
 	probe := func(kind string) Prober {
 		return func(ctx context.Context, v int, dark bool) ([]ProbeResult, error) {
@@ -698,6 +712,7 @@ func TestSearchLiftOnDarkOnly(t *testing.T) {
 // value after it, and the choice keeps them. It is spent on top of the
 // search's own rounds, and not at all with no dark window.
 func TestSearchLiftRefRound(t *testing.T) {
+	t.Parallel()
 	ws := qwindows() // the dark window is at 500 s
 	f := floors["balanced"]
 	for _, tc := range []struct {
@@ -804,6 +819,7 @@ func sumWindows(ws []media.QWindow) (n int64) {
 }
 
 func TestEstimateConstantShare(t *testing.T) {
+	t.Parallel()
 	// Every probe took half its window: the whole file takes half of every
 	// window, plus the rest.
 	all := []media.QWindow{
@@ -844,6 +860,7 @@ func TestEstimateConstantShare(t *testing.T) {
 }
 
 func TestEstimateFit(t *testing.T) {
+	t.Parallel()
 	// Shares that follow a power law of the source size: share = c * bytes^b.
 	// The fit recovers it, whatever the windows asked about.
 	c, b := 40.0, -0.3
@@ -889,6 +906,7 @@ func TestEstimateFit(t *testing.T) {
 // a little curved), and one fit over all five probes overshoots the whole by
 // about 17 %, as it did there. The two fits come within 5 %.
 func TestEstimateHeavyFitApart(t *testing.T) {
+	t.Parallel()
 	light := func(b float64) float64 { return .33 * math.Pow(b/1e6, -.08) * (1 + .04*math.Pow(math.Log(b/1.8e6), 2)) }
 	heavy := func(b float64) float64 { return .46 * math.Pow(b/8e6, -.1) }
 	var all []media.QWindow
@@ -964,6 +982,7 @@ func TestEstimateHeavyFitApart(t *testing.T) {
 // are not known to be dark takes the normal probe's share, and the dark
 // windows it knows of take the dark probes' share.
 func TestEstimateDarkProbesApart(t *testing.T) {
+	t.Parallel()
 	var all []media.QWindow
 	for i := range 100 {
 		all = append(all, qwin(int64(i)*10_000, 9_000_000, ""))
@@ -993,6 +1012,7 @@ func TestEstimateDarkProbesApart(t *testing.T) {
 }
 
 func TestEstimateSlopeClampedAndShareCapped(t *testing.T) {
+	t.Parallel()
 	// Two probes whose shares fall far faster than 1 per log unit: the
 	// slope is held to -1, the line through the centroid.
 	w1, w2 := qwin(0, 1_000_000, "normal"), qwin(1, 2_000_000, "normal")
@@ -1036,6 +1056,7 @@ func TestEstimateSlopeClampedAndShareCapped(t *testing.T) {
 }
 
 func TestEstimateNoProbes(t *testing.T) {
+	t.Parallel()
 	all := []media.QWindow{qwin(0, 3_000_000, "normal"), qwin(1, 0, "normal"), qwin(2, 2_000_000, "heavy")}
 	// Nothing measured: nothing is saved.
 	if got := EstimateBytes(all, nil, 10); got != 5_000_010 {
@@ -1052,6 +1073,7 @@ func TestEstimateNoProbes(t *testing.T) {
 }
 
 func TestReport(t *testing.T) {
+	t.Parallel()
 	probes := []ProbeResult{
 		{W: qwin(100_000, 9_000_000, "heavy"), Bytes: 4_000_000,
 			Score: media.QScore{SSIM: 0.990, SSIMP5: 0.980, Lift: 0.97, XPSNR: 42, VMAF: 96, Frames: 300}},
@@ -1125,6 +1147,7 @@ func TestReport(t *testing.T) {
 }
 
 func TestReportJSON(t *testing.T) {
+	t.Parallel()
 	r := Report("balanced", media.RateCQP, 27, []ProbeResult{{W: qwin(7, 1, "dark"),
 		Score: media.QScore{SSIM: .5, SSIMP5: .25, Lift: .125, XPSNR: 40, VMAF: 90, Frames: 1}}})
 	b, err := json.Marshal(r)
@@ -1144,6 +1167,7 @@ func TestReportJSON(t *testing.T) {
 // quality_unreachable verdict: Search fails with reasonMeasure, both when the
 // lift ref round finds it and when the last round reaches the best end.
 func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
+	t.Parallel()
 	f := floors["balanced"]
 	misaligned := func(out []ProbeResult) []ProbeResult {
 		for i := range out {
@@ -1201,6 +1225,7 @@ func TestSearchBrokenMeasurementAtBestEnd(t *testing.T) {
 // verdict: a misaligned measurement there fails the search (reasonMeasure),
 // a sane one leaves the verdict as it was.
 func TestSearchUnreachableProbesTheBestEnd(t *testing.T) {
+	t.Parallel()
 	ws := []media.QWindow{qwin(100_000, 9_000_000, media.QKindHeavy), qwin(700_000, 4_000_000, media.QKindNormal)}
 	f := floors["balanced"]
 	for _, c := range []struct {
@@ -1268,6 +1293,7 @@ func mq(kb int, ssim, p5, lift float64) media.QScore {
 // .987 and every window fits at 16: taken at 16, expected at 61 %. A value
 // above 16 is lossier still and misses (.97).
 func TestSearchMoscowMeasured(t *testing.T) {
+	t.Parallel()
 	type file struct {
 		name   string
 		ws     []measured
@@ -1374,6 +1400,7 @@ func wholeFile(ws []media.QWindow, rest int64) SizeJudge {
 // the whole file is not worth it at the less lossy values: unreachable,
 // ended by a value that fails both ways, with the best end measured.
 func TestSearchAfricaUnreachable(t *testing.T) {
+	t.Parallel()
 	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(10, 21)}
 	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil {
@@ -1393,6 +1420,7 @@ func TestSearchAfricaUnreachable(t *testing.T) {
 // verify leaves it (windowFits) fails the value however much the file
 // shrinks; one that grows within it does not. The quality holds to 30.
 func TestSearchSizeOnlyNarrowing(t *testing.T) {
+	t.Parallel()
 	ws := qwindows() // the dark window is at 500 s
 	f := floors["balanced"]
 	for _, tc := range []struct {
@@ -1451,6 +1479,7 @@ func TestSearchSizeOnlyNarrowing(t *testing.T) {
 // 14 passed, 15 failed, and the file was skipped), and a best end probed for
 // the sanity of an unreachable verdict is taken when it passes.
 func TestSearchKeepsWhatPassed(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 	// 14 passes; everything else fails on quality and on size
@@ -1480,6 +1509,7 @@ func TestSearchKeepsWhatPassed(t *testing.T) {
 // A search where the quality was reached but never at a size worth it says
 // not_worth_probed, not quality_unreachable.
 func TestSearchNotWorth(t *testing.T) {
+	t.Parallel()
 	p := &fakeProber{t: t, ws: qwindows(), floor: floors["balanced"], passes: qpPasses(99, 99)}
 	got, err := Search(context.Background(), media.RateCQP, "balanced", p.probe, nil, nil)
 	if err != nil || got.OK || got.Why != reasonNotWorthProbed {
@@ -1490,6 +1520,7 @@ func TestSearchNotWorth(t *testing.T) {
 // worthProbed: the picture must shrink, and the whole file by the minimum
 // saving but for a manual job.
 func TestWorthProbed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		est, rest, srcVideo, size int64
 		manual                    bool
@@ -1513,6 +1544,7 @@ func TestWorthProbed(t *testing.T) {
 // grainy remuxes a single window short by thousandths threw away 30-40 %
 // savings (2026-12-18).
 func TestFloorSlack(t *testing.T) {
+	t.Parallel()
 	if windowSlack != .005 {
 		t.Fatalf("windowSlack = %v, want .005", windowSlack)
 	}
@@ -1589,6 +1621,7 @@ func TestFloorSlack(t *testing.T) {
 // The report keeps every window's measurement, so a later look at a skip
 // sees each window, not only the worst.
 func TestReportKeepsEveryWindow(t *testing.T) {
+	t.Parallel()
 	probes := []ProbeResult{
 		{W: qwin(100_000, 9_000_000, media.QKindHeavy), Bytes: 4_000_000, Score: media.QScore{SSIM: .981, SSIMP5: .97, Frames: 240}},
 		{W: qwin(500_000, 2_000_000, media.QKindDark), Bytes: 900_000, Score: media.QScore{SSIM: .978, SSIMP5: .966, Lift: .96, Frames: 240}},
@@ -1627,6 +1660,7 @@ func TestReportKeepsEveryWindow(t *testing.T) {
 
 // A search round hands its trace every window it measured.
 func TestSearchTraceCarriesEveryWindow(t *testing.T) {
+	t.Parallel()
 	ws := qwindows()
 	f := floors["balanced"]
 	p := &fakeProber{t: t, ws: ws, floor: f, passes: qpPasses(20, 0)}
@@ -1649,6 +1683,7 @@ func TestSearchTraceCarriesEveryWindow(t *testing.T) {
 // short of that fails, and no best brings a floor under the tier's less
 // twice SSIMDelta. A clean source's best leaves the floors as they are.
 func TestRelativeSSIMFloors(t *testing.T) {
+	t.Parallel()
 	f := floorFor("balanced")
 	win := func(start int64, ssim, p5 float64) ProbeResult {
 		return ProbeResult{W: media.QWindow{StartMs: start, Bytes: 1 << 20, Kind: media.QKindHeavy}, Bytes: 1 << 19,

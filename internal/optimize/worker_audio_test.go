@@ -73,6 +73,7 @@ func (x *wfx) encodeRun() string {
 }
 
 func TestWorkerAudioOnlyJob(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	fileID, src, j := slimFilm(x, TracksAll)
 	if !j.Params.SlimAudio || j.Params.AudioTracks != "" || j.EstAfter != filmSize-(3<<30-640_000*7200/8) {
@@ -106,6 +107,7 @@ func TestWorkerAudioOnlyJob(t *testing.T) {
 // An audio-only result that saves 400 MB of the 10 GB film (4%, under the
 // 15% share) is worth it: 300 MB is.
 func TestWorkerAudioOnlyWorthByBytes(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	_, _, j := slimFilm(x, TracksAll)
 	x.encode(filmSize-400_000_000, 0, false)
@@ -124,6 +126,7 @@ func TestWorkerAudioOnlyWorthByBytes(t *testing.T) {
 }
 
 func TestWorkerAudioOnlyDropsTracks(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	_, _, j := slimFilm(x, TracksRuOrig)
 	if j.Params.AudioTracks != TracksRuOrig {
@@ -143,6 +146,7 @@ func TestWorkerAudioOnlyDropsTracks(t *testing.T) {
 // What the check refuses of an audio-only encode: a track left as it was,
 // a track that should be gone, a picture that changed, Dolby Vision lost.
 func TestWorkerAudioOnlyVerifyFails(t *testing.T) {
+	t.Parallel()
 	src := `{"format":{"duration":"7200.000"},"streams":[
 		{"index":0,"codec_type":"video","codec_name":"hevc","height":1080,"pix_fmt":"yuv420p10le"%s},
 		{"index":1,"codec_type":"audio","codec_name":"ac3","channels":6,"tags":{"language":"rus"}},
@@ -191,6 +195,7 @@ func TestWorkerAudioOnlyVerifyFails(t *testing.T) {
 // language kept, its stale statistics gone), drops the commentary, and
 // copies the picture, the subtitle and the chapters.
 func TestWorkerAudioOnlyRealFFmpeg(t *testing.T) {
+	t.Parallel()
 	ff, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")

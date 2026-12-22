@@ -45,6 +45,7 @@ func (fx *wfix) say(name string, season bool, langs map[int]string) int {
 // Untagged tracks are skipped but listed and counted; once stated the
 // worker cleans the file as asked for, and it leaves the list.
 func TestStatedLanguagesAreCleaned(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	// an old file: only a person's asking takes it out of the old library
@@ -124,6 +125,7 @@ func TestStatedLanguagesAreCleaned(t *testing.T) {
 // Taking a statement back restores the file's own tag and drops the track
 // made from it; a new original measures it again, the same pair is kept.
 func TestStatedLanguageChanges(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("und::6", "::6", "::6"))
 	fx.say("film", false, map[int]string{1: "rus", 2: "eng", 3: "ger"})
@@ -165,6 +167,7 @@ func TestStatedLanguageChanges(t *testing.T) {
 // A detected language is cleaned like any other but is nobody's asking; a
 // manual one over it is, and taking it back returns to the file's own.
 func TestDetectedLanguages(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("::6", "und::6"))
@@ -207,6 +210,7 @@ func TestDetectedLanguages(t *testing.T) {
 
 // «Весь сезон»: the episodes of the season with the same audio layout.
 func TestStatedLanguagesForASeason(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	show := fx.item("series", 0, "Show", 1, 0, 0)
 	s1, s2 := fx.item("season", show, "Season 1", 1, 1, 0), fx.item("season", show, "Season 2", 1, 2, 0)
@@ -229,6 +233,7 @@ func TestStatedLanguagesForASeason(t *testing.T) {
 }
 
 func TestStatedLanguagesRefused(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("::6", "::6"))
@@ -249,6 +254,7 @@ func TestStatedLanguagesRefused(t *testing.T) {
 // A language stated while the file is cleaned: what was measured was the
 // wrong pair, and is done again.
 func TestStatedWhileCleaning(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
 	fx.onClean = func() {
@@ -275,6 +281,7 @@ func TestStatedWhileCleaning(t *testing.T) {
 }
 
 func TestExternalPair(t *testing.T) {
+	t.Parallel()
 	audio := func(langs ...string) []media.AudioStream {
 		var a []media.AudioStream
 		for i, l := range langs {
@@ -298,6 +305,7 @@ func TestExternalPair(t *testing.T) {
 
 // «Весь сезон» leaves an episode that names its languages itself.
 func TestSeasonLeavesTaggedEpisodes(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	season := fx.item("season", fx.item("series", 0, "Show", 1, 0, 0), "Season 1", 1, 1, 0)
 	for i, tracks := range [][]string{{"::2", "::2"}, {"jpn::2", "eng::2"}, {"und::2", "::2"}} {
@@ -315,6 +323,7 @@ func TestSeasonLeavesTaggedEpisodes(t *testing.T) {
 // A file cleaned as it is does not wait for a language because of an
 // untagged commentary.
 func TestCleanableFileDoesNotWait(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "::2"))
@@ -328,6 +337,7 @@ func TestCleanableFileDoesNotWait(t *testing.T) {
 // The count is kept per file and follows every write of a probe; the list is
 // capped and says how many are left out.
 func TestWaitingIsKeptAndCapped(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	for _, name := range []string{"a", "b", "c"} {
@@ -361,6 +371,7 @@ func TestWaitingIsKeptAndCapped(t *testing.T) {
 // A sheet read before the file changed names other streams: refused. So is a
 // statement while the optimizer swaps the file.
 func TestStatedLanguagesStaleOrBusy(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("::6", "::6"))
@@ -383,6 +394,7 @@ func TestStatedLanguagesStaleOrBusy(t *testing.T) {
 // nothing is saved, and saying it again does it. Rows out of line with an
 // unchanged probe are put right too.
 func TestRepairWithTheStatement(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
@@ -411,6 +423,7 @@ func TestRepairWithTheStatement(t *testing.T) {
 // A statement between the read of the queue and the job's first write: the
 // job does not go on with the pair it was queued with.
 func TestStatedAfterQueued(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))

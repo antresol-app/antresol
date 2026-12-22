@@ -14,6 +14,7 @@ import (
 // gets 403 on every route; the browser routes (the OAuth callback) are
 // reached by a kid or without a session with no user in the context.
 func TestKidCannotLink(t *testing.T) {
+	t.Parallel()
 	reached := 0
 	var browserUser []bool
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) {

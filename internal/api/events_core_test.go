@@ -15,6 +15,7 @@ import (
 // TestEventVisibilityCore: request.changed reaches the admins and the kid
 // it names; every other event reaches everyone (both editions).
 func TestEventVisibilityCore(t *testing.T) {
+	t.Parallel()
 	admin := auth.User{ID: 1, IsAdmin: true}
 	kid7 := auth.User{ID: 7, IsKid: true}
 	kid8 := auth.User{ID: 8, IsKid: true}
@@ -42,6 +43,7 @@ func TestEventVisibilityCore(t *testing.T) {
 
 // TestAdminEventsCore: the events every edition keeps from other profiles.
 func TestAdminEventsCore(t *testing.T) {
+	t.Parallel()
 	for _, typ := range []string{events.DiskWarning, events.MigrateProgress, events.ImportProgress} {
 		if !adminEvents[typ] {
 			t.Errorf("%s is not admin-only", typ)
@@ -56,6 +58,7 @@ func TestAdminEventsCore(t *testing.T) {
 // are subscribed; sendto.offered for one TV reaches that TV's stream alone
 // (the others' first event is the one published after it, to everyone).
 func TestSendtoEventOnlyToThatTV(t *testing.T) {
+	t.Parallel()
 	e := newSendEnv(t, nil)
 	tvA := e.tv(1, "tv-living", "Living room")
 	tvB := e.tv(1, "tv-study", "Study")

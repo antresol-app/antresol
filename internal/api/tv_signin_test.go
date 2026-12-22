@@ -31,6 +31,7 @@ func tvRemember(t *testing.T, e *env) (remember bool, w *httptest.ResponseRecord
 // A fresh server asks at every change of profile; the answer is public and
 // never kept by a cache (a TV asks again after the admin changes it).
 func TestTVSignInDefaultsToAsk(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.setup() // a server in use; the TV has no session of its own
 	got, w := tvRemember(t, e)
@@ -48,6 +49,7 @@ func TestTVSignInDefaultsToAsk(t *testing.T) {
 // The admin's PUT /api/settings turns it on and off, through ApplySettings
 // as the server wires it; a PUT of other settings leaves it as it is.
 func TestTVSignInFollowsSettings(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +86,7 @@ func TestTVSignInFollowsSettings(t *testing.T) {
 // TVSignInSwitch asks until the settings say remember; Deps without it (a
 // server that never wired it) ask too.
 func TestTVSignInSwitch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	var s TVSignInSwitch
 	if s.Remember(ctx) {

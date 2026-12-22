@@ -34,6 +34,7 @@ func addUser(t *testing.T, r *Repo, name string) int64 {
 }
 
 func TestFilesOfRef(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	for _, p := range []string{"/v/b.mkv", "/v/a.mkv", "/v/c.mkv", "/v/gone.mkv"} {
@@ -65,6 +66,7 @@ func TestFilesOfRef(t *testing.T) {
 }
 
 func TestTracksOfRef(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	kinoAlbum(t, r)
@@ -84,6 +86,7 @@ func TestTracksOfRef(t *testing.T) {
 }
 
 func TestClaimRefAndClaimFiles(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	mum, dad := addUser(t, r, "Мама"), addUser(t, r, "Папа")
@@ -167,6 +170,7 @@ func TestSeriesAudio(t *testing.T) {
 }
 
 func TestSearchTitles(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	a, _ := r.UpsertMovie(ctx, MovieInput{Title: "Ёлки", Year: 2010, File: FileInput{Path: "/v/1.mkv", Size: 1}})
@@ -200,6 +204,7 @@ func TestSearchTitles(t *testing.T) {
 }
 
 func TestFilesUnderNoProbe(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	for _, p := range []string{"/v/a/1.mkv", "/v/a/2.mkv", "/v/b/3.mkv"} {

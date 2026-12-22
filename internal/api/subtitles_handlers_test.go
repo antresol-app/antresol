@@ -50,6 +50,7 @@ func subsEnvCount(t *testing.T, quota bool, downloadCalls *atomic.Int32) *libEnv
 }
 
 func TestSubtitlesAPIAdminOnly(t *testing.T) {
+	t.Parallel()
 	e := subsEnv(t, false)
 	_, f := e.movie("Movie", "0+", strings.Repeat("x", 10))
 	user := e.login(`{"name":"Мама"}`)
@@ -65,6 +66,7 @@ func TestSubtitlesAPIAdminOnly(t *testing.T) {
 }
 
 func TestSubtitlesAPISearchAndDownload(t *testing.T) {
+	t.Parallel()
 	e := subsEnv(t, false)
 	id, f := e.movie("Movie", "0+", "x")
 	if _, err := e.db.Exec(`UPDATE items SET tmdb_id=438631 WHERE id=?`, id); err != nil {
@@ -102,6 +104,7 @@ func TestSubtitlesAPISearchAndDownload(t *testing.T) {
 }
 
 func TestSubtitlesAPINotConfiguredAndQuota(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	_, f := e.movie("Movie", "0+", "x")
 	for _, c := range []struct{ m, p, b string }{{"GET", "/api/subtitles/" + itoa(f) + "/search?lang=ru", ""}, {"POST", "/api/subtitles/" + itoa(f), `{"subtitleId":42,"lang":"ru"}`}} {

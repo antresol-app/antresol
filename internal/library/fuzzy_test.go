@@ -11,6 +11,7 @@ import (
 )
 
 func TestFuzzyScore(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		q, title string
 		ok       bool
@@ -38,6 +39,7 @@ func TestFuzzyScore(t *testing.T) {
 }
 
 func TestSearchTypoTolerant(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	mustMovie := func(title, orig string, path string) int64 {

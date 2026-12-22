@@ -11,6 +11,7 @@ import (
 )
 
 func TestPlanDeviceCopyRemuxMKV(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "matroska,webm", DurationMs: 60_000,
 		Video: &VideoStream{Codec: "h264", Height: 1080, BitDepth: 8, Profile: "High", PixFmt: "yuv420p"},
 		Audio: []AudioStream{{Index: 1, Codec: "ac3", Default: true}},
@@ -23,6 +24,7 @@ func TestPlanDeviceCopyRemuxMKV(t *testing.T) {
 }
 
 func TestPlanDeviceCopyMKVHevcDTS(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Container: "matroska,webm",
 		Video: &VideoStream{Codec: "hevc", Height: 2160, BitDepth: 10, PixFmt: "yuv420p10le", Profile: "Main 10"},
 		Audio: []AudioStream{{Index: 1, Codec: "dts", Default: true}},
@@ -45,6 +47,7 @@ func TestPlanDeviceCopyMKVHevcDTS(t *testing.T) {
 }
 
 func TestPlanDeviceCopyHi10P(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Video: &VideoStream{Codec: "h264", Height: 1080, BitDepth: 10, Profile: "High 10", PixFmt: "yuv420p10le"},
 		Audio: []AudioStream{{Index: 1, Codec: "aac", Default: true}}}
 	pl := PlanDeviceCopy(p, nil, 0, 0, -1)
@@ -64,6 +67,7 @@ func TestPlanDeviceCopyHi10P(t *testing.T) {
 }
 
 func TestPlanDeviceCopyQualityCap(t *testing.T) {
+	t.Parallel()
 	p := ProbeResult{Video: &VideoStream{Codec: "hevc", Height: 2160, BitDepth: 10},
 		Audio: []AudioStream{{Index: 1, Codec: "eac3", Default: true}, {Index: 2, Codec: "truehd"}}}
 	pl := PlanDeviceCopy(p, nil, 1080, 8_000_000, 2)
@@ -83,6 +87,7 @@ func TestPlanDeviceCopyQualityCap(t *testing.T) {
 }
 
 func TestDeviceCopyArgs(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCopy: true, VideoCodec: "hevc", AudioIndex: 1, AudioCopy: true,
 		SubIndexes: []int{3, 4}, SubLangs: []string{"rus", ""}}
 	args := DeviceCopyArgs("qsv", "/m/a.mkv", pl, "/d/abc.part.mp4")
@@ -118,6 +123,7 @@ func TestDeviceCopyArgs(t *testing.T) {
 }
 
 func TestDeviceCopyArgsExternalSrt(t *testing.T) {
+	t.Parallel()
 	pl := DeviceCopyPlan{VideoCopy: true, VideoCodec: "h264", AudioIndex: 1, AudioCopy: true, SubIndexes: []int{2}, SubLangs: []string{"eng"},
 		ExternalSubs: []ExternalSub{{Path: "/m/a.ru.srt", Lang: "ru", Codec: "subrip"}}}
 	args := DeviceCopyArgs("none", "/m/a.mkv", pl, "/d/x.part.mp4")
@@ -150,6 +156,7 @@ func TestDeviceCopyArgsExternalSrt(t *testing.T) {
 }
 
 func TestDeviceCopyKeyIncludesExternalSubs(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sub := filepath.Join(dir, "a.ru.srt")
 	if err := os.WriteFile(sub, []byte("1\n"), 0o644); err != nil {
@@ -183,6 +190,7 @@ func TestDeviceCopyKeyIncludesExternalSubs(t *testing.T) {
 }
 
 func TestCopyStatusJSON(t *testing.T) {
+	t.Parallel()
 	b, err := json.Marshal(CopyStatus{ID: "abc", State: "ready", Progress: 1, Size: 10, FileID: 3,
 		Quality: QualityInfo{Selected: "auto", Applied: "1080", Remote: true}})
 	if err != nil {
@@ -207,6 +215,7 @@ func TestCopyStatusJSON(t *testing.T) {
 // TestBuildArgsUnchanged pins the HLS command lines (written from
 // BuildArgsThrottled before videoEncodeArgs was extracted from it).
 func TestBuildArgsUnchanged(t *testing.T) {
+	t.Parallel()
 	th := Throttle{Rate: 2, Burst: 30}
 	cases := []struct {
 		name  string

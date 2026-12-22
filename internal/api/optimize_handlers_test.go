@@ -113,6 +113,7 @@ type optJobs struct {
 }
 
 func TestOptimizeAdminOnly(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.addUser(`{"name":"Маша","password":"masha-pass-1"}`, x.admin)
 	w := x.do("POST", "/api/login", `{"userId":2,"password":"masha-pass-1"}`, nil)
@@ -144,6 +145,7 @@ func TestOptimizeAdminOnly(t *testing.T) {
 }
 
 func TestOptimizeSettings(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	for i := 0; i < 3; i++ {
 		x.video("f"+string(rune('a'+i))+".mkv", optGiB)
@@ -237,6 +239,7 @@ func TestOptimizeSettings(t *testing.T) {
 // «Когда сжимать»: the library's switch and its window are the settings' own,
 // the shared window is the default, and a window that is wrong is refused.
 func TestOptimizeWhen(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	first := x.call("GET", "/api/settings/optimize", "")
 	if !strings.Contains(first.Body.String(), `"autoLibrary":false`) || !strings.Contains(first.Body.String(), `"when":{"mode":"inherit","windows":[]}`) {
@@ -271,6 +274,7 @@ func TestOptimizeWhen(t *testing.T) {
 }
 
 func TestOptimizeEstimateAndEnqueue(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	a, _ := x.video("a.mkv", optGiB)
 	b, _ := x.video("b.mkv", optGiB)
@@ -333,6 +337,7 @@ func TestOptimizeEstimateAndEnqueue(t *testing.T) {
 }
 
 func TestOptimizeSuggestions(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	a, _ := x.video("a.mkv", optGiB)
 	x.video("b.mkv", 2*optGiB)
@@ -364,6 +369,7 @@ func TestOptimizeSuggestions(t *testing.T) {
 }
 
 func TestOptimizeSkipped(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
 	ok, _ := x.video("ok.mkv", 4*optGiB)
@@ -428,6 +434,7 @@ func TestOptimizeSkipped(t *testing.T) {
 // The queue as the page shows it: what is not over, the encode first with how
 // far it is, each job with its file told as a suggestion is.
 func TestOptimizeActiveJobsAsCards(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	ctx := context.Background()
 	ids := make([]int64, 4)
@@ -527,6 +534,7 @@ func TestOptimizeActiveJobsAsCards(t *testing.T) {
 // and the bytes still to do) and which estimates are a job's own: a queued
 // video's prior is not, a probed or encoding one's is.
 func TestOptimizeActiveRunAndProbedEstimates(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	ctx := context.Background()
 	type runView struct {
@@ -606,6 +614,7 @@ func TestOptimizeActiveRunAndProbedEstimates(t *testing.T) {
 // hand after a library pass runs next, so it is the first card, not the last
 // of the pass's jobs.
 func TestOptimizeActiveJobsInTheOrderTheWorkerTakes(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	for i := 0; i < 3; i++ {
 		x.video("m"+itoa(int64(i))+".mkv", optGiB*int64(i+2))
@@ -630,6 +639,7 @@ func TestOptimizeActiveJobsInTheOrderTheWorkerTakes(t *testing.T) {
 }
 
 func TestEtaSeconds(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		pct  int
@@ -646,6 +656,7 @@ func TestEtaSeconds(t *testing.T) {
 }
 
 func TestOptimizeJobsListAndActions(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	ctx := context.Background()
 	ids := make([]int64, 3)
@@ -763,6 +774,7 @@ func TestOptimizeJobsListAndActions(t *testing.T) {
 // A file that was optimized twice offers «Вернуть оригинал» on its newest
 // finished job only.
 func TestOptimizeCanRevertNewestOnly(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	ctx := context.Background()
 	id, path := x.video("twice.mkv", optGiB)
@@ -796,6 +808,7 @@ func TestOptimizeCanRevertNewestOnly(t *testing.T) {
 }
 
 func TestServerZone(t *testing.T) {
+	t.Parallel()
 	berlin, err := time.LoadLocation("Europe/Berlin")
 	if err != nil {
 		t.Skip("no zoneinfo:", err)
@@ -897,6 +910,7 @@ func (x *optEnv) savings() optSavings {
 // Before the first compression finishes there is nothing to add up, and the
 // answer says so in plain zeros and an empty list (never null).
 func TestOptimizeSavingsEmpty(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.svc.Volumes = func() []disk.Volume { return nil }
 	sv := x.savings()
@@ -916,6 +930,7 @@ func TestOptimizeSavingsEmpty(t *testing.T) {
 }
 
 func TestOptimizeSavingsOneDisk(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.svc.Volumes = func() []disk.Volume {
 		return []disk.Volume{{Roots: []string{x.dir}, Used: 30 * optGiB, Total: 40 * optGiB}}
@@ -935,6 +950,7 @@ func TestOptimizeSavingsOneDisk(t *testing.T) {
 }
 
 func TestOptimizeSavingsTwoDisks(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	a, b := filepath.Join(x.dir, "a"), filepath.Join(x.dir, "b")
 	x.svc.Volumes = func() []disk.Volume {
@@ -958,6 +974,7 @@ func TestOptimizeSavingsTwoDisks(t *testing.T) {
 // full without compression, Used and Saved add up to more than Total, and the
 // answer does not cut them (the web app draws the cap and says it).
 func TestOptimizeSavingsMoreThanTheDiskHolds(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.svc.Volumes = func() []disk.Volume {
 		return []disk.Volume{{Roots: []string{x.dir}, Used: 90 * optGiB, Total: 100 * optGiB}}
@@ -970,6 +987,7 @@ func TestOptimizeSavingsMoreThanTheDiskHolds(t *testing.T) {
 }
 
 func TestOptimizeSavingsPending(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	x.svc.Volumes = func() []disk.Volume {
 		return []disk.Volume{{Roots: []string{x.dir}, Used: 60 * optGiB, Total: 100 * optGiB}}
@@ -1002,6 +1020,7 @@ func TestOptimizeSavingsPending(t *testing.T) {
 // The headline is the history: a file that was deleted, or that lies under the
 // folder of a disk that is away, is in it, and on no disk's bar.
 func TestOptimizeSavingsDeletedFileAndAwayDisk(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	a, gone := filepath.Join(x.dir, "a"), filepath.Join(x.dir, "gone")
 	x.svc.Volumes = func() []disk.Volume {
@@ -1026,6 +1045,7 @@ func TestOptimizeSavingsDeletedFileAndAwayDisk(t *testing.T) {
 // files offered as audio-only («тяжёлый звук») with the saving the tracks'
 // sizes give; a wrong choice is refused.
 func TestOptimizeSlimAudio(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	heavy, _ := x.video("heavy.mkv", optGiB)
 	x.video("plain.mkv", optGiB)
@@ -1085,6 +1105,7 @@ func TestOptimizeSlimAudio(t *testing.T) {
 // measurement was made on (a device path) and the worker's own bookkeeping
 // stay on the server, and a job without a measurement has no "quality".
 func TestOptimizeJobsCarryTheirQuality(t *testing.T) {
+	t.Parallel()
 	x := newOptimizeEnv(t)
 	ctx := context.Background()
 	for _, n := range []string{"measured.mkv", "plain.mkv"} {

@@ -86,6 +86,7 @@ func (c *coreHolds) hold(key, root string, paths ...string) addonkit.Hold {
 }
 
 func TestAddonCoreHolds_Permission(t *testing.T) {
+	t.Parallel()
 	c := newCoreHolds(t)
 	pack := filepath.Join(c.dl, "Pack")
 	body := map[string]any{"holds": []addonkit.Hold{c.hold("k", pack, filepath.Join(pack, "a.mkv"))}}
@@ -99,6 +100,7 @@ func TestAddonCoreHolds_Permission(t *testing.T) {
 
 // An addon that cannot be asked before its files move may not hold any.
 func TestAddonCoreHolds_NeedsHooks(t *testing.T) {
+	t.Parallel()
 	c := newCoreHolds(t)
 	pack := filepath.Join(c.dl, "Pack")
 	body := map[string]any{"holds": []addonkit.Hold{c.hold("k", pack, filepath.Join(pack, "a.mkv"))}}
@@ -112,6 +114,7 @@ func TestAddonCoreHolds_NeedsHooks(t *testing.T) {
 }
 
 func TestAddonCoreHolds_PutAndList(t *testing.T) {
+	t.Parallel()
 	c := newCoreHolds(t)
 	pack := filepath.Join(c.dl, "Pack")
 	a := filepath.Join(pack, "a.mkv")
@@ -181,6 +184,7 @@ func TestAddonCoreHolds_PutAndList(t *testing.T) {
 // GET /files/holds is the addon's own set as the server keeps it: [] at
 // first, the pushed holds after a PUT, never another addon's.
 func TestAddonCoreHolds_Get(t *testing.T) {
+	t.Parallel()
 	c := newCoreHolds(t)
 	var got struct {
 		Holds []addonkit.Hold `json:"holds"`
@@ -209,6 +213,7 @@ func TestAddonCoreHolds_Get(t *testing.T) {
 // answers them; PUT accepts holds under it (they protect the path once it
 // is there); a hold escaping the root by its spelling is still refused.
 func TestAddonCoreHolds_MissingRootKept(t *testing.T) {
+	t.Parallel()
 	c := newCoreHolds(t)
 	ctx := context.Background()
 	pack := filepath.Join(c.dl, "Pack")
@@ -257,6 +262,7 @@ func TestAddonCoreHolds_MissingRootKept(t *testing.T) {
 
 // Without a hold index the route answers 503.
 func TestAddonCoreHolds_Off(t *testing.T) {
+	t.Parallel()
 	c := &coreWrite{}
 	c.addonEnv = newAddonEnv(t)
 	hello := c.fake.installed["hello"]
@@ -273,6 +279,7 @@ func TestAddonCoreHolds_Off(t *testing.T) {
 // the real path (or through an alias outside every root that resolves
 // inside one) is accepted and stored in the root's spelling.
 func TestAddonCoreHolds_ResolvedSpellingAccepted(t *testing.T) {
+	t.Parallel()
 	c := newCoreHoldsOver(t, true)
 	alias := filepath.Join(filepath.Dir(c.dl), "alias")
 	if err := os.Symlink(c.dl, alias); err != nil {

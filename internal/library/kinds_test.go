@@ -67,6 +67,7 @@ func allState(t *testing.T, got []string, want string) {
 }
 
 func TestUpsertFileIDReturnsID(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	it := insItem(t, r, KindBook, 0, "Война и мир", "")
@@ -152,6 +153,7 @@ func TestRemoveMissingMusicKinds(t *testing.T) {
 }
 
 func TestKidSeesUnratedMusicAndBooks(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	album := insItem(t, r, KindAlbum, 0, "Группа крови", "")
@@ -188,6 +190,7 @@ func TestKidSeesUnratedMusicAndBooks(t *testing.T) {
 }
 
 func TestSearchKindsExcludesChildren(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	album := insItem(t, r, KindAlbum, 0, "Кукушка", "")
@@ -205,6 +208,7 @@ func TestSearchKindsExcludesChildren(t *testing.T) {
 }
 
 func TestIsUnratedKind(t *testing.T) {
+	t.Parallel()
 	for _, k := range []string{KindArtist, KindAlbum, KindTrack, KindBook, KindAudiobook, KindComic, KindComicVolume} {
 		if !IsUnratedKind(k) {
 			t.Fatal(k)

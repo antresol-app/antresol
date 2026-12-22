@@ -35,6 +35,7 @@ func (f *fakeAudioModels) Delete(context.Context) error {
 }
 
 func TestVocleanAudioModels(t *testing.T) {
+	t.Parallel()
 	f := &fakeAudioModels{st: localmodels.Status{State: "absent", Total: 100}}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = &fakeVoclean{}; d.AudioModels = f })
 	if w := e.do("GET", "/api/admin/voclean", "", e.admin); !strings.Contains(w.Body.String(), `"models":{"on":false,"state":"absent","done":0,"total":100,"stored":0}`) {

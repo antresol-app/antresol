@@ -41,6 +41,7 @@ func decodeAnnotation(t *testing.T, body []byte) annotationOut {
 }
 
 func TestAnnotationsAPI(t *testing.T) {
+	t.Parallel()
 	e := newLibEnv(t)
 	book := e.item("book", "Мастер и Маргарита")
 	base := "/api/annotations/" + itoa(book)

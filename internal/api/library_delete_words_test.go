@@ -14,6 +14,7 @@ import (
 // A second delete of the same item, a folder that cannot be written and
 // another disk are refused in plain words.
 func TestItemDeleteErrWords(t *testing.T) {
+	t.Parallel()
 	for err, want := range map[error]string{
 		files.ErrDeleting:                    "Уже удаляется",
 		&os.PathError{Err: os.ErrPermission}: "Нет прав переместить файлы в Корзину",
@@ -33,6 +34,7 @@ func TestItemDeleteErrWords(t *testing.T) {
 
 // The delete tells open pages at once (library.updated with the ids).
 func TestItemDeletePublishes(t *testing.T) {
+	t.Parallel()
 	bus := &events.Bus{}
 	ch, cancel := bus.Subscribe()
 	defer cancel()
@@ -49,6 +51,7 @@ func TestItemDeletePublishes(t *testing.T) {
 
 // Files that reached a trashed folder late are named in the answer.
 func TestItemDeleteLateNote(t *testing.T) {
+	t.Parallel()
 	r := httptest.NewRequest("POST", "/", nil)
 	if n := lateNote(r, 0); n != "" {
 		t.Fatalf("%q", n)

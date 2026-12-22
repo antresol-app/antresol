@@ -3,6 +3,7 @@ package library
 import "testing"
 
 func TestRatingAllowedTable(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		limit, kind, rating string
 		want                bool

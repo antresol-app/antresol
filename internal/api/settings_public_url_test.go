@@ -11,6 +11,7 @@ import (
 // once; an address that is not an http(s) link is refused; the server's
 // VAULT_PUBLIC_URL is reported, and it is the address in force.
 func TestSettingsPublicURL(t *testing.T) {
+	t.Parallel()
 	e := newSettingsEnv(t)
 	var s struct {
 		PublicURL        string `json:"publicUrl"`
@@ -48,6 +49,7 @@ func TestSettingsPublicURL(t *testing.T) {
 
 // TestSettingsPublicURLFromEnv: with VAULT_PUBLIC_URL the answer says so.
 func TestSettingsPublicURLFromEnv(t *testing.T) {
+	t.Parallel()
 	a := &settingsAPI{public: publicurl.New("https://env.example.org/")}
 	v := settingsView{}
 	v.PublicURLFromEnv = a.public.Env()

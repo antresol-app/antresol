@@ -80,6 +80,7 @@ func playlistSegments(pl string) (names []string, durs []float64) {
 // mid-file: every listed segment is served, its real length is its EXTINF
 // (±50 ms), and it starts where the ones before it end.
 func TestRemuxCompletePlaylistMatchesSegments(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	for _, ext := range []string{"mp4", "mkv"} {
 		clip := irregularClip(t, ff, ext, 50)
@@ -204,6 +205,7 @@ func TestRemuxFarRequestRestarts(t *testing.T) {
 // The first listed segment is short: it ends at the first keyframe at or
 // after firstRemuxSegment, and the 6 s steps go on from there as before.
 func TestRemuxGridShortFirstSegment(t *testing.T) {
+	t.Parallel()
 	// a keyframe every second: the first segment is 2 s, then steps of about 6 s
 	var kf []float64
 	for i := 0; i <= 30; i++ {
@@ -235,6 +237,7 @@ func TestRemuxGridShortFirstSegment(t *testing.T) {
 }
 
 func TestRemuxGridOnKeyframes(t *testing.T) {
+	t.Parallel()
 	ki := KeyIndex{Keyframes: []float64{0, 1.3, 2.1, 5.9, 7.7, 8.0, 15.2, 22.9, 23.4, 31.0, 44.4, 45.0}, Duration: 50}
 	g, ok := newRemuxGrid(ki, 0, 50)
 	if !ok {
@@ -284,6 +287,7 @@ func TestRemuxGridOnKeyframes(t *testing.T) {
 // No index (MPEG-TS has none; a live stream is not a file): the remux keeps
 // ffmpeg's EVENT playlist, and the failure is cached, not retried.
 func TestRemuxWithoutIndexKeepsEventPlaylist(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	ts := filepath.Join(t.TempDir(), "film.ts")
 	if b, err := exec.Command(ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=25", "-t", "8",
@@ -315,6 +319,7 @@ func TestRemuxWithoutIndexKeepsEventPlaylist(t *testing.T) {
 // The heartbeat of a remux counts 6 s steps of what ffmpeg wrote (the
 // app multiplies by 6), not GOP files.
 func TestRemuxTouchCountsSixSecondSteps(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mp4", 50)
 	ki, _ := ReadKeyIndex(clip)
@@ -508,6 +513,7 @@ func TestRemuxRewindPastTheSweep(t *testing.T) {
 // The stream must start on a keyframe the index lists; otherwise the remux
 // keeps the EVENT playlist (segment 0 could never be assembled).
 func TestRemuxStartMustBeIndexed(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 30)
 	ki, err := ReadKeyIndex(clip)
@@ -547,6 +553,7 @@ func TestRemuxStartMustBeIndexed(t *testing.T) {
 // indexed keyframes, the unindexed ones just add GOPs inside a segment, and
 // every listed segment is served and matches.
 func TestRemuxSparseCues(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 50)
 	full, err := ReadKeyIndex(clip)
@@ -617,6 +624,7 @@ func TestRemuxSparseCues(t *testing.T) {
 // instead of leaving the unindexed GOP out (it would then belong to neither
 // segment). The run's listing is replayed GOP by GOP, as ffmpeg writes it.
 func TestRemuxLiveEdgeSegmentsAreContiguous(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := filepath.Join(t.TempDir(), "close.mkv")
 	if b, err := exec.Command(ff, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24000/1001",
@@ -737,6 +745,7 @@ func TestRemuxLiveEdgeSegmentsAreContiguous(t *testing.T) {
 // once: the player's retries of the same segment must not kill and restart
 // it each time (the new run fails the same way).
 func TestRemuxUnmatchedSegmentRestartsOnce(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 90)
 	ki, err := ReadKeyIndex(clip)
@@ -803,6 +812,7 @@ func TestRemuxUnmatchedSegmentRestartsOnce(t *testing.T) {
 // with them are what calibration expects: a GOP's first frame at its
 // keyframe plus the run's offset plus tsMuxDelay. fMP4 has no mux delay.
 func TestRemuxPinsTSMuxDelay(t *testing.T) {
+	t.Parallel()
 	base := []string{"-i", "in.mkv", "-hls_time", "6", "out/index.m3u8"}
 	ts := strings.Join(remuxArgs(base, Decision{}, 0, 1), " ")
 	want := fmt.Sprintf("-muxdelay %v -muxpreload %v", tsMuxMaxDelay, tsMuxPreload)
@@ -844,6 +854,7 @@ func TestRemuxPinsTSMuxDelay(t *testing.T) {
 // next) right after the start, before ffmpeg has listed anything: within
 // its burst ffmpeg gets there in a moment, so none of them restarts it.
 func TestRemuxBackToBackStartDoesNotRestart(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 90)
 	ki, err := ReadKeyIndex(clip)
@@ -884,6 +895,7 @@ func TestRemuxBackToBackStartDoesNotRestart(t *testing.T) {
 // clock (startSec + currentTime) ahead of the picture and the sound by its
 // length — subtitles, drawn on that clock, came early.
 func TestRemuxEventPlaylistStartsAtStreamStart(t *testing.T) {
+	t.Parallel()
 	ff := needFFmpeg(t)
 	clip := irregularClip(t, ff, "mkv", 50)
 	ki, err := ReadKeyIndex(clip)
@@ -942,6 +954,7 @@ func TestRemuxEventPlaylistStartsAtStreamStart(t *testing.T) {
 }
 
 func TestDropLead(t *testing.T) {
+	t.Parallel()
 	head := "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:10\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n"
 	// only the lead GOP so far: not ready
 	if _, ok := dropLead(head+"#EXTINF:4.240000,\nseg00000.ts\n", 4.24); ok {

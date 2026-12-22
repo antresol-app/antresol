@@ -33,6 +33,7 @@ func allRoots(s *Scanner) []string {
 }
 
 func TestScanAllCreatesMissingRootsOnFreshInstall(t *testing.T) {
+	t.Parallel()
 	s := rootsScanner(t, t.TempDir())
 	if _, err := s.ScanAll(context.Background()); err != nil {
 		t.Fatalf("fresh install scan: %v", err)
@@ -45,6 +46,7 @@ func TestScanAllCreatesMissingRootsOnFreshInstall(t *testing.T) {
 }
 
 func TestScanAllKeepsMissingVideoRootsOfKnownLibrary(t *testing.T) {
+	t.Parallel()
 	// the disk is unmounted: the mount point is there, its folders are not.
 	// Creating movies/ would make the empty disk look online and prune it.
 	base := t.TempDir()
@@ -71,6 +73,7 @@ func TestScanAllKeepsMissingVideoRootsOfKnownLibrary(t *testing.T) {
 }
 
 func TestScanAllCreatesMissingBookRootsWhileOnline(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	s := rootsScanner(t, base)
 	touch(t, filepath.Join(s.Movies, "Брат (1997)", "Брат (1997).mkv"), "x")
@@ -93,6 +96,7 @@ func TestScanAllCreatesMissingBookRootsWhileOnline(t *testing.T) {
 }
 
 func TestScanAllNeverCreatesTheMediaRootOrOutsideIt(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	s := rootsScanner(t, filepath.Join(parent, "tank", "media"))
 	outside := filepath.Join(parent, "elsewhere", "music")

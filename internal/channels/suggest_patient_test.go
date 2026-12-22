@@ -9,6 +9,7 @@ import (
 // A task with long answers gets that long from the models of the list too,
 // not the list's usual budget; the list itself stays as it was.
 func TestPatientModel(t *testing.T) {
+	t.Parallel()
 	slow, _ := chainServer(t, 200, `{"a":1}`, 150*time.Millisecond)
 	slow.Timeout = 30 * time.Millisecond
 	c := &Chain{Members: []ChainMember{{ID: "a", LLM: slow}}, Budget: 40 * time.Millisecond}

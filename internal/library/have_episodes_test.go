@@ -11,6 +11,7 @@ import (
 )
 
 func TestHaveEpisodesCountsRanges(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestHaveEpisodesCountsRanges(t *testing.T) {
 }
 
 func TestEpisodeFilesPicksBestFile(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +106,7 @@ func TestEpisodeFilesPicksBestFile(t *testing.T) {
 }
 
 func TestResolutionOf(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		w, h, want int
 	}{{3840, 2160, 2160}, {1920, 1080, 1080}, {1920, 800, 1080}, {1280, 720, 720}, {720, 480, 480}, {0, 0, 0}} {
@@ -121,6 +124,7 @@ func TestResolutionOf(t *testing.T) {
 // its own wins over a range that also covers it, and a missing file, item
 // or season leaves the pair out.
 func TestEpisodeItems(t *testing.T) {
+	t.Parallel()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)

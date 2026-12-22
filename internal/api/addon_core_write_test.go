@@ -140,6 +140,7 @@ type importBody struct {
 }
 
 func TestAddonCoreWriteImport(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	dune := filepath.Join(c.movies, "Dune (2021)", "Dune.2021.mkv")
 	arrival := filepath.Join(c.movies, "Arrival (2016)", "Arrival.2016.mkv")
@@ -221,6 +222,7 @@ func TestAddonCoreWriteImport(t *testing.T) {
 }
 
 func TestAddonCoreWriteImportRefused(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	if err := os.Symlink(c.movies, filepath.Join(c.movies, "self")); err != nil {
 		t.Fatal(err)
@@ -289,6 +291,7 @@ func (c *coreWrite) scanned(paths ...string) {
 }
 
 func TestAddonCoreWriteRefs(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	a := filepath.Join(c.movies, "A (2001)", "A.2001.mkv")
 	b := filepath.Join(c.movies, "B (2002)", "B.2002.mkv")
@@ -375,6 +378,7 @@ func TestAddonCoreWriteRefs(t *testing.T) {
 }
 
 func TestAddonCoreWriteOwners(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	a := filepath.Join(c.movies, "A (2001)", "A.2001.mkv")
 	b := filepath.Join(c.movies, "B (2002)", "B.2002.mkv")
@@ -415,6 +419,7 @@ func TestAddonCoreWriteOwners(t *testing.T) {
 }
 
 func TestAddonCoreWriteImages(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("\x89PNG fake"))
@@ -436,6 +441,7 @@ func TestAddonCoreWriteImages(t *testing.T) {
 
 // An image's redirects stay on https.
 func TestAddonCoreWriteImageRedirects(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("\x89PNG plain"))
@@ -468,6 +474,7 @@ func TestAddonCoreWriteImageRedirects(t *testing.T) {
 }
 
 func TestAddonCoreWritePermissions(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	routes := [][2]string{{"POST", "/library/import"}, {"PUT", "/library/refs/r1"}, {"DELETE", "/library/refs/r1"},
 		{"POST", "/library/refs"}, {"POST", "/library/owners"}}
@@ -489,6 +496,7 @@ func TestAddonCoreWritePermissions(t *testing.T) {
 // Two imports at once both succeed, each finding its own file (importMu
 // keeps them apart; run with -race).
 func TestAddonCoreWriteImportConcurrent(t *testing.T) {
+	t.Parallel()
 	c := newCoreWrite(t)
 	a := filepath.Join(c.movies, "A (2001)", "A.2001.mkv")
 	b := filepath.Join(c.movies, "B (2002)", "B.2002.mkv")

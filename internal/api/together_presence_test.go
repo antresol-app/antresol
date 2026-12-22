@@ -136,6 +136,7 @@ func presenceSession(t *testing.T) (e *togetherEnv, s sessionJSON, mama, papa au
 }
 
 func TestTogetherPresenceAbsentMemberLeft(t *testing.T) {
+	t.Parallel()
 	e, s, mama, papa, _ := presenceSession(t)
 	room := "t" + itoa(s.ID)
 	e.setRoom(room, mama) // papa closed the app
@@ -170,6 +171,7 @@ func TestTogetherPresenceAbsentMemberLeft(t *testing.T) {
 }
 
 func TestTogetherPresenceBackInTime(t *testing.T) {
+	t.Parallel()
 	e, s, mama, papa, _ := presenceSession(t)
 	room := "t" + itoa(s.ID)
 	p, base := e.presence(), time.Now()
@@ -189,6 +191,7 @@ func TestTogetherPresenceBackInTime(t *testing.T) {
 }
 
 func TestTogetherPresenceNewcomerKept(t *testing.T) {
+	t.Parallel()
 	e, s, mama, papa, _ := presenceSession(t)
 	p, base := e.presence(), time.Now()
 	ctx := context.Background()
@@ -203,6 +206,7 @@ func TestTogetherPresenceNewcomerKept(t *testing.T) {
 }
 
 func TestTogetherPresenceServiceErrorChangesNothing(t *testing.T) {
+	t.Parallel()
 	e, s, mama, papa, _ := presenceSession(t)
 	p, base := e.presence(), time.Now()
 	ctx := context.Background()
@@ -234,6 +238,7 @@ func TestTogetherPresenceServiceErrorChangesNothing(t *testing.T) {
 }
 
 func TestTogetherPresenceAllGoneEnds(t *testing.T) {
+	t.Parallel()
 	e, s, mama, papa, mamaC := presenceSession(t)
 	if w := e.do("POST", "/api/me/together/"+itoa(s.ID)+"/leave", "", mamaC); w.Code != 204 {
 		t.Fatal(w.Code)
@@ -263,6 +268,7 @@ func TestTogetherPresenceAllGoneEnds(t *testing.T) {
 }
 
 func TestAdminTokenGrant(t *testing.T) {
+	t.Parallel()
 	tok, err := together.AdminToken("k", "s", "t1", time.Minute, time.Unix(1000, 0))
 	if err != nil {
 		t.Fatal(err)

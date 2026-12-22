@@ -55,6 +55,7 @@ func heavyAnswer(t *testing.T, w *httptest.ResponseRecorder) heavySettings {
 // in force at once and answered back, with the server's time zone as the
 // optimizer's settings name it: its IANA name and its offset.
 func TestHeavySettingsRoundTrip(t *testing.T) {
+	t.Parallel()
 	q := &heavy.Scheduler{}
 	e := newHeavyEnv(t, q)
 	zone, offset := serverZone(time.Local, os.Getenv("TZ"), time.Now())
@@ -96,6 +97,7 @@ func TestHeavySettingsRoundTrip(t *testing.T) {
 // A window that cannot be: 400 with the reason, nothing saved, nothing
 // changed.
 func TestHeavySettingsInvalid(t *testing.T) {
+	t.Parallel()
 	q := &fakeHeavy{window: schedule.Schedule{Mode: "now"}}
 	e := newHeavyEnv(t, q)
 	for _, body := range []string{
@@ -123,6 +125,7 @@ func TestHeavySettingsInvalid(t *testing.T) {
 
 // The window and «Run Now» are the admin's.
 func TestHeavyAdminOnly(t *testing.T) {
+	t.Parallel()
 	q := &fakeHeavy{}
 	e := newHeavyEnv(t, q)
 	member := e.login(`{"name":"Маша"}`)
@@ -147,6 +150,7 @@ func TestHeavyAdminOnly(t *testing.T) {
 // POST and DELETE /api/admin/tasks/{id}/run: «Run Now» and «Back to
 // Schedule» of a heavy task; any other id is not found.
 func TestTasksRunNowAndReturn(t *testing.T) {
+	t.Parallel()
 	q := &fakeHeavy{}
 	e := newHeavyEnv(t, q)
 	var want []string
@@ -175,6 +179,7 @@ func TestTasksRunNowAndReturn(t *testing.T) {
 
 // A server without a queue has none of these routes.
 func TestHeavyNone(t *testing.T) {
+	t.Parallel()
 	e := newLibEnvWith(t, func(d *Deps, conn *sql.DB) { d.DB = conn })
 	if w := e.do("GET", "/api/settings/heavy", "", e.admin); w.Code != http.StatusNotFound {
 		t.Fatalf("%d %s", w.Code, w.Body)

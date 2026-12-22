@@ -11,6 +11,7 @@ import (
 // in one query, without missing files or episodes; its key moves when a
 // file is probed or goes missing.
 func TestShowFiles(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	var eps []int64
@@ -83,6 +84,7 @@ func TestShowFiles(t *testing.T) {
 // The fingerprint is answered from the covering index: the files table (and
 // its probe_json overflow pages) is never read.
 func TestShowFilesKeyCoveringIndex(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	rows, err := r.db.Query(`EXPLAIN QUERY PLAN SELECT COUNT(*), COALESCE(SUM(id),0), COALESCE(SUM(probe_rev),0)
 	  FROM files WHERE missing_since IS NULL AND item_id IN (`+showEpisodes+`)`, 1)
@@ -114,6 +116,7 @@ func TestShowFilesKeyCoveringIndex(t *testing.T) {
 // library by kind for each series card (a grid of series read the items
 // table a hundred times over).
 func TestShowEpisodesByParentIndex(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	if _, err := r.db.Exec(`DROP TABLE IF EXISTS sqlite_stat1`); err != nil {
 		t.Fatal(err)
@@ -144,6 +147,7 @@ func TestShowEpisodesByParentIndex(t *testing.T) {
 // ShowFilesKeys gives every series or season the key ShowFilesKey gives it
 // alone, in one query; an id without episodes has the empty show's key.
 func TestShowFilesKeys(t *testing.T) {
+	t.Parallel()
 	r := newRepo(t)
 	ctx := context.Background()
 	var shows []int64

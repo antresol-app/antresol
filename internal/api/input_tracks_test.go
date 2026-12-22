@@ -170,6 +170,7 @@ func withInputTrackWait(t *testing.T, d time.Duration) {
 const ruSidecar = "Film/RUS Sound/x.mka"
 
 func TestInputPlayListsExternalAudio(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -185,6 +186,7 @@ func TestInputPlayListsExternalAudio(t *testing.T) {
 }
 
 func TestInputPlayMuxesChosenTrack(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, hls := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -203,6 +205,7 @@ func TestInputPlayMuxesChosenTrack(t *testing.T) {
 }
 
 func TestInputPlayPrefersProfileLanguage(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -256,6 +259,7 @@ func TestInputPlayChosenTrackPending(t *testing.T) {
 }
 
 func TestInputPlayChosenTrackFailedPlaysDefault(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -377,6 +381,7 @@ func TestInputPlayTrackProbesGlobalCap(t *testing.T) {
 }
 
 func TestInputPlayFailedTrackProbedAgainAfterMemory(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	clock := e.withClock()
 	ps, _ := e.withPlay(nil)
@@ -465,6 +470,7 @@ func TestInputPlayPreferredTrackWaitBounded(t *testing.T) {
 }
 
 func TestInputPlayVideoWithoutAudioTakesExternal(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -506,6 +512,7 @@ func (e *relayEnv) voiceInput(ps *probeStub, uid int64, req addonkit.InputReques
 }
 
 func TestInputPlayPrefersSeriesVoiceByTitle(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -536,6 +543,7 @@ func TestInputPlayPrefersSeriesVoiceByTitle(t *testing.T) {
 }
 
 func TestInputPlaySeriesVoiceFromItem(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -548,6 +556,7 @@ func TestInputPlaySeriesVoiceFromItem(t *testing.T) {
 }
 
 func TestInputPlaySidecarOrder(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -575,6 +584,7 @@ func TestInputPlaySidecarOrder(t *testing.T) {
 }
 
 func TestInputPlayUnmatchedSidecarListed(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)
@@ -588,6 +598,7 @@ func TestInputPlayUnmatchedSidecarListed(t *testing.T) {
 }
 
 func TestInputPlayExternalOnlyForCapableClients(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	dev, err := e.ss.CreateDevice(context.Background(), e.uid, auth.DeviceInfo{ID: "phone-0001", Name: "Телефон"})
@@ -725,6 +736,7 @@ func TestInputPlayPreferWaitFromProbeStart(t *testing.T) {
 
 // A series title the library does not know: the voice of itemId's series.
 func TestInputPlaySeriesVoiceTitleUnknownFallsBackToItem(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	ps, _ := e.withPlay(nil)
 	tok := e.session(e.uid)

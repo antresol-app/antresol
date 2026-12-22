@@ -36,6 +36,7 @@ func togetherTG(t *testing.T, lang string) (*fixture, *fakeTG, auth.User) {
 // An invitation goes to the linked chat at once — in the quiet hours too, no
 // digest, no hour — with one button that opens the join page; it goes once.
 func TestTogetherGoesToTelegramAtOnce(t *testing.T) {
+	t.Parallel()
 	f, g, u := togetherTG(t, "ru")
 	f.clock = time.Date(2026, 11, 2, 23, 0, 0, 0, time.UTC) // quiet hours
 	f.inviteAt(t, 42, u.ID, f.clock)
@@ -64,6 +65,7 @@ func TestTogetherGoesToTelegramAtOnce(t *testing.T) {
 
 // In English, and without a public address: the text alone, no button.
 func TestTogetherTelegramEnglishWithoutAddress(t *testing.T) {
+	t.Parallel()
 	f, g, u := togetherTG(t, "en")
 	f.svc.PublicURL = ""
 	f.inviteAt(t, 5, u.ID, f.clock)
@@ -77,6 +79,7 @@ func TestTogetherTelegramEnglishWithoutAddress(t *testing.T) {
 // A button Telegram refuses (an address it does not take) does not lose the
 // invitation: it goes again as text with the link under it.
 func TestTogetherTelegramButtonRefused(t *testing.T) {
+	t.Parallel()
 	f, g, u := togetherTG(t, "en")
 	f.svc.PublicURL = "http://192.168.0.10:8080"
 	g.failNext("sendMessage", http.StatusBadRequest, `{"ok":false,"error_code":400,"description":"Bad Request: BUTTON_URL_INVALID"}`)
@@ -91,6 +94,7 @@ func TestTogetherTelegramButtonRefused(t *testing.T) {
 // An invitation that waited out its time (Telegram unreachable) is let go
 // unsent, as push lets it go; an answered one is not sent.
 func TestTogetherTelegramExpiresAndAnswered(t *testing.T) {
+	t.Parallel()
 	f, g, u := togetherTG(t, "ru")
 	g.failNext("sendMessage", http.StatusBadGateway, `{"ok":false,"error_code":502,"description":"Bad Gateway"}`)
 	f.inviteAt(t, 1, u.ID, f.clock)
@@ -118,6 +122,7 @@ func TestTogetherTelegramExpiresAndAnswered(t *testing.T) {
 // and the Telegram channel's both hold it back; a chat that is not linked
 // gets nothing and nothing waits for it.
 func TestTogetherTelegramFollowsTheSwitches(t *testing.T) {
+	t.Parallel()
 	f, g, u := togetherTG(t, "ru")
 	if _, err := f.svc.SetPush(f.ctx, u, []PushTopic{{Topic: Together, On: false}}); err != nil {
 		t.Fatal(err)
@@ -149,6 +154,7 @@ func TestTogetherTelegramFollowsTheSwitches(t *testing.T) {
 // asked meanwhile go together), not in the quiet hours, and not when it was
 // answered before; an adult who is no admin never hears it.
 func TestRequestPendingGoesToAdminsTelegram(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	other := f.user(t, "Аня", false, false)
@@ -204,6 +210,7 @@ func TestRequestPendingGoesToAdminsTelegram(t *testing.T) {
 
 // «Состояние сервера» (off by default) goes to an admin's chat once turned on.
 func TestServerHealthGoesToAdminsTelegram(t *testing.T) {
+	t.Parallel()
 	f, g := newTGFixture(t)
 	admin := f.user(t, "Папа", true, false)
 	if _, err := f.svc.SetPrefs(f.ctx, admin, Prefs{Lang: "en"}); err != nil {

@@ -8,6 +8,7 @@ import (
 // Status counts by state; Recheck queues the not eligible and the given
 // up tracks again (and only those).
 func TestWorkerStatusAndRecheck(t *testing.T) {
+	t.Parallel()
 	fx := newWFix(t)
 	ctx := context.Background()
 	fx.file("ok", fx.item("movie", 0, "OK", 9, 0, 0), probeOf(lfEng, "eng:"))

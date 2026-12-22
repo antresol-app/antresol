@@ -38,6 +38,7 @@ func est(mbps float64, dur int, share float64) int64 {
 }
 
 func TestDecideH264ToHEVCBalanced(t *testing.T) {
+	t.Parallel()
 	in := vid("h264", 1080, 8, 3600)
 	d := Decide(in, hevcRule(0, "balanced"), 15, false)
 	if !d.Do || d.Skip != "" || d.OutHeight != 1080 || d.OutExt != ".mkv" || d.Rate != (media.RateControl{}) {
@@ -56,6 +57,7 @@ func TestDecideH264ToHEVCBalanced(t *testing.T) {
 }
 
 func TestProbeTime(t *testing.T) {
+	t.Parallel()
 	const p1080, p720, p576, p2160 = 1920 * 1080, 1280 * 720, 1024 * 576, 3840 * 2160
 	secs := func(f float64) time.Duration { return time.Duration(f * float64(time.Second)) }
 	for _, c := range []struct {
@@ -99,6 +101,7 @@ func TestProbeTime(t *testing.T) {
 }
 
 func TestDecidePriorShareByTier(t *testing.T) {
+	t.Parallel()
 	in := vid("h264", 1080, 40, 7200)
 	for q, share := range map[string]float64{"high": .55, "balanced": .45, "compact": .35, "": .45, "odd": .45} {
 		if d := Decide(in, hevcRule(0, q), 15, false); !d.Do || d.EstBytes != est(40, 7200, share) {
@@ -108,6 +111,7 @@ func TestDecidePriorShareByTier(t *testing.T) {
 }
 
 func TestDecide4KCap1080(t *testing.T) {
+	t.Parallel()
 	in := vid("hevc", 2160, 60, 7200)
 	in.Probe.Video.HDR, in.Probe.Video.ColorTransfer = true, "smpte2084"
 	d := Decide(in, hevcRule(1080, "balanced"), 15, false)
@@ -125,6 +129,7 @@ func TestDecide4KCap1080(t *testing.T) {
 }
 
 func TestDecideHEVCSourceOnlyDownscaled(t *testing.T) {
+	t.Parallel()
 	in := vid("hevc", 1440, 6, 3600)
 	d := Decide(in, hevcRule(1080, "compact"), 15, false)
 	if !d.Do || d.OutHeight != 1080 || d.EstBytes != est(6, 3600, .35) {
@@ -133,6 +138,7 @@ func TestDecideHEVCSourceOnlyDownscaled(t *testing.T) {
 }
 
 func TestDecideConforms(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   Input
@@ -162,6 +168,7 @@ func TestDecideConforms(t *testing.T) {
 }
 
 func TestDecideDolbyVision(t *testing.T) {
+	t.Parallel()
 	in := vid("hevc", 2160, 50, 7200)
 	in.Probe.Video.DolbyVision = true
 	for _, manual := range []bool{false, true} {
@@ -175,6 +182,7 @@ func TestDecideDolbyVision(t *testing.T) {
 // with woven fields: they are left alone, by hand picks too. An unknown
 // field order and a file that needs no re-encode anyway are not affected.
 func TestDecideInterlaced(t *testing.T) {
+	t.Parallel()
 	for _, order := range []string{"tt", "bb", "tb", "bt"} {
 		in := vid("h264", 1080, 30, 7200)
 		in.Probe.Video.FieldOrder = order
@@ -200,6 +208,7 @@ func TestDecideInterlaced(t *testing.T) {
 }
 
 func TestDecideNotWorth(t *testing.T) {
+	t.Parallel()
 	// balanced keeps .45 of the picture: a 60 % minimum saving is out of
 	// reach of the prior
 	in := vid("h264", 1080, 8, 3600)
@@ -223,6 +232,7 @@ func TestDecideNotWorth(t *testing.T) {
 }
 
 func TestDecideNoProbe(t *testing.T) {
+	t.Parallel()
 	cases := map[string]Input{
 		"no video":    {Size: 1 << 30, Probe: media.ProbeResult{DurationMs: 3600_000}},
 		"no duration": func() Input { i := vid("h264", 1080, 8, 3600); i.Probe.DurationMs = 0; return i }(),
@@ -237,6 +247,7 @@ func TestDecideNoProbe(t *testing.T) {
 }
 
 func TestDecideContainerRateOnly(t *testing.T) {
+	t.Parallel()
 	// mkv often has no stream rate and the probe falls back to the
 	// container's, which includes the audio: the file's own arithmetic wins
 	// when it is lower
@@ -255,6 +266,7 @@ func TestDecideContainerRateOnly(t *testing.T) {
 }
 
 func TestDecideAudio(t *testing.T) {
+	t.Parallel()
 	flac := Input{Path: "/m/a.flac", Size: 30 << 20, Probe: media.ProbeResult{
 		Container: "flac", DurationMs: 240_000, Audio: []media.AudioStream{{Codec: "flac", Channels: 2, SampleRate: 96000}}}}
 	d := Decide(flac, Params{Kind: "audio", MP3: "320"}, 15, false)

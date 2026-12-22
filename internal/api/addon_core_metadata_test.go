@@ -105,6 +105,7 @@ func noKey(t *testing.T, w *httptest.ResponseRecorder) {
 }
 
 func TestAddonCoreMetadataPassThrough(t *testing.T) {
+	t.Parallel()
 	c := newCoreMeta(t, true)
 	w := c.get("GET", "tok-meta", "tmdb/movie/550?language=en-US&api_key=addon-own&API_KEY=x", "Cookie", "vault_session=s3cret")
 	if w.Code != 200 || w.Header().Get("Content-Type") != "application/json;charset=utf-8" || w.Body.String() != `{"id":550,"title":"Бойцовский клуб"}` {
@@ -147,6 +148,7 @@ func TestAddonCoreMetadataPassThrough(t *testing.T) {
 }
 
 func TestAddonCoreMetadataBearerKeyNotFromAddon(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("v4token", 9)
 	var gotAuth string
 	var mu sync.Mutex
@@ -171,6 +173,7 @@ func TestAddonCoreMetadataBearerKeyNotFromAddon(t *testing.T) {
 }
 
 func TestAddonCoreMetadataRefusesEscapes(t *testing.T) {
+	t.Parallel()
 	c := newCoreMeta(t, true)
 	for _, p := range []string{"tmdb/../x", "tmdb/movie/../../x", "tmdb/%2e%2e/x", "tmdb/%2E%2E/x", "tmdb/movie/%2e%2E",
 		"tmdb/.%2e/x", "tmdb/%252e%252e/x", "tmdb//evil.example/x", "tmdb/%2F%2Fevil.example/x", "tmdb/https://evil.example/x",
@@ -187,6 +190,7 @@ func TestAddonCoreMetadataRefusesEscapes(t *testing.T) {
 }
 
 func TestAddonCoreMetadataRoutes(t *testing.T) {
+	t.Parallel()
 	c := newCoreMeta(t, false)
 	// POST and others: 405
 	for _, m := range []string{"POST", "PUT", "DELETE"} {
@@ -229,6 +233,7 @@ func TestAddonCoreMetadataRoutes(t *testing.T) {
 }
 
 func TestAddonCoreMetadataUpstreamDown(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.NotFoundHandler())
 	base := srv.URL
 	srv.Close()
@@ -242,6 +247,7 @@ func TestAddonCoreMetadataUpstreamDown(t *testing.T) {
 }
 
 func TestAddonCoreMetadataTooLarge(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(strings.Repeat("x", metadata.MaxRaw+1)))
 	}))

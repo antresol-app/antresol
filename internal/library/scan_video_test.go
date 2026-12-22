@@ -42,6 +42,7 @@ func newScanner(t *testing.T) (*Scanner, string, string) {
 }
 
 func TestScanMovies(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "Oppenheimer (2023)", "Oppenheimer (2023) Bluray-1080p.mkv"), "")
 	touch(t, filepath.Join(mv, "Oppenheimer (2023)", "movie.nfo"),
@@ -88,6 +89,7 @@ func TestScanMovies(t *testing.T) {
 }
 
 func TestScanSeriesNested(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Сёгун", "Season 1", "Сёгун.S01E01.mkv"), "")
 	touch(t, filepath.Join(sr, "Сёгун", "Season 1", "Сёгун.S01E02.mkv"), "")
@@ -111,6 +113,7 @@ func TestScanSeriesNested(t *testing.T) {
 }
 
 func TestScanFlatReleaseFolder(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "The.Bear.S03.1080p", "The.Bear.S03E01.mkv"), "")
 	touch(t, filepath.Join(sr, "The.Bear.S03.1080p", "The.Bear.S03E02.mkv"), "")
@@ -134,6 +137,7 @@ func TestScanFlatReleaseFolder(t *testing.T) {
 }
 
 func TestSeriesMergedAcrossReleaseFolders(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "The.Bear.S02.1080p", "The.Bear.S02E01.mkv"), "")
 	touch(t, filepath.Join(sr, "The Bear (2022)", "Season 01", "The Bear - S01E01 - System WEBDL-1080p.mkv"), "")
@@ -147,6 +151,7 @@ func TestSeriesMergedAcrossReleaseFolders(t *testing.T) {
 }
 
 func TestRescanIdempotent(t *testing.T) {
+	t.Parallel()
 	s, mv, sr := newScanner(t)
 	touch(t, filepath.Join(mv, "A (2001)", "A (2001).mkv"), "")
 	touch(t, filepath.Join(sr, "Show", "Season 01", "Show.S01E01.mkv"), "")
@@ -170,6 +175,7 @@ func TestRescanIdempotent(t *testing.T) {
 }
 
 func TestRescanKeepsEnrichedMetadata(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "A (2001)", "A (2001).mkv"), "")
 	ctx := context.Background()
@@ -223,6 +229,7 @@ func TestRemovedFileDropped(t *testing.T) {
 }
 
 func TestMissingRootDoesNotWipe(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "A (2001)", "A (2001).mkv"), "")
 	ctx := context.Background()
@@ -239,6 +246,7 @@ func TestMissingRootDoesNotWipe(t *testing.T) {
 }
 
 func TestSampleIgnored(t *testing.T) {
+	t.Parallel()
 	s, mv, _ := newScanner(t)
 	touch(t, filepath.Join(mv, "C (2003)", "C (2003).mkv"), "")
 	touch(t, filepath.Join(mv, "C (2003)", "Sample", "C-sample.mkv"), "")
@@ -250,6 +258,7 @@ func TestSampleIgnored(t *testing.T) {
 }
 
 func TestSearchByAltTitle(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	touch(t, filepath.Join(sr, "Сёгун", "Season 1", "Сёгун.S01E01.mkv"), "")
 	ctx := context.Background()
@@ -274,6 +283,7 @@ func TestSearchByAltTitle(t *testing.T) {
 }
 
 func TestLocalArtAndEpisodeNfo(t *testing.T) {
+	t.Parallel()
 	s, _, sr := newScanner(t)
 	d := filepath.Join(sr, "Show (2020)")
 	touch(t, filepath.Join(d, "poster.jpg"), "x")
@@ -296,6 +306,7 @@ func TestLocalArtAndEpisodeNfo(t *testing.T) {
 // <plot> and <genre> of movie, tvshow and episode nfo files: they fill an
 // empty overview and a missing genres list, never overwrite stored ones.
 func TestNfoPlotAndGenres(t *testing.T) {
+	t.Parallel()
 	s, mv, sr := newScanner(t)
 	touch(t, filepath.Join(mv, "Film (2001)", "Film (2001).mkv"), "")
 	touch(t, filepath.Join(mv, "Film (2001)", "movie.nfo"),

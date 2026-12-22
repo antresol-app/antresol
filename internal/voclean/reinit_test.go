@@ -73,6 +73,7 @@ func readFramesOf(t *testing.T, ff string, in Input) (int, error) {
 // A stream whose frames change their parameters at the end is read for
 // its own length, not twice it.
 func TestDecodeFormatChangeAtEndAddsNoSilence(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	path := reinitFile(t, ff, 20)
 	n, err := readFramesOf(t, ff, Input{Path: path})
@@ -89,6 +90,7 @@ func TestDecodeFormatChangeAtEndAddsNoSilence(t *testing.T) {
 // The decoder's memory stays bounded: a long stream (here 6 minutes, whose
 // padding would be some 400 MB) is read under a 250 MB limit.
 func TestDecodeMemoryStaysUnderLimit(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the decoder's RSS is read from /proc")
 	}
@@ -102,6 +104,7 @@ func TestDecodeMemoryStaysUnderLimit(t *testing.T) {
 
 // Over its limit the decoder is killed and the read says so.
 func TestDecodeOverMemoryLimitIsKilled(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("the decoder's RSS is read from /proc")
 	}
@@ -116,6 +119,7 @@ func TestDecodeOverMemoryLimitIsKilled(t *testing.T) {
 // The cleaned track of such a file is as long as its voice-over: no tail of
 // silence after the film's end (what the decoder's padding put there).
 func TestCleanFormatChangeAtEndNoSilentTail(t *testing.T) {
+	t.Parallel()
 	ff := ffmpegPath(t)
 	one := reinitFile(t, ff, 20)
 	path := filepath.Join(t.TempDir(), "two.mkv")

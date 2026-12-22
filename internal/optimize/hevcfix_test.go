@@ -74,6 +74,7 @@ func (x *wfx) repairRuns() (enc, mux string) {
 }
 
 func TestRepairRunsOnMismatch(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.mismatched(storedSets)
@@ -118,6 +119,7 @@ func TestRepairRunsOnMismatch(t *testing.T) {
 }
 
 func TestNoRepairWithoutInband(t *testing.T) {
+	t.Parallel()
 	for name, trace := range map[string]string{
 		"libx265: stored only": "",
 		"in-band, the same":    traceOf(storedSets, storedSets),
@@ -142,6 +144,7 @@ func TestNoRepairWithoutInband(t *testing.T) {
 }
 
 func TestVerifyRefusesMismatch(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	// the repair runs and leaves the headers as they were
@@ -156,6 +159,7 @@ func TestVerifyRefusesMismatch(t *testing.T) {
 }
 
 func TestRepairFailureCleansUp(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.mismatched(storedSets)
@@ -172,6 +176,7 @@ func TestRepairFailureCleansUp(t *testing.T) {
 // A crash during the repair leaves its temp file; Recover takes it with
 // the encode's.
 func TestRecoverRemovesHeaderRepair(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	fileID, src, j := x.film("pass")
@@ -193,6 +198,7 @@ func TestRecoverRemovesHeaderRepair(t *testing.T) {
 // An encode that is not the size it was asked for is not repaired: the
 // rebuilt headers would declare a size nobody checked.
 func TestRepairRefusesUnexpectedSize(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.mismatched(storedSets)
@@ -211,6 +217,7 @@ func TestRepairRefusesUnexpectedSize(t *testing.T) {
 
 // A field the repair changes fails the job; the repaired file goes.
 func TestRepairChangedField(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ field, after string }{
 		{"color_primaries", strings.Replace(bt709, `"color_primaries":"bt709"`, `"color_primaries":"bt470bg"`, 1)},
 		{"color_range", strings.Replace(bt709, `"color_range":"tv",`, ``, 1)},
@@ -238,6 +245,7 @@ const hdr10 = `"color_primaries":"bt2020","color_transfer":"smpte2084","color_sp
 // SEI after the repair (the check looks there too); lost from both, the job
 // fails as hdr_lost.
 func TestRepairHDRSideData(t *testing.T) {
+	t.Parallel()
 	stream := `,"side_data_list":[{"side_data_type":"Mastering display metadata"},{"side_data_type":"Content light level metadata"}]`
 	frame := `{"frames":[{"side_data_list":[{"side_data_type":"Mastering display metadata"},{"side_data_type":"Content light level metadata"}]}]}`
 	for name, c := range map[string]struct {
@@ -308,6 +316,7 @@ func TestRepairCancelled(t *testing.T) {
 }
 
 func TestIntendedSize(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ w, h, out, wantW, wantH int }{
 		{1920, 1080, 1080, 1920, 1080}, {1920, 1080, 2160, 1920, 1080},
 		{3840, 2160, 1080, 1920, 1080}, {1920, 800, 720, 1728, 720}, {1918, 1080, 720, 1278, 720}, {1920, 1080, 721, 1280, 720},
@@ -323,6 +332,7 @@ func TestIntendedSize(t *testing.T) {
 // say 1072 rows, the first frame 1080. The repair goes by the frame and
 // rebuilds the stored sets at 1080.
 func TestRepairGoesByTheDecodedSize(t *testing.T) {
+	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
 	x.mismatched(storedSets)

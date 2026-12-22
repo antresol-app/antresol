@@ -293,6 +293,7 @@ func TestInputRelay_Range(t *testing.T) {
 
 // The path reaches the addon exactly as validated (escapes and query).
 func TestInputRelay_PathAsValidated(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	for _, p := range []string{"/media/%C3%A9%20x", "/media/x?part=2&q=a%2Fb", "/media/a+b"} {
 		id := e.add(p, "Film/x.mp4")
@@ -306,6 +307,7 @@ func TestInputRelay_PathAsValidated(t *testing.T) {
 }
 
 func TestInputRelay_HEAD(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	w := e.get("HEAD", relayPath(id, 0), loopAddr)
@@ -321,6 +323,7 @@ func TestInputRelay_HEAD(t *testing.T) {
 }
 
 func TestInputRelay_Auth(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	base := "/api/addon-input/" + id + "/0"
@@ -370,6 +373,7 @@ func TestInputRelay_Auth(t *testing.T) {
 
 // Without a token the relay admits nobody.
 func TestInputRelay_NoToken(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	p := newInputPlay(nil, Deps{AddonInputs: e.inputs, Addons: e.fake, InputBase: "http://127.0.0.1:1"})
@@ -381,6 +385,7 @@ func TestInputRelay_NoToken(t *testing.T) {
 }
 
 func TestInputRelay_HeaderWhitelist(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	for name, want := range map[string]string{"x/video.mp4": "video/mp4", "x/video.epub": "application/octet-stream",
 		"x/video.html": "application/octet-stream", "x/sound.m4a": "audio/mp4", "x/sound.MKV": "video/x-matroska",
@@ -422,6 +427,7 @@ func TestInputRelay_HeaderWhitelist(t *testing.T) {
 }
 
 func TestInputRelay_NoRedirect(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/redir", "Film/x.mp4")
 	w := e.get("GET", relayPath(id, 0), loopAddr)
@@ -442,6 +448,7 @@ func TestInputRelay_NoRedirect(t *testing.T) {
 }
 
 func TestInputRelay_416Copied(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	w := e.get("GET", relayPath(id, 0), loopAddr, "Range", "bytes=2000000-")
@@ -454,6 +461,7 @@ func TestInputRelay_416Copied(t *testing.T) {
 }
 
 func TestInputRelay_DeadIs404(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	if w := e.get("GET", relayPath(id, 0), loopAddr, "Range", "bytes=0-1"); w.Code != 206 {
@@ -490,6 +498,7 @@ func TestInputRelay_DeadIs404(t *testing.T) {
 
 // A process that dies while a read is in flight: the read ends.
 func TestInputRelay_DiesMidRead(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/slow", "Film/x.mp4")
 	srv := httptest.NewServer(e.h)
@@ -520,6 +529,7 @@ func TestInputRelay_DiesMidRead(t *testing.T) {
 }
 
 func TestInputRelay_BadPart(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	for _, n := range []string{"7", "3", "-1", "+0", "00", "1e0", "x", ""} {
@@ -534,6 +544,7 @@ func TestInputRelay_BadPart(t *testing.T) {
 }
 
 func TestInputRelay_NoGzip(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	w := e.get("GET", relayPath(id, 0), loopAddr, "Accept-Encoding", "gzip")
@@ -549,6 +560,7 @@ func TestInputRelay_NoGzip(t *testing.T) {
 }
 
 func TestInputRelay_MultiRange(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	w := e.get("GET", relayPath(id, 0), loopAddr, "Range", "bytes=0-1,5-6")
@@ -569,6 +581,7 @@ func TestInputRelay_MultiRange(t *testing.T) {
 }
 
 func TestInputRelay_IfRange(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	lm := "Fri, 02 Jan 2026 03:04:05 GMT"
@@ -583,6 +596,7 @@ func TestInputRelay_IfRange(t *testing.T) {
 }
 
 func TestInputPlay_InternalURL(t *testing.T) {
+	t.Parallel()
 	p := newInputPlay(nil, Deps{InputBase: "http://127.0.0.1:8420/", InputToken: "t0k"})
 	if u := p.internalURL("ab", 3); u != "http://127.0.0.1:8420/api/addon-input/ab/3?k=t0k" {
 		t.Fatalf("internalURL %q", u)
@@ -593,6 +607,7 @@ func TestInputPlay_InternalURL(t *testing.T) {
 }
 
 func TestMediaRoute_Inputs(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{
 		"/api/play/input/x/direct":   true,
 		"/api/addon-input/x/0":       true,
@@ -607,6 +622,7 @@ func TestMediaRoute_Inputs(t *testing.T) {
 }
 
 func TestInputPlay_InputFor(t *testing.T) {
+	t.Parallel()
 	e := newRelayEnv(t)
 	id := e.add("/media/1", "Film/x.mp4")
 	p := newInputPlay(nil, Deps{AddonInputs: e.inputs, Addons: e.fake})

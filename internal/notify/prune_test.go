@@ -8,6 +8,7 @@ import (
 // The minute flush does not touch the old rows (its deletes take the write
 // lock even when nothing matches); prune, run hourly, deletes them.
 func TestPruneIsOutOfTheFlush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	u := f.user(t, "anya", false, false)
 	day := 24 * time.Hour
