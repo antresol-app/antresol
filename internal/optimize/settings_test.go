@@ -9,12 +9,13 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/schedule"
 )
 
 func openDB(t *testing.T) *sql.DB {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

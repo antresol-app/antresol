@@ -22,7 +22,7 @@ import (
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/events"
 	"github.com/antresol-app/antresol/internal/files"
 	"github.com/antresol-app/antresol/internal/i18n"
@@ -258,7 +258,7 @@ type addonEnv struct {
 
 // newAddonEnv: the router over fakeAddons; more sets other Deps.
 func newAddonEnv(t *testing.T, more ...func(*Deps)) *addonEnv {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,14 +12,14 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 // newPairEnv is newEnv with the database (pairing needs it) and a fixed
 // server id.
 func newPairEnv(t *testing.T) (*env, *http.Cookie) {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

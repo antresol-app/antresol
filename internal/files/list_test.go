@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -89,7 +89,7 @@ func TestListSortsAndKinds(t *testing.T) {
 
 func TestListLinksLibraryItem(t *testing.T) {
 	s, mr := testSandbox(t)
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestListLinksLibraryItem(t *testing.T) {
 
 func TestListLinksTrackToItsAlbum(t *testing.T) {
 	s, mr := testSandbox(t)
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,7 +20,7 @@ import (
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/api"
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/events"
 	"github.com/antresol-app/antresol/internal/files"
 	"github.com/antresol-app/antresol/internal/library"
@@ -61,7 +61,7 @@ func newStage2a(t *testing.T, opts ...func(*stage2a, *api.Deps)) *stage2a {
 			t.Fatal(err)
 		}
 	}
-	database, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	database, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

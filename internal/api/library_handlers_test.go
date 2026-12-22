@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/music"
@@ -85,7 +85,7 @@ func newLibEnv(t *testing.T) *libEnv { return newLibEnvWith(t, nil) }
 
 // newLibEnvWith lets a test adjust the router's Deps.
 func newLibEnvWith(t *testing.T, opt func(*Deps, *sql.DB)) *libEnv {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 func sha256Hex(s string) string {
@@ -77,7 +77,7 @@ func TestSessionTokensStoredHashed(t *testing.T) {
 func TestMigrationHashesExistingSessions(t *testing.T) {
 	ctx := context.Background()
 	p := filepath.Join(t.TempDir(), "v.db")
-	d, err := db.Open(p)
+	d, err := dbtest.Open(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestMigrationHashesExistingSessions(t *testing.T) {
 	key, _ := keys.Issue(Session{ID: devID, UserID: a.ID, Kind: KindNative}, dev, 12*time.Hour)
 	d.Close()
 
-	d, err = db.Open(p)
+	d, err = dbtest.Open(p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 func tokenEnv(t *testing.T) (*Store, *AppTokens, User) {
@@ -169,7 +169,7 @@ func TestAppTokensRevokedOnAppPasswordChange(t *testing.T) {
 func TestMigration0018(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "v.db")
 	for i := 0; i < 2; i++ {
-		d, err := db.Open(p)
+		d, err := dbtest.Open(p)
 		if err != nil {
 			t.Fatalf("open %d: %v", i, err)
 		}

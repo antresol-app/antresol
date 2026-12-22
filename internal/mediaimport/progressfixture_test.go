@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/progress"
 )
@@ -189,7 +189,7 @@ type progEnv struct {
 func newProgEnv(t *testing.T) *progEnv {
 	t.Helper()
 	root := t.TempDir()
-	d, err := db.Open(filepath.Join(root, "vault.db"))
+	d, err := dbtest.Open(filepath.Join(root, "vault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

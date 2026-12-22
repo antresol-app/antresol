@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/metadata"
 	"github.com/antresol-app/antresol/internal/metadata/openlibrary"
 	"github.com/antresol-app/antresol/internal/metadata/wikidata"
@@ -53,7 +53,7 @@ func (f *fakeAI) AskJSON(context.Context, string, string) (string, error) {
 
 func newResolver(t *testing.T) (*Resolver, *time.Time) {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

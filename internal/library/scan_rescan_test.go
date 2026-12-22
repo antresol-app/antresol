@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 // writeCounter watches a database from a second connection: its
@@ -61,7 +61,7 @@ func videoFixture(t *testing.T) (s *Scanner, mv, sr, dbFile string) {
 	t.Helper()
 	root := t.TempDir()
 	dbFile = filepath.Join(root, "v.db")
-	d, err := db.Open(dbFile)
+	d, err := dbtest.Open(dbFile)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/bgtask"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
 )
@@ -66,7 +66,7 @@ func TestTasks(t *testing.T) {
 // row, the cleaned voice-overs' beside theirs; a task with no job in the
 // queue has no field.
 func TestTasksQueueStates(t *testing.T) {
-	conn, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	conn, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

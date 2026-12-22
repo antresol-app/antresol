@@ -14,7 +14,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/accounts"
 	"github.com/antresol-app/antresol/internal/animemap"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/tracking"
 )
 
@@ -121,7 +121,7 @@ type pullEnv struct {
 // through IMDb ids to series 101, movie 102, series 103, series 104.
 func newPullEnv(t *testing.T) *pullEnv {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

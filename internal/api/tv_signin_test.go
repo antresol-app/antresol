@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 // tvRemember reads «Вход на ТВ» the way a TV does, with no session.
@@ -48,7 +48,7 @@ func TestTVSignInDefaultsToAsk(t *testing.T) {
 // The admin's PUT /api/settings turns it on and off, through ApplySettings
 // as the server wires it; a PUT of other settings leaves it as it is.
 func TestTVSignInFollowsSettings(t *testing.T) {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

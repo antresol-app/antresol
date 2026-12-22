@@ -18,7 +18,7 @@ import (
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/vofit"
 	"github.com/go-chi/chi/v5"
 )
@@ -271,7 +271,7 @@ func TestOrigLang_Hook(t *testing.T) {
 	}
 
 	// the worker asks for a row queued without a language
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/media"
 )
 
@@ -29,7 +29,7 @@ func TestStatsTranscoding(t *testing.T) {
 // newTranscodingEnv: a database and an Accel whose test encodes are
 // recorded (each answers the mode asked, auto = qsv; vaapi has HEVC).
 func newTranscodingEnv(t *testing.T, segs ...Segmenter) (*env, *media.Accel, *[]media.HWOptions) {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/extsvc"
 )
 
@@ -19,7 +19,7 @@ type externalEnv struct {
 }
 
 func newExternalEnv(t *testing.T, envLocks map[extsvc.ID]bool) *externalEnv {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

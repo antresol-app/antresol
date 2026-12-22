@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/progress"
 )
@@ -54,7 +54,7 @@ type svcEnv struct {
 
 func newSvcEnv(t *testing.T) *svcEnv {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "vault.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "vault.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

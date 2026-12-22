@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/bgtask"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/library"
 )
 
@@ -102,7 +102,7 @@ type rig struct {
 }
 
 func newRig(t *testing.T) *rig {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

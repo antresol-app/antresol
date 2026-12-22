@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/i18n"
 )
 
@@ -34,7 +34,7 @@ func secs(p *int64) int64 {
 // Monday 2026-11-02 is a weekday, Saturday 2026-11-07 a weekend day.
 func newSvc(t *testing.T, start string) (*Service, *clock, auth.User) {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

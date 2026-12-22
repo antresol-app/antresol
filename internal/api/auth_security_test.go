@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/events"
 )
 
@@ -22,7 +22,7 @@ const internetPeer = "203.0.113.7:40000"
 
 // newNetEnv is newEnv with a Network: npm is the trusted proxy.
 func newNetEnv(t *testing.T, n *auth.Network) *env {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

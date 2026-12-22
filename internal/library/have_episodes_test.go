@@ -7,11 +7,11 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 func TestHaveEpisodesCountsRanges(t *testing.T) {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestHaveEpisodesCountsRanges(t *testing.T) {
 }
 
 func TestEpisodeFilesPicksBestFile(t *testing.T) {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestResolutionOf(t *testing.T) {
 // its own wins over a range that also covers it, and a missing file, item
 // or season leaves the pair out.
 func TestEpisodeItems(t *testing.T) {
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

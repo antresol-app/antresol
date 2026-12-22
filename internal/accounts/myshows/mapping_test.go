@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 type fakeLookup struct {
@@ -25,7 +25,7 @@ func (f *fakeLookup) Show(_ context.Context, id int64) (ShowInfo, error) {
 
 func newMapper(t *testing.T, lk *fakeLookup, find func(context.Context, string) (int64, string, bool, error)) (*Mapper, *time.Time, *sql.DB) {
 	t.Helper()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

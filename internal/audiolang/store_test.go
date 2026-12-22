@@ -7,14 +7,14 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
 // Each source keeps its own row: a detected value never overwrites a manual
 // one, and clearing the manual one leaves the detected one.
 func TestStoreSources(t *testing.T) {
 	ctx := context.Background()
-	d, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

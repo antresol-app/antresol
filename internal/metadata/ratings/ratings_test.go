@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/db/dbtest"
 	"github.com/antresol-app/antresol/internal/metadata/wikidata"
 )
 
@@ -230,7 +230,7 @@ func (f *fakeRT) RottenTomatoes(ctx context.Context, id string) (wikidata.Review
 }
 
 func TestServiceRottenTomatoesCache(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	database, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestServiceRottenTomatoesCache(t *testing.T) {
 }
 
 func TestServiceSlowWikidataIsCachedForTheNextRequest(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	database, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestServiceSlowWikidataIsCachedForTheNextRequest(t *testing.T) {
 // A failed lookup is not tried again for half an hour, and no more than
 // rtLookups run at once, whatever the ids asked for.
 func TestServiceFailuresBackOffAndLookupsAreCapped(t *testing.T) {
-	database, err := db.Open(filepath.Join(t.TempDir(), "v.db"))
+	database, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
