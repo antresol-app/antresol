@@ -202,11 +202,11 @@ func TestWorkerLowMemory(t *testing.T) {
 		fx.now = fx.now.Add(time.Hour)
 	}
 	for _, c := range fx.takeCalls() {
-		if strings.HasPrefix(c, "clean ") {
-			t.Fatal("the model ran without memory")
-		}
+		// nor measured: a small server does not read the file every hour
+		t.Fatal("read without memory: ", c)
 	}
 	free = 8 << 30
+	fx.now = fx.now.Add(time.Hour)
 	fx.pass()
 	if s, _, _ := fx.state("stereo", 1); s != "done" {
 		t.Fatal(s)

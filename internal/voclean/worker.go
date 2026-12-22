@@ -533,6 +533,24 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	if ok, err := w.begin(ctx, j); err != nil || !ok {
 		return 0, err
 	}
+	// without memory for the model its tracks are not even measured
+	ready := slices.ContainsFunc(j.tracks, func(t track) bool { return stereoPair(t.Pair) }) && w.Models != nil && w.Models.Ready()
+	if ready {
+		if err := w.lackOfMemory(); err != nil {
+			var stereo, others []track
+			for _, t := range j.tracks {
+				if stereoPair(t.Pair) {
+					stereo = append(stereo, t)
+				} else {
+					others = append(others, t)
+				}
+			}
+			if err := w.failed(ctx, j, stereo, nil, err); err != nil || len(others) == 0 {
+				return 0, err
+			}
+			j.tracks, ready = others, false
+		}
+	}
 	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext, Busy: turn.Hold, MaxRSS: w.MaxDecoderRSS}
 	pairs := make([]Pair, len(j.tracks))
 	for i, t := range j.tracks {
@@ -541,7 +559,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	in.OneThread = turn.OneThread()
 	// stereo pairs are judged for the speech model when it is there; it is
 	// taken only to run it (cleanJobs)
-	if slices.ContainsFunc(pairs, stereoPair) && w.Models != nil && w.Models.Ready() {
+	if ready {
 		in.Speech = w.Models.Speech
 	}
 	ms, err := w.eligible(ctx, in, pairs)
@@ -664,9 +682,9 @@ func (w *Worker) cleanJobs(turn heavy.Turn, in Input, jobs []Job) []error {
 			return
 		}
 		if stereo {
-			if free, ok := w.freeMemory(); ok && free < mlMemory {
+			if err := w.lackOfMemory(); err != nil { // gone while it was measured
 				for _, i := range at {
-					errs[i] = fmt.Errorf("%w: %d MB needed, %d MB free", ErrNoMemory, int64(mlMemory)>>20, max(free, 0)>>20)
+					errs[i] = err
 				}
 				return
 			}
@@ -707,12 +725,17 @@ func (w *Worker) useModels(ctx context.Context) (context.Context, func(), bool) 
 	return w.Models.Use(ctx)
 }
 
-func (w *Worker) freeMemory() (int64, bool) {
+// lackOfMemory is ErrNoMemory when too little is free for the speech model,
+// nil when there is enough or it cannot be told.
+func (w *Worker) lackOfMemory() error {
 	if w.Memory == nil {
-		return 0, false
+		return nil
 	}
-	n, err := w.Memory()
-	return n, err == nil
+	free, err := w.Memory()
+	if err != nil || free >= mlMemory {
+		return nil
+	}
+	return fmt.Errorf("%w: %d MB needed, %d MB free", ErrNoMemory, int64(mlMemory)>>20, max(free, 0)>>20)
 }
 
 // notEligible stores tracks as not eligible for a reason found while
