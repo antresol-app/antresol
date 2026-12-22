@@ -83,6 +83,7 @@ type speechFeed struct {
 	cancel context.CancelFunc
 	mu     sync.Mutex
 	closed bool // the run is over: no more writing to the jobs
+	noJobs bool // Write ended the run: every job had failed on its own
 	dec    *decoder
 	srcs   []source
 	orig   int // the original's position in the read
@@ -192,7 +193,11 @@ func (f *speechFeed) Write(p []byte) (int, error) {
 		}
 		f.cur = nil
 		if !live {
-			f.cancel() // the model is not needed
+			// (not so when the run's end is what killed the encoders)
+			if f.ctx.Err() == nil {
+				f.noJobs = true
+				f.cancel() // the model is not needed
+			}
 			return 0, errors.New("voclean: no job left")
 		}
 	}
@@ -312,7 +317,9 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 		}
 		var err error
 		if c.enc, err = startEncoder(ctx, ffmpeg, 2, codec(2), c.Vo.Lang, title, c.tmp, in.OneThread); err != nil {
-			c.fail(err)
+			// none of them may be left without an error: the encoders
+			// started are ended and waited for
+			failAll(err)
 			return errs
 		}
 	}
@@ -334,6 +341,7 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 	}
 	feed.mu.Lock()
 	feed.closed = true
+	noJobs := feed.noJobs
 	feed.mu.Unlock()
 	if err != nil {
 		dec.abort()
@@ -342,6 +350,15 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 			err = *de
 		}
 		failAll(err)
+		// the run's error wins over an encoder's: a write under way when the
+		// model died ends with the encoder killed by this run's end, and the
+		// model's death is what the worker must count. Unless the encoders'
+		// failures are what ended the run.
+		if !noJobs {
+			for _, c := range cjs {
+				c.err = err
+			}
+		}
 		return errs
 	}
 	if err := dec.wait(); err != nil {

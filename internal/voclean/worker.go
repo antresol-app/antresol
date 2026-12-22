@@ -580,6 +580,13 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	start := time.Now()
 	in.OneThread = turn.OneThread()
 	errs := w.cleanJobs(turn, use, in, jobs)
+	for i := range errs {
+		if errs[i] == nil { // done means the file is there
+			if _, err := os.Stat(jobs[i].Out); err != nil {
+				errs[i] = fmt.Errorf("voclean: no cleaned track was written: %w", err)
+			}
+		}
+	}
 	var badTracks, failTracks []track
 	var badErr error
 	var failMs []Measure
