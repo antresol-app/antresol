@@ -167,6 +167,8 @@ jobs:
           [ "$(jq -r .sourceUrl <<<"$about")" = "$WANT" ]
           [ "$(jq -r .license <<<"$about")" = AGPL-3.0-or-later ]
           docker exec smoke ffmpeg -version | head -1
+          # the audio helper starts and loads the image's ONNX Runtime
+          docker exec -u vault smoke antresol-audioml check
           docker rm -f smoke
       - name: Keep the digest
         env:

@@ -43,6 +43,17 @@ jobs:
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go vet ./...
       - name: go test
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go test -p 2 ./...
+      # The audio helper loads ONNX Runtime at run time, which no other step
+      # does; the models are not fetched.
+      - name: Audio helper on the pinned runtime
+        run: |
+          scripts/onnxruntime.sh linux-amd64 /tmp/onnxruntime
+          runuser -u ci -- env HOME=/home/ci PATH="$PATH" go build -buildvcs=false -o /tmp/audioml/antresol-audioml ./cmd/antresol-audioml
+          lib=/tmp/onnxruntime/lib/libonnxruntime.so.1
+          /tmp/audioml/antresol-audioml check --lib "$lib"
+          runuser -u ci -- env HOME=/home/ci PATH="$PATH" AUDIOML_TEST_HELPER=/tmp/audioml/antresol-audioml AUDIOML_TEST_LIB="$lib" \
+            go test -count=1 -v -run '^TestRealRuntime$' ./internal/audioml/worker | tee /tmp/audioml.txt
+          grep -q '^--- PASS: TestRealRuntime ' /tmp/audioml.txt
       - name: go test addonkit
         working-directory: addonkit
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go test ./...
