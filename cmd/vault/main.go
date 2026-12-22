@@ -30,6 +30,7 @@ import (
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/animemap"
 	"github.com/antresol-app/antresol/internal/api"
+	"github.com/antresol-app/antresol/internal/audioml"
 	"github.com/antresol-app/antresol/internal/audioserve"
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/channels"
@@ -44,6 +45,7 @@ import (
 	"github.com/antresol-app/antresol/internal/iptv"
 	"github.com/antresol-app/antresol/internal/jellyfin"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/localmodels"
 	"github.com/antresol-app/antresol/internal/loudness"
 	"github.com/antresol-app/antresol/internal/lyrics"
 	"github.com/antresol-app/antresol/internal/media"
@@ -506,6 +508,10 @@ func run() error {
 			}
 			return spaceFor(cfg.DataDir)
 		}}
+	// «Локальные аудиомодели»: off until the admin switches them on; the
+	// helper beside the server (the images ship it) runs them
+	audioModels := newAudioModels(ctx, database, cfg.DataDir, vocWorker.Kick)
+	vocWorker.Models, vocWorker.Memory = audioModels, media.MemoryAvailable
 	// the fit of the voice-overs «Найти озвучку…» placed beside their videos
 	// (vofit), at the lowest priority; a release's own tracks (stage A) are
 	// never measured
@@ -667,6 +673,7 @@ func run() error {
 		IPTV:         cfg.IPTV,
 		Accounts:     accts.routes,
 		Voclean:      vocWorker,
+		AudioModels:  audioModels,
 		Transcripts:  transcripts,
 		Optimize:     optSvc,
 		Heavy:        queue,
@@ -1740,4 +1747,34 @@ func decoderMemory(pct int) int64 {
 		return 2 << 30
 	}
 	return max(floor, limit/100*int64(pct))
+}
+
+// newAudioModels is the server's local audio models, started in the
+// background: checking the helper and, when they are on, the download.
+func newAudioModels(ctx context.Context, database *sql.DB, dataDir string, changed func()) *localmodels.Service {
+	const key = "audio_models"
+	svc := &localmodels.Service{
+		Store:   &audioml.Store{Dir: filepath.Join(dataDir, "models", "audio")},
+		Changed: changed,
+		Log:     slog.Warn,
+		Load: func(ctx context.Context) bool {
+			v, _, err := db.GetSetting(ctx, database, key)
+			if err != nil {
+				log.Printf("audio models: %v", err)
+			}
+			return v == "1"
+		},
+		Save: func(ctx context.Context, on bool) error {
+			v := "0"
+			if on {
+				v = "1"
+			}
+			return db.PutSetting(ctx, database, key, v)
+		},
+	}
+	if h, err := audioml.Find(""); err == nil {
+		svc.Helper = h
+	}
+	go svc.Start(ctx)
+	return svc
 }

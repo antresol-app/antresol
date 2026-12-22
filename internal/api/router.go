@@ -162,6 +162,9 @@ type Deps struct {
 	// Voclean is «Очищенные озвучки» of the admin's server settings
 	// (/api/admin/voclean*); nil: none.
 	Voclean VocleanAdmin
+	// AudioModels is «Локальные аудиомодели» of the same section (nil: no
+	// such switch).
+	AudioModels AudioModelsAdmin
 	// Trailers are the trailers of movie and series pages
 	// (/api/items/{id}/trailers); nil without a TMDB key: none.
 	Trailers TrailerSource

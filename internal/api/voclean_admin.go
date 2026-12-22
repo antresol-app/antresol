@@ -12,6 +12,7 @@ import (
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/localmodels"
 	"github.com/antresol-app/antresol/internal/voclean"
 )
 
@@ -32,6 +33,13 @@ type VocleanAdmin interface {
 	Kick()
 }
 
+// AudioModelsAdmin is the part of *localmodels.Service the admin uses.
+type AudioModelsAdmin interface {
+	Status() localmodels.Status
+	SetOn(ctx context.Context, on bool) error
+	Delete() error
+}
+
 // LoadVocleanBackfill is «Обработать всю медиатеку» (voclean.Worker.Backfill):
 // on, the old files are cleaned whenever nobody watches; off, when unset or
 // unreadable, only in the window of the heavy tasks.
@@ -44,20 +52,27 @@ func LoadVocleanBackfill(ctx context.Context, conn *sql.DB) bool {
 }
 
 type vocleanAPI struct {
-	db *sql.DB
-	w  VocleanAdmin
+	db     *sql.DB
+	w      VocleanAdmin
+	models AudioModelsAdmin
 }
 
 // vocleanView is GET /api/admin/voclean: the tracks by state and whether
 // the whole library is processed now.
 type vocleanView struct {
 	voclean.Status
-	Backfill bool `json:"backfill"`
+	Backfill bool                `json:"backfill"`
+	Models   *localmodels.Status `json:"models,omitempty"`
 }
 
 // mountVoclean: «Очищенные озвучки» in the admin's server settings.
 //
 //   - GET /api/admin/voclean: vocleanView;
+//   - POST /api/admin/voclean/models {on}: «Локальные аудиомодели» on (the
+//     download starts; on again retries a failed one) or off; 409 where the
+//     server cannot run them. Answers vocleanView;
+//   - DELETE /api/admin/voclean/models: deletes the files of switched-off
+//     models. Answers vocleanView;
 //   - POST /api/admin/voclean/backfill {on, recheck}: «Обработать всю
 //     медиатеку» on or off; recheck: «Перепроверить неподходящие» (the not
 //     eligible and given-up tracks measured again). Answers vocleanView;
@@ -80,11 +95,15 @@ func mountVoclean(r chi.Router, deps Deps) {
 	if deps.Voclean == nil || deps.DB == nil {
 		return
 	}
-	v := &vocleanAPI{db: deps.DB, w: deps.Voclean}
+	v := &vocleanAPI{db: deps.DB, w: deps.Voclean, models: deps.AudioModels}
 	r.Group(func(r chi.Router) {
 		r.Use(auth.RequireAdmin)
 		r.Get("/api/admin/voclean", v.get)
 		r.Post("/api/admin/voclean/backfill", v.backfill)
+		if v.models != nil {
+			r.Post("/api/admin/voclean/models", v.setModels)
+			r.Delete("/api/admin/voclean/models", v.deleteModels)
+		}
 		r.Get("/api/admin/voclean/tracks", v.tracks)
 		r.Post("/api/admin/voclean/tracks/{fileId}/{voIndex}/retry", v.retry)
 		r.Post("/api/admin/voclean/retry-failed", v.retryFailed)
@@ -94,7 +113,40 @@ func mountVoclean(r chi.Router, deps Deps) {
 
 func (v *vocleanAPI) view(ctx context.Context) (vocleanView, error) {
 	st, err := v.w.Status(ctx)
-	return vocleanView{Status: st, Backfill: LoadVocleanBackfill(ctx, v.db)}, err
+	out := vocleanView{Status: st, Backfill: LoadVocleanBackfill(ctx, v.db)}
+	if v.models != nil {
+		m := v.models.Status()
+		out.Models = &m
+	}
+	return out, err
+}
+
+func (v *vocleanAPI) setModels(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		On bool `json:"on"`
+	}
+	if !decode(w, r, &body) {
+		return
+	}
+	switch err := v.models.SetOn(r.Context(), body.On); {
+	case errors.Is(err, localmodels.ErrUnavailable):
+		writeErr(w, r, http.StatusConflict, "Локальные аудиомодели на этом сервере не запускаются")
+	case err != nil:
+		internalErr(w, r, "audio models", err)
+	default:
+		v.get(w, r)
+	}
+}
+
+func (v *vocleanAPI) deleteModels(w http.ResponseWriter, r *http.Request) {
+	switch err := v.models.Delete(); {
+	case errors.Is(err, localmodels.ErrOn):
+		writeErr(w, r, http.StatusConflict, "Сначала выключите локальные аудиомодели")
+	case err != nil:
+		internalErr(w, r, "audio models delete", err)
+	default:
+		v.get(w, r)
+	}
 }
 
 func (v *vocleanAPI) get(w http.ResponseWriter, r *http.Request) {
