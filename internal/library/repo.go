@@ -14,8 +14,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/i18n"
+	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/release"
 )
 
@@ -1032,16 +1034,39 @@ func (r *Repo) RecentSeriesOf(ctx context.Context, limit int, maxRating string, 
 // SetProbe caches the ffprobe result (JSON) and duration of a file, and
 // copies the audio codec onto the file's tracks rows.
 func (r *Repo) SetProbe(ctx context.Context, fileID int64, probeJSON string, durationMs int64) error {
-	res, err := r.db.ExecContext(ctx, `UPDATE files SET probe_json=?, duration_ms=COALESCE(?, duration_ms) WHERE id=?`,
-		nullStr(probeJSON), nullInt(durationMs), fileID) // no probe is NULL, never '' (files_unprobed)
+	// one transaction: a language stated between the read of the statements
+	// and the write would otherwise be overwritten
+	err := r.inTx(ctx, func(tx *sql.Tx) error {
+		js, err := audiolang.Overlay(ctx, tx, fileID, probeJSON)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE files SET probe_json=?, duration_ms=COALESCE(?, duration_ms) WHERE id=?`,
+			nullStr(js), nullInt(durationMs), fileID) // no probe is NULL, never '' (files_unprobed)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
 	// a music file's tracks take the probed codec (ALAC in .m4a is lossless)
 	return applyProbeCodec(ctx, r.db, fileID, probeJSON)
+}
+
+// StatedLangs lays the languages stated for the file over p, a probe just
+// made: what SetProbe stores, for the caller that goes on with p.
+func (r *Repo) StatedLangs(ctx context.Context, fileID int64, p *media.ProbeResult) error {
+	set, err := audiolang.Load(ctx, r.db, fileID)
+	if err != nil {
+		return err
+	}
+	set.Apply(p)
+	return nil
 }
 
 // probeExtSQL matches the paths ffprobe can inspect (videoExt ∪ audioExt;

@@ -166,6 +166,11 @@ type AudioStream struct {
 	// no such tag (a probe-cache row made before they were recorded, too).
 	StatBytes   int64 `json:",omitempty"`
 	StatBitRate int64 `json:",omitempty"`
+	// Stated: Lang was stated by an admin or detected (internal/audiolang),
+	// and is not the file's own tag, which FileLang keeps. Only in a stored
+	// probe.
+	Stated   bool   `json:",omitempty"`
+	FileLang string `json:",omitempty"`
 }
 
 type SubStream struct {

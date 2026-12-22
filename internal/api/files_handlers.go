@@ -260,6 +260,9 @@ func (h *filesAPI) probe(ctx context.Context, abs string) (media.ProbeResult, bo
 			if err := h.svc.Library.SetProbe(ctx, fileID, string(b), p.DurationMs); err != nil {
 				log.Printf("files: cache probe of %s: %v", abs, err) // the result is still served
 			}
+			if err := h.svc.Library.StatedLangs(ctx, fileID, &p); err != nil {
+				log.Printf("files: stated languages of %s: %v", abs, err)
+			}
 		}
 	}
 	return p, true

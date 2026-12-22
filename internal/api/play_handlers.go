@@ -97,6 +97,9 @@ func (h *lib) probe(ctx context.Context, f library.File) (media.ProbeResult, err
 		if err := h.Library.SetProbe(ctx, f.ID, string(b), p.DurationMs); err != nil {
 			return p, err
 		}
+		if err := h.Library.StatedLangs(ctx, f.ID, &p); err != nil {
+			return p, err
+		}
 	}
 	return p, nil
 }

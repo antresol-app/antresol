@@ -777,3 +777,18 @@ func TestOptimizeWindowArgsQSVDecodesOnCPU(t *testing.T) {
 		t.Errorf("10-bit resize window: %v", got)
 	}
 }
+
+// Stated languages are written on the output streams, by their place there:
+// a stream left out before one lowers its index, and a dropped one gets none.
+func TestOptimizeArgsStatedLanguages(t *testing.T) {
+	v := OptimizeVideo{DataStreams: []int{1}, Langs: map[int]string{3: "eng", 2: "rus", 4: "ger"},
+		Audio: []OptimizeAudio{{Index: 2, Action: AudioCopy}, {Index: 3, Action: AudioCopy}, {Index: 4, Action: AudioDrop}}}
+	args, err := OptimizeRemuxArgs("/x/in.mkv", "/x/out.mkv", v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(args, " ")
+	if !strings.Contains(got, "-metadata:s:1 language=rus -metadata:s:2 language=eng ") || strings.Contains(got, "ger") {
+		t.Errorf("%s", got)
+	}
+}

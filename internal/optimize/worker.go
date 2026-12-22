@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/bgtask"
 	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/library"
@@ -992,6 +993,13 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	src := cand.Path
 	pr, err := w.probeSource(jobCtx, src)
+	var stated audiolang.Set
+	if err == nil {
+		// the fresh probe says the file's own tags only
+		if stated, err = audiolang.Load(jobCtx, w.Svc.DB, j.FileID); err == nil {
+			stated.Apply(&pr)
+		}
+	}
 	if out, ok := stopped(""); ok {
 		return out
 	}
@@ -1237,7 +1245,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 		w.Svc.swapMu.Unlock()
 	}
 	defer w.Svc.swapMu.Unlock()
-	w.swap(ctx, j, st, src, tmp, out, orig)
+	w.swap(ctx, j, st, pr, src, tmp, out, orig)
 	return jobEnded
 }
 
@@ -1444,7 +1452,36 @@ func optimizeVideo(pr media.ProbeResult, d Decision) media.OptimizeVideo {
 		}
 	}
 	return media.OptimizeVideo{Index: v.Index, OutHeight: outH, Rate: d.Rate, CropRight: d.CropRight, CropBottom: d.CropBottom,
-		Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs()}
+		Src: v, MovTextSubs: movText, DataStreams: pr.DataStreams, Audio: d.audioArgs(), Langs: statedLangs(pr)}
+}
+
+// statedLangs are the languages an admin stated for pr's audio tracks, by
+// stream index; nil when there are none.
+func statedLangs(pr media.ProbeResult) map[int]string {
+	var out map[int]string
+	for _, a := range pr.Audio {
+		if !a.Stated {
+			continue
+		}
+		if out == nil {
+			out = map[int]string{}
+		}
+		out[a.Index] = a.Lang
+	}
+	return out
+}
+
+// statedSince reports whether the file's stated languages are no longer the
+// ones pr, the probe the encode was made from, had.
+func (w *Worker) statedSince(ctx context.Context, fileID int64, pr media.ProbeResult) (bool, error) {
+	set, err := audiolang.Load(ctx, w.Svc.DB, fileID)
+	if err != nil {
+		return false, err
+	}
+	pr.Audio = slices.Clone(pr.Audio)
+	before := statedLangs(pr)
+	set.Apply(&pr)
+	return !maps.Equal(before, statedLangs(pr)), nil
 }
 
 // optimizeEncoder is the encoder of a re-encode now (the CPU's without an
@@ -2293,6 +2330,8 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 	}
 	var want []streamFacts
 	var wantAction []string
+	var src []int // the source index of each stream of want
+	langs := statedLangs(pr)
 	mainOut := -1
 	for i, s := range a.streams {
 		if s.Type == "data" || actions[i] == media.AudioDrop {
@@ -2303,13 +2342,18 @@ func (w *Worker) verifyVideo(ctx context.Context, tmp string, a, b fileFacts, pr
 		}
 		want = append(want, s)
 		wantAction = append(wantAction, actions[i])
+		src = append(src, i)
 	}
 	if len(b.streams) != len(want) || mainOut < 0 {
 		return failed("%d streams, want %d", len(b.streams), len(want))
 	}
 	for i, s := range want {
-		if b.streams[i].Type != s.Type || b.streams[i].Lang != s.Lang {
-			return failed("stream %d: %s/%q, source %s/%q", i, b.streams[i].Type, b.streams[i].Lang, s.Type, s.Lang)
+		lang := s.Lang
+		if l, ok := langs[src[i]]; ok {
+			lang = l // stated: written on the output
+		}
+		if b.streams[i].Type != s.Type || b.streams[i].Lang != lang {
+			return failed("stream %d: %s/%q, source %s/%q", i, b.streams[i].Type, b.streams[i].Lang, s.Type, lang)
 		}
 		if s.Type != "audio" {
 			continue
@@ -2557,7 +2601,7 @@ func (f *lineFilter) Flush() {
 // the job is marked swapping with every name it uses (Recover's map after
 // a crash), and ReplaceFile moves the original aside and the encode in.
 // The caller holds svc.swapMu.
-func (w *Worker) swap(ctx context.Context, j Job, st Settings, src, tmp, out, orig string) {
+func (w *Worker) swap(ctx context.Context, j Job, st Settings, pr media.ProbeResult, src, tmp, out, orig string) {
 	svc := w.Svc
 	// a swap that started is finished even when the server is stopping
 	ctx = context.WithoutCancel(ctx)
@@ -2577,6 +2621,16 @@ func (w *Worker) swap(ctx context.Context, j Job, st Settings, src, tmp, out, or
 	if cand.Path != src || Stamp(cand.Size, cand.MTime, j.Params) != j.Stamp {
 		w.removeTemp(tmp)
 		w.skip(ctx, j, reasonChanged, false)
+		return
+	}
+	// a language stated while the encode ran is not in it, and the original
+	// it would replace is where it was stated: the job runs again
+	if changed, err := w.statedSince(ctx, j.FileID, pr); err != nil || changed {
+		if err != nil {
+			w.Log.Warn("optimize: stated languages", "job", j.ID, "err", err)
+		}
+		w.removeTemp(tmp)
+		w.requeue(ctx, j)
 		return
 	}
 	j.State, j.OrigPath = StateSwapping, orig

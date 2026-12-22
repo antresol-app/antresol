@@ -82,6 +82,10 @@ type OptimizeVideo struct {
 	MovTextSubs      []int
 	DataStreams      []int
 	Audio            []OptimizeAudio
+	// Langs are the languages to write on output streams, by input index:
+	// what an admin stated for tracks the file does not say it of. The output
+	// replaces the file, so it must say them itself.
+	Langs map[int]string
 }
 
 // RateControl is how the encoder spends bits: Mode RateVBR aims at Bitrate
@@ -232,6 +236,16 @@ func (v OptimizeVideo) optimizeTail(out string) []string {
 	var a []string
 	for _, i := range v.MovTextSubs {
 		a = append(a, "-c:"+strconv.Itoa(v.outIndex(i)), "srt")
+	}
+	langs := make([]int, 0, len(v.Langs))
+	for i := range v.Langs {
+		langs = append(langs, i)
+	}
+	slices.Sort(langs)
+	for _, i := range langs {
+		if !v.dropped(i) {
+			a = append(a, "-metadata:s:"+strconv.Itoa(v.outIndex(i)), "language="+v.Langs[i])
+		}
 	}
 	return append(a, "-map_metadata", "0", "-map_chapters", "0", "-max_muxing_queue_size", "4096",
 		"-f", "matroska", "-progress", "pipe:1", "-nostats", out)
