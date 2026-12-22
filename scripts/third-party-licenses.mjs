@@ -229,10 +229,10 @@ function audioEntries() {
       group: 'audio',
       name: 'Whisper base (weights and language list)',
       version: 'ONNX export by onnx-community',
-      license: 'MIT',
+      license: 'MIT (model), Apache-2.0 (ONNX export)',
       files: text('whisper.LICENSE'),
       source: 'https://huggingface.co/onnx-community/whisper-base',
-      note: 'OpenAI Whisper. Not in the image: downloaded when asked. The list of languages in internal/audioml/worker follows Whisper\'s tokenizer. The export declares Apache-2.0.',
+      note: 'OpenAI Whisper. Not in the image: downloaded when asked. The list of languages in internal/audioml/worker follows Whisper\'s tokenizer. The model is MIT (below); its ONNX export declares Apache-2.0 (the text is under github.com/ebitengine/purego above).',
     },
     {
       group: 'audio',

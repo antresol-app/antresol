@@ -13,7 +13,7 @@ type File struct {
 // Model is a set of files used together.
 type Model struct {
 	ID string
-	// License is the SPDX id of the weights; Attribution is what to show
+	// License is the SPDX expression of the files; Attribution is what to show
 	// with it; Source is the page about them.
 	License, Attribution, Source string
 	Files                        []File
@@ -28,7 +28,7 @@ func (m Model) Size() (n int64) {
 }
 
 const (
-	banditURL  = "https://huggingface.co/gagni/bandit-v2-speech-onnx/resolve/e20707d50b9f673834dd9454c632b52ccdbd98f5/"
+	banditURL  = "https://huggingface.co/rostrumstudios/bandit-v2/resolve/45ebc82c605dd67b730a357ff0917cf1add6e2a6/"
 	whisperURL = "https://huggingface.co/onnx-community/whisper-base/resolve/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c/onnx/"
 )
 
@@ -37,7 +37,7 @@ const (
 var SpeechModel = Model{
 	ID:          "bandit-v2-speech",
 	License:     "CC-BY-SA-4.0",
-	Attribution: "Bandit v2 by Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife; ONNX export of its speech head",
+	Attribution: "Bandit v2 by Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife; ONNX export of its speech head by Rostrum",
 	Source:      "https://zenodo.org/records/12701995",
 	Files: []File{{
 		Name: "bandit_v2_speech.onnx", URL: banditURL + "bandit_v2_speech.onnx",
@@ -50,8 +50,8 @@ var SpeechModel = Model{
 // this order: encoder, decoder.
 var LanguageModel = Model{
 	ID:          "whisper-base",
-	License:     "MIT",
-	Attribution: "Whisper by OpenAI; ONNX export by onnx-community",
+	License:     "MIT AND Apache-2.0",
+	Attribution: "Whisper by OpenAI (MIT); ONNX export by onnx-community (Apache-2.0)",
 	Source:      "https://huggingface.co/onnx-community/whisper-base",
 	Files: []File{
 		{Name: "whisper-base-encoder.onnx", URL: whisperURL + "encoder_model_quantized.onnx",

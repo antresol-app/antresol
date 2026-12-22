@@ -237,6 +237,10 @@ func TestStoreProgressCancelAndStall(t *testing.T) {
 }
 
 func TestPinnedModels(t *testing.T) {
+	// the speech export comes from its maker's own repository
+	if u := SpeechModel.Files[0].URL; !strings.HasPrefix(u, "https://huggingface.co/rostrumstudios/bandit-v2/resolve/45ebc82c605dd67b730a357ff0917cf1add6e2a6/") {
+		t.Error("speech model from", u)
+	}
 	for _, m := range []Model{SpeechModel, LanguageModel} {
 		if m.ID == "" || m.License == "" || m.Attribution == "" {
 			t.Error(m.ID, "undescribed")

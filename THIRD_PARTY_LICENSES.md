@@ -74,7 +74,7 @@ runtime library and models are listed last.
 | [zip.js](#vendor-zip-js) | 2.8.22 (as bundled by foliate-js) | BSD-3-Clause |
 | [fflate](#vendor-fflate) | 0.8.2 (as bundled by foliate-js) | MIT |
 | [ONNX Runtime](#audio-onnx-runtime) | 1.32.0 | MIT |
-| [Whisper base (weights and language list)](#audio-whisper-base-weights-and-language-list) | ONNX export by onnx-community | MIT |
+| [Whisper base (weights and language list)](#audio-whisper-base-weights-and-language-list) | ONNX export by onnx-community | MIT (model), Apache-2.0 (ONNX export) |
 | [Bandit v2 (speech model)](#audio-bandit-v2-speech-model) | zenodo 12701995 | CC-BY-SA-4.0 |
 
 ## Go: standard library and modules
@@ -6010,10 +6010,10 @@ SOFTWARE.
 <a id="audio-whisper-base-weights-and-language-list"></a>
 ### Whisper base (weights and language list) ONNX export by onnx-community
 
-Licence: MIT  
+Licence: MIT (model), Apache-2.0 (ONNX export)  
 Source: https://huggingface.co/onnx-community/whisper-base
 
-OpenAI Whisper. Not in the image: downloaded when asked. The list of languages in internal/audioml/worker follows Whisper's tokenizer. The export declares Apache-2.0.
+OpenAI Whisper. Not in the image: downloaded when asked. The list of languages in internal/audioml/worker follows Whisper's tokenizer. The model is MIT (below); its ONNX export declares Apache-2.0 (the text is under github.com/ebitengine/purego above).
 
 ```text
 MIT License
@@ -6056,6 +6056,6 @@ Licensed under Creative Commons Attribution-ShareAlike 4.0 International
 (CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
 
 Changes: the server downloads an ONNX export of the speech head alone, made
-by a third party from these weights and under the same licence:
-https://huggingface.co/gagni/bandit-v2-speech-onnx
+from these weights by Rostrum and shared under the same licence:
+https://huggingface.co/rostrumstudios/bandit-v2
 ```

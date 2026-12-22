@@ -25,7 +25,8 @@ web/src/vendor/foliate (foliate-js, MIT; zip.js, BSD-3-Clause; fflate, MIT)
 and third_party/sevenzip (a patched copy of github.com/bodgit/sevenzip).
 
 The audio helper (cmd/antresol-audioml) runs on ONNX Runtime (MIT), and uses
-two models it downloads when asked: Whisper by OpenAI (MIT) and Bandit v2 by
+two models it downloads when asked: Whisper by OpenAI (MIT; the ONNX export by
+onnx-community is Apache-2.0) and Bandit v2 by
 Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife (CC BY-SA 4.0,
 https://zenodo.org/records/12701995).
 

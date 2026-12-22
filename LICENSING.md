@@ -149,9 +149,11 @@ The image also holds the audio helper (`cmd/antresol-audioml`, AGPL like the
 rest) and ONNX Runtime's official CPU library (MIT), with its licence and
 third-party notices in `/usr/share/doc/onnxruntime`. The helper's two models
 are not part of the image or of this repository: the server downloads one when
-asked to. They are Whisper base by OpenAI (MIT) and Bandit v2 by Karn N.
-Watcharasupat, Chih-Wei Wu and Iroro Orife (CC BY-SA 4.0,
-<https://zenodo.org/records/12701995>).
+asked to. They are Whisper base by OpenAI (MIT; its ONNX export by
+onnx-community is Apache-2.0) and Bandit v2 by Karn N. Watcharasupat,
+Chih-Wei Wu and Iroro Orife (CC BY-SA 4.0,
+<https://zenodo.org/records/12701995>), in the ONNX export of its speech head
+by Rostrum (<https://huggingface.co/rostrumstudios/bandit-v2>).
 
 ## The name and the logo
 
