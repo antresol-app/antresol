@@ -492,3 +492,46 @@ func TestWorkerModelNextEpisodeFirst(t *testing.T) {
 		t.Fatalf("%v, want %v and then e1, e2", cleaned, want)
 	}
 }
+
+// Line: the file being cleaned with how far it is and what is left, those
+// after it in order; a hold for a viewer does not count as work.
+func TestWorkerLine(t *testing.T) {
+	fx := stereoFix(t, newFakeModels(true))
+	fx.w.Backfill = func(context.Context) bool { return true }
+	show := fx.item("series", 0, "S", 1, 0, 0)
+	s1 := fx.item("season", show, "S1", 1, 1, 0)
+	for i, name := range []string{"e1", "e2", "e3"} {
+		fx.file(name, fx.item("episode", s1, name, 1+i, 1, i+1), probeOf(stereoVo, stereoOrig))
+	}
+	if _, err := fx.d.Exec(`UPDATE files SET duration_ms=1000000`); err != nil {
+		t.Fatal(err)
+	}
+	clean, runs := fx.w.Clean, 0
+	fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+		cur, next := fx.w.Line()
+		if cur == nil || cur.Known || cur.Work != WorkModel || len(next) != 2-runs || in.Progress == nil {
+			t.Fatalf("run %d: %+v, %d waiting", runs, cur, len(next))
+		}
+		for _, q := range next {
+			if q.FileID == cur.FileID {
+				t.Fatalf("the file being cleaned waits too: %+v", next)
+			}
+		}
+		in.Progress(0)
+		fx.now = fx.now.Add(50 * time.Second)
+		in.Progress(100)
+		fx.now = fx.now.Add(2 * time.Hour) // held
+		in.Progress(100)
+		fx.now = fx.now.Add(50 * time.Second)
+		in.Progress(200)
+		if cur, _ := fx.w.Line(); !cur.Known || cur.Percent != 20 || cur.Left.Round(time.Second) != 400*time.Second {
+			t.Fatalf("a fifth done in 100 s: %+v", cur)
+		}
+		runs++
+		return clean(ctx, in, jobs)
+	}
+	fx.pass()
+	if cur, next := fx.w.Line(); runs != 3 || cur != nil || len(next) != 0 {
+		t.Fatalf("after %d runs: %+v, %v", runs, cur, next)
+	}
+}

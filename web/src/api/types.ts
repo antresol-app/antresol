@@ -1045,6 +1045,14 @@ export interface VocleanAudioTrack {
   fileLang?: string
 }
 
+/** GET /api/admin/voclean/queue: a row's mode is its work (clean, model, language), state 'held' while it stands still for a viewer. */
+export interface VocleanLine {
+  now?: RunningJob
+  queue: RunningJob[]
+  /** how many more wait than the queue names */
+  more?: number
+}
+
 /** GET /api/admin/voclean/tracks: a track of «Неподходящие дорожки» (voclean.NotCleaned). */
 export interface VocleanTrack {
   fileId: number

@@ -96,6 +96,9 @@ type speechFeed struct {
 
 	cur    *speechBlock
 	speech []byte // of the model's output not yet used
+
+	progress func(sec float64) // Input.Progress
+	frames   int               // cleaned
 }
 
 // Read feeds the model the original's mid, block by block.
@@ -180,6 +183,9 @@ func (f *speechFeed) Write(p []byte) (int, error) {
 			sp[i] = math.Float32frombits(binary.LittleEndian.Uint32(f.speech[used+4*i:]))
 		}
 		used += 4 * len(sp)
+		if f.frames += len(sp); f.progress != nil {
+			f.progress(float64(f.frames) / rate)
+		}
 		live := false
 		for _, c := range f.jobs {
 			if c.err != nil {
@@ -328,7 +334,7 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 		failAll(err)
 		return errs
 	}
-	feed := &speechFeed{ctx: ctx, cancel: cancel, dec: dec, srcs: srcs, orig: pos[0][1], queue: make(chan speechBlock, speechQueue), jobs: cjs}
+	feed := &speechFeed{ctx: ctx, cancel: cancel, dec: dec, srcs: srcs, orig: pos[0][1], queue: make(chan speechBlock, speechQueue), jobs: cjs, progress: in.Progress}
 	// the source is closed on a cancel (the encoders end with ctx themselves)
 	stop := context.AfterFunc(ctx, func() {
 		dec.kill()

@@ -10,7 +10,8 @@
 // round ▶ «Запустить сейчас» before the chevron, one hurried that way a round
 // «Вернуть в расписание» — on the row's first line, never on a line of its
 // own. The compression row opens the compression's own page
-// (suggestions, queue, history: /manage/processing/compression); the others
+// (suggestions, queue, history: /manage/processing/compression) and the voice-overs' row
+// theirs (what is being cleaned, what waits: VocleanQueue.tsx); the others
 // open their settings where they belong («Медиатека», «Обработка»), and
 // «Настройки обработки» under the list. Progress comes from /api/admin/tasks.
 //
@@ -53,6 +54,8 @@ type T = ReturnType<typeof useT>
 
 /** Where the compression's page is: the suggestions, the queue and the history. */
 export const COMPRESSION_PATH = '/manage/processing/compression'
+/** Where the cleaned voice-overs' page is: what is being cleaned and what waits. */
+export const VOCLEAN_QUEUE_PATH = '/manage/processing/voclean'
 
 /** A worker's name, tile and the settings screen it is set up on ('' none). */
 const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: SettingsTint; to: string }> = {
@@ -115,7 +118,7 @@ function makeText(j: RunningJob, t: T): string {
 const whom = (j: RunningJob) => [j.user, j.device].filter(Boolean).join(', ')
 
 /** What is left of it: «осталось ≈12 мин». */
-const left = (j: RunningJob, t: T) => (j.etaSec && j.etaSec > 0 ? t('tasks.now.eta', { time: humanMinutes(Math.max(1, j.etaSec / 60)) }) : '')
+export const left = (j: RunningJob, t: T) => (j.etaSec && j.etaSec > 0 ? t('tasks.now.eta', { time: humanMinutes(Math.max(1, j.etaSec / 60)) }) : '')
 
 /** A running row's details: how it is done, how fast, for whom, where the viewer is, what is left, why it stands. */
 export function runningLine(j: RunningJob, t: T): string {
@@ -163,7 +166,7 @@ export function runningLine(j: RunningJob, t: T): string {
 }
 
 /** A running row's bar: a play's is where the viewer is, the rest how much is done; none while it waits or when not known. */
-function runningBar(j: RunningJob, title: string, t: T): RowProgress | undefined {
+export function runningBar(j: RunningJob, title: string, t: T): RowProgress | undefined {
   if (j.percent === undefined || j.state === 'queued') return undefined
   const watched = j.kind === 'playback'
   return {
@@ -390,7 +393,7 @@ export function Tasks() {
               'purple',
               vocleanLine(view.voclean, t, view.vocleanQueue),
               share(view.voclean.done, view.voclean.done + view.voclean.queued),
-              '/manage/settings/processing',
+              VOCLEAN_QUEUE_PATH,
               view.vocleanQueue,
             )}
           {view.workers.map((w) => {

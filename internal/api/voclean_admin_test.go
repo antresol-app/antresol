@@ -5,17 +5,22 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
+	"github.com/antresol-app/antresol/internal/heavy"
 	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/voclean"
 )
 
 type fakeVoclean struct {
+	cur      *voclean.Working
+	next     []voclean.Queued
 	st       voclean.Status
 	kicks    int
 	rechecks int
@@ -247,3 +252,48 @@ func TestFirstProbeHasStatedLanguages(t *testing.T) {
 		t.Fatalf("stored: %s %v", f.ProbeJSON, err)
 	}
 }
+
+func (f *fakeVoclean) Line() (*voclean.Working, []voclean.Queued) { return f.cur, f.next }
+
+// The queue names the file being cleaned with how far it is and what waits in
+// order; a turn held for a viewer says so, and «Сейчас» has the same percent.
+func TestVocleanQueue(t *testing.T) {
+	q := func(id int64) voclean.Queued { return voclean.Queued{FileID: id, ItemID: id, Work: voclean.WorkModel} }
+	f := &fakeVoclean{cur: &voclean.Working{Queued: q(1), Known: true, Percent: 41.5, Left: 10 * time.Minute}}
+	for i := range int64(vocleanQueueMax + 3) {
+		f.next = append(f.next, q(2+i))
+	}
+	h := &fakeRunningHeavy{}
+	get := func() (v vocleanLineView) {
+		w := httptest.NewRecorder()
+		vocleanQueue(w, httptest.NewRequest("GET", "/api/admin/voclean/queue", nil), Deps{Voclean: f, Heavy: h})
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := get()
+	if v.Now == nil || v.Now.State != "held" || v.Now.EtaSec != 0 || *v.Now.Percent != 41.5 {
+		t.Fatalf("held: %+v", v.Now)
+	}
+	h.runs = []heavy.Running{{Task: heavy.Voclean, Item: 1}}
+	v = get()
+	if v.Now.State != "" || v.Now.EtaSec != 600 || v.Now.Mode != voclean.WorkModel || len(v.Queue) != vocleanQueueMax || v.More != 3 || v.Queue[0].ID != "voclean:2:model" {
+		t.Fatalf("%+v, %d waiting, %d more", v.Now, len(v.Queue), v.More)
+	}
+	s := &runningSources{heavy: h, voclean: f.Line}
+	if jobs := s.workerJobs(t.Context()); len(jobs) != 1 || jobs[0].Percent == nil || *jobs[0].Percent != 41.5 || jobs[0].Link != "/manage/processing/voclean" {
+		t.Fatalf("now: %+v", jobs)
+	}
+	f.cur, f.next = nil, nil
+	if v := get(); v.Now != nil || v.Queue == nil {
+		t.Fatalf("empty: %+v", v)
+	}
+}
+
+type fakeRunningHeavy struct {
+	HeavyQueue
+	runs []heavy.Running
+}
+
+func (f *fakeRunningHeavy) Running() []heavy.Running { return f.runs }

@@ -93,7 +93,7 @@ const FilesRoute = () => (
 // «Управление» (admins): one chunk with the library's sections.
 // A section inside «Управление» (same chunk) draws at once once «Управление» is in (lazyChunk).
 const manage = chunk(() => import('../pages/manage'))
-const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'Tasks' | 'OptimizeHistory' | 'OptimizeSuggestions' | 'VocleanTracks') => {
+const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'Tasks' | 'OptimizeHistory' | 'OptimizeSuggestions' | 'VocleanQueue' | 'VocleanTracks') => {
   const C = lazyFrom(manage, (m) => m[name])
   return (
     <ChunkBoundary>
@@ -366,6 +366,7 @@ export const routes: RouteObject[] = [
                   // «Обработка медиатеки»: the background tasks and, inside it, the compression and its history
                   { path: 'processing', element: section('Tasks') },
                   { path: 'processing/compression', element: section('OptimizeSuggestions') },
+                  { path: 'processing/voclean', element: section('VocleanQueue') },
                   { path: 'processing/compression/history', element: section('OptimizeHistory') },
                   // the old addresses of the tasks and the compression
                   { path: 'tasks', element: <Navigate to="/manage/processing" replace /> },

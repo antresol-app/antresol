@@ -181,6 +181,11 @@ type Worker struct {
 	due atomic.Int64
 	// dueKnown: due was read at least once
 	dueKnown atomic.Bool
+
+	// the line as Line shows it
+	lineMu sync.Mutex
+	cur    *working
+	next   []Queued
 }
 
 func (w *Worker) init() { w.once.Do(func() { w.kick = make(chan struct{}, 1) }) }
@@ -344,6 +349,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 		return err
 	}
 	tried := map[string]bool{}
+	defer w.setLine(nil, nil)
 	done := 0
 	defer func() {
 		if done > 0 {
@@ -381,6 +387,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 			tried[next.key()] = true
 			continue // not on disk (an unmounted drive): left for later
 		}
+		w.setLine(jobs[pos-1:], tried)
 		bid := next.job()
 		bid.Changed = heavy.Changed(w.kick, rebid)
 		// a copy: Urgent is asked from the decoder's goroutine too
@@ -404,7 +411,9 @@ func (w *Worker) Pass(ctx context.Context) error {
 			turn.Release()
 			continue
 		}
+		w.startWork(*next)
 		n, err := w.runFile(turn, *next)
+		w.endWork()
 		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
 		turn.Release()
 		done += n
@@ -597,7 +606,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		return 0, nil
 	}
 	start := time.Now()
-	in.OneThread = turn.OneThread()
+	in.OneThread, in.Progress = turn.OneThread(), w.cleaned(j.durationMs)
 	errs := w.cleanJobs(turn, in, jobs)
 	for i := range errs {
 		if errs[i] == nil { // done means the file is there

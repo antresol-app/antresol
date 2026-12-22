@@ -195,8 +195,9 @@ func clean(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(
 	for k, s := range srcs {
 		bufs[k] = make([]float32, readFrames*s.ch)
 	}
+	frames := 0 // frames cleaned
 	for live() {
-		any := false
+		any, most := false, 0
 		for k := range srcs {
 			n, err := dec.read(k, bufs[k])
 			if err != nil {
@@ -205,10 +206,13 @@ func clean(ctx context.Context, ffmpeg string, in Input, jobs []Job, codec func(
 				return errs
 			}
 			ns[k] = n
-			any = any || n > 0
+			any, most = any || n > 0, max(most, n)
 		}
 		if !any {
 			break
+		}
+		if frames += most; in.Progress != nil {
+			in.Progress(float64(frames) / rate)
 		}
 		for _, c := range cjs {
 			if err := c.step(bufs[c.vk][:ns[c.vk]*c.ch], bufs[c.ok][:ns[c.ok]*c.och]); err != nil {

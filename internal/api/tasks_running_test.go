@@ -394,7 +394,7 @@ func TestRunningWorkers(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	v, p, x := got[0], got[1], got[2]
-	if v.Kind != "voclean" || v.Title != "Сериал" || v.Episode != 3 || v.Percent != nil || v.Link != "/manage/settings/processing" {
+	if v.Kind != "voclean" || v.Title != "Сериал" || v.Episode != 3 || v.Percent != nil || v.Link != "/manage/processing/voclean" {
 		t.Fatalf("voclean = %+v", v)
 	}
 	if p.Kind != "trickplay" || p.Title != "Item 5" || p.Percent == nil || *p.Percent != 40 {

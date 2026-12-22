@@ -8,6 +8,7 @@ import type {
   AutoSkipPrefs,
   TranscodingSettings,
   TranscodingView,
+  VocleanLine,
   VocleanStatus,
   VocleanTrack,
   TasksView,
@@ -644,6 +645,8 @@ export const deleteAudioModels = () => request<VocleanStatus>('DELETE', '/api/ad
 /** `limit` caps the files waiting for a language and those set by hand; `more` and `statedMore` are how many were left out. */
 export const getVocleanTracks = (limit: number, signal?: AbortSignal) =>
   request<{ tracks: VocleanTrack[]; stated?: VocleanTrack[]; more?: number; statedMore?: number }>('GET', `/api/admin/voclean/tracks?limit=${limit}`, undefined, signal)
+/** What the cleaning is on and what waits, in order. */
+export const getVocleanQueue = (signal?: AbortSignal) => request<VocleanLine>('GET', '/api/admin/voclean/queue', undefined, signal)
 export const retryVocleanTrack = (fileId: number, voIndex: number) => request<void>('POST', `/api/admin/voclean/tracks/${fileId}/${voIndex}/retry`)
 /** «Указать язык»: ISO 639-2 by ffprobe index, '' takes a statement back; the files are not changed. */
 export const setVocleanLanguages = (fileId: number, b: { layout: string; tracks: { index: number; lang: string }[]; season: boolean }) =>

@@ -31,6 +31,7 @@ type VocleanAdmin interface {
 	Stated(ctx context.Context, limit int) ([]voclean.NotCleaned, int, error)
 	SetLanguages(ctx context.Context, fileID int64, layout string, langs map[int]string, season bool) (int, error)
 	Kick()
+	Line() (*voclean.Working, []voclean.Queued)
 }
 
 // AudioModelsAdmin is the part of *localmodels.Service the admin uses.
@@ -76,6 +77,8 @@ type vocleanView struct {
 //   - POST /api/admin/voclean/backfill {on, recheck}: «Обработать всю
 //     медиатеку» on or off; recheck: «Перепроверить неподходящие» (the not
 //     eligible and given-up tracks measured again). Answers vocleanView;
+//   - GET /api/admin/voclean/queue: vocleanLineView, the file being worked on
+//     and those after it;
 //   - GET /api/admin/voclean/tracks: «Неподходящие дорожки», the tracks not
 //     eligible or failed, each with its reason ({tracks: [voclean.NotCleaned],
 //     stated: the files with a language stated, the same shape, left out
@@ -104,6 +107,7 @@ func mountVoclean(r chi.Router, deps Deps) {
 			r.Post("/api/admin/voclean/models", v.setModels)
 			r.Delete("/api/admin/voclean/models", v.deleteModels)
 		}
+		r.Get("/api/admin/voclean/queue", func(w http.ResponseWriter, r *http.Request) { vocleanQueue(w, r, deps) })
 		r.Get("/api/admin/voclean/tracks", v.tracks)
 		r.Post("/api/admin/voclean/tracks/{fileId}/{voIndex}/retry", v.retry)
 		r.Post("/api/admin/voclean/retry-failed", v.retryFailed)

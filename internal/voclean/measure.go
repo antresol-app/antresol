@@ -109,6 +109,9 @@ type Input struct {
 	// MaxRSS: the decoding ffmpeg is killed once its resident memory
 	// passes this many bytes (ErrDecoderMemory); 0: no limit.
 	MaxRSS int64
+	// Progress (nil: nobody asks) is told how far a cleaning is, in seconds
+	// of the file cleaned; from any goroutine, one call at a time.
+	Progress func(sec float64)
 }
 
 // Measure is what Eligible found: the voice-over's lag behind the

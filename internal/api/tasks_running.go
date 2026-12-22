@@ -19,6 +19,7 @@ import (
 	"github.com/antresol-app/antresol/internal/mediaimport"
 	"github.com/antresol-app/antresol/internal/optimize"
 	"github.com/antresol-app/antresol/internal/playlistimport"
+	"github.com/antresol-app/antresol/internal/voclean"
 )
 
 // RunningJob is one row of «Задачи → Сейчас»: a piece of work the server
@@ -153,6 +154,7 @@ type runningSources struct {
 	copies   copyLister
 	heavy    heavyLister
 	workers  []BackgroundTask
+	voclean  func() (*voclean.Working, []voclean.Queued) // the cleaned voice-overs' line
 	scan     func() library.JobStatus
 	optimize optimizeLister
 	pending  func(ctx context.Context) []LibraryPendingCard
@@ -342,7 +344,7 @@ func (s *runningSources) scanJob() []RunningJob {
 // workerLinks are the settings pages of the heavy tasks («Сейчас» opens them).
 var workerLinks = map[string]string{
 	heavy.Trickplay: "/manage/settings/processing", heavy.Segments: "/manage/settings/processing",
-	heavy.Voclean: "/manage/settings/processing", heavy.Transcripts: "/manage/settings/ai",
+	heavy.Voclean: "/manage/processing/voclean", heavy.Transcripts: "/manage/settings/ai",
 }
 
 // workerJobs: the heavy tasks working now (the cleaned voice-overs, the
@@ -374,6 +376,10 @@ func (s *runningSources) workerJobs(ctx context.Context) []RunningJob {
 			s.named(ctx, &j, r.Item)
 			if j.Link == "" || workerLinks[r.Task] != "" {
 				j.Link = workerLinks[r.Task]
+			}
+			if r.Task == heavy.Voclean && s.voclean != nil {
+				cur, _ := s.voclean()
+				vocleanProgress(&j, cur, r.Item)
 			}
 			if p := progress[r.Task]; p != nil {
 				if now, nowPct, _ := p(); now != "" {
@@ -628,8 +634,13 @@ func addonPending(hooks *addons.Hooks, admin auth.User, lang string) func(ctx co
 	}
 }
 
-// runningOf is «Сейчас» for an admin's request, from the server's managers.
+// runningOf is «Сейчас» for an admin's request.
 func runningOf(ctx context.Context, deps Deps, admin auth.User) []RunningJob {
+	return runningSourcesOf(ctx, deps, admin).list(ctx)
+}
+
+// runningSourcesOf are the server's managers for an admin's request.
+func runningSourcesOf(ctx context.Context, deps Deps, admin auth.User) *runningSources {
 	names := newLibNamer(deps.Library, deps.Users)
 	names.tr = &lib{Deps: deps}
 	s := &runningSources{now: time.Now, names: names, live: deps.Live, workers: deps.Background,
@@ -655,5 +666,8 @@ func runningOf(ctx context.Context, deps Deps, admin auth.User) []RunningJob {
 	if deps.MediaImport != nil {
 		s.migrate = deps.MediaImport
 	}
-	return s.list(ctx)
+	if deps.Voclean != nil {
+		s.voclean = deps.Voclean.Line
+	}
+	return s
 }
