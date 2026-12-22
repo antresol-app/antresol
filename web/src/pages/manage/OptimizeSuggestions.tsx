@@ -20,7 +20,7 @@ import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import { enqueueOptimize, getOptimizeSuggestions, type OptimizeSuggestion, type OptimizeSuggestions as Suggestions } from '../../api/optimize'
 import { Icon } from '../../components/Icon'
-import { fileTitle, suggestionLine } from '../../components/optimize/fileText'
+import { fileTitle } from '../../components/optimize/fileText'
 import { reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
 import { SavingsCard } from '../../components/optimize/SavingsCard'
 import { locale, useT, type Key } from '../../i18n'
@@ -34,6 +34,7 @@ import { Spinner } from '../../ui/Spinner'
 import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
 import { OptimizeQueue } from './OptimizeQueue'
+import { TaskRunGroup } from './Tasks'
 import { OptimizeSkipped } from './OptimizeSkipped'
 import styles from './OptimizeSuggestions.module.css'
 
@@ -46,10 +47,13 @@ export const HISTORY_PATH = '/manage/processing/compression/history'
 
 type T = ReturnType<typeof useT>
 
-/** The words under a group of the files that are left out: what it means and what can be done; «Прочее» names its reasons. */
+/** The groups whose name does not say why they are left out. */
+const HINTED: SkipGroup['id'][] = ['held', 'notWorth', 'tried', 'unprobed']
+
+/** What a group of the files that are left out means, at the top of its list; '' when its name says it, «Прочее» names its reasons. */
 export function groupHint(g: SkipGroup, minSaving: number, t: T): string {
   if (g.id === 'other') return g.codes.map(([code, n]) => `${reasonText(code, t)} — ${n}`).join(', ')
-  return t(`optimize.suggest.group.${g.id}.hint` as Key, { n: minSaving })
+  return HINTED.includes(g.id) ? t(`optimize.suggest.group.${g.id}.hint` as Key, { n: minSaving }) : ''
 }
 
 /** A time of day as the clock shows it: «19:20». */
@@ -159,15 +163,16 @@ export function OptimizeSuggestions() {
         </h2>
       </header>
       <SavingsCard refreshKey={queueTick} />
+      <TaskRunGroup id="optimize" />
       {/* the ways to the settings and the history, and «Проверить снова»: rows
           of a group, as iOS Settings has them, not capsules over the page */}
       <GroupedSection
         className={styles.links}
         footer={
-          checking ? t('optimize.recheck.running') : checked ? t(checked.count > 0 ? 'optimize.recheck.found' : 'optimize.recheck.none', { time: clockTime(checked.at), count: checked.count }) : undefined
+          checking ? t('optimize.recheck.running') : checked ? t(checked.count > 0 ? 'optimize.recheck.found' : 'optimize.recheck.none', { time: clockTime(checked.at) }) : undefined
         }
       >
-        <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} to="/manage/settings/processing" />
+        <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} to="/manage/settings/processing/compression" />
         <ListLinkRow icon="updates" tint="orange" label={t('optimize.history')} to={HISTORY_PATH} />
         <ListSelectRow tone="accent" label={t('optimize.recheck')} disabled={checking || busy} onSelect={() => void recheck()} />
       </GroupedSection>
@@ -192,13 +197,8 @@ export function OptimizeSuggestions() {
           {t('optimize.suggest.preview')}
         </Notice>
       )}
-      {data && !data.musicRule && (
-        <p className={`${m.groupFoot} ${m.footGap}`} data-testid="optimize-suggest-music-off">
-          {t('optimize.suggest.musicOff')}
-        </p>
-      )}
       {data && files.length === 0 && (
-        <EmptyState as="h3" icon={<Icon name="collapse" size={40} strokeWidth={1.4} />} title={t('optimize.suggest.empty')} hint={t('optimize.suggest.emptyHint')} />
+        <EmptyState as="h3" icon={<Icon name="collapse" size={40} strokeWidth={1.4} />} title={t('optimize.suggest.empty')} />
       )}
       {data && files.length > 0 && (
         <>
@@ -222,15 +222,10 @@ export function OptimizeSuggestions() {
               <ListRow
                 key={f.fileId}
                 label={fileTitle(f)}
-                hint={suggestionLine(f, t)}
-                stack
+                hint={t('optimize.history.sizesEst', { before: formatSize(f.size), after: formatSize(f.estBytes) })}
+                value={f.size > 0 ? t('optimize.history.saved', { percent: t('optimize.percent', { n: Math.round((savingOf(f) / f.size) * 100) }) }) : undefined}
                 leading={<Checkbox aria-label={t('optimize.selected', { title: fileTitle(f) })} checked={picked.has(f.fileId)} onChange={(on) => pick(f.fileId, on)} disabled={busy} />}
-              >
-                <div className={styles.nums}>
-                  <span className={styles.after}>{t('optimize.history.sizesEst', { before: formatSize(f.size), after: formatSize(f.estBytes) })}</span>
-                  <span className={styles.saving}>{t('optimize.suggest.saving', { size: formatSize(savingOf(f)), percent: f.size > 0 ? Math.round((savingOf(f) / f.size) * 100) : 0 })}</span>
-                </div>
-              </ListRow>
+              />
             ))}
           </GroupedSection>
           {files.length > shown && (
@@ -248,7 +243,6 @@ export function OptimizeSuggestions() {
             <ListLinkRow
               key={g.id}
               label={t(`optimize.suggest.group.${g.id}` as Key)}
-              hint={groupHint(g, data.minSavingPct, t)}
               value={<span data-testid={`optimize-suggest-left-${g.id}`}>{g.count.toLocaleString(locale())}</span>}
               onOpen={() => setOpen(g)}
             />
@@ -258,6 +252,7 @@ export function OptimizeSuggestions() {
       {open && (
         <OptimizeSkipped
           group={open}
+          hint={groupHint(open, data?.minSavingPct ?? 0, t)}
           onClose={() => setOpen(null)}
           onChanged={() => {
             setQueueTick((n) => n + 1)

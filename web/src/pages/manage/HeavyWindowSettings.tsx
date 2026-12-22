@@ -76,7 +76,7 @@ export function HeavyWindowSection() {
           {error}
         </div>
       )}
-      <GroupedSection footer={t('settings.heavy.footer')}>
+      <GroupedSection>
         <ScheduleWindowsEditor label={t('settings.heavy.label')} value={view.schedule} onChange={change} zone={view} />
       </GroupedSection>
     </>

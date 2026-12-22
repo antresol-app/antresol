@@ -1,5 +1,6 @@
-// «Расширения» (admin): the installed addons — name, description, version
-// («Версия 0.4.9 → 0.5.0» when there is a newer release), state — each with its switch, «Обновить» when
+// «Расширения» (admin): the installed addons — name, version
+// («Версия 0.4.9 → 0.5.0» when there is a newer release), a state other than
+// running or off — each with its switch, «Обновить» when
 // there is a newer release, and «⋯» with «Журнал» and «Удалить» (after a
 // confirmation, «Удалить и данные» optional). «Добавить расширение» takes
 // a GitHub link («Проверить обновления» asks GitHub again at once), shows what the release is and asks for (with the warning:
@@ -115,7 +116,7 @@ function AutoUpdateSwitch() {
         </div>
       )}
       <GroupedSection>
-        <ListRow label={t("addons.autoUpdate")} hint={t("addons.autoUpdate.hint")}>
+        <ListRow label={t("addons.autoUpdate")}>
           <Toggle label={t("addons.autoUpdate")} checked={on} onChange={change} />
         </ListRow>
       </GroupedSection>
@@ -283,7 +284,7 @@ export function Addons() {
         </Notice>
       )}
       {state.status === "ready" && list.length === 0 && (
-        <EmptyState as="h3" icon={<Icon name="puzzle" size={40} strokeWidth={1.4} />} title={t("addons.emptyTitle")} hint={t("addons.emptyText")} />
+        <EmptyState as="h3" icon={<Icon name="puzzle" size={40} strokeWidth={1.4} />} title={t("addons.emptyTitle")} />
       )}
       {list.length > 0 && (
         <GroupedSection>
@@ -296,7 +297,6 @@ export function Addons() {
                 </span>
               }
               label={a.name}
-              hint={a.description || undefined}
               status={
                 <>
                   {/* a newer release right in the version: «Версия 0.4.9 → 0.5.0», with «Обновить» beside */}
@@ -306,8 +306,9 @@ export function Addons() {
                     </span>
                   ) : (
                     t("addons.version", { version: a.version })
-                  )}{" "}
-                  · {t(`addons.status.${a.status}` as Key)}
+                  )}
+                  {/* running and switched off say nothing: the switch shows it */}
+                  {a.status !== "running" && a.status !== "stopped" && ` · ${t(`addons.status.${a.status}` as Key)}`}
                   {a.enabled && a.status === "running" && <WebFailure id={a.id} />}
                   {a.status === "incompatible" && a.minCore && (
                     <>
@@ -556,7 +557,7 @@ export function AddSheet({
         ) : (
           <TextField
             label={t("addons.urlLabel")}
-            hint={t("addons.urlHint")}
+            placeholder="https://github.com/author/name"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}

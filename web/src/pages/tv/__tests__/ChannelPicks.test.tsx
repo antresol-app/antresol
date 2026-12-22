@@ -73,8 +73,6 @@ describe('«Состав канала»', () => {
     await screen.findByText('Матрица')
     expect(names()).toEqual(['title:1', 'title:2'])
     expect(screen.getByText('Сериал · 1994 · 236 серий')).toBeInTheDocument()
-    // «по порядку» explained in one line
-    expect(screen.getByText('Идут подряд, как в составе канала, и по кругу')).toBeInTheDocument()
     const body = await save()
     expect(body.rules.picks).toEqual([
       { kind: 'title', id: 1 },
@@ -136,7 +134,6 @@ describe('«Состав канала»', () => {
   it('an episode saved earlier is named from the library; an empty list cannot be saved', async () => {
     render(<ChannelEditor channel={{ ...CH, rules: { picks: [{ kind: 'item', id: 55 }], order: 'shuffle' } }} me={{ id: 1, isAdmin: true }} onClose={() => {}} onSaved={() => {}} />)
     expect(await screen.findByText('Серия · S2 E1')).toBeInTheDocument()
-    expect(screen.getByText('В случайном порядке; сериал и папка — серия за серией')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Убрать: Друзья' }))
     expect(screen.getByText('Добавьте в состав хотя бы что-нибудь')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled()
@@ -172,7 +169,7 @@ describe('«Логотип»', () => {
 
   it('checks the file here: type and size', async () => {
     render(<ChannelEditor channel={CH} me={{ id: 1, isAdmin: true }} onClose={() => {}} onSaved={() => {}} />)
-    expect(await screen.findByText('PNG, JPEG или WebP, до 2 МБ')).toBeInTheDocument()
+    await screen.findByTestId('logo-file')
     choose(file('image/gif', 1000, 'a.gif'))
     expect(await screen.findByRole('alert')).toHaveTextContent('Нужна картинка PNG, JPEG или WebP')
     choose(file('image/png', 3 * 1024 * 1024))

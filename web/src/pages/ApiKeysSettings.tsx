@@ -16,7 +16,7 @@ import { locale, t as tr, useT, type Key } from '../i18n'
 import { useSession } from '../state/session'
 import { useIsCompact } from '../state/useMediaQuery'
 import { Button } from '../ui/Button'
-import { GroupedSection, ListRow } from '../ui/List'
+import { GroupedSection, ListRow, ListSelectRow } from '../ui/List'
 import { Select } from '../ui/Select'
 import { Sheet } from '../ui/Sheet'
 import { TextField } from '../ui/TextField'
@@ -72,6 +72,8 @@ export function ApiKeysSettings() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [log, setLog] = useState<ApiKeyEvent[] | null>(null)
   const [creating, setCreating] = useState(false)
+  // «Как настроить»: the ways to connect, shown on demand
+  const [steps, setSteps] = useState(false)
   const [shown, setShown] = useState<{ key: string; info: ApiKey } | null>(null)
   const [revoking, setRevoking] = useState<ApiKey | null>(null)
   const [busy, setBusy] = useState(false)
@@ -124,12 +126,9 @@ export function ApiKeysSettings() {
           <SettingsBackLink to="/settings" />
         )}
         <header className={m.header}>
-          <div>
-            <h1 id="apikeys-title" className={m.title}>
-              {t('apikeys.title')}
-            </h1>
-            <p className={m.subtitle}>{t('apikeys.intro', { app: APP_NAME })}</p>
-          </div>
+          <h1 id="apikeys-title" className={m.title}>
+            {t('apikeys.title')}
+          </h1>
           {ready && (
             <div className={m.headerActions}>
               <Button size="small" icon="plus" disabled={busy} onClick={() => setCreating(true)}>
@@ -170,7 +169,6 @@ export function ApiKeysSettings() {
                   }
                   hint={[
                     scopeLabel(k.scope),
-                    t('apikeys.created', { date: dateLabel(k.createdAt) }),
                     k.lastUsedAt ? t('apikeys.lastUsed', { date: dateLabel(k.lastUsedAt) }) + (k.lastUsedFrom ? ` (${k.lastUsedFrom})` : '') : t('apikeys.neverUsed'),
                   ].join(' · ')}
                 >
@@ -186,10 +184,13 @@ export function ApiKeysSettings() {
               </p>
             )}
 
-            <GroupedSection title={t('apikeys.connect')} footer={t('apikeys.connect.footer', { placeholder: t('apikeys.connect.yourKey') })}>
-              <div className={styles.panel}>
-                <McpSnippets address={address} apiKey={t('apikeys.connect.yourKey')} />
-              </div>
+            <GroupedSection title={t('apikeys.connect')}>
+              <ListSelectRow tone="accent" label={t('common.howToSetUp')} onSelect={() => setSteps(!steps)} />
+              {steps && (
+                <li className={styles.panel}>
+                  <McpSnippets address={address} apiKey={t('apikeys.connect.yourKey')} />
+                </li>
+              )}
             </GroupedSection>
 
             {log && log.length > 0 && (
@@ -295,7 +296,7 @@ function CreateKeySheet({ canAdmin, onClose, onCreated }: { canAdmin: boolean; o
             label={t('apikeys.scope')}
             placement="bottom-end"
             value={scope}
-            options={scopes.map((s) => ({ value: s, label: scopeLabel(s), detail: t(`apikeys.scope.${s}.hint` as Key) }))}
+            options={scopes.map((s) => ({ value: s, label: scopeLabel(s) }))}
             onChange={(v: ApiKeyScope) => setScope(v)}
           />
         </div>

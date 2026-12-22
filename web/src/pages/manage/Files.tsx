@@ -53,8 +53,7 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
   const t = useT()
   const poster = imageUrl(it.poster, 160)
   const [agoKey, neverKey] = AGO[kindVerb(it.kind)]
-  // never played: when it came, so a forgotten title stands out from a new one
-  const watched = it.lastWatched ? t(agoKey, { ago: ago(it.lastWatched) }) : t('mfiles.addedAgo', { ago: ago(it.addedAt), watched: t(neverKey) })
+  const watched = it.lastWatched ? t(agoKey, { ago: ago(it.lastWatched) }) : t(neverKey)
   const what =
     it.kind === 'series'
       ? t('mfiles.seriesFiles', { count: it.files })
@@ -125,7 +124,7 @@ function FilesMenu({ view, set }: { view: FileView; set: (p: Partial<FileView>) 
       groups={[
         {
           heading: t('common.sort'),
-          options: FILE_SORTS.map((s) => ({ value: s, label: t(SORT_LABEL[s]), detail: s === 'watched' ? t('mfiles.sort.watchedDetail') : undefined })),
+          options: FILE_SORTS.map((s) => ({ value: s, label: t(SORT_LABEL[s]) })),
           value: view.sort,
           onChange: (sort: FileSort) => set({ sort }),
         },

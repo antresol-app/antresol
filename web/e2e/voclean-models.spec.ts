@@ -27,7 +27,7 @@ const noSideways = async (page: Page) =>
 
 test('a server without the helper offers no switch and says why', async ({ page }) => {
   await setupAdmin(page.request)
-  await page.goto('/manage/settings/processing')
+  await page.goto('/manage/settings/processing/cleaning')
   await expect(page.getByText(NAME, { exact: true })).toBeVisible()
   await expect(page.getByText(/нет программы для моделей/)).toBeVisible()
   await expect(page.getByRole('switch', { name: NAME })).toHaveCount(0)
@@ -39,7 +39,7 @@ for (const width of [320, 375, 1440]) {
     await setupAdmin(page.request)
     let state: object = models({})
     await mockModels(page, () => state, (next) => (state = next))
-    await page.goto('/manage/settings/processing')
+    await page.goto('/manage/settings/processing/cleaning')
     const sw = page.getByRole('switch', { name: NAME })
     await expect(sw).toHaveAttribute('aria-checked', 'false')
     await noSideways(page)

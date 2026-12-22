@@ -129,7 +129,6 @@ export function PlaybackPrefsSheet({ userId, name, onClose }: PlaybackPrefsSheet
               <h3 className={styles.label} id={`${id}-audio`}>
                 {t('comp.playback.audio')}
               </h3>
-              <p className={styles.hint}>{t('comp.playback.audioHint')}</p>
               <RankedList
                 labelledBy={`${id}-audio`}
                 items={prefs.audioLangs}
@@ -141,16 +140,12 @@ export function PlaybackPrefsSheet({ userId, name, onClose }: PlaybackPrefsSheet
                 addLabel={t('comp.langs.add')}
               />
               <div className={styles.switchRow}>
-                <div className={styles.switchText}>
-                  <span aria-hidden>{t('comp.playback.preferCleaned')}</span>
-                  <span className={styles.hint} id={`${id}-cleaned-hint`}>
-                    {t('comp.playback.preferCleanedHint')}
-                  </span>
-                </div>
+                <span className={styles.switchText} aria-hidden>
+                  {t('comp.playback.preferCleaned')}
+                </span>
                 <Toggle
                   label={t('comp.playback.preferCleaned')}
                   checked={Boolean(prefs.preferCleaned)}
-                  describedBy={`${id}-cleaned-hint`}
                   disabled={cleanedBusy}
                   onChange={(on) => void toggleCleaned(on)}
                 />
@@ -217,7 +212,6 @@ export function PlaybackPrefsSheet({ userId, name, onClose }: PlaybackPrefsSheet
                   onChange={(subBackground) => change({ subBackground })}
                 />
               </div>
-              <p className={styles.hint}>{t('comp.playback.styleHint')}</p>
             </section>
             {prefs.custom && (
               <div className={styles.footer}>

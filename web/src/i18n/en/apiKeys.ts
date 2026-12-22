@@ -4,8 +4,6 @@ import type ru from '../ru/apiKeys'
 
 export default {
   'apikeys.title': 'API Keys & AI',
-  'apikeys.row.hint': 'For AI assistants and scripts',
-  'apikeys.intro': 'A key lets an AI assistant (Claude, ChatGPT and other MCP clients) or your own script use {app} on your behalf.',
   'apikeys.keys': 'Keys',
   'apikeys.none': 'No keys yet.',
   'apikeys.create': 'Create Key',
@@ -16,10 +14,9 @@ export default {
   'apikeys.scope.read': 'Read Only',
   'apikeys.scope.act': 'Read & Act',
   'apikeys.scope.admin': 'Administration',
-  'apikeys.scope.read.hint': 'Search the library, see details, the episode calendar and what is on TV. Changes nothing.',
-  'apikeys.scope.act.hint': 'Also mark titles watched and start downloads of films and series.',
-  'apikeys.scope.admin.hint': 'Also scan the library, restart addons and see the profiles.',
-  'apikeys.created': 'created {date}',
+  'apikeys.scope.read.hint': 'Searches and reads the library. Changes nothing.',
+  'apikeys.scope.act.hint': 'Also marks titles watched and starts downloads.',
+  'apikeys.scope.admin.hint': 'Also scans the library, restarts addons and sees the profiles.',
   'apikeys.lastUsed': 'used {date}',
   'apikeys.neverUsed': 'not used yet',
   'apikeys.revoke': 'Revoke',
@@ -37,7 +34,6 @@ export default {
   'apikeys.connect.config': 'JSON',
   'apikeys.connect.header': 'Header',
   'apikeys.connect.yourKey': 'YOUR_KEY',
-  'apikeys.connect.footer': 'Put the key shown on creation in place of {placeholder}.',
   'apikeys.log': 'Recent Actions',
   'apikeys.log.refused': 'refused',
 } satisfies EnOf<typeof ru>

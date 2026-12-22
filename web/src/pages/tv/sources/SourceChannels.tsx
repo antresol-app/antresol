@@ -312,7 +312,7 @@ export function SourceChannels() {
                       key={g.id}
                       icon={<Icon name="guide" size={16} />}
                       label={t('iptv.epgRefresh')}
-                      detail={g.url}
+                      detail={source.epg.length > 1 ? g.url : undefined}
                       onSelect={() => {
                         close()
                         refreshEPG(g.id).then(() => setToast(t('iptv.epgRefreshStarted')), failed)
@@ -402,7 +402,7 @@ export function SourceChannels() {
                 {t('iptv.group.hideAll')}
               </Button>
             </ListRow>
-            <ListRow label={t('iptv.group.adult')} hint={t('iptv.group.adultHint')}>
+            <ListRow label={t('iptv.group.adult')}>
               <Toggle label={t('iptv.group.adult')} checked={chosen.adult} onChange={markAdult} />
             </ListRow>
           </GroupedSection>
@@ -429,7 +429,7 @@ export function SourceChannels() {
           <EmptyState
             icon={<Icon name="search" size={40} strokeWidth={1.4} />}
             title={t('iptv.table.empty')}
-            hint={list.length ? t('iptv.table.emptyHint') : t('iptv.table.emptyNoChannels')}
+            hint={list.length ? undefined : t('iptv.table.emptyNoChannels')}
           />
         )}
         {!list && !error && <div className={styles.loading}>{t('iptv.loading')}</div>}
@@ -653,9 +653,9 @@ function ChannelRow({
               <MenuItem icon={<Icon name="pencil" size={16} />} label={t('iptv.table.editItem')} onSelect={() => (close(false), onOpen())} />
               <MenuItem icon={<Icon name="textSize" size={16} />} label={t('iptv.table.renameItem')} onSelect={() => (close(false), onEdit())} />
               <MenuSeparator />
-              <MenuItem icon={<Icon name="restart" size={16} />} label={t('iptv.table.reset')} detail={t('iptv.table.resetDetail')} onSelect={() => (close(), onReset())} />
+              <MenuItem icon={<Icon name="restart" size={16} />} label={t('iptv.table.reset')} onSelect={() => (close(), onReset())} />
               <MenuSeparator />
-              <MenuItem destructive icon={<Icon name="trash" size={16} />} label={t('iptv.table.removeItem')} detail={t('iptv.table.removeDetail')} onSelect={() => (close(false), onRemove())} />
+              <MenuItem destructive icon={<Icon name="trash" size={16} />} label={t('iptv.table.removeItem')} onSelect={() => (close(false), onRemove())} />
             </>
           )}
         </Menu>

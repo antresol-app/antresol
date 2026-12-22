@@ -222,6 +222,32 @@ bar's sections and the library menu. Numbers that change
 | `keyboard.ts` | anything fixed to the bottom with a field in it | `useKeyboardInset()` keeps `--keyboard-inset` and `--vv-top` on `<html>` while mounted (Sheet uses it). |
 | `scrollLock.ts` | anything modal | `useScrollLock()` keeps the page from scrolling while mounted (ref-counted; Sheet uses it). |
 
+## Menu text
+
+A menu reads at a glance, as iOS Settings does (owner, December 2026). For
+every settings page, list and sheet:
+
+1. A row is one line: its name, and its value or control at the trailing edge.
+   No `hint` that explains what the name already says or how the feature works.
+   A name that needs explaining is renamed.
+2. All is well, so nothing is said. A row's value is for what matters now:
+   «Running», «3 Left», «At 01:00», «Off», a problem in the warning tone. No
+   counts of finished work, no «last run», no «not run yet».
+3. A progress bar belongs only to work going on at this moment.
+4. Details live one level down, on the page the row opens: counts, times, sizes,
+   technical names, the button that starts the work by hand.
+5. A long page is split: a page of links with values, each to a short page.
+   Settings changed once a year go under «Advanced».
+6. A `hint` or `footer` stays only where a person would otherwise make a
+   mistake: files or data are lost, something leaves the server, access is
+   opened, or a thing cannot be connected without it. One sentence, at most
+   90 characters in English, never two on one group. A problem's text
+   (what is wrong and what to do) stays, as short as it can be.
+7. Step-by-step instructions are behind a row, «How to Set Up».
+8. An empty value is «Off» or «Not Set», not a sentence.
+
+Text a person needs with a screen reader stays in the control's `label`.
+
 ## Patterns
 
 - **A watched title** (`components/WatchedMark`; the library's tile in all

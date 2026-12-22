@@ -1,9 +1,7 @@
 // Russian source strings (pairing group: sign-in on a TV by QR code, the page /pair).
 export default {
   'pair.title': 'Вход на телевизоре',
-  'pair.lead': 'Телевизор показывает код. Подтвердите вход здесь, и он откроет выбранный профиль — без пароля на пульте.',
   'pair.code': 'Код с экрана телевизора',
-  'pair.codeHint': '6 букв и цифр',
   'pair.continue': 'Продолжить',
   'pair.device': 'Устройство',
   'pair.model': 'Модель',
@@ -11,7 +9,7 @@ export default {
   'pair.signInAs': 'Войти на ТВ как',
   'pair.self': 'Лично',
   'pair.targetAsks': 'Телевизор просит вход в «{name}»',
-  'pair.hint': 'Смотрите вместе? Создайте профиль «Семья» — общий прогресс для всех на этом ТВ.',
+  'pair.hint': 'Профиль «Семья» — общий прогресс для всех у этого телевизора.',
   'pair.hintCreate': 'Создать',
   'pair.hintAskAdmin': 'Попросите администратора',
   'pair.unnamed': 'Без названия',

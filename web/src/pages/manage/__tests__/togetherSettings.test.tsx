@@ -50,7 +50,6 @@ describe('«Смотреть вместе» in the server settings', () => {
     expect(within(sheet).getByText(/livekit\/livekit-server:v1\.14\.1/)).toBeInTheDocument()
     expect(within(sheet).getByText(/7881/)).toBeInTheDocument()
     expect(within(sheet).getByText(/7882/)).toBeInTheDocument()
-    expect(within(sheet).getByText(/VAULT_TOGETHER_RTC_URL/, { selector: ':not(pre)' })).toBeInTheDocument()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })

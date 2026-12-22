@@ -71,8 +71,9 @@ describe('ApiKeysSettings', () => {
   it('creates a key, shows it once with the Claude Code command, and revokes one', async () => {
     const calls = await open(adult, 'https://media.example.org')
     expect(await screen.findByText('Скрипт')).toBeInTheDocument()
-    expect(screen.getByText(/Только чтение · создан/)).toBeInTheDocument()
+    expect(screen.getByText(/Только чтение · /)).toBeInTheDocument()
     // the connect panel uses the public address and a placeholder
+    await userEvent.click(screen.getByRole('button', { name: 'Как настроить' }))
     expect(screen.getAllByDisplayValue(/claude mcp add --transport http antresol https:\/\/media\.example\.org\/mcp --header "Authorization: Bearer ВАШ_КЛЮЧ"/)).toHaveLength(1)
 
     const user = userEvent.setup()

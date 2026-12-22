@@ -1,12 +1,14 @@
-// «Видеокарту в контейнер не передали»: what to uncomment in compose.yml. Shown
+// «Видеокарту в контейнер не передали»: what to uncomment in compose.yml, behind
+// «Как настроить». Shown
 // under the hardware status (the wizard, «Настройки сервера → Перекодирование»)
 // only when the server found no GPU to use and none was switched off on purpose
 // or failed its test encode. A GPU that failed its test encode gets its own
 // notice instead: the server's reason (permission, driver, encoder…) with the
 // fix for it and ffmpeg's own words.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { HWProblem, TranscodingView } from '../../api/types'
 import { useT } from '../../i18n'
+import { Button } from '../../ui/Button'
 import { Notice } from '../../ui/Notice'
 import { CopyBlock } from './CopyBlock'
 import styles from './Storage.module.css'
@@ -33,15 +35,29 @@ const DEVICES = `devices:
 
 export function GpuHint({ view }: { view: TranscodingView }) {
   const t = useT()
+  const [steps, setSteps] = useState(false)
   const problem = view.status.problem
   if (problem && view.status.requested !== 'none') return <ProblemHint p={problem} />
   if (!noGpuPassed(view)) return null
   return (
-    <Notice tone="accent" className={styles.fix}>
+    <Notice
+      tone="accent"
+      className={styles.fix}
+      actions={
+        <Button size="small" variant="secondary" aria-expanded={steps} onClick={() => setSteps(!steps)}>
+          {t('common.howToSetUp')}
+        </Button>
+      }
+    >
       <p className={styles.fixText}>{t('storage.hw.none')}</p>
-      <CopyBlock text={DEVICES} />
-      <p className={styles.fixText}>{t('storage.hw.nvidia')}</p>
-      <p className={styles.fixText}>{t('storage.hw.apply')}</p>
+      {steps && (
+        <>
+          <p className={styles.fixText}>{t('storage.hw.intel')}</p>
+          <CopyBlock text={DEVICES} />
+          <p className={styles.fixText}>{t('storage.hw.nvidia')}</p>
+          <p className={styles.fixText}>{t('storage.hw.apply')}</p>
+        </>
+      )}
     </Notice>
   )
 }

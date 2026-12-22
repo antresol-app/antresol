@@ -66,7 +66,6 @@ describe('NotifyTelegram', () => {
 
   it('connects: shows the link and the command, then notices the linked chat by itself', async () => {
     render(<Host initial={base} />)
-    expect(screen.getByText('Те же уведомления придут в чат с ботом @home_bot.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Подключить Telegram' }))
     const open = await screen.findByRole('link', { name: 'Открыть Telegram' })
     expect(open).toHaveAttribute('href', 'https://t.me/home_bot?start=abc123')

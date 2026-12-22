@@ -126,7 +126,7 @@ export function statusDetail(t: TFunction, st: AIStatus | undefined): string {
   }
 }
 
-/** «Anthropic · api.anthropic.com» — what an entry is, under its name (the tasks it serves are `tiersLine`, on a line of their own).
+/** «Anthropic · api.anthropic.com» — what an entry is, under its name.
  * The server's own: «LiteLLM · с сервера» — its provider like any other, and where it comes from in place of the address. */
 export function entryHint(t: TFunction, e: AIModel, withHost = true): string {
   const provider = PROVIDER_NAMES[providerOf(e.url)]
@@ -134,13 +134,6 @@ export function entryHint(t: TFunction, e: AIModel, withHost = true): string {
   // a speech entry says so first: «Распознавание речи · Groq · api.groq.com». The mark stays whole and
   // the line may break after its dot, so a phone's narrow column never splits «Распознавание / речи»
   return kindOf(e) === 'speech' ? `${t('settings.ai.kind.speech.mark').replace(/ /g, '\u00A0')}\u00A0· ${rest}` : rest
-}
-
-/** «Задачи: лёгкие, сложные» for a model that serves some of the weights only; else ''. */
-export function tiersLine(t: TFunction, e: AIModel): string {
-  if (kindOf(e) === 'speech') return '' // speech does not have the weights of tasks
-  const tiers = TIERS.filter((x) => e.tiers.includes(x))
-  return tiers.length > 0 && tiers.length < TIERS.length ? t('settings.ai.tiersOnly', { list: tiers.map((x) => t(`settings.ai.tierWord.${x}`)).join(', ') }) : ''
 }
 
 /** A number stays with its unit when a line breaks («5 мин назад», «1 без ключа»). */

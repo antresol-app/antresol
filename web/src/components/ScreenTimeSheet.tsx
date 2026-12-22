@@ -201,9 +201,7 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
               </Button>
               {v.bonusMin > 0 && <span className={styles.hint}>{t('comp.screen.bonusGiven', { time: humanMinutes(v.bonusMin) })}</span>}
             </div>
-            {report.titles.length === 0 ? (
-              <p className={styles.hint}>{t('comp.screen.nothing')}</p>
-            ) : (
+            {report.titles.length > 0 && (
               <GroupedSection>
                 {report.titles.map((x) => (
                   <ListRow key={`${x.category}-${x.itemId}`} label={x.title || '—'} value={spent(x.seconds)} />
@@ -240,7 +238,7 @@ export function ScreenTimeSheet({ userId, name, onClose }: ScreenTimeSheetProps)
             {minutes(draft.audioOn, draft.audio, t('comp.screen.audio'), change, 'audio')}
             {hours('weekday', t('comp.screen.weekday'))}
             {hours('weekend', t('comp.screen.weekend'))}
-            <ListRow label={t('comp.screen.dayStart')} hint={t('comp.screen.dayStartHint')}>
+            <ListRow label={t('comp.screen.dayStart')}>
               <TextField
                 type="time"
                 size="small"

@@ -48,17 +48,14 @@ export function TVSignInSheet({ remember, onSaved, onClose }: TVSignInSheetProps
 
   return (
     <Sheet title={t('profiles.tvSignIn')} role="dialog" size="large" noButtons dismissOnOutside onCancel={onClose}>
-      <GroupedSection>
+      <GroupedSection footer={t('profiles.tvSignIn.footer')}>
         {error && (
           <Notice as="li" tone="destructive">
             {error}
           </Notice>
         )}
-        <ListSelectRow label={t('profiles.tvSignIn.ask')} hint={t('profiles.tvSignIn.askHint')} selected={!choice} onSelect={() => pick(false)} />
-        <ListSelectRow label={t('profiles.tvSignIn.remember')} hint={t('profiles.tvSignIn.rememberHint')} selected={choice} onSelect={() => pick(true)} />
-        <Notice as="li" tone="accent">
-          {t('profiles.tvSignIn.kidNote')}
-        </Notice>
+        <ListSelectRow label={t('profiles.tvSignIn.ask')} selected={!choice} onSelect={() => pick(false)} />
+        <ListSelectRow label={t('profiles.tvSignIn.remember')} selected={choice} onSelect={() => pick(true)} />
       </GroupedSection>
     </Sheet>
   )

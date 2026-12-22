@@ -178,12 +178,10 @@ export function PhotoCropSheet({ file, onCancel, onDone }: PhotoCropSheetProps) 
           <IconButton icon="minus" label={t('comp.photo.zoomOut')} disabled={!crop || crop.zoom <= 1} onClick={() => zoomBy(1 / STEP)} />
           <IconButton icon="plus" label={t('comp.photo.zoomIn')} disabled={!crop || crop.zoom >= MAX_ZOOM} onClick={() => zoomBy(STEP)} />
         </div>
-        {error ? (
+        {error && (
           <InlineError className={styles.error}>
             {error}
           </InlineError>
-        ) : (
-          <p className={styles.hint}>{t('comp.photo.cropHint')}</p>
         )}
       </div>
     </Sheet>

@@ -1,12 +1,11 @@
 // «Настройки сервера → Обработка → Перекодирование»: what re-encodes video (the GPU's
 // backend or the CPU), the render node of VA-API, HDR tone mapping and HEVC
-// output. A change is in effect at once for new playback; the line «Сейчас»
-// says what the server picked and whether its test encode passed, and
-// «Проверить» runs the test encodes again. Its own endpoint
+// output. A change is in effect at once for new playback; «Сейчас» names what
+// the server picked, with the reason under it only when the GPU does not work,
+// and «Проверить» runs the test encodes again. Its own endpoint
 // (/api/settings/transcoding), not the settings object: until changed here
-// the server's VAULT_HWACCEL* apply. «Поиск заставок» says whether ffmpeg
-// can analyse episodes (chromaprint): without it intros and credits come
-// only from chapters and the online databases, and that is said here.
+// the server's VAULT_HWACCEL* apply. «Поиск заставок» is here only when ffmpeg
+// cannot analyse episodes (no chromaprint).
 import { useEffect, useState } from "react";
 import {
   getTranscoding,
@@ -20,7 +19,7 @@ import type {
   TranscodingSettings as Values,
   TranscodingView,
 } from "../../api/types";
-import { useT } from "../../i18n";
+import { locale, useT } from "../../i18n";
 import { GroupedSection, ListRow, ListSelectRow } from "../../ui/List";
 import { Select } from "../../ui/Select";
 import { Toggle } from "../../ui/Toggle";
@@ -51,16 +50,19 @@ export function problemLine(p: HWProblem, t: ReturnType<typeof useT>): string {
   return t("settings.tc.problem.unknown");
 }
 
-/** «Сейчас»: whether video decodes and encodes on the GPU, and if not, why. */
-export function statusLine(
+/** What is wrong with the GPU, '' when it works or was turned off. */
+export function statusProblem(
   v: TranscodingView,
   t: ReturnType<typeof useT>,
 ): string {
   const s = v.status;
   if (s.mode === "none") {
-    if (s.requested === "none") return t("settings.tc.status.cpuChosen");
-    if (s.problem)
-      return t("settings.tc.status.cpuWhy", { why: problemLine(s.problem, t) });
+    if (s.requested === "none") return "";
+    if (s.problem) {
+      // the reason stands on its own, as a sentence
+      const why = problemLine(s.problem, t);
+      return t("settings.tc.status.cpuWhy", { why: why.charAt(0).toLocaleUpperCase(locale()) + why.slice(1) });
+    }
     if (gpuProbeFailed(s)) return t("settings.tc.status.cpuFailed");
     if (v.devices.length === 0) return t("settings.tc.status.cpuNoDevice");
     return t("settings.tc.status.cpu");
@@ -70,15 +72,26 @@ export function statusLine(
     return s.problem
       ? t("settings.tc.status.gpuFailedWhy", { name: s.name, why: problemLine(s.problem, t) })
       : t("settings.tc.status.gpuFailed", { name: s.name });
-  const parts = [t("settings.tc.status.gpu", { name: s.name })];
-  if (s.hevc) parts.push(t("settings.tc.status.hevc"));
-  if (s.tonemapGpu) parts.push(t("settings.tc.status.tonemapGpu"));
-  else if (s.tonemapCpu) parts.push(t("settings.tc.status.tonemapCpu"));
-  return parts.join(" · ");
+  return "";
 }
 
-/** `title`: the group's heading (the section is one part of «Обработка»). */
-export function TranscodingSection({ title }: { title?: string } = {}) {
+/** The same in one line, for the pages that only name it (the setup, «О сервере», «Состояние»). */
+export const statusLine = (
+  v: TranscodingView,
+  t: ReturnType<typeof useT>,
+): string =>
+  statusProblem(v, t) ||
+  (v.status.mode === "none"
+    ? t("settings.tc.status.cpuChosen")
+    : t("settings.tc.status.gpu", { name: v.status.name }));
+
+/** What transcodes now: the GPU's name or the CPU. */
+const statusName = (v: TranscodingView, t: ReturnType<typeof useT>): string =>
+  v.status.mode === "none" || statusProblem(v, t)
+    ? t("settings.tc.status.cpuName")
+    : v.status.name;
+
+export function TranscodingSection() {
   const t = useT();
   const [view, setView] = useState<TranscodingView | null>(null);
   const [error, setError] = useState("");
@@ -115,7 +128,7 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
 
   if (!view) {
     return (
-      <GroupedSection title={title}>
+      <GroupedSection>
         <ListRow label={t("settings.group.transcoding")}>
           {error ? (
             <span className={m.problem} role="alert">
@@ -151,10 +164,9 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
     view.devices.length > 1 && (v.mode === "auto" || v.mode === "vaapi");
   return (
     <>
-    <GroupedSection title={title} footer={t("settings.tc.footer")}>
+    <GroupedSection>
       <ListRow
         label={t("settings.tc.mode")}
-        hint={t("settings.tc.mode.hint")}
       >
         <Select
           label={t("settings.tc.mode")}
@@ -168,7 +180,6 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
       {showDevice && (
         <ListRow
           label={t("settings.tc.device")}
-          hint={t("settings.tc.device.hint")}
         >
           <Select
             label={t("settings.tc.device")}
@@ -182,7 +193,6 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
       )}
       <ListRow
         label={t("settings.tc.tonemap")}
-        hint={t("settings.tc.tonemap.hint")}
       >
         <Toggle
           label={t("settings.tc.tonemap")}
@@ -191,7 +201,7 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
           onChange={(tonemap) => change({ tonemap })}
         />
       </ListRow>
-      <ListRow label={t("settings.tc.hevc")} hint={t("settings.tc.hevc.hint")}>
+      <ListRow label={t("settings.tc.hevc")}>
         <Toggle
           label={t("settings.tc.hevc")}
           checked={v.hevc}
@@ -201,9 +211,9 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
       </ListRow>
       <ListRow
         label={t("settings.tc.status")}
-        status={
-          error || (busy ? t("settings.tc.probing") : statusLine(view, t))
-        }
+        value={busy ? t("settings.tc.probing") : statusName(view, t)}
+        status={error || (busy ? undefined : statusProblem(view, t)) || undefined}
+        statusTone="warning"
       />
       <ListSelectRow
         tone="accent"
@@ -211,21 +221,17 @@ export function TranscodingSection({ title }: { title?: string } = {}) {
         disabled={busy}
         onSelect={() => void run(probeTranscoding)}
       />
-      {view.fingerprint !== undefined && (
+      {view.fingerprint === false && (
         <ListRow
           label={t("settings.tc.fingerprint")}
-          status={t(
-            view.fingerprint
-              ? "settings.tc.fingerprint.ok"
-              : "settings.tc.fingerprint.missing",
-          )}
+          status={t("settings.tc.fingerprint.missing")}
+          statusTone="warning"
         />
       )}
       {view.custom && (
         <ListSelectRow
           tone="accent"
           label={t("settings.tc.defaults")}
-          hint={t("settings.tc.defaults.hint")}
           disabled={busy}
           onSelect={() => void run(() => saveTranscoding({ reset: true }))}
         />

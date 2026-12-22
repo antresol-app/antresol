@@ -149,11 +149,12 @@ describe('the page words its texts by the server\'s answer', () => {
     offers = { downloads: false, catalog: false }
     uploaded = job({ estimatedBytes: 1 << 30, disk: { free: 2 ** 30, total: 10 * 2 ** 30 } })
     renderImport()
-    expect(await screen.findByText(/В них попадут песни, которые уже есть в медиатеке/)).toBeTruthy()
+    expect(await screen.findByLabelText('Файл медиатеки')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/скача/i)
     const input = (await screen.findByLabelText('Файл медиатеки')) as HTMLInputElement
     fireEvent.change(input, { target: { files: [new File(['#EXTM3U\n'], 'a.m3u')] } })
     expect(await screen.findByText('Песен: 2')).toBeTruthy()
-    expect(screen.getByText(/Остальные будут отмечены как «Нет в медиатеке»/)).toBeTruthy()
+    expect(screen.getByText(/Песни, которых нет, будут отмечены как «Нет в медиатеке»/)).toBeTruthy()
     expect(screen.queryByText(/Примерно|Свободно на сервере/)).toBeNull()
   })
 
@@ -167,20 +168,21 @@ describe('the page words its texts by the server\'s answer', () => {
     fireEvent.change(input, { target: { files: [new File(['#EXTM3U\n'], 'a.m3u')] } })
     expect(await screen.findByText('Примерно 1,0 ГБ')).toBeTruthy()
     expect(screen.getByText(/Свободно на сервере/)).toBeTruthy()
-    expect(screen.queryByText(/Остальные будут отмечены как «Нет в медиатеке»/)).toBeNull()
+    expect(screen.queryByText(/Песни, которых нет, будут отмечены как «Нет в медиатеке»/)).toBeNull()
   })
 
   it('an answer without the flags (an older server) promises nothing', async () => {
     downloads.value = true
     renderImport()
-    expect(await screen.findByText(/В них попадут песни, которые уже есть в медиатеке/)).toBeTruthy()
+    expect(await screen.findByLabelText('Файл медиатеки')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/скача/i)
   })
 })
 
 describe('where nothing is downloaded', () => {
   it('the preview says what happens to the songs the library lacks and shows no size or space', () => {
     render(<ImportPreview downloads={false} job={job({ estimatedBytes: 1 << 30, disk: { free: 0, total: 0 } })} onPatch={() => {}} onStart={() => {}} onCancel={() => {}} />)
-    expect(screen.getByText(/Остальные будут отмечены как «Нет в медиатеке»/)).toBeTruthy()
+    expect(screen.getByText(/Песни, которых нет, будут отмечены как «Нет в медиатеке»/)).toBeTruthy()
     expect(screen.queryByText(/Примерно/)).toBeNull()
     expect(screen.queryByText(/Свободно/)).toBeNull()
   })

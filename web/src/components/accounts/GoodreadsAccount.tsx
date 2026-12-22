@@ -9,7 +9,6 @@ import { ApiError, errorText, importGoodreads, linkGoodreads, syncAccount, unlin
 import type { GoodreadsState } from '../../api/types'
 import { useT } from '../../i18n'
 import { loadGoodreads, setGoodreadsState } from '../../state/accounts'
-import { ago } from '../../state/format'
 import { useSession } from '../../state/session'
 import { Button } from '../../ui/Button'
 import { FileInput } from '../../ui/FileInput'
@@ -94,7 +93,7 @@ export function GoodreadsAccount() {
 
   return (
     <GroupedSection title={t('acct.goodreads.title')} footer={error || undefined}>
-      <AccountRow linked={s.linked} name={s.nickname} direction={t('acct.dir.goodreads')} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void forget()} />
+      <AccountRow linked={s.linked} name={s.nickname} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void forget()} />
       {!s.linked ? (
         <ListRow wide label={<span className="visually-hidden">{t('acct.linkTitle')}</span>} hint={t('acct.goodreads.hint')}>
           <InlineForm
@@ -122,7 +121,7 @@ export function GoodreadsAccount() {
         </Button>
       </ListRow>
       {s.total > 0 && (
-        <ListRow label={t('acct.goodreads.summary', { total: s.total, read: s.read, reading: s.reading, toRead: s.toRead, inLibrary: s.inLibrary })}>
+        <ListRow label={t('acct.goodreads.summary', { total: s.total, inLibrary: s.inLibrary })}>
           {!s.linked && (
             <Button variant="secondary" size="small" disabled={busy} onClick={() => void forget()}>
               {t('acct.goodreads.forget')}
@@ -136,14 +135,13 @@ export function GoodreadsAccount() {
 
 type T = ReturnType<typeof useT>
 
-function statusLine(s: GoodreadsState, t: T): string {
+function statusLine(s: GoodreadsState, t: T): string | undefined {
   switch (s.status) {
     case 'not_found':
       return t('acct.goodreads.status.notFound')
     case 'error':
       return t('acct.status.error', { error: s.lastError })
     default:
-      if (!s.lastSync) return t('acct.status.never')
-      return s.total === 0 ? t('acct.goodreads.empty') : t('acct.status.ok', { ago: ago(s.lastSync) })
+      return s.lastSync && s.total === 0 ? t('acct.goodreads.empty') : undefined
   }
 }

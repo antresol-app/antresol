@@ -4,9 +4,7 @@ import type ru from '../ru/pairing'
 
 export default {
   'pair.title': 'Sign In on a TV',
-  'pair.lead': 'The TV shows a code. Approve the sign-in here and it opens the chosen profile — no password on the remote.',
   'pair.code': 'Code on the TV screen',
-  'pair.codeHint': '6 letters and digits',
   'pair.continue': 'Continue',
   'pair.device': 'Device',
   'pair.model': 'Model',
@@ -14,7 +12,7 @@ export default {
   'pair.signInAs': 'Sign in on the TV as',
   'pair.self': 'Myself',
   'pair.targetAsks': 'The TV asks to sign in to “{name}”',
-  'pair.hint': 'Watching together? Create a Family profile — one shared progress for everyone on this TV.',
+  'pair.hint': 'A Family profile keeps one progress for everyone on this TV.',
   'pair.hintCreate': 'Create',
   'pair.hintAskAdmin': 'Ask an administrator',
   'pair.unnamed': 'Unnamed',

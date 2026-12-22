@@ -161,7 +161,7 @@ describe('Migrate on a server with media servers only', () => {
     expect(screen.queryByRole('button', { name: /Перейти на/ })).toBeNull()
     expect(screen.queryByTestId('migrate-switch-card')).toBeNull()
     // the neutral lead, not the sources build's
-    expect(screen.getByText(/перенесёт прогресс и отметки из Jellyfin, Kavita и Audiobookshelf/)).toBeTruthy()
+    expect(screen.getByText(/только читает/)).toBeTruthy()
   })
 
   it('without an addon: media servers only', async () => {

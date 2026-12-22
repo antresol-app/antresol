@@ -12,7 +12,7 @@ import { formatSize } from '../../components/ActionBar'
 import type { DiskSegment } from '../../components/DiskMeter'
 import { Sheet } from '../../ui/Sheet'
 import { Spinner } from '../../ui/Spinner'
-import { useT, type Key } from '../../i18n'
+import { useT } from '../../i18n'
 import { Icon } from '../../components/Icon'
 import { FileIcon } from '../files/FileIcon'
 import styles from './DiskBreakdown.module.css'
@@ -26,13 +26,6 @@ const POLL_MS = 1500
 const POLL_GROWTH = 1.5
 const POLL_MAX_MS = 15_000
 const POLL_GIVE_UP_MS = 3 * 60_000
-
-const HINTS: Record<string, Key> = {
-  other: 'stats.disk.hint.other',
-}
-
-/** The sheet's line: «Другое»'s own, an addon's segment's, else a library section's. */
-const hintOf = (id: string): Key => HINTS[id] ?? (id.startsWith('addon:') ? 'stats.disk.hint.addon' : 'stats.disk.hint.library')
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; data: DiskBreakdown }
 
@@ -82,7 +75,8 @@ export function DiskBreakdownSheet({ segment, onClose }: { segment: DiskSegment;
   return (
     <Sheet
       title={`${segment.label} — ${formatSize(total)}`}
-      message={t(hintOf(segment.id))}
+      // «Другое» is the one name that does not say what it holds
+      message={segment.id === 'other' ? t('stats.disk.hint.other') : undefined}
       role="dialog"
       size="large"
       dismissOnOutside

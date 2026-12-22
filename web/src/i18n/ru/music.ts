@@ -25,7 +25,6 @@ export default {
   'music.album.openFailed': 'Не удалось открыть альбом',
   'music.album.actions': 'Действия: {title}',
   'music.album.downloadZip': 'Скачать альбом',
-  'music.album.downloadZipDetail': 'ZIP с оригинальными файлами',
   'music.sort.recent': 'Недавние',
   'music.sort.year': 'Год',
   // Artist
@@ -75,8 +74,6 @@ export default {
   'music.song.favorite': 'Нравится',
   'music.song.downloadAlbumFile': 'Скачать файл альбома',
   'music.song.download': 'Скачать песню',
-  'music.song.cueDetail': 'Песня — часть образа диска',
-  'music.song.downloadDetail': 'На это устройство',
   'music.song.goToArtist': 'Перейти к артисту',
   'music.song.goToAlbum': 'Перейти к альбому',
   'music.song.addedTo': 'Добавлено в «{name}»',

@@ -75,9 +75,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('GoodreadsAccount', () => {
-  it('links by profile address and says what Goodreads allows', async () => {
+  it('links by profile address and asks for a public profile', async () => {
     await open()
-    expect(await screen.findByText(/не больше 100 последних книг с полки/)).toBeInTheDocument()
+    expect(await screen.findByText('Профиль должен быть открытым.')).toBeInTheDocument()
     await userEvent.type(await screen.findByLabelText('Адрес профиля на Goodreads'), 'https://www.goodreads.com/user/show/12345-some-name')
     await userEvent.click(screen.getByRole('button', { name: 'Связать' }))
     expect(await screen.findByText('Связан как some-name')).toBeInTheDocument()
@@ -98,8 +98,8 @@ describe('GoodreadsAccount', () => {
       expect(screen.queryByText('Читаем полки с Goodreads, это займёт несколько секунд')).toBeNull()
       state = linked({ lastSync: new Date().toISOString(), syncing: false }) // it ended on the server
       await vi.advanceTimersByTimeAsync(2100)
-      expect(await screen.findByText('Синхронизировано только что')).toBeInTheDocument()
-      expect(screen.getByText(/Книг с Goodreads: 12 /)).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('Синхронизация…')).toBeNull())
+      expect(screen.getByText(/Книг из Goodreads: 12,/)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeEnabled()
       const gets = () => calls.filter((c) => c === 'GET /api/accounts').length
       const n = gets()
@@ -120,12 +120,11 @@ describe('GoodreadsAccount', () => {
     expect(screen.queryByText('Синхронизация…')).toBeNull()
   })
 
-  it('shows the books, the read-only line and the status line of a linked profile', async () => {
+  it('shows the books of a linked profile and nothing about a sync that went well', async () => {
     state = linked()
     await open()
-    expect(await screen.findByText(/Только чтение: полки с Goodreads попадают в «Книги»/)).toBeInTheDocument()
-    expect(screen.getByText(/Синхронизировано .*/)).toBeInTheDocument()
-    expect(screen.getByText(/Книг с Goodreads: 12 \(прочитано 8, читаю 1, хочу прочитать 3\), в библиотеке нашлось 5/)).toBeInTheDocument()
+    expect(await screen.findByText('Книг из Goodreads: 12, в медиатеке: 5')).toBeInTheDocument()
+    expect(screen.queryByText(/Синхронизировано/)).toBeNull()
     // a linked profile has no «Забыть список»: «Отвязать» does it
     expect(screen.queryByRole('button', { name: 'Забыть список' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Отвязать' })).toBeInTheDocument()
@@ -150,10 +149,10 @@ describe('GoodreadsAccount', () => {
     expect(await screen.findByText('Файл прочитан: 12 книг, в библиотеке нашлось 5.')).toBeInTheDocument()
     expect(calls).toContain('POST /api/accounts/goodreads/import {"csv":"Title,Author,Exclusive Shelf\\nDune,Frank Herbert,read\\n"}')
     // the books stay listed, with a way to forget them (nothing is linked)
-    expect(screen.getByText(/Книг с Goodreads: 12/)).toBeInTheDocument()
+    expect(screen.getByText(/Книг из Goodreads: 12/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Забыть список' }))
     await waitFor(() => expect(calls).toContain('DELETE /api/accounts/goodreads'))
-    await waitFor(() => expect(screen.queryByText(/Книг с Goodreads/)).toBeNull())
+    await waitFor(() => expect(screen.queryByText(/Книг из Goodreads/)).toBeNull())
   })
 
   it('shows the server\'s refusal of a file that is not an export', async () => {

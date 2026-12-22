@@ -1,8 +1,9 @@
 // «Обработка медиатеки → Сжатие → История сжатия»: the jobs that are over,
 // the one that ended last first — each with its state's ring (green check:
 // compressed; red «!»: failed; grey: skipped, cancelled, the original
-// restored), the title, what the file was and became (or is estimated to),
-// the state and the reason it was left alone or failed, and when. A segmented
+// restored), the title and what it saved or how it ended. A row opens the
+// job's sheet: the sizes, when, until when the original is kept, the likeness,
+// the reason, and what can be done with it. A segmented
 // control over the list picks what is shown: all of them, the compressed, the
 // skipped, the failed (each with its count). A short list at first
 // (HISTORY_SHORT rows), the rest behind «Показать все». A finished job whose
@@ -30,7 +31,7 @@ import { ago, formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
 import { ClampedText } from '../../ui/ClampedText'
-import { GroupedSection, ListRow, ListSelectRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { SegmentedControl } from '../../ui/SegmentedControl'
 import { Sheet } from '../../ui/Sheet'
@@ -72,24 +73,30 @@ type T = ReturnType<typeof useT>
 const reportsResult = (j: OptimizeJob): boolean =>
   j.state === 'done' || j.state === 'reverted' || ((j.state === 'failed' || j.state === 'skipped') && j.reason === 'quality')
 
-/** A job's line: «1,2 ГБ → 640 МБ · −45 % · Готово · вчера · сходство 99,1 % · худшее 98,6 % на 29:10». The likeness is at
- * the end, for a job whose report is of its result (reportsResult) and that was measured (an old job and music have none).
- * A failure's error (ffmpeg's words, often a screenful) is not in it: it goes under the line, cut to two lines, the rest
- * behind «Подробнее» (ui/ClampedText). */
-export function jobLine(j: OptimizeJob, t: T): string {
-  const parts: string[] = []
-  if (j.state === 'done' && j.sizeAfter > 0) {
-    const saved = j.sizeBefore > 0 ? Math.round((1 - j.sizeAfter / j.sizeBefore) * 100) : 0
-    parts.push(t('optimize.history.sizes', { before: formatSize(j.sizeBefore), after: formatSize(j.sizeAfter) }))
-    if (saved > 0) parts.push(t('optimize.history.saved', { percent: `${saved} %` }))
-  } else if (j.estAfter > 0) parts.push(t('optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(j.estAfter) }))
-  else if (j.sizeBefore > 0) parts.push(formatSize(j.sizeBefore))
-  parts.push(t(`optimize.state.${j.state}` as Key))
-  if (j.reason) parts.push(reasonText(j.reason, t))
-  parts.push(ago(j.finishedAt ?? j.createdAt))
-  if (j.canRevert && j.origUntil) parts.push(t('optimize.history.keptUntil', { date: new Date(j.origUntil).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) }))
-  if (reportsResult(j)) parts.push(qualityLine(j.quality, t))
-  return parts.filter(Boolean).join(' · ')
+const capital = (s: string) => s.charAt(0).toLocaleUpperCase(locale()) + s.slice(1)
+
+/** What a job saved of its file, percent; 0 when it saved nothing. */
+const savedPct = (j: OptimizeJob) => (j.state === 'done' && j.sizeAfter > 0 && j.sizeBefore > 0 ? Math.max(0, Math.round((1 - j.sizeAfter / j.sizeBefore) * 100)) : 0)
+
+/** What a compressed file saved («−45 %»); how the others ended is their ring's and the sheet's. */
+export function jobValue(j: OptimizeJob, t: T): string {
+  const saved = savedPct(j)
+  return saved > 0 ? t('optimize.history.saved', { percent: t('optimize.percent', { n: saved }) }) : ''
+}
+
+/** A job's sheet: the file before and after, why it was left alone, when, until when the original is kept, the likeness. */
+export function jobFacts(j: OptimizeJob, t: T): { label: string; value: string }[] {
+  const out: { label: string; value: string }[] = []
+  const add = (label: Key, value: string) => value && out.push({ label: t(label), value })
+  add('tasks.status', t(`optimize.state.${j.state}` as Key))
+  if (j.sizeBefore > 0) {
+    const after = j.state === 'done' ? j.sizeAfter : j.estAfter
+    add('optimize.history.size', after > 0 ? t(j.state === 'done' ? 'optimize.history.sizes' : 'optimize.history.sizesEst', { before: formatSize(j.sizeBefore), after: formatSize(after) }) : formatSize(j.sizeBefore))
+  }
+  add('optimize.history.when', capital(ago(j.finishedAt ?? j.createdAt)))
+  if (j.canRevert && j.origUntil) add('optimize.history.kept', new Date(j.origUntil).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }))
+  if (reportsResult(j)) add('optimize.quality', qualityLine(j.quality, t))
+  return out
 }
 
 export function OptimizeHistory() {
@@ -106,6 +113,8 @@ export function OptimizeHistory() {
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(0)
   const [confirm, setConfirm] = useState(false)
+  // the job whose sheet is open
+  const [open, setOpen] = useState<OptimizeJob | null>(null)
 
   useEffect(() => {
     document.title = `${t('optimize.history.title')} — ${APP_NAME}`
@@ -143,6 +152,7 @@ export function OptimizeHistory() {
       void load()
     } finally {
       setBusy(0)
+      setOpen(null)
     }
   }
 
@@ -188,30 +198,18 @@ export function OptimizeHistory() {
   }
 
   const row = (j: OptimizeJob) => (
-    <ListRow
+    <ListLinkRow
       key={j.id}
       leading={<StatusRing state={jobRing(j)} value={0} size={28} />}
       label={j.title}
-      hint={
-        <>
-          {jobLine(j, t)}
-          {j.error && <ClampedText text={j.error} title={j.title} mono />}
-        </>
-      }
-      stack
-    >
-      {j.canRevert && (
-        <Button size="small" variant="secondary" icon="restart" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, revertOptimizeJob)}>
-          {t('optimize.revert')}
-        </Button>
-      )}
-      {(j.state === 'failed' || j.state === 'skipped' || j.state === 'cancelled') && !j.superseded && (
-        <Button size="small" variant="secondary" loading={busy === j.id} disabled={busy !== 0} onClick={() => void act(j, retryOptimizeJob)}>
-          {t('optimize.history.retry')}
-        </Button>
-      )}
-    </ListRow>
+      value={jobValue(j, t)}
+      clamp
+      onOpen={() => setOpen(j)}
+    />
   )
+  // the opened job as the list has it now
+  const shown = open && (data?.jobs.find((j) => j.id === open.id) ?? open)
+  const again = shown && (shown.state === 'failed' || shown.state === 'skipped' || shown.state === 'cancelled') && !shown.superseded
 
   const pending = data?.totals.pendingOriginals ?? 0
   const count = (f: HistoryFilter) => (counts ? (f === 'over' ? (['done', 'failed', 'skipped', 'reverted', 'cancelled'] as const).reduce((n, s) => n + (counts[s] ?? 0), 0) : (counts[f] ?? 0)) : undefined)
@@ -227,7 +225,7 @@ export function OptimizeHistory() {
         </h2>
       </header>
       {/* the page's action is a row of a group, as iOS Settings has it: the destructive action in red */}
-      <GroupedSection footer={pending > 0 ? t('optimize.history.deleteHint', { size: formatSize(pending) }) : undefined}>
+      <GroupedSection>
         <ListSelectRow tone="destructive" label={t('optimize.history.deleteOriginals')} disabled={!data || busy !== 0} onSelect={() => setConfirm(true)} />
       </GroupedSection>
       <div className={styles.filter}>
@@ -276,6 +274,31 @@ export function OptimizeHistory() {
             </div>
           )}
         </>
+      )}
+      {shown && (
+        <Sheet
+          title={shown.title}
+          role="dialog"
+          busy={busy === shown.id}
+          onCancel={() => setOpen(null)}
+          actions={[
+            { label: t('common.close'), kind: 'cancel', run: () => setOpen(null) },
+            ...(shown.canRevert ? [{ label: t('optimize.revert'), kind: 'primary' as const, disabled: busy !== 0, run: () => void act(shown, revertOptimizeJob) }] : []),
+            ...(again ? [{ label: t('optimize.history.retry'), kind: 'primary' as const, disabled: busy !== 0, run: () => void act(shown, retryOptimizeJob) }] : []),
+          ]}
+        >
+          {(shown.reason || shown.error) && (
+            <Notice tone={shown.state === 'failed' ? 'destructive' : 'plain'}>
+              {shown.reason && reasonText(shown.reason, t)}
+              {shown.error && <ClampedText text={shown.error} title={shown.title} mono />}
+            </Notice>
+          )}
+          <GroupedSection>
+            {jobFacts(shown, t).map((f) => (
+              <ListRow key={f.label} label={f.label} value={f.value} />
+            ))}
+          </GroupedSection>
+        </Sheet>
       )}
       {confirm && (
         <Sheet

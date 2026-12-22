@@ -3,7 +3,7 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AICheck, AIModel, AISettings, Settings as Values } from '../../../api/types'
 import { providerOf } from '../AISettings'
-import { byKind, entryHint, needsKey, statusDetail, statusView, tiersLine } from '../aiModels'
+import { byKind, entryHint, needsKey, statusDetail, statusView } from '../aiModels'
 import { settingsSummary } from '../settingsSummary'
 import { t } from '../../../i18n'
 import { renderSettings } from './settingsHarness'
@@ -69,26 +69,32 @@ function stub(start: Values, checks: Record<string, AICheck['status']> = {}) {
 
 afterEach(() => vi.unstubAllGlobals())
 
-const rows = () => screen.getAllByRole('button').filter((b) => b.closest('li') && /·/.test(b.textContent ?? '') && !b.getAttribute('aria-label'))
+const models = () => screen.getByRole('heading', { name: 'Модели' }).closest('section')!
+const rows = () => within(models()).getAllByRole('button').filter((b) => !b.getAttribute('aria-label') && b.textContent !== 'Добавить модель…')
 
 describe('«ИИ-помощник»: the list', () => {
-  it('a row a model: its name, «провайдер · адрес · задачи», its status before the chevron', async () => {
+  it('a row a model: its name, and a value only for a problem', async () => {
     stub(withAI({ list: [lite, groq, claude, gemma, server] }))
     renderSettings('ai')
     const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name.replace(/[/.]/g, '\\$&')}`) })
     expect(await screen.findByRole('switch', { name: 'ИИ-помощник' })).toBeChecked()
-    expect(row('gemini-flash-lite')).toHaveTextContent('LiteLLM · litellm:4000')
-    expect(row('gemini-flash-lite')).toHaveTextContent('420 мс')
-    expect(within(row('gemini-flash-lite')).getByText('420 мс')).toHaveAttribute('data-tone', 'success')
-    expect(row('openai/gpt-oss-120b')).toHaveTextContent('Groq · api.groq.com')
+    // one that answers, or has not been asked yet, is its name alone
+    expect(row('gemini-flash-lite').textContent).toBe('gemini-flash-lite')
+    expect(row('local-gemma').textContent).toBe('local-gemma')
     expect(within(row('openai/gpt-oss-120b')).getByText('Ошибка 401')).toHaveAttribute('data-tone', 'destructive')
-    expect(row('claude-haiku-5-5')).toHaveTextContent('Anthropic · api.anthropic.com Задачи: средние, сложные')
     expect(within(row('claude-haiku-5-5')).getByText('Нет ключа')).toHaveAttribute('data-tone', 'warning')
-    expect(row('local-gemma')).toHaveTextContent('Ollama · localhost:11434 Задачи: лёгкие')
-    expect(within(row('local-gemma')).getByText('Не проверена')).toHaveAttribute('data-tone', 'neutral')
-    expect(row('srv-model')).toHaveTextContent('LiteLLM · с сервера')
     expect(screen.getByRole('button', { name: 'Добавить модель…' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Проверить все/ })).toHaveTextContent('Проверено 5 мин назад: 1 работает, 1 с ошибкой, 1 без ключа, 2 не проверено')
+    // nothing about the last check until «Проверить все» is pressed here
+    expect(screen.getByRole('button', { name: /^Проверить все/ }).textContent).toBe('Проверить все')
+  })
+
+  it('two models of one name say their providers', async () => {
+    stub(withAI({ list: [lite, { ...groq, model: lite.model }] }))
+    renderSettings('ai')
+    await screen.findByRole('switch', { name: 'ИИ-помощник' })
+    const [first, second] = rows()
+    expect(first).toHaveTextContent('LiteLLM · litellm:4000')
+    expect(second).toHaveTextContent('Groq · api.groq.com')
   })
 
   it('the assistant switch saves «off»; the models stay', async () => {
@@ -104,7 +110,7 @@ describe('«ИИ-помощник»: the list', () => {
     renderSettings('ai')
     await userEvent.click(await screen.findByRole('button', { name: /^Проверить все/ }))
     await waitFor(() => expect(tests.at(-1)).toEqual({}))
-    expect(await screen.findByText('Проверено только что: 1 работает, 1 с ошибкой')).toBeInTheDocument()
+    expect(await screen.findByText('1 работает, 1 с ошибкой')).toBeInTheDocument()
     expect(within(screen.getByRole('button', { name: /^openai\/gpt-oss-120b/ })).getByText('Нет ответа')).toBeInTheDocument()
   })
 
@@ -140,9 +146,7 @@ describe('«ИИ-помощник»: the list', () => {
     const { puts, lists, setModels } = stub(withAI({ list: [server, lite] }))
     setModels({ models: [{ id: 'auto' }, { id: 'alt-model' }, { id: 'srv-model' }] })
     renderSettings('ai')
-    // «LiteLLM · с сервера» under the name, the address is not shown
-    expect(await screen.findByRole('button', { name: /^srv-model/ })).toHaveTextContent('LiteLLM · с сервера')
-    await userEvent.click(screen.getByRole('button', { name: /^srv-model/ }))
+    await userEvent.click(await screen.findByRole('button', { name: /^srv-model/ }))
     const sheet = await screen.findByRole('dialog', { name: 'srv-model' })
     await waitFor(() => expect(lists.at(-1)).toMatchObject({ id: 'env', url: 'http://litellm:4000/v1' }))
     expect(lists.at(-1)).not.toHaveProperty('key')
@@ -176,7 +180,7 @@ describe('«ИИ-помощник»: the server’s LiteLLM when adding', () => 
     const sheet = await screen.findByRole('dialog', { name: 'Новая модель' })
     expect(within(sheet).getByLabelText('Адрес')).toHaveValue('http://litellm:4000/v1')
     expect(within(sheet).queryByLabelText('Ключ API')).toBeNull()
-    expect(within(sheet).getByText(/у самого сервера/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/ключ самого сервера/)).toBeInTheDocument()
     await waitFor(() => expect(lists.at(-1)).toMatchObject({ url: 'http://litellm:4000/v1', serverKey: true }))
     expect(lists.at(-1)).not.toHaveProperty('key')
     await userEvent.click(await within(sheet).findByRole('button', { name: /^Модель/ }))
@@ -195,7 +199,7 @@ describe('«ИИ-помощник»: the server’s LiteLLM when adding', () => 
     await userEvent.clear(url)
     await userEvent.type(url, 'http://other:4000/v1')
     expect(await within(sheet).findByLabelText('Ключ API')).toBeInTheDocument()
-    expect(within(sheet).queryByText(/у самого сервера/)).toBeNull()
+    expect(within(sheet).queryByText(/ключ самого сервера/)).toBeNull()
     await userEvent.clear(url)
     await userEvent.type(url, 'http://litellm:4000/v1')
     expect(within(sheet).queryByLabelText('Ключ API')).toBeNull()
@@ -236,17 +240,16 @@ describe('«ИИ-помощник»: the server’s LiteLLM when adding', () => 
 })
 
 describe('«ИИ-помощник»: «Функции ИИ»', () => {
-  const FEATURES = ['Описание канала', 'Порядок франшиз', 'Категории IPTV-каналов', 'Копии IPTV-каналов', 'Названия книг на других языках', 'Главы аудиокниг', 'Расшифровка аудиокниг']
+  const FEATURES = ['Каналы по описанию', 'Порядок франшиз', 'Категории IPTV-каналов', 'Объединение одинаковых IPTV-каналов', 'Распознавание книг из списков', 'Главы аудиокниг', 'Расшифровка аудиокниг']
 
-  it('every feature is a row with a switch and a line under it; all on by default', async () => {
+  it('every feature is a row with a switch; all on by default', async () => {
     stub(withAI({ list: [lite] }))
     renderSettings('ai')
     const group = (await screen.findByRole('heading', { name: 'Функции ИИ' })).closest('section')!
     const names = within(group).getAllByRole('switch').map((b) => b.getAttribute('aria-label'))
     expect(names).toEqual(FEATURES)
     for (const sw of within(group).getAllByRole('switch')) expect(sw).toBeChecked()
-    expect(within(group).getByText(/советские комедии 70-х/)).toBeInTheDocument()
-    expect(within(group).getByText('Выключенная функция не обращается к модели и работает без ИИ.')).toBeInTheDocument()
+    expect(within(group).getByText('«Расшифровка аудиокниг» отправляет звук модели распознавания речи.')).toBeInTheDocument()
   })
 
   it('a switch saves at once; only what is off is kept', async () => {
@@ -261,13 +264,12 @@ describe('«ИИ-помощник»: «Функции ИИ»', () => {
     await waitFor(() => expect(puts.at(-1)?.ai?.features).toEqual({ transcripts: false }))
   })
 
-  it('stored switches show; with the assistant off the list is disabled and says why', async () => {
+  it('stored switches show; with the assistant off the list is disabled', async () => {
     stub(withAI({ off: true, list: [lite], features: { describe: false } }))
     renderSettings('ai')
     const group = (await screen.findByRole('heading', { name: 'Функции ИИ' })).closest('section')!
-    expect(within(group).getByRole('switch', { name: 'Описание канала' })).not.toBeChecked()
+    expect(within(group).getByRole('switch', { name: 'Каналы по описанию' })).not.toBeChecked()
     for (const sw of within(group).getAllByRole('switch')) expect(sw).toBeDisabled()
-    expect(within(group).getByText(/Пока ИИ-помощник выключен/)).toBeInTheDocument()
   })
 
   it('the master switch keeps the features it did not touch', async () => {
@@ -282,10 +284,9 @@ describe('«ИИ-помощник»: «Функции ИИ»', () => {
     const en = (await import('../../../i18n/en/manageSettings')).default as Record<string, unknown>
     const ru = (await import('../../../i18n/ru/manageSettings')).default as Record<string, unknown>
     for (const id of AI_FEATURES) {
-      for (const k of [`settings.ai.feat.${id}`, `settings.ai.feat.${id}.hint`]) {
-        expect(typeof en[k], `en ${k}`).toBe('string')
-        expect(typeof ru[k], `ru ${k}`).toBe('string')
-      }
+      const k = `settings.ai.feat.${id}`
+      expect(typeof en[k], `en ${k}`).toBe('string')
+      expect(typeof ru[k], `ru ${k}`).toBe('string')
     }
   })
 })
@@ -329,7 +330,7 @@ describe('«ИИ-помощник»: a model’s sheet', () => {
     await waitFor(() => expect(puts.at(-1)?.ai?.list).toMatchObject([{ id: 'a1' }, { id: '', url: 'http://litellm:4000/v1', model: 'groq-gpt-oss', tiers: ['light', 'medium'] }]))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(tests.at(-1)).toEqual({ ids: ['n1'] }))
-    expect(await screen.findByRole('button', { name: /^groq-gpt-oss/ })).toHaveTextContent('Задачи: лёгкие, средние')
+    expect(await screen.findByRole('button', { name: /^groq-gpt-oss/ })).toBeInTheDocument()
   })
 
   it('the last task cannot be switched off', async () => {
@@ -400,12 +401,11 @@ describe('«ИИ-помощник»: «Изменить»', () => {
     expect(screen.queryByRole('button', { name: 'Убрать: srv-model' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Переместить: srv-model' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Проверить все/ })).toBeInTheDocument()
-    // the detail line is the provider only in edit mode
-    expect(within(group).getAllByText('Groq')).toHaveLength(1)
+    // no line under a name that is the only one of its kind
+    expect(within(group).queryByText('Groq')).toBeNull()
     screen.getByRole('button', { name: 'Переместить: openai/gpt-oss-120b' }).focus()
     await userEvent.keyboard('{ArrowUp}')
     await waitFor(() => expect(puts.at(-1)?.ai?.list.map((e) => e.id)).toEqual(['b2', 'a1', 'env']))
-    expect(screen.getByText(/Перетащите модель за ≡/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Готово' }))
     expect(screen.getByRole('button', { name: 'Изменить' })).toBeInTheDocument()
     expect(rows().map((b) => b.textContent)[0]).toMatch(/^openai\/gpt-oss-120b/)
@@ -451,23 +451,19 @@ describe('«ИИ-помощник»: the words', () => {
     expect(statusView(t, undefined)).toEqual({ text: 'Не проверена', tone: 'neutral' })
     expect(statusDetail(t, { state: 'error', kind: 'network', error: 'connection refused' })).toBe('Адрес недоступен: connection refused')
     expect(entryHint(t, gemma)).toBe('Ollama\u00A0·\u00A0localhost:11434')
-    expect(tiersLine(t, { ...gemma, tiers: ['light', 'powerful'] })).toBe('Задачи: лёгкие, сложные')
-    expect(tiersLine(t, lite)).toBe('')
   })
 })
 
 describe('«ИИ-помощник»: speech recognition in the list', () => {
-  it('the text models, then the speech ones; a speech row says so, the server’s own is «Groq · с сервера»', async () => {
+  it('the text models, then the speech ones; a speech row says so', async () => {
     stub(withAI({ list: [whisper, lite, speechServer, groq] }))
     renderSettings('ai')
     await screen.findByRole('switch', { name: 'ИИ-помощник' })
     // one group, the kinds in blocks (the list is stored in any order)
     expect(rows().map((b) => b.textContent?.split('Распознавание')[0]?.slice(0, 12))).toEqual(['gemini-flash', 'openai/gpt-o', 'whisper-larg', 'whisper-larg'])
     const row = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}(?![-\\w])`) })
-    expect(row('whisper-large-v3')).toHaveTextContent('Распознавание речи · Groq · api.groq.com')
-    expect(row('whisper-large-v3')).not.toHaveTextContent('Задачи')
-    expect(row('whisper-large-v3-turbo')).toHaveTextContent('Распознавание речи · Groq · с сервера')
-    expect(within(row('whisper-large-v3')).getByText('900 мс')).toHaveAttribute('data-tone', 'success')
+    expect(row('whisper-large-v3').textContent).toBe('whisper-large-v3Распознавание речи')
+    expect(row('whisper-large-v3-turbo').textContent).toBe('whisper-large-v3-turboРаспознавание речи')
     // the old section is gone
     expect(screen.queryByRole('heading', { name: 'Распознавание речи' })).toBeNull()
     // the first model of «Управление»'s summary is a text one
@@ -517,7 +513,6 @@ describe('«ИИ-помощник»: speech recognition in the list', () => {
     expect(screen.getByRole('button', { name: 'Добавить модель…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^Проверить все/ })).toBeDisabled()
     expect(screen.getByRole('switch', { name: 'Расшифровка аудиокниг' })).toBeDisabled()
-    expect(screen.getByText(/Пока ИИ-помощник выключен, ни одна функция/)).toBeInTheDocument()
     // dimmed: the group of the models and the features' own
     expect(screen.getByRole('button', { name: /^gemini-flash-lite/ }).closest('section')?.className).toMatch(/dimmed/)
     expect(screen.getByRole('switch', { name: 'Расшифровка аудиокниг' }).closest('section')?.className).toMatch(/dimmed/)
@@ -539,7 +534,7 @@ describe('«ИИ-помощник»: speech recognition in the list', () => {
     expect(within(sheet).getByLabelText('Адрес')).toHaveValue('http://litellm:4000/v1')
     await userEvent.click(within(kind).getByRole('radio', { name: /Речь|Распознавание речи/ }))
     expect(within(sheet).queryByRole('switch', { name: 'Сложные задачи' })).toBeNull()
-    expect(within(sheet).getByText(/Расшифровывает аудиокниги/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/Звук аудиокниг отправляется/)).toBeInTheDocument()
     expect(within(sheet).getByLabelText('Адрес')).toHaveValue('https://api.groq.com/openai/v1')
     await userEvent.type(within(sheet).getByLabelText('Ключ API'), 'gsk-1{Tab}')
     await waitFor(() => expect(lists.at(-1)).toMatchObject({ url: 'https://api.groq.com/openai/v1', key: 'gsk-1', kind: 'speech' }), { timeout: 3000 })
@@ -548,7 +543,7 @@ describe('«ИИ-помощник»: speech recognition in the list', () => {
     await waitFor(() => expect(puts.at(-1)?.ai?.list.map((e) => [e.model, e.kind])).toEqual([['gemini-flash-lite', undefined], ['whisper-large-v3-turbo', 'speech']]))
     expect(puts.at(-1)?.ai?.list[1]).toMatchObject({ url: 'https://api.groq.com/openai/v1', key: 'gsk-1' })
     // the new entry lands among the speech ones, marked
-    expect(await screen.findByRole('button', { name: /^whisper-large-v3-turbo/ })).toHaveTextContent('Распознавание речи · Groq')
+    expect(await screen.findByRole('button', { name: /^whisper-large-v3-turbo/ })).toHaveTextContent('Распознавание речи')
   })
 
   it('a text entry is added from the same sheet without a kind; switching the kind starts the provider afresh', async () => {
@@ -611,7 +606,6 @@ describe('«ИИ-помощник»: speech recognition in the list', () => {
   it('the words: the speech mark, the key a speech provider wants', () => {
     expect(entryHint(t, whisper)).toBe('Распознавание\u00A0речи\u00A0· Groq\u00A0·\u00A0api.groq.com')
     expect(entryHint(t, speechServer)).toBe('Распознавание\u00A0речи\u00A0· Groq\u00A0·\u00A0с\u00A0сервера')
-    expect(tiersLine(t, { ...whisper, tiers: ['light'] })).toBe('')
     expect(providerOf('https://generativelanguage.googleapis.com/v1beta')).toBe('gemini')
     expect(needsKey('https://api.openai.com/v1', 'speech')).toBe(true)
     expect(needsKey('https://openrouter.ai/api/v1', 'speech')).toBe(false)

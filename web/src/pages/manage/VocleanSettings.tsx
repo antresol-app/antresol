@@ -2,17 +2,15 @@
 // of the files, not what the library holds): «Обработать всю медиатеку» (the
 // old files whenever nobody watches, not only in the heavy tasks' window) and
 // «Перепроверить неподходящие» (the not eligible and given-up tracks measured
-// again; «Неподходящие дорожки» opens them with their reasons, VocleanTracks.tsx),
-// and how many are cleaned, waiting, failed or not eligible (the same
-// counts «Задачи» sums up in one line, pages/manage/Tasks.tsx, whose row
-// leads here). Under it «Локальные аудиомодели»: the switch of the models that
+// again; «Неподходящие дорожки» opens them with their reasons, VocleanTracks.tsx).
+// What is being cleaned and what waits is VocleanQueue.tsx's. Under it «Локальные аудиомодели»: the switch of the models that
 // clean stereo voice-overs and name untagged tracks, their download and the
 // deleting of their files. Its own endpoint (/api/admin/voclean), not the
 // settings object.
 import { useState } from 'react'
 import { deleteAudioModels, errorText, getVoclean, setAudioModels, setVocleanBackfill } from '../../api/client'
 import type { AudioModels, VocleanStatus } from '../../api/types'
-import { formatPercent, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
@@ -26,13 +24,6 @@ import { VOCLEAN_TRACKS_PATH } from './VocleanTracks'
 export const VOCLEAN_POLL_MS = 10_000
 /** While the models download. */
 export const VOCLEAN_DOWNLOAD_POLL_MS = 2_000
-
-/** «98 из 259 · 37 %»: what is cleaned of what there is to clean. */
-function doneValue(st: VocleanStatus, t: ReturnType<typeof useT>): string {
-  const total = st.done + st.queued
-  if (total === 0) return String(st.done)
-  return t('settings.voclean.done.value', { done: st.done, total, percent: formatPercent(Math.floor((st.done / total) * 100)) })
-}
 
 export function VocleanSection() {
   const t = useT()
@@ -66,8 +57,8 @@ export function VocleanSection() {
 
   if (!st) {
     return (
-      <GroupedSection title={t('settings.voclean.group')}>
-        <ListRow label={t('settings.voclean.progress')}>
+      <GroupedSection>
+        <ListRow label={t('settings.voclean.group')}>
           {error ? (
             <span className={m.problem} role="alert">
               {error}
@@ -85,14 +76,11 @@ export function VocleanSection() {
   const models = st.models
   return (
     <>
-    <GroupedSection title={t('settings.voclean.group')} footer={t('settings.voclean.footer')}>
+    <GroupedSection>
       {error && (
         <ListRow label={t('settings.voclean.group')} status={<span className={m.problem}>{error}</span>} />
       )}
-      <ListRow label={t('settings.voclean.done')} value={doneValue(st, t)} />
-      <ListRow label={t('settings.voclean.queued')} value={String(st.queued)} />
-      {st.failed > 0 && <ListRow label={t('settings.voclean.failed')} value={String(st.failed)} />}
-      <ListRow label={t('settings.voclean.backfill')} hint={t('settings.voclean.backfill.hint')}>
+      <ListRow label={t('settings.voclean.backfill')}>
         <Toggle
           label={t('settings.voclean.backfill')}
           checked={st.backfill}
@@ -137,7 +125,7 @@ function ModelRows({ models, busy, onSwitch, onDelete }: { models: AudioModels; 
     <GroupedSection>
       <ListRow
         label={label}
-        hint={t('settings.voclean.models.hint', { size: formatSize(models.total) })}
+        hint={!models.on && models.stored === 0 ? t('settings.voclean.models.hint', { size: formatSize(models.total) }) : undefined}
         status={models.problem ? t(`settings.voclean.models.${models.problem}`) : undefined}
         statusTone="warning"
       >
@@ -157,7 +145,6 @@ function ModelRows({ models, busy, onSwitch, onDelete }: { models: AudioModels; 
           </Button>
         </ListRow>
       )}
-      {models.on && !models.problem && models.state === 'ready' && <ListRow label={t('settings.voclean.models.ready')} value={formatSize(models.total)} />}
       {!models.on && models.stored > 0 && (
         <ListSelectRow tone="destructive" label={t('settings.voclean.models.delete', { size: formatSize(models.stored) })} disabled={busy} onSelect={onDelete} />
       )}

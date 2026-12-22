@@ -2,10 +2,6 @@
 .page {
   padding-bottom: var(--s-8);
 }
-.intro {
-  max-width: 62ch;
-  text-wrap: pretty;
-}
 .error {
   background: var(--destructive-fill);
   color: var(--destructive);

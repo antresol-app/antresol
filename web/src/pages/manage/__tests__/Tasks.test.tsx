@@ -1,19 +1,19 @@
-// «Задачи»: the background work in one place, read from /api/admin/tasks —
-// the scan, the cleaned voice-overs and each worker with how much is done,
-// whether it runs and why it stands still; a row opens its settings. A heavy
-// task says what it waits for in the queue, and a waiting one has «Запустить
-// сейчас» («Вернуть в расписание» once pressed).
+// «Задачи»: the background work in one place, read from /api/admin/tasks. A
+// row says a word only when it matters now and opens the task's page; a heavy
+// task's «Запустить сейчас» («Вернуть в расписание» once pressed) is on that
+// page (TaskRunRows), on the compression's and on the voice-overs' (TaskRunGroup).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import type { TaskQueue } from '../../../api/heavy'
-import type { RunningJob, TasksView } from '../../../api/types'
+import type { LibraryStatus, RunningJob, TasksView } from '../../../api/types'
 import { t } from '../../../i18n'
 import en from '../../../i18n/en/manageLibrary'
 import ru from '../../../i18n/ru/manageLibrary'
 import { SettingsIcon } from '../../../ui/SettingsIcon'
-import { RUN_NOW_REREAD_MS, RUNNING_POLL_MS, Tasks, TASKS_POLL_MS, runningLine, runningTitle, workerLine } from '../Tasks'
+import { TaskPage } from '../TaskPage'
+import { RUN_NOW_REREAD_MS, RUNNING_POLL_MS, scanValue, TaskRunGroup, Tasks, TASKS_POLL_MS, runningLine, runningTitle, vocleanValue, workerValue } from '../Tasks'
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
 
@@ -36,87 +36,97 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+function mountList(v: TasksView) {
+  vi.stubGlobal('fetch', vi.fn(async () => json(v)))
+  render(
+    <MemoryRouter initialEntries={['/manage/processing']}>
+      <Routes>
+        <Route path="/manage/processing" element={<Tasks />} />
+        <Route path="*" element={<Where />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 describe('«Задачи»', () => {
-  it('shows every background job with its progress and opens its settings', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(view)))
-    render(
-      <MemoryRouter initialEntries={['/manage/processing']}>
-        <Routes>
-          <Route path="/manage/processing" element={<Tasks />} />
-          <Route path="*" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    expect(await screen.findByText('Сканирование медиатеки')).toBeInTheDocument()
-    expect(screen.getByText('Идёт сейчас')).toBeInTheDocument()
-    expect(screen.getByText('Готово 401 · в очереди 1138 · ошибки 0 · не подходят 57 · вся медиатека')).toBeInTheDocument()
-    expect(screen.getByText('Готово 120 из 3400 · место закончилось')).toBeInTheDocument()
-    expect(screen.getByText('Готово 10 из 40 · идёт сейчас')).toBeInTheDocument()
-    expect(screen.getByText(/^Делать нечего · последний проход/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Кадры для перемотки/ }))
+  it('a row per background job, with a word only for what matters now, opens the task’s page', async () => {
+    mountList(view)
+    const row = async (name: string) => (await screen.findByText(name)).closest('li')!
+    expect(await row('Сканирование медиатеки')).toHaveTextContent('Идёт')
+    expect(await row('Очищенные озвучки')).toHaveTextContent('Осталось 1 138')
+    expect(await row('Кадры для перемотки')).toHaveTextContent('Нет места')
+    expect(await row('Заставки и титры')).toHaveTextContent('Идёт')
+    // all is done: the name alone
+    expect(await row('Громкость музыки')).toHaveTextContent(/^Громкость музыки$/)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    await userEvent.click(screen.getByRole('link', { name: /Кадры для перемотки/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/task/trickplay')
+  })
+
+  it.each([
+    ['Расшифровки аудиокниг', 'transcripts', '/manage/processing/task/transcripts'],
+    ['Сжатие медиатеки', 'optimize', '/manage/processing/compression'],
+  ])('names «%s» and opens its page', async (name, id, to) => {
+    mountList({ workers: [{ id, running: true, done: 1, total: 2 }] })
+    await userEvent.click(await screen.findByRole('link', { name: new RegExp(name) }))
+    expect(screen.getByTestId('where')).toHaveTextContent(to)
+  })
+
+  it('the voice-overs’ row opens their page, and «Настройки обработки» the settings', async () => {
+    mountList({ voclean: { done: 1, queued: 0, failed: 0, notEligible: 0, backfill: false }, workers: [] })
+    await userEvent.click(await screen.findByRole('link', { name: /Очищенные озвучки/ }))
+    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/voclean')
+    cleanup()
+    mountList({ workers: [] })
+    await userEvent.click(await screen.findByRole('link', { name: 'Настройки обработки' }))
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/processing')
   })
 
-  it('says what a long job is on, what it waits for and what failed', () => {
-    const base = { id: 'transcripts', done: 2, total: 12 }
-    expect(workerLine({ ...base, running: true, now: 'Старик и море', nowPercent: 40 }, t)).toBe('Готово 2 из 12 · идёт сейчас · «Старик и море»: 40\u00a0%')
-    expect(workerLine({ ...base, running: false, state: 'waiting', error: 'stt: 429 Too Many Requests', lastRun: new Date().toISOString() }, t)).toMatch(
-      /^Готово 2 из 12 · ждёт сервис · последний проход .+ · Ошибка: stt: 429 Too Many Requests$/,
-    )
-  })
-
-  it('names the transcripts and opens the AI settings', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({ workers: [{ id: 'transcripts', running: false, done: 1, total: 2 }] })))
-    render(
-      <MemoryRouter initialEntries={['/manage/processing']}>
-        <Routes>
-          <Route path="/manage/processing" element={<Tasks />} />
-          <Route path="*" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    await userEvent.click(await screen.findByRole('button', { name: /Расшифровки аудиокниг/ }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/ai')
-  })
-
-  it('names the library compression and opens its page', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json({ workers: [{ id: 'optimize', running: true, done: 3, total: 10 }] })))
-    render(
-      <MemoryRouter initialEntries={['/manage/processing']}>
-        <Routes>
-          <Route path="/manage/processing" element={<Tasks />} />
-          <Route path="*" element={<Where />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-    await userEvent.click(await screen.findByRole('button', { name: /Сжатие медиатеки/ }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression')
-  })
-
-  it('says a worker that never ran', () => {
-    expect(workerLine({ id: 'x', running: false, done: 0, total: 0 }, t)).toBe('Ещё не запускалась')
+  it('draws the voice-over fit with a tile of its own, not that of «Тяжёлые задачи»', async () => {
+    mountList({ workers: [{ id: 'vofit', running: false, done: 0, total: 0 }] })
+    const tile = (await screen.findByText('Подгонка озвучки')).closest('li')!.querySelector('svg')!
+    const heavy = render(<SettingsIcon glyph="sliders" tint="indigo" />).container.querySelector('svg')!
+    expect(tile.innerHTML).not.toBe(heavy.innerHTML)
   })
 })
 
-describe('«Задачи»: the heavy tasks’ queue', () => {
-  const line = (queue: TaskQueue) => workerLine({ id: 'trickplay', running: true, done: 120, total: 3400, queue }, t)
+describe('workerValue, scanValue, vocleanValue', () => {
+  const worker = (patch: Partial<Parameters<typeof workerValue>[0]> = {}) => workerValue({ id: 'trickplay', running: false, done: 1, total: 2, ...patch }, t)
 
-  it('says what each state waits for', () => {
-    expect(line({ state: 'running' })).toBe('Готово 120 из 3400 · идёт сейчас')
-    expect(line({ state: 'queued' })).toBe('Готово 120 из 3400 · ждёт очереди')
-    expect(line({ state: 'window', startsAt: '01:00' })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в\u00a001:00')
-    expect(line({ state: 'window', startsAt: '01:00', startsDay: 4 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в четверг в\u00a001:00')
-    expect(line({ state: 'window', startsAt: '23:30', startsDay: 0 })).toBe('Готово 120 из 3400 · ждёт окна, начнёт в воскресенье в\u00a023:30')
+  it('says what each state of the queue waits for', () => {
+    const value = (queue: TaskQueue) => worker({ running: true, queue }).text
+    expect(value({ state: 'running' })).toBe('Идёт')
+    expect(value({ state: 'queued' })).toBe('В очереди')
+    expect(value({ state: 'window', startsAt: '01:00' })).toBe('В\u00a001:00')
+    expect(value({ state: 'window', startsAt: '01:00', startsDay: 4 })).toBe('Чт,\u00a001:00')
+    expect(value({ state: 'window', startsAt: '23:30', startsDay: 0 })).toBe('Вс,\u00a023:30')
     // no window opens that can be named
-    expect(line({ state: 'window' })).toBe('Готово 120 из 3400 · ждёт окна')
-    expect(line({ state: 'playback' })).toBe('Готово 120 из 3400 · пауза: идёт просмотр')
-    // under «Run Now» between two jobs: no state, the worker's own words
-    expect(line({ urgent: true })).toBe('Готово 120 из 3400 · идёт сейчас')
+    expect(value({ state: 'window' })).toBe('По расписанию')
+    expect(value({ state: 'playback' })).toBe('Пауза')
+    // under «Run Now» between two jobs: no state, the worker's own word
+    expect(value({ urgent: true })).toBe('Идёт')
   })
 
-  it('says the queue’s state in place of the worker’s, and starts a line with a capital', () => {
-    expect(workerLine({ id: 'trickplay', running: true, done: 1, total: 2, state: 'full', queue: { state: 'queued' } }, t)).toBe('Готово 1 из 2 · ждёт очереди')
-    expect(workerLine({ id: 'optimize', running: true, done: 0, total: 0, queue: { state: 'window', startsAt: '01:00' } }, t)).toBe('Ждёт окна, начнёт в\u00a001:00')
+  it('puts a problem first, in the warning tone; nothing when all is done', () => {
+    expect(worker({ running: true, state: 'full', queue: { state: 'queued' } })).toEqual({ text: 'Нет места', tone: 'warning' })
+    expect(worker({ state: 'offline' })).toEqual({ text: 'Диск недоступен', tone: 'warning' })
+    expect(worker({ state: 'waiting' })).toEqual({ text: 'Сервис не отвечает', tone: 'warning' })
+    expect(worker({ state: 'off' })).toEqual({ text: 'Выключено' })
+    expect(worker({ error: 'stt: 429' })).toEqual({ text: 'Ошибка', tone: 'warning' })
+    expect(worker({ lastRun: new Date().toISOString() })).toEqual({ text: '' })
+  })
+
+  it('the scan: running, waiting, failed or nothing', () => {
+    const scan = (patch: Partial<LibraryStatus>) => scanValue({ ...view.scan!, running: false, ...patch }, t)
+    expect(scan({ running: true })).toEqual({ text: 'Идёт' })
+    expect(scan({ queued: true })).toEqual({ text: 'В очереди' })
+    expect(scan({ error: 'disk' })).toEqual({ text: 'Ошибка', tone: 'warning' })
+    expect(scan({})).toEqual({ text: '' })
+  })
+
+  it('the voice-overs: how many are left, nothing when none', () => {
+    expect(vocleanValue({ ...view.voclean!, queued: 7 }, t)).toEqual({ text: 'Осталось 7' })
+    expect(vocleanValue({ ...view.voclean!, queued: 0, failed: 3 }, t)).toEqual({ text: '' })
   })
 
   it('never leaves the time alone on the next line', () => {
@@ -125,9 +135,11 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
       expect(catalog['tasks.queue.windowDay']).toMatch(/\S\u00a0\{at\}/)
     }
   })
+})
 
+describe('the heavy tasks’ queue: the button on the task’s page', () => {
   /** The server: `view` as it is, `after` once a button was pressed. */
-  function mount(view: TasksView, after: TasksView = view, answer = 204) {
+  function mount(view: TasksView, after: TasksView = view, answer = 204, id = 'trickplay', ui = <TaskPage />) {
     const calls: string[] = []
     let pressed = false
     vi.stubGlobal(
@@ -141,55 +153,35 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
       }),
     )
     render(
-      <MemoryRouter initialEntries={['/manage/processing']}>
+      <MemoryRouter initialEntries={[`/manage/processing/task/${id}`]}>
         <Routes>
-          <Route path="/manage/processing" element={<Tasks />} />
+          <Route path="/manage/processing/task/:id" element={ui} />
           <Route path="*" element={<Where />} />
         </Routes>
       </MemoryRouter>,
     )
     return calls
   }
-  const item = (label: string) => within(screen.getByText(label).closest('li')!)
   const worker = (id: string, queue?: TaskQueue) => ({ id, running: Boolean(queue), done: 1, total: 4, queue })
+  const buttons = () => screen.queryAllByRole('button', { name: /Запустить сейчас|Вернуть в расписание/ }).map((b) => b.textContent)
 
-  it('a waiting task has «Запустить сейчас», an urgent one «Вернуть в расписание», the others no button', async () => {
-    mount({
-      voclean: { done: 5, queued: 7, failed: 0, notEligible: 0, backfill: false },
-      vocleanQueue: { state: 'window', startsAt: '01:00' },
-      workers: [
-        worker('trickplay', { state: 'queued' }),
-        worker('segments', { state: 'playback' }),
-        worker('loudness', { state: 'running', urgent: true }),
-        worker('transcripts', { state: 'running' }),
-        worker('optimize'),
-        worker('vofit', { urgent: true }),
-      ],
-    })
-    await screen.findByText('Кадры для перемотки')
-    expect(item('Очищенные озвучки').getByText('Готово 5 · в очереди 7 · ошибки 0 · не подходят 0 · ждёт окна, начнёт в 01:00')).toBeInTheDocument()
-    for (const name of ['Очищенные озвучки', 'Кадры для перемотки', 'Поиск заставок и титров']) {
-      expect(item(name).getByRole('button', { name: 'Запустить сейчас' }), name).toBeInTheDocument()
-      expect(item(name).queryByRole('button', { name: 'Вернуть в расписание' }), name).toBeNull()
-    }
-    for (const name of ['Выравнивание громкости музыки', 'Подгонка озвучки']) {
-      expect(item(name).getByRole('button', { name: 'Вернуть в расписание' }), name).toBeInTheDocument()
-      expect(item(name).queryByRole('button', { name: 'Запустить сейчас' }), name).toBeNull()
-    }
-    for (const name of ['Расшифровки аудиокниг', 'Сжатие медиатеки']) {
-      expect(item(name).queryByRole('button', { name: /Запустить сейчас|Вернуть в расписание/ }), name).toBeNull()
-    }
-    // a task without a settings screen has the button alone; a row without a button stays a link
-    expect(item('Выравнивание громкости музыки').getAllByRole('button')).toHaveLength(1)
-    expect(item('Подгонка озвучки').getAllByRole('button')).toHaveLength(1)
-    expect(item('Сжатие медиатеки').getByRole('button')).toHaveTextContent('Сжатие медиатеки')
-    // how much is done is the row's bar, a row with a button or without; the button is a round one on the row's first line
-    expect(item('Кадры для перемотки').getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
-    expect(item('Сжатие медиатеки').getByRole('progressbar')).toBeInTheDocument()
-    expect(item('Кадры для перемотки').getByRole('button', { name: 'Запустить сейчас' })).toHaveAttribute('data-row-compact')
+  it.each([
+    [{ state: 'queued' }, ['Запустить сейчас'], 'В очереди'],
+    [{ state: 'window', startsAt: '01:00' }, ['Запустить сейчас'], 'В\u00a001:00'],
+    [{ state: 'playback' }, ['Запустить сейчас'], 'Пауза'],
+    [{ state: 'running', urgent: true }, ['Вернуть в расписание'], 'Идёт'],
+    [{ urgent: true }, ['Вернуть в расписание'], 'Идёт'],
+    [{ state: 'running' }, [], 'Идёт'],
+    [undefined, [], undefined],
+  ] as [TaskQueue | undefined, string[], string | undefined][])('%o: the button %o, one status row', async (queue, names, status) => {
+    mount({ workers: [worker('trickplay', queue)] })
+    await screen.findByText('1 из 4')
+    expect(buttons()).toEqual(names)
+    const rows = screen.queryAllByText('Состояние').map((e) => e.closest('li')!.textContent)
+    expect(rows).toEqual(status ? [`Состояние${status}`] : [])
   })
 
-  it('«Запустить сейчас» posts, and the row is read again at once', async () => {
+  it('«Запустить сейчас» posts, and the tasks are read again at once', async () => {
     const before: TasksView = { workers: [worker('trickplay', { state: 'window', startsAt: '01:00' })] }
     const calls = mount(before, { workers: [worker('trickplay', { state: 'running', urgent: true })] })
     await userEvent.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
@@ -213,58 +205,47 @@ describe('«Задачи»: the heavy tasks’ queue', () => {
       }),
     )
     render(
-      <MemoryRouter>
-        <Tasks />
+      <MemoryRouter initialEntries={['/manage/processing/task/trickplay']}>
+        <Routes>
+          <Route path="/manage/processing/task/:id" element={<TaskPage />} />
+        </Routes>
       </MemoryRouter>,
     )
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await user.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
     await waitFor(() => expect(calls).toEqual(['GET', 'POST', 'GET']))
     await act(() => vi.advanceTimersByTimeAsync(RUN_NOW_REREAD_MS))
-    await waitFor(() => expect(screen.getByText('Готово 1 из 4 · идёт сейчас')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Состояние').closest('li')).toHaveTextContent('Идёт'))
     // once: the next read is the poll's
     await act(() => vi.advanceTimersByTimeAsync(RUN_NOW_REREAD_MS))
     expect(calls).toEqual(['GET', 'POST', 'GET', 'GET'])
   })
 
-  it('draws the voice-over fit with a tile of its own, not that of «Тяжёлые задачи»', async () => {
-    mount({ workers: [worker('vofit')] })
-    const tile = (await screen.findByText('Подгонка озвучки')).closest('li')!.querySelector('svg')!
-    const heavy = render(<SettingsIcon glyph="sliders" tint="indigo" />).container.querySelector('svg')!
-    expect(tile.innerHTML).not.toBe(heavy.innerHTML)
-  })
-
   it('«Вернуть в расписание» deletes, for the voice-overs too', async () => {
-    const voclean = { done: 5, queued: 7, failed: 0, notEligible: 0, backfill: false }
     const calls = mount(
-      { voclean, vocleanQueue: { state: 'running', urgent: true }, workers: [] },
-      { voclean, vocleanQueue: { state: 'queued' }, workers: [] },
+      { vocleanQueue: { state: 'running', urgent: true }, workers: [] },
+      { vocleanQueue: { state: 'queued' }, workers: [] },
+      204,
+      'x',
+      <TaskRunGroup id="voclean" />,
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Вернуть в расписание' }))
     expect(await screen.findByRole('button', { name: 'Запустить сейчас' }, { timeout: 2000 })).toBeEnabled()
     expect(calls).toContain('DELETE /api/admin/tasks/voclean/run')
   })
 
-  it('a refused press says why and the page goes on', async () => {
-    const view: TasksView = { workers: [worker('trickplay', { state: 'queued' })] }
-    const calls = mount(view, view, 404)
+  it.each([
+    ['task page', <TaskPage />],
+    ['a group of its own', <TaskRunGroup id="trickplay" />],
+  ])('%s: a refused press says why and the page goes on', async (_, ui) => {
+    const v: TasksView = { workers: [worker('trickplay', { state: 'queued' })] }
+    const calls = mount(v, v, 404, 'trickplay', ui)
     await userEvent.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
     expect(await screen.findByText('Задача не найдена')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Запустить сейчас' })).toBeEnabled())
     expect(calls.filter((c) => c.startsWith('GET'))).toHaveLength(2)
     // the next read keeps the reason on screen
     expect(screen.getByText('Задача не найдена')).toBeInTheDocument()
-  })
-
-  it('the chevron of a row with a button opens the task’s settings', async () => {
-    mount({ workers: [worker('trickplay', { state: 'queued' })] })
-    await userEvent.click(await screen.findByRole('button', { name: 'Настройки: Кадры для перемотки' }))
-    expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/processing')
-  })
-
-  it('says what the heavy tasks do', async () => {
-    mount({ workers: [] })
-    expect(await screen.findByText('Тяжёлые задачи идут по очереди с самым низким приоритетом и ждут, пока кто-то смотрит.')).toBeInTheDocument()
   })
 })
 
@@ -302,17 +283,17 @@ describe('«Задачи → Сейчас»', () => {
     expect(await screen.findByRole('heading', { name: 'Сейчас' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Обработка медиатеки' })).toBeInTheDocument()
     const row = (label: string) => within(screen.getByText(label).closest('li')!)
-    expect(row('Сериал · С2, Э3').getByText('Перекодирование в 720p, Quick Sync · ×2,5 · Анна, iPhone · 12:30 из 45:00 · «Пилот»')).toBeInTheDocument()
+    expect(row('Сериал · С2, Э3').getByText('Анна, iPhone · перекодирование')).toBeInTheDocument()
     expect(row('Сериал · С2, Э3').getByRole('progressbar', { name: '«Сериал · С2, Э3»: просмотрено' })).toHaveAttribute('aria-valuenow', '27')
-    expect(row(long).getByText('Напрямую · Папа, Safari, Mac')).toBeInTheDocument()
-    expect(row('Дюна').getByText('Копия для скачивания · перекодирование, процессор · Анна, iPad · осталось ≈10 мин')).toBeInTheDocument()
+    expect(row(long).getByText('Папа, Safari, Mac')).toBeInTheDocument()
+    expect(row('Дюна').getByText('Осталось ≈10 мин')).toBeInTheDocument()
     expect(row('Дюна').getByText(/^40\s%$/)).toBeInTheDocument()
-    expect(row('Интерстеллар').getByText('Копия для скачивания · без перекодирования · ждёт очереди')).toBeInTheDocument()
+    expect(row('Интерстеллар').getByText('В очереди')).toBeInTheDocument()
     expect(row('Интерстеллар').queryByRole('progressbar')).toBeNull()
-    expect(row('Брат').getByText('Скачивание на устройство · исходный файл · 1,5 ГБ из 3,0 ГБ · 12,0 МБ/с · Pixel')).toBeInTheDocument()
-    expect(row('Аватар').getByText('Сжатие медиатеки · 8,0 ГБ · осталось ≈25 мин')).toBeInTheDocument()
+    expect(row('Брат').getByText('Скачивание на устройство')).toBeInTheDocument()
+    expect(row('Аватар').getByText('Осталось ≈25 мин')).toBeInTheDocument()
     expect(row('Сериал · С1, Э1').getByText('Очищенные озвучки')).toBeInTheDocument()
-    expect(row('Дюна: Часть вторая').getByText('Загрузка расширения · 12 источников · 1,0 ГБ из 4,0 ГБ')).toBeInTheDocument()
+    expect(row('Дюна: Часть вторая').getByText('12 источников')).toBeInTheDocument()
     expect(row('Сканирование медиатеки').getByRole('link')).toHaveAttribute('href', '/manage/settings/library')
     await userEvent.click(screen.getByRole('link', { name: /Аватар/ }))
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/processing/compression')
@@ -324,13 +305,13 @@ describe('«Задачи → Сейчас»', () => {
     const li = label.closest('li')!
     expect(within(li).queryByRole('link')).toBeNull()
     expect(label.className).toMatch(/clampOne/)
-    expect(within(li).getByText(/^Скачивание на устройство · готовая копия/).className).toMatch(/clampTwo/)
+    expect(within(li).getByText('Скачивание на устройство').className).toMatch(/clampTwo/)
   })
 
   it('says when nothing runs, and reads again every 5 s; every 2 s while something runs', async () => {
     const setInterval = vi.spyOn(window, 'setInterval')
     show({ workers: [], running: [] })
-    expect(await screen.findByText('Сейчас ничего не выполняется')).toBeInTheDocument()
+    expect(await screen.findByText('Ничего не выполняется')).toBeInTheDocument()
     expect(setInterval.mock.calls.some((c) => c[1] === TASKS_POLL_MS)).toBe(true)
     cleanup()
     setInterval.mockClear()
@@ -342,7 +323,7 @@ describe('«Задачи → Сейчас»', () => {
 
   it('an older server without «running» shows nothing runs', async () => {
     show({ workers: [] })
-    expect(await screen.findByText('Сейчас ничего не выполняется')).toBeInTheDocument()
+    expect(await screen.findByText('Ничего не выполняется')).toBeInTheDocument()
   })
 
   it('names the work in English too', () => {
@@ -351,13 +332,9 @@ describe('«Задачи → Сейчас»', () => {
       for (const [n, x] of Object.entries(p ?? {})) v = v.replace(`{${n}}`, String(x))
       return v
     }
-    expect(tEn('tasks.now.none')).toBe('Nothing is running right now')
+    expect(tEn('tasks.now.none')).toBe('Nothing Running')
     expect(runningTitle(running[0]!, t)).toBe('Сериал · С2, Э3')
     expect(runningLine({ id: 's', kind: 'scan', title: '' }, t)).toBe('')
-    // the compression's stage after its name; a stage this app does not know is left out
-    const opt = { id: 'optimize:2', kind: 'optimize', title: 'Аватар', percent: 40, bytesTotal: 8 * 1024 ** 3 }
-    expect(runningLine({ ...opt, phase: 'probe' }, t)).toBe('Сжатие медиатеки · Подбор качества · 8,0 ГБ')
-    expect(runningLine({ ...opt, phase: 'later' }, t)).toBe('Сжатие медиатеки · 8,0 ГБ')
     expect(Object.keys(ru).filter((k) => k.startsWith('tasks.now.')).sort()).toEqual(Object.keys(en).filter((k) => k.startsWith('tasks.now.')).sort())
   })
 })

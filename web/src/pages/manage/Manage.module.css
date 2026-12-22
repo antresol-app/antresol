@@ -138,12 +138,6 @@
 .profileName {
   display: block;
 }
-.profileHint {
-  display: block;
-  margin-top: var(--s-0);
-  font: var(--t-footnote);
-  color: var(--label-2);
-}
 .navLabel {
   flex: 1;
 }

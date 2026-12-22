@@ -103,12 +103,11 @@ export function ChannelTags({ options, value, onChange }: { options: ChannelOpti
   const set = (patch: Partial<TagRules>) => onChange({ ...value, ...patch })
   const kinds = value.kinds ?? []
   const decades = options?.decades ?? []
-  const pending = options !== null && !options.countries?.length && !options.keywords?.length
   return (
     <>
       {/* what would play first: the count answers each tap in view */}
       <TagPreview rules={value} />
-      <GroupedSection footer={pending ? t('tv.tags.pending') : undefined}>
+      <GroupedSection>
         <ListRow label={t('tv.tags.kinds')} wide>
           <Chips
             multiple

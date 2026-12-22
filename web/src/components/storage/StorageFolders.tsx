@@ -22,10 +22,9 @@ import type { Removal, Storage } from './useStorage'
 import styles from './Storage.module.css'
 
 /** One folder of a kind. */
-function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; only: boolean }) {
+function FolderLine({ storage, row, only, quiet }: { storage: Storage; row: FolderRow; only: boolean; quiet: boolean }) {
   const t = useT()
   const { view, busy } = storage
-  const name = t(`storage.kind.${row.kind}`)
   const emptyDefault = row.status === 'ok' && row.items === 0 && !row.more && Boolean(row.suggest)
   const tone = row.status === 'ok' && !emptyDefault ? styles.fine : row.status === 'missing' || emptyDefault ? styles.neutral : styles.problem
   const label = (
@@ -43,7 +42,7 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
   const more = t('storage.folderMenu', { path: row.path })
   return (
     // the actions stand beside the path while they fit, under it (in their own width) when they do not
-    <ListRow label={label} status={<span className={tone}>{folderStatus(row, t)}</span>}>
+    <ListRow label={label} status={<span className={tone}>{folderStatus(row, t, quiet)}</span>}>
       <div className={styles.rowActions}>
         {row.suggest && (
           <Button size="small" variant="secondary" disabled={busy} onClick={() => void storage.replace(row.kind, row.path, row.suggest!)}>
@@ -61,7 +60,6 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
               {!row.primary && (
                 <MenuItem
                   label={t('storage.makePrimary')}
-                  detail={t('storage.makePrimary.hint', { kind: name })}
                   onSelect={() => {
                     close()
                     void storage.makePrimary(row.kind, row.path)
@@ -72,7 +70,6 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
                 multi
                 checked={row.adult}
                 label={t('storage.adult')}
-                detail={t('storage.adult.hint')}
                 onSelect={() => {
                   close()
                   void storage.setFlag(row.kind, row.path, 'adult', !row.adult)
@@ -82,7 +79,6 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
                 multi
                 checked={row.unlisted}
                 label={t('storage.unlistedFull')}
-                detail={t('storage.unlisted.hint')}
                 onSelect={() => {
                   close()
                   void storage.setFlag(row.kind, row.path, 'unlisted', !row.unlisted)
@@ -93,7 +89,7 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
                 destructive
                 icon={<Icon name="minusCircle" size={18} />}
                 label={t('storage.removeFolder')}
-                detail={only ? t('storage.removeFolder.only') : row.indexed > 0 ? t('storage.removeFolder.hint', { count: row.indexed }) : undefined}
+                detail={only ? t('storage.removeFolder.only') : undefined}
                 disabled={only}
                 onSelect={() => {
                   close()
@@ -108,7 +104,7 @@ function FolderLine({ storage, row, only }: { storage: Storage; row: FolderRow; 
   )
 }
 
-/** `entries`: also list what is under the media folder (the wizard does; the settings have the folder browser). */
+/** `entries`: also list what is under the media folder (the wizard does; the settings have the folder browser, and say nothing of a folder that works). */
 export function StorageFolders({ storage, entries = true }: { storage: Storage; entries?: boolean }) {
   const t = useT()
   const [browsing, setBrowsing] = useState<FolderKind | null>(null)
@@ -141,9 +137,9 @@ export function StorageFolders({ storage, entries = true }: { storage: Storage; 
         const rows = view.folders.filter((f) => f.kind === kind)
         const name = t(`storage.kind.${kind}`)
         return (
-          <GroupedSection key={kind} title={name} footer={rows.length > 1 ? t('storage.kindFooter', { path: rows[0]!.path }) : undefined}>
+          <GroupedSection key={kind} title={name}>
             {rows.map((row) => (
-              <FolderLine key={row.path} storage={storage} row={row} only={rows.length === 1} />
+              <FolderLine key={row.path} storage={storage} row={row} only={rows.length === 1} quiet={!entries} />
             ))}
             {/* the row is the action: the section's title says which folder */}
             <ListSelectRow

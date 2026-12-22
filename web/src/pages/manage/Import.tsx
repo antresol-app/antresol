@@ -37,17 +37,13 @@ const errorText = (e: unknown, fallback = tr('sources.failedRetry')) => apiError
 /** What a cancel keeps (said before and after it). */
 const kept = (downloads: boolean) => tr(downloads ? 'import.kept' : 'import.keptLocal')
 
-/** `downloads` undefined: the server has not said yet (no intro, so it does not flip). */
-function Header({ downloads }: { downloads?: boolean }) {
+function Header() {
   const t = useT()
   return (
     <header className={m.header}>
-      <div>
-        <h2 id="import-title" className={m.title}>
-          {t('import.title')}
-        </h2>
-        {downloads !== undefined && <p className={`${m.subtitle} ${styles.intro}`}>{t(downloads ? 'import.intro' : 'import.introLocal')}</p>}
-      </div>
+      <h2 id="import-title" className={m.title}>
+        {t('import.title')}
+      </h2>
     </header>
   )
 }
@@ -290,7 +286,7 @@ export function Import() {
 
   return (
     <section aria-labelledby="import-title" className={styles.page}>
-      <Header downloads={loaded ? downloads : undefined} />
+      <Header />
       {problem && (
         <div className={`${m.problem} ${styles.error}`} role="alert">
           <Icon name="warning" size={18} /> {problem}
@@ -343,7 +339,6 @@ export function Import() {
       {reviewing && job && (
         <Sheet
           title={t('import.review.title')}
-          message={t('import.review.message')}
           role="dialog"
           size="large"
           onCancel={closeReview}

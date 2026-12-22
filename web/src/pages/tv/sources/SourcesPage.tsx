@@ -149,10 +149,10 @@ export function SourcesPage() {
 
         {sources && (
           <>
-            <SetsPanel sets={sets} sources={sources} devices={devices} onSets={setSets} onToast={setToast} />
+            <SetsPanel sets={sets} sources={sources} onSets={setSets} onToast={setToast} />
             <DevicesPanel sets={sets} devices={devices} users={users} onDevices={setDevices} onReload={() => getDevices().then(setDevices, () => undefined)} onToast={setToast} />
             <GroupedSection title={t('iptv.settings')}>
-              <ListRow label={t('iptv.xtream')} hint={t('iptv.xtreamHint')}>
+              <ListRow label={t('iptv.xtream')}>
                 <Toggle
                   label={t('iptv.xtream')}
                   checked={xtream}
@@ -214,14 +214,6 @@ function SourceRow({ s, busy, onConfirm, onKeep }: { s: Source; busy?: string; o
               </Badge>
             )}
           </span>
-        }
-        hint={
-          <>
-            <span className={styles.url}>{sourceAddress(s)}</span>
-            <span className={styles.line}>
-              {[t('iptv.counts', { total: num(c.total), shown: num(c.shown), hidden: num(c.hidden) }), refreshedText(t, s)].join(' · ')}
-            </span>
-          </>
         }
         status={s.lastError ? <span className={styles.error}>{t('iptv.lastError', { error: s.lastError })}</span> : undefined}
       >

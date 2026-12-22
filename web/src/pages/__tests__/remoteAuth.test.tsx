@@ -128,7 +128,7 @@ describe('Profiles: «Убрать пароль»', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Изменить/ }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Убрать пароль' }))
-    expect(within(dialog).getByText(/Пароль будет убран.*только из домашней сети/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Без пароля.*только из домашней сети/)).toBeInTheDocument()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Сохранить' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith('/api/users/3') && i?.method === 'PATCH')).toBe(true))
     const patch = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith('/api/users/3') && i?.method === 'PATCH')!

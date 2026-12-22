@@ -162,7 +162,7 @@ describe('«Папки на сервере» in the server settings', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: /Где искать/ }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /\/mnt/ }))
     await userEvent.click(await within(sheet).findByRole('button', { name: /adult/ }))
-    expect(await within(sheet).findByText('Запись работает, 2 элемента')).toBeInTheDocument()
+    expect(await within(sheet).findByText('2 элемента')).toBeInTheDocument()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Выбрать' }))
     await waitFor(() =>
       expect(calls.filter((c) => c.path === '/api/settings/storage/check').at(-1)?.body).toEqual({

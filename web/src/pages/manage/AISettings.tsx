@@ -1,8 +1,8 @@
 // «Настройки сервера → ИИ-помощник»: the language models Antresol's AI tasks
 // ask, one ordered list — the first that answers wins, a failure goes on to
 // the next. A «ИИ-помощник» switch, then the models as System Settings lists
-// accounts (Mail → Accounts): a row each — the name, «провайдер · адрес ·
-// задачи» under it, its status before the chevron — that opens the model's
+// accounts (Mail → Accounts): a row each — the name, and before the chevron a
+// problem or «Выключено» (nothing when it answers) — that opens the model's
 // sheet (the full error, the key, the tasks it serves, «Проверить», «Удалить»);
 // «Изменить» in the page's header turns the same rows into edit rows (− and ≡:
 // the order is the priority); «Добавить модель…» is the last row; «Проверить
@@ -13,8 +13,8 @@
 // The server's own model (VAULT_LLM_*) is a provider like the others («LiteLLM ·
 // с сервера») and its model is chosen in its sheet. «Функции ИИ» lists what the
 // server does with a model, a switch each (AIFeatures.tsx).
-// Speech recognition is in the same list: entries of kind `speech`, marked in
-// the row's line («Распознавание речи · Groq · api.groq.com»), asked by the
+// Speech recognition is in the same list: entries of kind `speech`, marked
+// «Распознавание речи» under the name, asked by the
 // audiobooks' transcripts only, as the text ones are never asked to listen.
 // The list shows the text models first, then the speech ones: the order is the
 // priority only among entries of a kind, so the two blocks do not interleave
@@ -26,14 +26,13 @@ import { useMemo, useState } from 'react'
 import { errorText, testAIModels } from '../../api/client'
 import type { AISettings as AI, AIModel, AIStatus } from '../../api/types'
 import { useT } from '../../i18n'
-import { ago } from '../../state/format'
 import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
 import { Sheet } from '../../ui/Sheet'
 import { SortableList, SortableRowText } from '../../ui/SortableList'
 import { Toggle } from '../../ui/Toggle'
 import { AIFeaturesSection } from './AIFeatures'
 import { AIModelSheet } from './AIModelSheet'
-import { byKind, entryHint, nb, providerOf, statusView, tiersLine } from './aiModels'
+import { byKind, entryHint, nb, providerOf, statusView } from './aiModels'
 
 export { providerOf, AI_PROVIDERS } from './aiModels'
 
@@ -66,6 +65,8 @@ export function AISettingsSection({
   const [open, setOpen] = useState<Open>(null)
   const [removing, setRemoving] = useState<AIModel | null>(null)
   const [checking, setChecking] = useState(false)
+  // «Проверить все» was pressed here: how it went is said under it
+  const [checked, setChecked] = useState(false)
   const [problem, setProblem] = useState('')
   // what the checks of this page found, until the server's own say newer
   const [seen, setSeen] = useState<Record<string, AIStatus>>({})
@@ -107,6 +108,7 @@ export function AISettingsSection({
     setProblem('')
     try {
       remember((await testAIModels({})).results)
+      setChecked(true)
     } catch (e) {
       setProblem(errorText(e, t('settings.ai.checkFailed')))
     } finally {
@@ -119,11 +121,9 @@ export function AISettingsSection({
     onChange(withList(list.filter((x) => x.id !== e.id)))
   }
 
-  // «Проверено 5 мин назад: 2 работают, 1 с ошибкой» — over the models that are on
+  // «2 работают, 1 с ошибкой» — over the models that are on
   const summary = (() => {
     const on = list.map(statusOf).filter((s) => s && s.state !== 'off')
-    const at = Math.max(0, ...on.map((s) => (s?.at ? Date.parse(s.at) : 0)))
-    if (!at) return t('settings.ai.checkAllHint')
     const n = (state: string) => on.filter((s) => s?.state === state).length
     const parts = [
       n('ok') && t('settings.ai.sum.ok', { count: n('ok') }),
@@ -131,8 +131,13 @@ export function AISettingsSection({
       n('noKey') && t('settings.ai.sum.noKey', { count: n('noKey') }),
       n('unchecked') && t('settings.ai.sum.unchecked', { count: n('unchecked') }),
     ].filter(Boolean)
-    return nb(t('settings.ai.checkedAgo', { ago: ago(new Date(at).toISOString()), parts: parts.join(', ') }))
+    return nb(parts.join(', '))
   })()
+  /** What tells a row from the others: a speech model's kind; two of one name, their providers. */
+  const rowHint = (e: AIModel, withHost = true) => {
+    if (list.some((x) => x.id !== e.id && x.model === e.model)) return entryHint(t, e, withHost)
+    return e.kind === 'speech' ? t('settings.ai.kind.speech.mark') : undefined
+  }
 
   return (
     <>
@@ -142,7 +147,7 @@ export function AISettingsSection({
         </ListRow>
       </GroupedSection>
 
-      <GroupedSection title={t('settings.ai.models')} footer={edit ? t('settings.ai.priorityEdit') : t('settings.ai.priority')} dimmed={off}>
+      <GroupedSection title={t('settings.ai.models')} dimmed={off}>
         {edit ? (
           <SortableList
             flush
@@ -152,7 +157,7 @@ export function AISettingsSection({
             itemLabel={(e) => e.model}
             removable
             canRemove={(e) => !e.env}
-            renderItem={(e) => <SortableRowText title={e.model} detail={entryHint(t, e, false)} />}
+            renderItem={(e) => <SortableRowText title={e.model} detail={rowHint(e, false)} />}
             onChange={(next) => {
               // a removal asks first (the key goes with it); the order applies at once
               const gone = list.find((e) => !next.some((x) => x.id === e.id))
@@ -162,21 +167,10 @@ export function AISettingsSection({
           />
         ) : (
           list.map((e) => {
-            const sv = statusView(t, statusOf(e))
-            const tasks = tiersLine(t, e)
-            const hint = (
-              <>
-                {entryHint(t, e)}
-                {tasks && (
-                  <>
-                    {' '}
-                    <br />
-                    {tasks}
-                  </>
-                )}
-              </>
-            )
-            return <ListLinkRow key={e.id} label={e.model} hint={hint} value={sv.text} valueTone={sv.tone} disabled={off} onOpen={() => setOpen({ id: e.id })} />
+            const st = statusOf(e)
+            // one that answers says nothing: the value is for a problem, or «Выключено»
+            const sv = st && st.state !== 'ok' && st.state !== 'unchecked' ? statusView(t, st) : undefined
+            return <ListLinkRow key={e.id} label={e.model} hint={rowHint(e)} value={sv?.text} valueTone={sv?.tone} disabled={off} onOpen={() => setOpen({ id: e.id })} />
           })
         )}
         <ListSelectRow tone="accent" label={t('settings.ai.add')} disabled={off} onSelect={() => setOpen('new')} />
@@ -187,7 +181,7 @@ export function AISettingsSection({
           <ListSelectRow
             tone="accent"
             label={checking ? t('settings.ai.checking') : t('settings.ai.checkAll')}
-            hint={problem ? <span role="alert">{problem}</span> : <span role="status">{summary}</span>}
+            hint={problem ? <span role="alert">{problem}</span> : checked && !checking ? <span role="status">{summary}</span> : undefined}
             disabled={checking || off}
             onSelect={() => void checkAll()}
           />

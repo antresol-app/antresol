@@ -53,7 +53,6 @@ function DiskBlock({ disk, several, t }: { disk: OptimizeDiskSavings; several: b
     f.saved > 0
       ? t('optimize.savings.barSaved', { total: formatSize(disk.total), used: formatSize(f.used), free: formatSize(f.free), saved: formatSize(f.saved) })
       : t('optimize.savings.bar', { total: formatSize(disk.total), used: formatSize(f.used), free: formatSize(f.free) })
-  const percent = (n: number) => t('optimize.savings.percent', { n })
   return (
     <div className={styles.disk} data-testid="optimize-savings-disk">
       <div className={styles.diskHead}>
@@ -79,12 +78,6 @@ function DiskBlock({ disk, several, t }: { disk: OptimizeDiskSavings; several: b
           )}
         </li>
       </ul>
-      {f.capped ? (
-        <p className={styles.note}>{t('optimize.savings.capped')}</p>
-      ) : (
-        // a saving too small to move the percent has nothing to compare
-        f.saved > 0 && f.without !== f.now && <p className={styles.note}>{t('optimize.savings.without', { without: percent(f.without), now: percent(f.now) })}</p>
-      )}
     </div>
   )
 }
@@ -168,7 +161,6 @@ export function LibrarySizeMeter({ savings }: { savings: OptimizeSavings }) {
         segments={segments}
         noFree
         summary={t(pending > 0 ? 'optimize.library.summary' : 'optimize.library.summaryDone', { before: formatSize(lib.before), after: formatSize(lib.bytes) })}
-        note={lib.kept > 0 ? t('optimize.library.now', { now: formatSize(lib.bytes + lib.kept), kept: formatSize(lib.kept) }) : undefined}
       />
     </div>
   )
@@ -184,13 +176,11 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
         </span>
         <div className={styles.emptyText}>
           <h3 className={styles.emptyTitle}>{t('optimize.savings.empty')}</h3>
-          <p className={styles.note}>{t('optimize.savings.emptyHint')}</p>
         </div>
       </Card>
     )
   }
   const title = savings.saved > 0 ? t('optimize.savings.title', { saved: formatSize(savings.saved) }) : t('optimize.savings.pendingOnly')
-  const facts = [t('optimize.savings.files', { count: savings.files }), savings.savedLast30Days > 0 ? t('optimize.savings.month', { saved: formatSize(savings.savedLast30Days) }) : '']
   return (
     <Card as="section" className={styles.card} aria-labelledby="optimize-savings-title" data-testid="optimize-savings">
       <h3 id="optimize-savings-title" className={styles.headline}>
@@ -206,7 +196,6 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
         </div>
       )}
       {savings.pending > 0 && savings.pendingDate && <p className={styles.pending}>{pendingLine(savings.pending, savings.pendingDate, savings.pendingLastDate, t)}</p>}
-      <p className={styles.facts}>{facts.filter(Boolean).join(' · ')}</p>
     </Card>
   )
 }
@@ -221,11 +210,9 @@ function SavingsPlaceholder() {
           <Skeleton className={styles.skTitle} />
           <Skeleton className={styles.skBar} />
           <Skeleton className={styles.skLegend} />
-          <Skeleton className={styles.skNote} />
         </div>
       </div>
       <Skeleton className={styles.skPending} />
-      <Skeleton className={styles.skFacts} />
     </Card>
   )
 }

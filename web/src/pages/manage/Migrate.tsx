@@ -548,7 +548,7 @@ export function Migrate({ api: given, full }: MigrateProps = {}) {
   if (!status) {
     return (
       <section aria-labelledby="migrate-title">
-        <Header subtitle={full?.subtitle ?? 'migrate.subtitle'} />
+        <Header subtitle={full?.subtitle} />
         {!given && <AddonSources />}
         {loadError ? (
           <div className={m.problem} role="alert">
@@ -581,7 +581,7 @@ export function Migrate({ api: given, full }: MigrateProps = {}) {
   return (
     <section aria-labelledby="migrate-title" className={styles.page}>
       {/* the lead is the page's (as while it loads); the state gates only the parts */}
-      <Header subtitle={full?.subtitle ?? 'migrate.subtitle'} />
+      <Header subtitle={full?.subtitle} />
 
       {!ready && (
         <div className={m.problem} role="status">
@@ -697,13 +697,7 @@ export function Migrate({ api: given, full }: MigrateProps = {}) {
           {t('migrate.run')}
         </Button>
         <p className={styles.actionsHint} aria-live="polite">
-          {sources.length === 0
-            ? t('migrate.hint.pick')
-            : planValid
-              ? t('migrate.hint.ready')
-              : planStale
-                ? t('migrate.hint.stale')
-                : t('migrate.hint.first', { app: APP_NAME })}
+          {sources.length === 0 || planValid ? '' : t(planStale ? 'migrate.hint.stale' : 'migrate.hint.first')}
         </p>
       </div>
 
@@ -795,7 +789,7 @@ export function Migrate({ api: given, full }: MigrateProps = {}) {
   )
 }
 
-function Header({ subtitle }: { subtitle: MigrateText }) {
+function Header({ subtitle }: { subtitle?: MigrateText }) {
   const t = useT()
   return (
     <header className={m.header}>
@@ -804,7 +798,8 @@ function Header({ subtitle }: { subtitle: MigrateText }) {
           {t('migrate.title', { app: APP_NAME })}
         </h2>
         <p className={`${m.subtitle} ${styles.subtitle}`}>
-          {textOf(t, subtitle, { app: APP_NAME })} {t('migrate.readOnly', { app: APP_NAME })}
+          {subtitle && `${textOf(t, subtitle, { app: APP_NAME })} `}
+          {t('migrate.readOnly', { app: APP_NAME })}
         </p>
       </div>
     </header>

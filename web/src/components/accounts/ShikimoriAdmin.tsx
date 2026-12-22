@@ -18,7 +18,6 @@ export function ShikimoriAdmin() {
   const [cfg, setCfg] = useState<ShikimoriAdminSettings | null>(null)
   const [id, setId] = useState('')
   const [secret, setSecret] = useState('')
-  const [saved, setSaved] = useState<'' | 'saved' | 'failed'>('')
   const [error, setError] = useState('')
   const stored = useRef('')
 
@@ -44,16 +43,14 @@ export function ShikimoriAdmin() {
       setCfg({ ...cfg, clientId: id.trim(), hasSecret: cfg.hasSecret || secret !== '' })
       setSecret('')
       setError('')
-      setSaved('saved')
     } catch (e) {
-      setSaved('failed')
       setError(errorText(e, t('acct.failed')))
     }
   }
 
   return (
     <GroupedSection title="Shikimori" footer={cfg.fromEnv ? t('acct.admin.fromEnv') : undefined}>
-      <ListRow wide label={t('acct.admin.client')} hint={t('acct.admin.hint')} status={saved === 'saved' ? t('acct.admin.saved') : error || undefined}>
+      <ListRow wide label={t('acct.admin.client')} status={error || undefined}>
         <div className={styles.aiFields}>
           <TextField label={t('acct.admin.clientId')} value={id} readOnly={cfg.fromEnv} onChange={(e) => setId(e.target.value)} onBlur={() => void commit()} autoComplete="off" spellCheck={false} />
           <TextField

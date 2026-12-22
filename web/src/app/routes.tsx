@@ -93,7 +93,7 @@ const FilesRoute = () => (
 // «Управление» (admins): one chunk with the library's sections.
 // A section inside «Управление» (same chunk) draws at once once «Управление» is in (lazyChunk).
 const manage = chunk(() => import('../pages/manage'))
-const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'Tasks' | 'OptimizeHistory' | 'OptimizeSuggestions' | 'VocleanQueue' | 'VocleanTracks') => {
+const section = (name: 'Manage' | 'Files' | 'Stats' | 'Profiles' | 'Settings' | 'Requests' | 'Migrate' | 'Import' | 'Addons' | 'Health' | 'ProcessingPart' | 'Tasks' | 'TaskPage' | 'OptimizeHistory' | 'OptimizeSuggestions' | 'VocleanQueue' | 'VocleanTracks') => {
   const C = lazyFrom(manage, (m) => m[name])
   return (
     <ChunkBoundary>
@@ -353,6 +353,7 @@ export const routes: RouteObject[] = [
                   { path: 'stats', element: section('Stats') },
                   { path: 'profiles', element: section('Profiles') },
                   { path: 'settings/processing/voclean', element: section('VocleanTracks') },
+                  { path: 'settings/processing/:part', element: section('ProcessingPart') },
                   { path: 'settings/:group?', element: section('Settings') },
                   { path: 'requests', element: section('Requests') },
                   { path: 'migrate', element: section('Migrate') },
@@ -367,6 +368,7 @@ export const routes: RouteObject[] = [
                   { path: 'processing', element: section('Tasks') },
                   { path: 'processing/compression', element: section('OptimizeSuggestions') },
                   { path: 'processing/voclean', element: section('VocleanQueue') },
+                  { path: 'processing/task/:id', element: section('TaskPage') },
                   { path: 'processing/compression/history', element: section('OptimizeHistory') },
                   // the old addresses of the tasks and the compression
                   { path: 'tasks', element: <Navigate to="/manage/processing" replace /> },

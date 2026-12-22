@@ -51,11 +51,11 @@ describe('settings search', () => {
     renderManage()
     const field = await screen.findByRole('searchbox', { name: 'Поиск в настройках' })
     expect(screen.getByRole('link', { name: /Профили/ })).toBeInTheDocument()
-    await userEvent.type(field, 'превью')
+    await userEvent.type(field, 'кадры для')
     const results = screen.getByRole('region', { name: 'Результаты поиска' })
     // the list is gone while the field holds a query
     expect(screen.queryByRole('link', { name: /^Профили/ })).toBeNull()
-    const row = within(results).getByRole('link', { name: /Превью при перемотке/ })
+    const row = within(results).getByRole('link', { name: /Кадры для перемотки/ })
     expect(row).toHaveTextContent('Система › Обработка')
     await userEvent.click(row)
     expect(await screen.findByTestId('where')).toHaveTextContent('/manage/settings/processing')

@@ -184,7 +184,7 @@ describe('InviteSheet', () => {
     stub()
     render(<InviteSheet itemId={7} exclude={[2, 3, 4]} onInvite={async () => {}} onClose={() => {}} />)
     expect(await screen.findByText('Все, кого можно позвать, уже здесь')).toBeInTheDocument()
-    expect(screen.queryByText(/Звать некого/)).toBeNull()
+    expect(screen.queryByText(/больше никого нет/)).toBeNull()
     expect(screen.queryByRole('list', { name: 'Смотреть вместе' })).toBeNull()
   })
 
@@ -212,7 +212,7 @@ describe('InviteSheet', () => {
   it('saysSoWhenThereIsNobodyToAsk', async () => {
     stub([])
     render(<InviteSheet itemId={7} onInvite={async () => {}} onClose={() => {}} />)
-    expect(await screen.findByText(/Звать некого/)).toBeInTheDocument()
+    expect(await screen.findByText(/больше никого нет/)).toBeInTheDocument()
   })
 
   it('theRoundCrossInTheTopCornerClosesItAndTheFootHoldsTheInvitationAlone', async () => {

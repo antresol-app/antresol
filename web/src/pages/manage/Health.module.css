@@ -21,13 +21,6 @@
 .bad {
   color: var(--destructive-text);
 }
-.stamp {
-  margin: var(--s-4) 0 0;
-  font: var(--t-footnote);
-  color: var(--label-3);
-  text-align: center;
-}
-
 /* the sheet's fix: what to do, and the command to copy */
 .fix {
   display: flex;

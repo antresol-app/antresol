@@ -195,7 +195,7 @@ describe('Pair: «Войти на ТВ как»', () => {
     expect(await screen.findByRole('button', { name: /Профиль/ })).toBeInTheDocument()
     expect(profileReads(calls)).toHaveLength(1)
     expect(screen.queryByRole('heading', { name: 'Войти на ТВ как' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/Смотрите вместе/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Профиль «Семья»/)).not.toBeInTheDocument()
   })
 })
 
@@ -225,7 +225,7 @@ describe('Pair: a request bound to a profile', () => {
   it('has no hint and reports none, even if the server sent one; an admin reads no list of profiles for it', async () => {
     const calls = await open(admin, '/pair?code=ABC234', offer({ target, choices: [{ ...self, id: 7 }], selected: 7, hint: 'create' }))
     expect(await screen.findByText('Телевизор просит вход в «Daria»')).toBeInTheDocument()
-    expect(screen.queryByText(/Смотрите вместе/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Профиль «Семья»/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Создать' })).not.toBeInTheDocument()
     expect(hintCalls(calls)).toEqual([])
     expect(profileReads(calls)).toEqual([])
@@ -233,7 +233,7 @@ describe('Pair: a request bound to a profile', () => {
 })
 
 describe('Pair: the «create a Family» hint', () => {
-  const text = 'Смотрите вместе? Создайте профиль «Семья» — общий прогресс для всех на этом ТВ.'
+  const text = 'Профиль «Семья» — общий прогресс для всех у этого телевизора.'
 
   it('offers an admin to create one, and reports it shown once', async () => {
     const lookup = offer({ choices: [{ ...self, id: 1, name: 'Папа' }], selected: 1, hint: 'create' })

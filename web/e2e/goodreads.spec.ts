@@ -52,9 +52,7 @@ test('a profile is linked, its shelves and an export land in «Книги»', as
   await gr.getByLabel('Адрес профиля на Goodreads').fill(`https://www.goodreads.com/user/show/${FAKE_GOODREADS.profile}-reader`)
   await gr.getByRole('button', { name: 'Связать' }).click()
   await expect(gr.getByText('Связан как reader')).toBeVisible()
-  await expect(gr.getByText(/Книг с Goodreads: 3 \(прочитано 2, читаю 0, хочу прочитать 1\), в библиотеке нашлось 2/)).toBeVisible({ timeout: 15_000 })
-  await expect(gr.getByText(/Синхронизировано/)).toBeVisible()
-  await expect(gr.getByText(/Только чтение/)).toBeVisible()
+  await expect(gr.getByText('Книг из Goodreads: 3, в медиатеке: 2')).toBeVisible({ timeout: 15_000 })
 
   // «Синхронизировать»: the first read has just ended, so a second one within a minute is
   // refused in the viewer's language (the server's cooldown), and nothing is left spinning

@@ -11,12 +11,12 @@ export function itemsText(d: Pick<DirCheck, 'items' | 'more'>, t: T): string {
 }
 
 /** The status line of a library folder. */
-export function folderStatus(row: FolderRow, t: T): string {
+export function folderStatus(row: FolderRow, t: T, quiet?: boolean): string {
   switch (row.status) {
     case 'ok':
       // the server makes empty default folders itself: «пусто» beside one with files is not a finished pick
       if (row.suggest && row.items === 0 && !row.more) return t('storage.status.emptySuggest', { name: row.suggest })
-      return t('storage.status.ok', { items: itemsText(row, t) })
+      return quiet ? itemsText(row, t) : t('storage.status.ok', { items: itemsText(row, t) })
     case 'missing':
       return row.suggest ? t('storage.status.missingSuggest', { name: row.suggest }) : t('storage.status.missing')
     case 'notdir':

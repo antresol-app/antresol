@@ -209,12 +209,12 @@ describe('Profiles: «Семья»', () => {
   it('the explanation of what a Family\'s watching does is under the switch', async () => {
     show([person(1, 'Мама'), family(7, 'Семья')])
     const sheet = await openEdit('Мама')
-    expect(within(sheet).getByText(/Что смотрят под «Семьёй», запишется и участникам/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/Просмотренное Семьёй засчитывается участникам/)).toBeInTheDocument()
   })
 })
 
 describe('Profiles: «Семья» and a child', () => {
-  const kidHint = /Ребёнок сможет выбрать «Семью» на ТВ\. Задайте пароль или возрастной лимит/
+  const kidHint = /Ребёнок может выбрать Семью на ТВ: задайте пароль или возрастной лимит/
   const kid = (over: Partial<User> = {}) => person(4, 'Сын', { isKid: true, maxRating: '12+', families: [7], ...over })
 
   it('a child in a Family with neither a password nor a limit: the notice', async () => {
@@ -287,8 +287,8 @@ describe('Profiles: the members in a Family\'s own sheet', () => {
     show(people())
     const sheet = await openNewFamily()
     const rows = within(members(sheet)).getAllByRole('listitem')
-    // each row: the avatar (its initial, hidden from readers), the name, the role under it, the switch
-    expect(rows.map((li) => li.textContent)).toEqual(['DDariaАдминистратор', 'ППавелС паролем', 'ККириллДетский · до 12+'])
+    // each row: the avatar (its initial, hidden from readers), the name, the switch
+    expect(rows.map((li) => li.textContent)).toEqual(['DDaria', 'ППавел', 'ККирилл'])
     for (const name of ['Daria', 'Павел', 'Кирилл']) expect(state(sheet, name)).toBe('false')
     expect(within(sheet).queryByText('Пока никого — добавьте в листе профиля')).toBeNull()
     // not a Family, a managed account or a machine
@@ -395,7 +395,7 @@ describe('Profiles: the members in a Family\'s own sheet', () => {
   it('kid notice follows the switches', async () => {
     show(people())
     const sheet = await openNewFamily()
-    const notice = /Ребёнок сможет выбрать «Семью» на ТВ/
+    const notice = /Ребёнок может выбрать Семью на ТВ/
     expect(within(sheet).queryByText(notice)).toBeNull()
     await userEvent.click(within(sheet).getByRole('switch', { name: 'Daria' }))
     expect(within(sheet).queryByText(notice)).toBeNull()

@@ -128,7 +128,7 @@ describe('ScreenTimeSheet', () => {
     render(<ScreenTimeSheet userId={3} name="Вася" onClose={onClose} />)
     expect(await screen.findByText('Смешарики')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Ребёнок может переключиться на профили без пароля: Мама, Петя. Задайте им пароль, чтобы лимиты работали.',
+      'Без пароля: Мама, Петя. Ребёнок может туда переключиться — задайте пароль.',
     )
     expect(screen.getByText('35 мин из 1 ч')).toBeInTheDocument()
     expect(screen.getAllByRole('listitem').filter((li) => li.getAttribute('aria-label')?.includes(':'))).toHaveLength(7)

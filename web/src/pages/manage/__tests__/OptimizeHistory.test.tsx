@@ -1,19 +1,21 @@
-// «История сжатия»: the jobs that are over with before → after, the reason and
-// their state's ring, filtered by how they ended, a short list first; «Вернуть
-// оригинал» undoes and the list is read again; the server's refusals are said
-// in words; «Удалить сохранённые оригиналы сейчас» asks first.
+// «История сжатия»: the jobs that are over with what each saved and their
+// state's ring, filtered by how they ended, a short list first; a row opens the
+// job's sheet with the sizes, the reason and the likeness, where «Вернуть
+// оригинал» undoes and «Повторить» queues again (the list is read again); the
+// server's refusals are said in words; «Удалить сохранённые оригиналы сейчас»
+// asks first.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { OptimizeJob, OptimizeJobQuality } from '../../../api/optimize'
 import { t } from '../../../i18n'
-import { jobLine, OptimizeHistory } from '../OptimizeHistory'
+import { jobFacts, jobValue, OptimizeHistory } from '../OptimizeHistory'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch } from './optimizeFixtures'
 
 afterEach(() => vi.unstubAllGlobals())
 
-// the default matching folds a no-break space into a plain one; the line keeps the one before «%»
+// the default matching folds a no-break space into a plain one; the likeness keeps the one before «%»
 const exact = { normalizer: (s: string) => s }
 
 const totals = { freed: 5 * GB, pendingOriginals: 4 * GB, pendingSaving: 2 * GB, nextPurge: '2026-12-04T12:00:00Z', queued: 1 }
@@ -50,28 +52,48 @@ const measured = (patch: Partial<OptimizeJobQuality> = {}): OptimizeJobQuality =
 /** a job that is over without a result: no kept original, nothing after */
 const over = (patch: Partial<OptimizeJob>): OptimizeJob => job({ sizeAfter: 0, canRevert: false, origUntil: null, quality: measured(), ...patch })
 
-describe('jobLine', () => {
-  it('ends with how well the picture was kept, for a job that was measured', () => {
-    const line = jobLine(job({ quality: measured() }), t)
-    expect(line).toMatch(/^4,0 ГБ → 2,0 ГБ · −50 % · Готово · /)
-    expect(line).toMatch(/ · сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10$/)
+const fact = (j: OptimizeJob, label: string) => jobFacts(j, t).find((f) => f.label === label)?.value
+const likeness = (j: OptimizeJob) => fact(j, 'Качество')
+
+describe('jobValue', () => {
+  it('is what a compressed file saved, nothing for the others', () => {
+    expect(jobValue(job(), t)).toMatch(/^−50\s%$/)
+    expect(jobValue(job({ state: 'reverted' }), t)).toBe('')
+    expect(jobValue(over({ state: 'skipped' }), t)).toBe('')
+    expect(jobValue(job({ sizeAfter: 4 * GB }), t)).toBe('')
+  })
+})
+
+describe('jobFacts', () => {
+  it('has how it ended, the sizes, when, and until when the original is kept', () => {
+    expect(jobFacts(job(), t).map((f) => f.label)).toEqual(['Состояние', 'Размер', 'Закончено', 'Оригинал хранится до'])
+    expect(fact(job(), 'Состояние')).toBe('Готово')
+    expect(fact(job(), 'Размер')).toBe('4,0 ГБ → 2,0 ГБ')
+    expect(fact(job(), 'Оригинал хранится до')).toBe('4 декабря')
+    expect(fact(job({ canRevert: false }), 'Оригинал хранится до')).toBeUndefined()
+    // not done: the estimate, or the size alone
+    expect(fact(over({ state: 'skipped' }), 'Размер')).toBe('4,0 ГБ → ≈2,0 ГБ')
+    expect(fact(over({ state: 'skipped', estAfter: 0 }), 'Размер')).toBe('4,0 ГБ')
+    expect(fact(over({ state: 'failed', sizeBefore: 0 }), 'Размер')).toBeUndefined()
   })
 
-  it('is as it was for a job without a measurement (an old one, music, audio only)', () => {
-    expect(jobLine(job(), t)).not.toMatch(/сходство/)
-    expect(jobLine(job({ quality: undefined }), t)).toBe(jobLine(job(), t))
+  it('says how well the picture was kept, for a job that was measured', () => {
+    expect(likeness(job({ quality: measured() }))).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10')
+    // an old one, music, audio only
+    expect(likeness(job())).toBeUndefined()
+    expect(likeness(job({ quality: undefined }))).toBeUndefined()
   })
 
-  it('shows it for a reverted job, whose result was measured, and for one left alone on the quality check', () => {
-    expect(jobLine(job({ state: 'reverted', canRevert: false, origUntil: null, quality: measured() }), t)).toMatch(/Оригинал возвращён · .*сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10$/)
-    const failed = jobLine(over({ state: 'failed', reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) }), t)
-    expect(failed).toMatch(/Не удалось · Результат хуже порога качества · .*сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05$/)
+  it('says it for a reverted job, whose result was measured, and for one left alone on the quality check', () => {
+    expect(likeness(job({ state: 'reverted', canRevert: false, origUntil: null, quality: measured() }))).toMatch(/сходство 99,1/)
     // the worker ends it as a remembered skip now; a failed one is from before
-    const skipped = jobLine(over({ state: 'skipped', reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) }), t)
-    expect(skipped).toMatch(/Пропущено · Результат хуже порога качества · .*сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05$/)
+    for (const state of ['failed', 'skipped'] as const) {
+      const j = over({ state, reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) })
+      expect(likeness(j), state).toBe('сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05')
+    }
   })
 
-  it('shows nothing where the figures are the probes’s and describe no result', () => {
+  it('says nothing where the figures are the probes’s and describe no result', () => {
     const open = { finishedAt: null }
     const cases: Partial<OptimizeJob>[] = [
       { state: 'queued', ...open },
@@ -87,15 +109,27 @@ describe('jobLine', () => {
       { state: 'skipped', reason: 'not_worth_probed' },
       { state: 'skipped', reason: 'scene_over_source' },
     ]
-    for (const c of cases) expect(jobLine(over(c), t), JSON.stringify(c)).not.toMatch(/сходство/)
+    for (const c of cases) expect(likeness(over(c)), JSON.stringify(c)).toBeUndefined()
   })
 })
 
+/** The sheet of the job with this title, opened from its row. */
+async function open(title = 'Дюна') {
+  await userEvent.click(await screen.findByRole('button', { name: new RegExp(title) }))
+  return screen.findByRole('dialog', { name: title })
+}
+
 describe('«История сжатия»', () => {
-  it('shows the likeness in the row of a measured job, and nothing new in the others', async () => {
+  it('a row says what was saved; its sheet has the facts and the likeness, and closes back', async () => {
     mount(() => [job({ quality: measured() }), job({ id: 2, title: 'Брат' })])
-    expect(await screen.findByText(/сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10/, exact)).toBeInTheDocument()
-    expect(screen.getAllByText(/сходство/, exact)).toHaveLength(1)
+    const row = await screen.findByRole('button', { name: /Дюна/ })
+    expect(row).toHaveTextContent(/−50\s%/)
+    expect(screen.queryByText(/сходство/)).toBeNull()
+    const sheet = await open()
+    expect(within(sheet).getByText('4,0 ГБ → 2,0 ГБ')).toBeInTheDocument()
+    expect(within(sheet).getByText('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10', exact)).toBeInTheDocument()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('lists the jobs that are over, the compressed, skipped and failed alike, each with its state’s ring; not the queue', async () => {
@@ -107,20 +141,27 @@ describe('«История сжатия»', () => {
     ])
     expect(await screen.findByText('Дюна')).toBeInTheDocument()
     expect(calls.some((c) => c.method === 'GET' && /state=over/.test(c.path))).toBe(true)
-    expect(screen.getByText(/4,0 ГБ → 2,0 ГБ · −50 % · Готово/)).toBeInTheDocument()
-    expect(screen.getByText(/Пропущено · Dolby Vision не трогаем/)).toBeInTheDocument()
-    // the error is under the line, cut to two lines (ui/ClampedText), not in it
-    expect(screen.getByText(/Не удалось · Результат не прошёл проверку · /)).toBeInTheDocument()
-    expect(screen.getByText('ffmpeg: exit 1')).toBeInTheDocument()
     // what is queued is the compression page's queue
     expect(screen.queryByText('Сёгун')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Последние · 3' })).toBeInTheDocument()
     // the state's colour: green for compressed, red for failed, grey for skipped
     const ring = (title: string) => screen.getByText(title).closest('li')!.querySelector('[data-state]')?.getAttribute('data-state')
     expect([ring('Дюна'), ring('Вий'), ring('Брат')]).toEqual(['done', 'bad', 'off'])
-    // the buttons fit the state
-    expect(screen.getAllByRole('button', { name: 'Вернуть оригинал' })).toHaveLength(1)
-    expect(screen.getAllByRole('button', { name: 'Повторить' })).toHaveLength(2)
+    // the buttons are in the sheet, and fit the state
+    expect(screen.queryByRole('button', { name: /Вернуть оригинал|Повторить/ })).toBeNull()
+    for (const [title, has, hasNot] of [['Дюна', 'Вернуть оригинал', 'Повторить'], ['Брат', 'Повторить', 'Вернуть оригинал'], ['Вий', 'Повторить', 'Вернуть оригинал']] as const) {
+      const sheet = await open(title)
+      expect(within(sheet).getByRole('button', { name: has }), title).toBeInTheDocument()
+      expect(within(sheet).queryByRole('button', { name: hasNot }), title).toBeNull()
+      // why it was left alone, and ffmpeg's own words
+      if (title === 'Брат') expect(within(sheet).getByText('Dolby Vision не трогаем')).toBeInTheDocument()
+      if (title === 'Вий') {
+        expect(sheet).toHaveTextContent('Результат не прошёл проверку')
+        expect(within(sheet).getByText('ffmpeg: exit 1')).toBeInTheDocument()
+      }
+      await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
   })
 
   it('the segmented control shows one way of ending; «Ошибки» has «Повторить все», which queues each again', async () => {
@@ -177,21 +218,26 @@ describe('«История сжатия»', () => {
         return new Response(null, { status: 204 })
       },
     )
-    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
+    await userEvent.click(within(await open()).getByRole('button', { name: 'Вернуть оригинал' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/jobs/1/revert')).toBe(true))
-    expect(await screen.findByText(/Оригинал возвращён/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Вернуть оригинал' })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const reads = calls.slice(calls.findIndex((c) => c.method === 'POST')).filter((c) => c.method === 'GET')
+    expect(reads.length).toBeGreaterThan(0)
+    const sheet = await open()
+    expect(within(sheet).getByText('Оригинал возвращён')).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'Вернуть оригинал' })).toBeNull()
   })
 
   it('a job whose file was queued again offers no retry', async () => {
     mount(() => [job({ id: 9, state: 'skipped', canRevert: false, superseded: true })])
-    expect(await screen.findByText(/Пропущено/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull()
+    const sheet = await open()
+    expect(within(sheet).getByText('Пропущено')).toBeInTheDocument()
+    expect(within(sheet).queryByRole('button', { name: 'Повторить' })).toBeNull()
   })
 
   it('retry posts to its job', async () => {
     const calls = mount(() => [job({ id: 7, state: 'failed', canRevert: false })])
-    await userEvent.click(await screen.findByRole('button', { name: 'Повторить' }))
+    await userEvent.click(within(await open()).getByRole('button', { name: 'Повторить' }))
     await waitFor(() => expect(calls.some((c) => c.path === '/api/admin/optimize/jobs/7/retry')).toBe(true))
   })
 
@@ -200,8 +246,9 @@ describe('«История сжатия»', () => {
       () => [job()],
       () => json({ error: 'original_gone' }, 409),
     )
-    await userEvent.click(await screen.findByRole('button', { name: 'Вернуть оригинал' }))
-    expect(await screen.findByText('Оригинал уже удалён')).toBeInTheDocument()
+    await userEvent.click(within(await open()).getByRole('button', { name: 'Вернуть оригинал' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Оригинал уже удалён')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('«Удалить сохранённые оригиналы сейчас» asks first, then deletes', async () => {
@@ -222,7 +269,6 @@ describe('«История сжатия»', () => {
     mount(() => [job()])
     const purge = await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' })
     expect(purge.closest('ul')).not.toBeNull()
-    expect(await screen.findByText('Оригиналы занимают 4,0 ГБ. Пока они есть, сжатие можно отменить.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Сжатие' })).toHaveAttribute('href', '/manage/processing/compression')
   })
 

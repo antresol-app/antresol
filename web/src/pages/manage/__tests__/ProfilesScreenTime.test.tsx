@@ -29,8 +29,8 @@ describe('Profiles: «Экранное время» and passwordless profiles', 
         <Profiles />
       </MemoryRouter>,
     )
-    const warnings = await screen.findAllByText(/Ребёнок может переключиться на профили без пароля/)
+    const warnings = await screen.findAllByText(/Ребёнок может туда переключиться/)
     expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toHaveTextContent('без пароля: Мама, Петя. Задайте им пароль, чтобы лимиты работали.')
+    expect(warnings[0]).toHaveTextContent('Без пароля: Мама, Петя.')
   })
 })

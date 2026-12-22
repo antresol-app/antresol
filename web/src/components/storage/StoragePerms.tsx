@@ -104,9 +104,10 @@ function Fix({ view }: { view: StorageView }) {
  * `libraryFolders` false: the library's folders are listed above with their
  * status in their own rows (StorageFolders: «Запись работает» or why not),
  * so only the media folder and the transcoding folder get a row here; the
- * fix still covers them all.
+ * fix still covers them all. `quiet` (the settings): what works says nothing;
+ * the wizard, a check of its own, says it.
  */
-export function StoragePerms({ view, title, footer, libraryFolders = true }: { view: StorageView; title?: string; footer?: string; libraryFolders?: boolean }) {
+export function StoragePerms({ view, title, footer, libraryFolders = true, quiet }: { view: StorageView; title?: string; footer?: string; libraryFolders?: boolean; quiet?: boolean }) {
   const t = useT()
   const rows = checked(view, t, libraryFolders)
   const bad = checked(view, t).some((r) => hasProblem(r.d))
@@ -120,7 +121,7 @@ export function StoragePerms({ view, title, footer, libraryFolders = true }: { v
             key={r.key}
             label={r.label}
             hint={<span className={styles.mono}>{r.path}</span>}
-            status={<span className={hasProblem(r.d) ? styles.problem : r.d.status === 'missing' ? styles.neutral : styles.fine}>{permText(r.d, t)}</span>}
+            status={quiet && r.d.status === 'ok' ? undefined : <span className={hasProblem(r.d) ? styles.problem : r.d.status === 'missing' ? styles.neutral : styles.fine}>{permText(r.d, t)}</span>}
           />
         ))}
       </GroupedSection>
@@ -129,7 +130,7 @@ export function StoragePerms({ view, title, footer, libraryFolders = true }: { v
       ) : bad ? (
         <Fix view={view} />
       ) : (
-        <p className={styles.fixText}>{t('storage.perms.allGood')}</p>
+        !quiet && <p className={styles.fixText}>{t('storage.perms.allGood')}</p>
       )}
     </>
   )

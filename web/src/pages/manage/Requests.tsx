@@ -78,7 +78,7 @@ function RequestsSwitch() {
         </div>
       )}
       <GroupedSection>
-        <ListRow label={t('requests.switch')} hint={t('requests.switch.hint')}>
+        <ListRow label={t('requests.switch')}>
           <Toggle label={t('requests.switch')} checked={on} onChange={change} />
         </ListRow>
       </GroupedSection>
@@ -144,12 +144,9 @@ export function Requests() {
   return (
     <section aria-labelledby="requests-title">
       <header className={m.header}>
-        <div>
-          <h2 id="requests-title" className={m.title}>
-            {t('requests.title')}
-          </h2>
-          <p className={m.subtitle}>{t('requests.lead')}</p>
-        </div>
+        <h2 id="requests-title" className={m.title}>
+          {t('requests.title')}
+        </h2>
       </header>
       <RequestsSwitch />
       {state.status === 'loading' && (

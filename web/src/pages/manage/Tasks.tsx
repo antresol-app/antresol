@@ -1,46 +1,27 @@
 // «Настройки → Обработка медиатеки» (admin): everything that works on the
-// files, in one place — the library scan, the cleaned voice-overs, the scrub
-// preview frames, the search for intros and credits, the loudness of the
-// music, the audiobooks' transcripts, the compression, the fit of found
-// voice-overs — each with how much is done, whether it runs now (or what it
-// waits for) and when it last ran. Updated while the page is open. Every row
-// is one line of name and two of detail with a thin bar of how much is done
-// under them (as «Сейчас» draws its work) and the chevron at the trailing
-// edge, as iOS Settings lists them; a heavy task waiting in the queue has a
-// round ▶ «Запустить сейчас» before the chevron, one hurried that way a round
-// «Вернуть в расписание» — on the row's first line, never on a line of its
-// own. The compression row opens the compression's own page
-// (suggestions, queue, history: /manage/processing/compression) and the voice-overs' row
-// theirs (what is being cleaned, what waits: VocleanQueue.tsx); the others
-// open their settings where they belong («Медиатека», «Обработка»), and
-// «Настройки обработки» under the list. Progress comes from /api/admin/tasks.
+// files, in one place, as iOS Settings lists things: a row is a name and, only
+// when it matters now, a word at the trailing edge («Идёт», «Осталось 3»,
+// «В 01:00», a problem in the warning tone). A row opens its page, where the
+// counts, the last run and «Запустить сейчас» are: the compression's
+// (/manage/processing/compression), the voice-overs' (VocleanQueue.tsx), the
+// others' (TaskPage.tsx). From /api/admin/tasks, updated while the page is open.
 //
 // Over them, «Сейчас»: every piece of work going on at this moment, each a
-// row with its kind's tile — a play (direct, remuxed or transcoded, on what
-// hardware and how fast, for whom on which device, where the viewer is), a
-// copy for a device's offline save being made, a download to a device, the
-// file being compressed, the scan, a heavy task on its title, an addon's
-// download, an import or a migration — its title on one line, the details on
-// the next, a bar of how far it is with the percent and what is left at the
-// trailing edge. A row opens its page. Read every RUNNING_POLL_MS while
-// something runs, TASKS_POLL_MS otherwise.
-import { useEffect, useId, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+// row with its kind's tile, its title, one short line (what is left, why it
+// stands, for whom a play is), a bar of how far it is and the percent. Read
+// every RUNNING_POLL_MS while something runs, TASKS_POLL_MS otherwise.
+import { useEffect, useRef, useState } from 'react'
 import { APP_NAME } from '../../brand'
 import { errorText, getTasks } from '../../api/client'
 import { returnTask, runTaskNow, type TaskQueue } from '../../api/heavy'
 import type { LibraryStatus, RunningJob, TaskProgress, TasksView, VocleanStatus } from '../../api/types'
-import { phaseName } from '../../components/optimize/format'
 import { formatPercent, locale, t as tr, useT, type Key } from '../../i18n'
-import { clock, humanMinutes } from '../../player/timeline'
-import { ago, formatRate, formatSize } from '../../state/format'
+import { humanMinutes } from '../../player/timeline'
 import { usePolling } from '../../state/usePolling'
-import { IconButton } from '../../ui/IconButton'
-import { GroupedSection, ListLinkRow, ListRow, type RowProgress } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListRow, ListSelectRow, type RowProgress } from '../../ui/List'
 import { Notice } from '../../ui/Notice'
 import { SettingsIcon, type SettingsGlyph, type SettingsTint } from '../../ui/SettingsIcon'
 import { Spinner } from '../../ui/Spinner'
-import { serviceName } from './import/serviceName'
 import m from './Manage.module.css'
 
 /** How often the progress is read again while the page is open. */
@@ -57,14 +38,18 @@ export const COMPRESSION_PATH = '/manage/processing/compression'
 /** Where the cleaned voice-overs' page is: what is being cleaned and what waits. */
 export const VOCLEAN_QUEUE_PATH = '/manage/processing/voclean'
 
+/** A task's page. */
+export const taskPath = (id: string) => (id === 'optimize' ? COMPRESSION_PATH : id === 'voclean' ? VOCLEAN_QUEUE_PATH : `/manage/processing/task/${id}`)
+
 /** A worker's name, tile and the settings screen it is set up on ('' none). */
-const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: SettingsTint; to: string }> = {
+export const WORKERS: Record<string, { label: Key; glyph: SettingsGlyph; tint: SettingsTint; to: string }> = {
   trickplay: { label: 'tasks.trickplay', glyph: 'eye', tint: 'teal', to: '/manage/settings/processing' },
-  segments: { label: 'tasks.segments', glyph: 'playRect', tint: 'red', to: '/manage/settings/processing' },
+  segments: { label: 'tasks.segments', glyph: 'playRect', tint: 'red', to: '' },
   loudness: { label: 'tasks.loudness', glyph: 'note', tint: 'pink', to: '' },
-  optimize: { label: 'tasks.optimize', glyph: 'collapse', tint: 'green', to: COMPRESSION_PATH },
+  optimize: { label: 'tasks.optimize', glyph: 'collapse', tint: 'green', to: '' },
   transcripts: { label: 'tasks.transcripts', glyph: 'captions', tint: 'orange', to: '/manage/settings/ai' },
   vofit: { label: 'tasks.vofit', glyph: 'waveform', tint: 'purple', to: '' },
+  scan: { label: 'tasks.scan', glyph: 'stack', tint: 'indigo', to: '/manage/settings/library' },
 }
 
 /** A kind of work of «Сейчас»: its name and tile (an unknown kind: its id on a grey tile). */
@@ -80,9 +65,6 @@ const RUN_KINDS: Record<string, { label: Key; glyph: SettingsGlyph; tint: Settin
   migrate: { label: 'manage.section.migrate', glyph: 'box', tint: 'orange' },
 }
 
-/** A transcode's hardware by its mode («процессор» for software). */
-const HW_NAMES: Record<string, string> = { qsv: 'Quick Sync', vaapi: 'VA-API', nvenc: 'NVENC', videotoolbox: 'VideoToolbox' }
-
 const kindOf = (kind: string) => RUN_KINDS[kind] ?? (WORKERS[kind] ? { label: WORKERS[kind].label, glyph: WORKERS[kind].glyph, tint: WORKERS[kind].tint } : undefined)
 
 /** A running row's title: what it works on (an episode with its season and number), or its kind. */
@@ -92,76 +74,19 @@ export function runningTitle(j: RunningJob, t: T): string {
   return j.season || j.episode ? `${name} · ${t('tasks.now.episode', { season: j.season ?? 0, episode: j.episode ?? 0 })}` : name
 }
 
-/** How a play or a copy is made: direct, the video kept, or transcoded (to what height, on what). */
-function makeText(j: RunningJob, t: T): string {
-  switch (j.mode) {
-    case 'direct':
-      return t('tasks.now.direct')
-    case 'remux':
-      return t('tasks.now.remux')
-    case 'copy':
-      return j.kind === 'download' ? t('tasks.now.download.copy') : t('tasks.now.copy')
-    case 'original':
-      return t('tasks.now.download.original')
-    case 'transcode': {
-      const parts = [j.height ? t('tasks.now.transcodeTo', { height: j.height }) : t('tasks.now.transcode')]
-      if (j.hevc) parts.push('HEVC')
-      if (j.hw) parts.push(HW_NAMES[j.hw] ?? t('tasks.now.software'))
-      return parts.join(', ')
-    }
-    default:
-      return ''
-  }
-}
-
 /** Whom it is for: the profile and the device («Анна, iPhone»). */
 const whom = (j: RunningJob) => [j.user, j.device].filter(Boolean).join(', ')
 
 /** What is left of it: «осталось ≈12 мин». */
 export const left = (j: RunningJob, t: T) => (j.etaSec && j.etaSec > 0 ? t('tasks.now.eta', { time: humanMinutes(Math.max(1, j.etaSec / 60)) }) : '')
 
-/** A running row's details: how it is done, how fast, for whom, where the viewer is, what is left, why it stands. */
+/** A running row's one line: why it stands, else whom a play is for, else what is left, else what the work is. */
 export function runningLine(j: RunningJob, t: T): string {
   const kind = kindOf(j.kind)
-  const parts: string[] = []
-  switch (j.kind) {
-    case 'playback':
-    case 'deviceCopy':
-    case 'download':
-      // the kind's name is the line's subject when a title took the label
-      if (j.kind !== 'playback' && j.title) parts.push(t(kind!.label))
-      parts.push(makeText(j, t))
-      break
-    case 'import':
-      if (j.source) parts.push(serviceName(j.source))
-      if (j.mode === 'matching' || j.mode === 'downloading') parts.push(t(`tasks.now.import.${j.mode}`))
-      break
-    case 'migrate':
-      parts.push(t(j.mode === 'dryRun' ? 'tasks.now.migrate.dryRun' : 'tasks.now.migrate.run'))
-      break
-    case 'scan':
-      break
-    default:
-      if (j.title && kind) parts.push(t(kind.label))
-      // the compression's stage: «Подбор качества»
-      if (j.kind === 'optimize') parts.push(phaseName(j.phase, t))
-  }
-  // an addon's hint says how its download goes: next to what is done
-  if (j.subtitle && j.kind === 'addon') parts.push(j.subtitle)
-  if (j.speed) parts.push(t('tasks.now.speed', { n: j.speed.toLocaleString(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }) }))
-  if (j.bytesTotal && j.bytesDone !== undefined && j.kind !== 'optimize') parts.push(t('tasks.now.bytes', { done: formatSize(j.bytesDone), total: formatSize(j.bytesTotal) }))
-  else if (j.bytesTotal && j.kind === 'optimize') parts.push(formatSize(j.bytesTotal))
-  if (j.bytesPerSec) parts.push(formatRate(j.bytesPerSec))
-  const who = whom(j)
-  if (who) parts.push(who)
-  if (j.positionSec !== undefined && j.durationSec) parts.push(t('tasks.now.position', { at: clock(j.positionSec), total: clock(j.durationSec) }))
-  if (j.state) parts.push(t(`tasks.now.state.${j.state}` as Key))
-  else if (j.kind === 'scan' && j.startedAt) parts.push(t('tasks.now.since', { ago: ago(j.startedAt) }))
-  const rest = left(j, t)
-  if (rest) parts.push(rest)
-  // an episode's own name, a track's album: last, the first to be cut on a phone
-  if (j.subtitle && j.kind !== 'addon') parts.push(t('tasks.now.quoted', { text: j.subtitle }))
-  const line = parts.filter(Boolean).join(' · ')
+  const line =
+    j.kind === 'playback'
+      ? [whom(j), j.mode === 'transcode' ? t('tasks.now.transcode') : ''].filter(Boolean).join(' · ')
+      : (j.state && t(`tasks.now.state.${j.state}` as Key)) || left(j, t) || (j.kind === 'addon' && j.subtitle) || (j.title && kind ? t(kind.label) : '')
   return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
 }
 
@@ -176,10 +101,13 @@ export function runningBar(j: RunningJob, title: string, t: T): RowProgress | un
   }
 }
 
-/** How much of a task is done, 0–1; null when it has nothing to count. */
-const share = (done: number, total: number): number | null => (total > 0 ? Math.min(1, Math.max(0, done / total)) : null)
+/** A short word at a row's trailing edge; a problem has the warning tone. */
+export interface TaskValue {
+  text: string
+  tone?: 'warning'
+}
 
-/** What a heavy task does in the queue («ждёт окна, начнёт в 01:00»); '' when it has no job there. */
+/** What a heavy task waits for in the queue («В 01:00»); '' when it has no job there. */
 function queueText(q: TaskQueue | undefined, t: T): string {
   switch (q?.state) {
     case 'running':
@@ -197,41 +125,23 @@ function queueText(q: TaskQueue | undefined, t: T): string {
   }
 }
 
-/** A worker's line: «Готово 120 из 3400 · идёт сейчас», with what it is on and what failed.
- * What the queue says of it stands in place of the worker's own state. */
-export function workerLine(p: TaskProgress, t: T): string {
-  const parts: string[] = []
-  if (p.total > 0) parts.push(t('tasks.done', { done: p.done, total: p.total }))
-  else if (p.lastRun) parts.push(t('tasks.nothing'))
-  const queued = queueText(p.queue, t)
-  if (queued) parts.push(queued)
-  else if (p.state) parts.push(t(`tasks.state.${p.state}`))
-  else if (p.running) parts.push(t('tasks.running'))
-  if (p.now) parts.push(t('tasks.now', { name: p.now, percent: formatPercent(p.nowPercent ?? 0) }))
-  if (!p.running && p.lastRun) parts.push(t('tasks.lastRun', { ago: ago(p.lastRun) }))
-  if (parts.length === 0) parts.push(t('tasks.notYet'))
-  if (p.error) parts.push(t('tasks.error', { error: p.error }))
-  const line = parts.join(' · ')
-  return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
+/** What a worker's row says: a problem, what it does or waits for; nothing when all is done. */
+export function workerValue(p: TaskProgress, t: T): TaskValue {
+  if (p.state && p.state !== 'off') return { text: t(`tasks.state.${p.state}`), tone: 'warning' }
+  if (p.state === 'off') return { text: t('tasks.state.off') }
+  if (p.error) return { text: t('tasks.problem'), tone: 'warning' }
+  return { text: queueText(p.queue, t) || (p.running ? t('tasks.running') : '') }
 }
 
-/** The scan's line: running, waiting, or the last one's counts and when. */
-export function scanLine(s: LibraryStatus, t: T): string {
-  if (s.running) return t('tasks.scan.running')
-  if (s.queued) return t('tasks.scan.queued')
-  if (s.error) return t('tasks.scan.failed', { error: s.error })
-  if (!s.finishedAt) return t('tasks.notYet')
-  const counts = [t('settings.rescan.movies', { count: s.movies }), t('settings.rescan.episodes', { count: s.episodes })]
-  if (s.albums) counts.push(t('settings.rescan.albums', { count: s.albums }))
-  if (s.books) counts.push(t('settings.rescan.books', { count: s.books }))
-  return t('tasks.scan.last', { ago: ago(s.finishedAt), list: counts.join(', ') })
+/** The scan's: running, waiting or failed. */
+export function scanValue(s: LibraryStatus, t: T): TaskValue {
+  if (s.running) return { text: t('tasks.running') }
+  if (s.queued) return { text: t('tasks.queue.queued') }
+  return s.error ? { text: t('tasks.problem'), tone: 'warning' } : { text: '' }
 }
 
-/** The cleaned voice-overs' line (their own counts: done, queued, failed, not eligible). */
-export function vocleanLine(v: VocleanStatus, t: T, queue?: TaskQueue): string {
-  const counts = t('settings.voclean.counts', { done: v.done, queued: v.queued, failed: v.failed, notEligible: v.notEligible })
-  return [counts, v.backfill ? t('tasks.voclean.backfill') : '', queueText(queue, t)].filter(Boolean).join(' · ')
-}
+/** The cleaned voice-overs': how many are left. */
+export const vocleanValue = (v: VocleanStatus, t: T): TaskValue => ({ text: v.queued > 0 ? t('tasks.left', { count: v.queued.toLocaleString(locale()) }) : '' })
 
 /** The button a heavy task's row has: back to the schedule when hurried, «Запустить сейчас» while it waits, else none. */
 function queueAction(q: TaskQueue | undefined): 'return' | 'runNow' | null {
@@ -266,9 +176,9 @@ function RunningGroup({ running }: { running: RunningJob[] }) {
   )
 }
 
-export function Tasks() {
+/** /api/admin/tasks read again and again, and a heavy task's «Запустить сейчас» / «Вернуть в расписание». */
+export function useTasks() {
   const t = useT()
-  const navigate = useNavigate()
   const [view, setView] = useState<TasksView | null>(null)
   const [error, setError] = useState('')
   // why the last press did nothing; it stays until the next press (a read that works is no reason to hide it)
@@ -280,11 +190,7 @@ export function Tasks() {
   const [presses, setPresses] = useState(0)
   // how many times «Run Now» went through: each is followed by one more read
   const [hurried, setHurried] = useState(0)
-  const ids = useId()
 
-  useEffect(() => {
-    document.title = `${tr('manage.section.processing')} — ${APP_NAME}`
-  }, [])
   const free = () => {
     if (!answered.current) return
     answered.current = false
@@ -327,44 +233,52 @@ export function Tasks() {
     answered.current = true
     setPresses((n) => n + 1)
   }
+  return { view, error, problem, busy, press }
+}
 
-  // every row alike: the tile, the name on one line and its detail on two at most, the percent and the chevron at the
-  // trailing edge; a waiting heavy task's round button stands before the percent, on the same line
-  const row = (key: string, label: string, glyph: SettingsGlyph, tint: SettingsTint, line: string, share: number | null, to: string, queue?: TaskQueue) => {
-    const action = queueAction(queue)
-    // how much is done is the row's bar, as «Сейчас» draws its work: the trailing edge keeps the button and the chevron
-    const bar: RowProgress | undefined = share === null ? undefined : { value: share, label: t('tasks.now.progressOf', { name: label }), tone: 'label' }
-    if (action) {
-      const labelId = `${ids}-${key}`
-      return (
-        <ListRow
-          key={key}
-          id={labelId}
-          leading={<SettingsIcon glyph={glyph} tint={tint} />}
-          label={label}
-          hint={line}
-          clamp
-          progress={bar}
-          disclosure={to ? { label: t('tasks.open', { name: label }), onOpen: () => navigate(to) } : null}
-        >
-          <IconButton
-            icon={action === 'runNow' ? 'play' : 'calendar'}
-            size="xs"
-            tone="accent"
-            label={t(`tasks.${action}`)}
-            loading={busy === key}
-            disabled={busy !== ''}
-            aria-describedby={labelId}
-            onClick={() => void press(key, action)}
-          />
-        </ListRow>
-      )
-    }
-    return to ? (
-      <ListLinkRow key={key} icon={glyph} tint={tint} label={label} hint={line} clamp progress={bar} onOpen={() => navigate(to)} />
-    ) : (
-      <ListRow key={key} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={label} hint={line} clamp progress={bar} disclosure={null} />
-    )
+/** A heavy task's state in the queue and its button, on the task's own page; nothing while it has nothing to wait for. */
+export function TaskRunRows({ id, tasks, said }: { id: string; tasks: ReturnType<typeof useTasks>; /** the page already says its state: a problem */ said?: boolean }) {
+  const t = useT()
+  const { view, busy, press } = tasks
+  const queue = id === 'voclean' ? view?.vocleanQueue : view?.workers?.find((w) => w.id === id)?.queue
+  const action = queueAction(queue)
+  if (!action) return null
+  // hurried and between two jobs it waits for nothing: the button alone
+  const waiting = queueText(queue, t)
+  return (
+    <>
+      {waiting && !said && <ListRow label={t('tasks.status')} value={waiting} />}
+      <ListSelectRow tone="accent" label={t(`tasks.${action}`)} disabled={busy !== ''} onSelect={() => void press(id, action)} />
+    </>
+  )
+}
+
+/** The same as a group of its own, for a page with other groups (the compression's, the voice-overs'). */
+export function TaskRunGroup({ id }: { id: string }) {
+  const tasks = useTasks()
+  const queue = id === 'voclean' ? tasks.view?.vocleanQueue : tasks.view?.workers?.find((w) => w.id === id)?.queue
+  return (
+    <>
+      {tasks.problem && <Notice tone="destructive">{tasks.problem}</Notice>}
+      {queueAction(queue) && (
+        <GroupedSection>
+          <TaskRunRows id={id} tasks={tasks} />
+        </GroupedSection>
+      )}
+    </>
+  )
+}
+
+export function Tasks() {
+  const t = useT()
+  const { view, error } = useTasks()
+  useEffect(() => {
+    document.title = `${tr('manage.section.processing')} — ${APP_NAME}`
+  }, [])
+
+  const row = (id: string, value: TaskValue) => {
+    const known = WORKERS[id]
+    return <ListLinkRow key={id} icon={known?.glyph ?? 'sliders'} tint={known?.tint ?? 'gray'} label={known ? t(known.label) : id} value={value.text} valueTone={value.tone} to={taskPath(id)} />
   }
 
   return (
@@ -375,7 +289,6 @@ export function Tasks() {
         </h2>
       </header>
       {error && <Notice tone="destructive">{error}</Notice>}
-      {problem && <Notice tone="destructive">{problem}</Notice>}
       {!view && !error && (
         <div className={m.spinnerRow} role="status">
           <Spinner track className={m.spinner} /> {t('tasks.loading')}
@@ -383,25 +296,12 @@ export function Tasks() {
       )}
       {view && <RunningGroup running={view.running ?? []} />}
       {view && (
-        <GroupedSection title={t('manage.section.tasks')} footer={t('tasks.footer')}>
-          {view.scan && row('scan', t('tasks.scan'), 'stack', 'indigo', scanLine(view.scan, t), null, '/manage/settings/library')}
-          {view.voclean &&
-            row(
-              'voclean',
-              t('settings.voclean.group'),
-              'speaker',
-              'purple',
-              vocleanLine(view.voclean, t, view.vocleanQueue),
-              share(view.voclean.done, view.voclean.done + view.voclean.queued),
-              VOCLEAN_QUEUE_PATH,
-              view.vocleanQueue,
-            )}
-          {view.workers.map((w) => {
-            const known = WORKERS[w.id]
-            return row(w.id, known ? t(known.label) : w.id, known?.glyph ?? 'sliders', known?.tint ?? 'gray', workerLine(w, t), share(w.done, w.total), known?.to ?? '', w.queue)
-          })}
+        <GroupedSection title={t('manage.section.tasks')}>
+          {view.scan && row('scan', scanValue(view.scan, t))}
+          {view.voclean && <ListLinkRow icon="speaker" tint="purple" label={t('settings.voclean.group')} value={vocleanValue(view.voclean, t).text} to={VOCLEAN_QUEUE_PATH} />}
+          {view.workers.map((w) => row(w.id, workerValue(w, t)))}
           {/* a server that does not report the compression's worker still has its page */}
-          {!view.workers.some((w) => w.id === 'optimize') && <ListLinkRow icon="collapse" tint="green" label={t('tasks.optimize')} to={COMPRESSION_PATH} />}
+          {!view.workers.some((w) => w.id === 'optimize') && row('optimize', { text: '' })}
         </GroupedSection>
       )}
       {view && (

@@ -135,7 +135,6 @@ export function TrackLanguages({ file, title, onClose, onSaved, onStale }: Props
         <div className={m.sheetChoice}>
           <Checkbox
             label={t('settings.voclean.lang.season')}
-            description={t('settings.voclean.lang.season.hint')}
             checked={season}
             disabled={busy}
             onChange={setSeason}

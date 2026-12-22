@@ -78,7 +78,6 @@ export function TogetherLink() {
         as="h1"
         icon={<Icon name="together" size={48} strokeWidth={1.4} />}
         title={left ? t('wt.link.opened') : t('wt.link.opening')}
-        hint={t('wt.link.hint')}
         actions={
           <div className={styles.actions}>
             <Button onClick={() => external.open(appLink(id))}>{t('wt.link.app')}</Button>

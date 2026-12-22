@@ -81,7 +81,7 @@ export function ManagedAccountsSection({ items, me, onChanged }: ManagedAccounts
 
   return (
     <>
-      <GroupedSection id="managed-accounts" title={t('comp.managed.title')} footer={t('comp.managed.footer')}>
+      <GroupedSection id="managed-accounts" title={t('comp.managed.title')}>
         {items.map((a) => (
           <ListRow key={a.id} label={a.name} hint={mine(a) ? devicesOf(a) : `${a.owner?.name ?? ''} · ${devicesOf(a)}`}>
             {/* one «⋯» per row, destructive last (DESIGN.md: a list of items

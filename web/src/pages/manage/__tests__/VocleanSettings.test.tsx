@@ -1,6 +1,6 @@
 // «Очищенные озвучки» in the server settings («Обработка»): «Обработать всю
 // медиатеку» and «Перепроверить неподходящие» posted to
-// /api/admin/voclean/backfill, and the counts (done of all, queued, failed).
+// /api/admin/voclean/backfill, and how many tracks are not eligible.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render as rtlRender, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -47,17 +47,13 @@ function stub(first: VocleanStatus, after: (body: { on: boolean; recheck?: boole
 afterEach(() => vi.unstubAllGlobals())
 
 describe('cleaned voice-overs settings', () => {
-  it('shows the counts on the page itself, not a link back to «Задачи»', async () => {
+  it('says how many are not eligible on the row to their list, and nothing of the progress', async () => {
     stub(status(), () => status())
     render(<VocleanSection />)
-    expect(await screen.findByRole('switch', { name: 'Обработать всю медиатеку' })).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByText('Готово')).toBeInTheDocument()
-    expect(screen.getByText(/^120 из 154 · 77\s?%$/)).toBeInTheDocument()
-    expect(screen.getByText('В очереди').closest('li')).toHaveTextContent('34')
-    expect(screen.getByText('Ошибки').closest('li')).toHaveTextContent('2')
-    // «Неподходящие дорожки»: a link row with the count, not a plain line
+    expect(await screen.findByRole('switch', { name: 'Чистить всю медиатеку' })).toHaveAttribute('aria-checked', 'false')
+    // the not eligible and the failed together
     expect(screen.getByRole('link', { name: /Неподходящие дорожки/ })).toHaveTextContent('7')
-    expect(screen.queryByRole('button', { name: /Ход обработки/ })).toBeNull()
+    expect(screen.queryByText('Готово')).toBeNull()
   })
 
   it('opens the list of the tracks not cleaned', async () => {
@@ -67,20 +63,13 @@ describe('cleaned voice-overs settings', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/manage/settings/processing/voclean')
   })
 
-  it('hides the failed row while nothing failed', async () => {
-    stub(status({ failed: 0 }), () => status())
-    render(<VocleanSection />)
-    await screen.findByText('В очереди')
-    expect(screen.queryByText('Ошибки')).toBeNull()
-  })
-
   it('turns the whole library on', async () => {
     const calls = stub(status(), (b) => status({ backfill: b.on }))
     render(<VocleanSection />)
-    await userEvent.click(await screen.findByRole('switch', { name: 'Обработать всю медиатеку' }))
+    await userEvent.click(await screen.findByRole('switch', { name: 'Чистить всю медиатеку' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
     expect(calls.find((c) => c.method === 'POST')).toEqual({ method: 'POST', path: '/api/admin/voclean/backfill', body: { on: true, recheck: false } })
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Обработать всю медиатеку' })).toHaveAttribute('aria-checked', 'true'))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Чистить всю медиатеку' })).toHaveAttribute('aria-checked', 'true'))
   })
 
   it('rechecks the not eligible tracks, keeping the toggle', async () => {
@@ -120,7 +109,7 @@ describe('local audio models', () => {
     render(<VocleanSection />)
     expect(await screen.findByText('the server answered 503')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
-    expect(await screen.findByText('Модели загружены')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull())
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ on: true })
   })
 
@@ -129,7 +118,7 @@ describe('local audio models', () => {
     render(<VocleanSection />)
     expect(await screen.findByText('Модели не загружены')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
-    expect(await screen.findByText('Модели загружены')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Повторить' })).toBeNull())
     expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ on: true })
   })
 

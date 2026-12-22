@@ -1,6 +1,7 @@
 // «Управление → Состояние» (admin): is everything working, as one list in
 // the System Settings manner. Each check is a row — the ring of its state
-// (green check, orange or red «!», a grey dash), its name and a short value;
+// (green check, orange or red «!», a grey dash), its name and, where there is
+// something to tell, a short value;
 // the groups are Доступ, Диск и папки, Видео, Каталог и интернет, ТВ и почта,
 // the versions (the server's and each addon's) and the addons' helper
 // services. A row with something to do is a chevron row: a tap opens the
@@ -25,7 +26,7 @@ import { getSelfCheck, runSelfCheckTest, type SelfCheckView, type TestableCheck 
 import { getStorage, type StorageView } from '../../api/storage'
 import type { AddonInfo, CoreUpdate, HelperHealth, LibraryStatus, NetCheck, TranscodingView } from '../../api/types'
 import { CopyBlock } from '../../components/storage/CopyBlock'
-import { locale, t as tr, useT, type Key } from '../../i18n'
+import { t as tr, useT, type Key } from '../../i18n'
 import { showNotice } from '../../state/notice'
 import { useSession } from '../../state/session'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -215,8 +216,6 @@ export function Health() {
     }
   }
 
-  const stamp = server.status === 'ready' ? new Date(server.value.checkedAt).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) : ''
-
   return (
     <section aria-labelledby="health-title">
       <header className={m.header}>
@@ -224,7 +223,7 @@ export function Health() {
           <h2 id="health-title" className={m.title}>
             {t('manage.section.health')}
           </h2>
-          <p className={m.subtitle}>{summary || (asking || checking > 0 ? t('sc.summary.checking') : t('sc.summary.ok'))}</p>
+          {(summary || asking || checking > 0) && <p className={m.subtitle}>{summary || t('sc.summary.checking')}</p>}
         </div>
         <div className={m.headerActions}>
           <Button variant="secondary" size="small" icon="restart" loading={asking} onClick={() => load(undefined, true)}>
@@ -263,7 +262,6 @@ export function Health() {
           </GroupedSection>
         )
       })}
-      {stamp && <p className={styles.stamp}>{t('sc.checkedAt', { time: stamp })}</p>}
 
       {shown && tappable(shown) && (
         <Sheet

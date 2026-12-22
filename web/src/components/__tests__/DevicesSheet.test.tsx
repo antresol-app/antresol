@@ -195,7 +195,7 @@ describe('DevicesSheet', () => {
     fireEvent.click(await within(sheet).findByRole('button', { name: 'Действия: Гостиная' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Пароль для приложений' }))
     const pw = await screen.findByRole('dialog', { name: 'Пароль для приложений: Гостиная' })
-    expect(within(pw).getByText(/запишется в «Гостиная»/)).toBeInTheDocument()
+    expect(within(pw).getByText(/попадают в «Гостиная»/)).toBeInTheDocument()
     fireEvent.click(await within(pw).findByRole('button', { name: 'Создать пароль' }))
     expect(await within(pw).findByDisplayValue('abcd-efgh-ijkl-mnop')).toBeInTheDocument()
     expect(calls).toContain('GET /api/me/managed/50/app-password')
@@ -231,6 +231,6 @@ describe('DevicesSheet', () => {
     devices = []
     render(<DevicesSheet onClose={() => {}} />)
     const sheet = await screen.findByRole('dialog', { name: 'Устройства' })
-    expect(await within(sheet).findByText('Приложение Antresol ещё не входило в этот профиль')).toBeInTheDocument()
+    expect(await within(sheet).findByText('Нет устройств')).toBeInTheDocument()
   })
 })

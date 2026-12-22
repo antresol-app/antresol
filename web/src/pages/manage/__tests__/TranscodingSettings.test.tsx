@@ -1,6 +1,6 @@
 // «Настройки сервера → Перекодирование»: the mode, the device, tone mapping
-// and HEVC are saved to /api/settings/transcoding; «Сейчас» says what the
-// server picked; «Проверить» probes again; a changed setup can go
+// and HEVC are saved to /api/settings/transcoding; «Сейчас» names what the
+// server picked, with the reason when the GPU does not work; «Проверить» probes again; a changed setup can go
 // back to the server's own.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
@@ -46,27 +46,25 @@ function stub(first: TranscodingView, after: (body: unknown, path: string) => Tr
 afterEach(() => vi.unstubAllGlobals())
 
 describe('transcoding settings', () => {
-  it('says whether ffmpeg can find intros (chromaprint)', async () => {
+  it('says it only when ffmpeg cannot find intros (no chromaprint)', async () => {
     stub(view({ fingerprint: false }), () => view())
     render(<TranscodingSection />)
     expect(await screen.findByText('Поиск заставок')).toBeInTheDocument()
-    expect(screen.getByText(/В ffmpeg нет chromaprint/)).toBeInTheDocument()
-    cleanup()
-    stub(view({ fingerprint: true }), () => view())
-    render(<TranscodingSection />)
-    expect(await screen.findByText('ffmpeg с chromaprint: заставки и титры серий находятся по звуку')).toBeInTheDocument()
-    cleanup()
-    // an older server says nothing: no row
-    stub(view(), () => view())
-    render(<TranscodingSection />)
-    await screen.findByText('Сейчас')
-    expect(screen.queryByText('Поиск заставок')).toBeNull()
+    expect(screen.getByText('Недоступен: ffmpeg собран без chromaprint.')).toBeInTheDocument()
+    // all is well, or an older server says nothing: no row
+    for (const fingerprint of [true, undefined]) {
+      cleanup()
+      stub(view({ fingerprint }), () => view())
+      render(<TranscodingSection />)
+      await screen.findByText('Сейчас')
+      expect(screen.queryByText('Поиск заставок')).toBeNull()
+    }
   })
 
-  it('shows what the server picked and its test encode', async () => {
+  it('names what the server picked', async () => {
     stub(view(), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Видеокарта Intel Quick Sync: аппаратное декодирование и кодирование работают · HEVC · тонмаппинг на видеокарте')).toBeInTheDocument()
+    expect((await screen.findByText('Сейчас')).closest('li')).toHaveTextContent(/^СейчасIntel Quick Sync$/)
     expect(screen.getByRole('switch', { name: 'Тонмаппинг HDR' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('switch', { name: 'HEVC на выходе' })).toHaveAttribute('aria-checked', 'true')
     // the device row: there are two render nodes
@@ -78,18 +76,18 @@ describe('transcoding settings', () => {
   it('a failed explicit test encode is said, and the CPU when software', async () => {
     stub(view({ settings: { mode: 'vaapi', device: '', tonemap: true, hevc: true }, status: { ...view().status, mode: 'vaapi', name: 'VA-API', hevc: false, tonemapGpu: false, probes: [{ mode: 'vaapi', ok: false, error: 'no device' }] } }), () => view())
     const { unmount } = render(<TranscodingSection />)
-    expect(await screen.findByText('Видеокарта VA-API не прошла пробу — видео перекодирует процессор')).toBeInTheDocument()
+    expect(await screen.findByText('VA-API: проверка не прошла.')).toBeInTheDocument()
     unmount()
     stub(view({ devices: ['/dev/dri/renderD128'], status: { ...view().status, mode: 'none', name: 'software', hevc: false, tonemapGpu: false, probes: [] } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: видеокарта не найдена')).toBeInTheDocument()
+    expect(await screen.findByText('Видеокарта не найдена.')).toBeInTheDocument()
     // one render node: nothing to choose
     expect(screen.queryByText('Устройство')).toBeNull()
     cleanup()
     // no render node in the container: say how to give it one
     stub(view({ devices: [], status: { ...view().status, mode: 'none', name: 'software', hevc: false, tonemapGpu: false, probes: [] } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: контейнер не видит видеокарту — откройте /dev/dri в compose.yml')).toBeInTheDocument()
+    expect(await screen.findByText('В контейнере нет видеокарты: добавьте /dev/dri в compose.yml')).toBeInTheDocument()
   })
 
   it('a toggle saves the whole settings and shows the new state', async () => {
@@ -98,8 +96,7 @@ describe('transcoding settings', () => {
     await userEvent.click(await screen.findByRole('switch', { name: 'HEVC на выходе' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
     expect(calls.find((c) => c.method === 'PUT')).toEqual({ method: 'PUT', path: '/api/settings/transcoding', body: { mode: 'auto', device: '', tonemap: true, hevc: false } })
-    expect(await screen.findByText('Видеокарта Intel Quick Sync: аппаратное декодирование и кодирование работают · тонмаппинг на видеокарте')).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'HEVC на выходе' })).toHaveAttribute('aria-checked', 'false')
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'HEVC на выходе' })).toHaveAttribute('aria-checked', 'false'))
     // changed here: back to the server's own
     await userEvent.click(screen.getByRole('button', { name: /^Как в настройках запуска/ }))
     await waitFor(() => expect(calls.at(-1)).toEqual({ method: 'PUT', path: '/api/settings/transcoding', body: { reset: true } }))
@@ -127,18 +124,19 @@ describe('transcoding settings: no GPU passed', () => {
     stub(view({ devices: [], status: none }), () => view())
     const { unmount } = render(<TranscodingSection />)
     expect(await screen.findByText(/Видеокарту в контейнер не передали/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Как настроить' }))
     expect(screen.getByText((_, el) => el?.tagName === 'PRE' && el.textContent === 'devices:\n  - /dev/dri:/dev/dri')).toBeInTheDocument()
     unmount()
     // a GPU is there but failed its test encode: another cause, no compose hint
     stub(view({ devices: ['/dev/dri/renderD128'], status: { ...none, probes: [{ mode: 'vaapi', ok: false, error: 'no device' }] } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: видеокарта не прошла пробу')).toBeInTheDocument()
+    expect(await screen.findByText('Видеокарта не прошла проверку.')).toBeInTheDocument()
     expect(screen.queryByText(/Видеокарту в контейнер не передали/)).toBeNull()
     cleanup()
     // the CPU's tone mapping failing says nothing about a GPU: none was passed
     stub(view({ devices: [], status: { ...none, probes: [{ mode: 'tonemap-cpu', ok: false, error: 'No such filter: zscale' }] } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: контейнер не видит видеокарту — откройте /dev/dri в compose.yml')).toBeInTheDocument()
+    expect(await screen.findByText('В контейнере нет видеокарты: добавьте /dev/dri в compose.yml')).toBeInTheDocument()
     expect(screen.getByText(/Видеокарту в контейнер не передали/)).toBeInTheDocument()
   })
 })
@@ -151,7 +149,7 @@ describe('transcoding settings: why the GPU failed', () => {
     stub(view({ devices: ['/dev/dri/renderD128'], status: { ...none, probes: [{ mode: 'vaapi', ok: false, error: detail }],
       problem: { kind: 'permission', mode: 'vaapi', device: '/dev/dri/renderD128', gid: 105, encoder: 'h264_vaapi', detail } } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: нет доступа к /dev/dri/renderD128 — добавьте в group_add группу 105')).toBeInTheDocument()
+    expect(await screen.findByText('Нет доступа к /dev/dri/renderD128 — добавьте в group_add группу 105')).toBeInTheDocument()
     expect(screen.getByText(/принадлежит группе 105/)).toBeInTheDocument()
     expect(screen.getByText((_, el) => el?.tagName === 'PRE' && el.textContent === 'group_add:\n  - "105"')).toBeInTheDocument()
     // ffmpeg's own words, to copy into a report
@@ -162,12 +160,12 @@ describe('transcoding settings: why the GPU failed', () => {
     stub(view({ devices: ['/dev/dri/renderD128'], status: { ...none, probes: [{ mode: 'vaapi', ok: false, error: detail }],
       problem: { kind: 'driver', mode: 'vaapi', device: '/dev/dri/renderD128', driver: 'radeonsi (mesa-va-drivers)', encoder: 'h264_vaapi', detail } } }), () => view())
     const { unmount } = render(<TranscodingSection />)
-    expect(await screen.findByText('Процессор: драйвер видеокарты не загрузился (нужен radeonsi (mesa-va-drivers))')).toBeInTheDocument()
+    expect(await screen.findByText('Драйвер видеокарты не загрузился (нужен radeonsi (mesa-va-drivers))')).toBeInTheDocument()
     expect(screen.getByText('LIBVA_DRIVER_NAME=radeonsi')).toBeInTheDocument()
     unmount()
     stub(view({ settings: { mode: 'nvenc', device: '', tonemap: true, hevc: true }, status: { ...view().status, mode: 'nvenc', requested: 'nvenc', name: 'NVIDIA NVENC',
       probes: [{ mode: 'nvenc', ok: false, error: 'Cannot load libcuda.so.1' }], problem: { kind: 'nvidia', mode: 'nvenc', encoder: 'h264_nvenc', detail: 'Cannot load libcuda.so.1' } } }), () => view())
     render(<TranscodingSection />)
-    expect(await screen.findByText('Видеокарта NVIDIA NVENC не прошла пробу: в контейнере нет драйвера NVIDIA — нужен NVIDIA Container Toolkit')).toBeInTheDocument()
+    expect(await screen.findByText('NVIDIA NVENC: в контейнере нет драйвера NVIDIA — нужен NVIDIA Container Toolkit')).toBeInTheDocument()
   })
 })

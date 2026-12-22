@@ -91,7 +91,7 @@ export function Album() {
     <>
       {!empty && <OfflineMenuItems target={{ kind: 'album', id: a.card.id }} close={close} />}
       {!empty && <MenuSeparator />}
-      <MenuItem label={t('music.album.downloadZip')} detail={t('music.album.downloadZipDetail')} href={albumZipUrl(a.card.id)} download onSelect={() => close(false)} />
+      <MenuItem label={t('music.album.downloadZip')} href={albumZipUrl(a.card.id)} download onSelect={() => close(false)} />
     </>
   )
 

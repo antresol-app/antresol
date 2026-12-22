@@ -33,7 +33,7 @@ describe('CompressSheet', () => {
   it('posts the scope and the choice when it queues', async () => {
     const { calls, onQueued, onClose } = mount()
     await screen.findByText('2 файла · 4,0 ГБ → ≈2,0 ГБ')
-    await userEvent.click(screen.getByRole('button', { name: 'Ограничить разрешение: Не ограничивать' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Предел разрешения: Не ограничивать' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: '1080p' }))
     await userEvent.click(screen.getByRole('button', { name: 'Качество: Сбалансированное' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Компактное' }))
@@ -63,10 +63,10 @@ describe('CompressSheet', () => {
     })
   })
 
-  it('several titles: the title says how many; a mix of video and music keeps the music to the settings', async () => {
+  it('several titles: the title says how many; a mix of video and music offers no MP3 bitrate', async () => {
     mount({ scope: { itemIds: [1, 2, 3] }, kinds: ['video', 'audio'], count: 3 })
     expect(await screen.findByRole('dialog', { name: 'Сжать 3 названия' })).toBeInTheDocument()
-    expect(screen.getByText('Музыка сжимается по общим настройкам сервера.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /MP3/ })).toBeNull()
   })
 
   it('a pick of titles is counted as titles, a pick of files as files', async () => {

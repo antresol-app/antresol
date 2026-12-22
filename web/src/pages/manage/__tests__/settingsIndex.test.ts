@@ -43,9 +43,9 @@ describe('settings search', () => {
     expect(quality.findIndex((e) => e.title === 'Музыка')).toBeGreaterThan(0)
   })
 
-  it('finds the audio rule of the compression by its rows («тяжёлый звук»)', () => {
-    const found = searchSettings(index(), 'тяжелый звук')
-    expect(found[0]).toMatchObject({ title: 'Звук видео', to: '/manage/settings/processing' })
+  it('finds the audio rule of the compression by its rows («звуковые дорожки»), on the compression’s page', () => {
+    const found = searchSettings(index(), 'звуковые дорожки')
+    expect(found[0]).toMatchObject({ title: 'Звук', to: '/manage/settings/processing/compression' })
   })
 
   it('every word of the query has to be found', () => {

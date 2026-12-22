@@ -50,7 +50,6 @@ describe('«Тяжёлые задачи»: the window', () => {
   it('is off at first: «Когда никто не смотрит», and what runs at any time anyway', async () => {
     mount()
     expect(await choice('Когда не смотрят')).toBeInTheDocument()
-    expect(screen.getByText('Новые файлы и ваши запросы обрабатываются в любое время, пока никто не смотрит.')).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: /^Окно/ })).toBeNull()
     expect(screen.queryByText(/Время сервера/)).toBeNull()
   })

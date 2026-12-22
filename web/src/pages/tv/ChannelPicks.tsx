@@ -130,7 +130,7 @@ export function ChannelPicks({ picks, onChange, options, info, need }: ChannelPi
         }
         footer={need ? t('tv.picks.need') : undefined}
       >
-        <ListRow label={t('tv.picks.listLabel')} hint={t('tv.picks.listHint')} wide>
+        <ListRow label={t('tv.picks.listLabel')} wide>
           <SortableList
             label={t('tv.picks.title')}
             items={picks}

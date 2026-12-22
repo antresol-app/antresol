@@ -46,7 +46,7 @@ describe('Настройки сервера: Адрес сервера', () => {
     await waitFor(() => expect(puts).toHaveLength(1))
     expect((puts[0] as Values).publicUrl).toBe('https://media.example.org/')
     expect(await screen.findByDisplayValue('https://media.example.org')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Как открыть сервер снаружи' })).toHaveAttribute('href', 'https://antresol-app.github.io/antresol/configuration.html')
+    expect(screen.getByRole('link', { name: 'Как настроить' })).toHaveAttribute('href', 'https://antresol-app.github.io/antresol/configuration.html')
   })
 
   it('VAULT_PUBLIC_URL on the server: shown, read-only, and said so', async () => {

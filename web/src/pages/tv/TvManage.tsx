@@ -1,6 +1,6 @@
 // «Управление каналами» (/tv/manage): the channels the profile may edit — an
 // admin's shared ones and its own personal ones, a profile's own — as the
-// one numbered list, with its theme and what each plays, on/off, «Изменить»,
+// one numbered list, with its theme, on/off, «Изменить»,
 // «Удалить» (an automatic channel too: the generator then leaves it alone,
 // and «Удалённые каналы» under the list gives it back), «Новый канал» and,
 // for admins, «Обновить автоматические каналы».
@@ -8,10 +8,10 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
-import { deleteChannel, generateChannels, getChannels, restoreChannel, updateChannel, type Channel, type ChannelRules, type RemovedChannel } from '../../api/channels'
+import { deleteChannel, generateChannels, getChannels, restoreChannel, updateChannel, type Channel, type RemovedChannel } from '../../api/channels'
 import { Icon } from '../../components/Icon'
 import { LoadFailed } from '../../components/LoadFailed'
-import { t as tr, useT } from '../../i18n'
+import { useT } from '../../i18n'
 import { useSession } from '../../state/session'
 import { useLoad } from '../../state/useLoad'
 import { Badge } from '../../ui/Badge'
@@ -29,25 +29,6 @@ import { useChannelsFrame } from './manageBase'
 import { byNumber } from './model'
 import sourcesStyles from './sources/Sources.module.css'
 import styles from './Tv.module.css'
-
-/** What a channel plays, in one line («Фильмы · Комедии · 1990-е · Перемешать»). */
-export function rulesSummary(r: ChannelRules | undefined, genreName: (key: string) => string = (k) => k): string {
-  if (!r) return ''
-  const parts: string[] = []
-  if (r.picks?.length) parts.push(tr('tv.rules.picksCount', { count: r.picks.length }))
-  else if (r.titles?.length) parts.push(tr('tv.rules.titlesCount', { count: r.titles.length }))
-  else {
-    const k = r.kinds ?? []
-    parts.push(k.length === 1 ? (k[0] === 'movie' ? tr('tv.rules.movies') : tr('tv.rules.series')) : tr('tv.rules.moviesAndSeries'))
-    if (r.genres?.length) parts.push(r.genres.map(genreName).join(', '))
-    if (r.yearFrom) parts.push(tr('tv.rules.decade', { decade: r.yearFrom }))
-  }
-  if (r.maxRating) parts.push(tr('tv.rules.upTo', { rating: r.maxRating }))
-  parts.push(r.order === 'ordered' ? tr('tv.rules.ordered') : tr('tv.rules.shuffle'))
-  return parts.join(' · ')
-}
-
-const capital = (s: string) => s.charAt(0).toLocaleUpperCase() + s.slice(1)
 
 export function TvManage() {
   const t = useT()
@@ -168,7 +149,6 @@ export function TvManage() {
                   {t('iptv.entry')}
                 </Link>
               }
-              hint={t('iptv.entryHint')}
             >
               <Icon name="chevronRight" size={16} className={sourcesStyles.chevron} />
             </ListRow>
@@ -184,7 +164,6 @@ export function TvManage() {
                   {t('tv.franchises.entry')}
                 </Link>
               }
-              hint={t('tv.franchises.entryHint')}
             >
               <Icon name="chevronRight" size={16} className={sourcesStyles.chevron} />
             </ListRow>
@@ -214,7 +193,7 @@ export function TvManage() {
                       {c.auto && <Badge>{t('tv.auto')}</Badge>}
                     </span>
                   }
-                  hint={[c.category, capital(rulesSummary(c.rules, capital))].filter(Boolean).join(' · ')}
+                  hint={c.category || undefined}
                 >
                   <span className={styles.rowActions}>
                     <Toggle label={t('tv.enabled')} checked={c.enabled} onChange={(on) => toggle(c, on)} />
@@ -233,7 +212,7 @@ export function TvManage() {
             </GroupedSection>
           )}
         {removed.length > 0 && (
-          <GroupedSection title={t('tv.removed')} footer={t('tv.removedHint')} className={styles.removed}>
+          <GroupedSection title={t('tv.removed')} className={styles.removed}>
             {removed.map((c) => (
               <ListRow
                 key={c.id}

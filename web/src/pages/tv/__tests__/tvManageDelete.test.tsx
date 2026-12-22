@@ -74,7 +74,7 @@ describe('«Управление каналами»: удаление', () => {
     open()
     const dialog = await askDelete('Мой канал')
     expect(within(dialog).getByText('Удалить канал «Мой канал»?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/Канал, его расписание и номер удалятся/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Расписание и номер удалятся/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(screen.queryByText('Мой канал')).toBeNull())
     expect(calls).toContainEqual({ method: 'DELETE', url: '/api/channels/1' })
@@ -85,7 +85,7 @@ describe('«Управление каналами»: удаление', () => {
   it('deletes an automatic channel (no more «Выключить») and brings it back from «Удалённые каналы»', async () => {
     open()
     const dialog = await askDelete('Комедии')
-    expect(within(dialog).getByText(/не вернётся при обновлении автоматических каналов/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Обновление его не вернёт/)).toBeInTheDocument()
     expect(within(dialog).queryByRole('button', { name: 'Выключить' })).toBeNull()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Комедии' })).toBeNull())
@@ -113,7 +113,7 @@ describe('«Управление каналами»: удаление', () => {
   it('tells what happens to what was fetched for a channel with fetching', async () => {
     open()
     const dialog = await askDelete('Марафон')
-    expect(within(dialog).getByText(/Скачанные для него фильмы и серии удалятся после срока хранения/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Скачанное для него удалится после срока хранения/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }))
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
   })

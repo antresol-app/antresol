@@ -81,17 +81,15 @@ describe('Profiles: «Вход на ТВ»', () => {
     expect(await row()).toHaveTextContent('Помнить всех')
   })
 
-  it('opens a sheet with the two choices, their hints and the note about a kid profile; the current choice is marked', async () => {
+  it('opens a sheet with the two choices and the note about passwords; the current choice is marked', async () => {
     show({ remember: false })
     await userEvent.click(await row())
     const sheet = await screen.findByRole('dialog', { name: 'Вход на ТВ' })
     const ask = within(sheet).getByRole('button', { name: /Спрашивать при каждой смене профиля/ })
     const remember = within(sheet).getByRole('button', { name: /Помнить всех, кто входил на этом ТВ/ })
-    expect(ask).toHaveTextContent('QR или пароль')
-    expect(remember).toHaveTextContent('Переключение без пароля')
     expect(ask).toHaveAttribute('aria-pressed', 'true')
     expect(remember).toHaveAttribute('aria-pressed', 'false')
-    expect(within(sheet).getByText('Из детского профиля во взрослый — всё равно с подтверждением')).toBeInTheDocument()
+    expect(within(sheet).getByText('Запомненные профили меняются без пароля; из детского во взрослый — с проверкой.')).toBeInTheDocument()
   })
 
   it('«Помнить всех» is saved alone and the row\'s value follows; choosing «Спрашивать» saves false', async () => {

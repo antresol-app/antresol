@@ -201,12 +201,9 @@ export function Pair() {
     <div className={m.page}>
       <section aria-labelledby="pair-title" className={styles.column}>
         <header className={m.header}>
-          <div>
-            <h1 id="pair-title" className={m.title}>
-              {t('pair.title')}
-            </h1>
-            <p className={m.subtitle}>{t('pair.lead')}</p>
-          </div>
+          <h1 id="pair-title" className={m.title}>
+            {t('pair.title')}
+          </h1>
         </header>
 
         {state.kind === 'enter' && (
@@ -218,7 +215,6 @@ export function Pair() {
             )}
             <TextField
               label={t('pair.code')}
-              hint={t('pair.codeHint')}
               value={typed}
               onChange={(e) => setTyped(e.target.value.toUpperCase())}
               autoComplete="one-time-code"

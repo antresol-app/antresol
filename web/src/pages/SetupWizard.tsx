@@ -177,7 +177,6 @@ export function SetupWizard() {
           </div>
           <p className={styles.step}>{t('wizard.step', { n: step + 1, total: STEPS })}</p>
           <h1 className={styles.title}>{t(titles[step]!)}</h1>
-          {step === 0 && <p className={styles.lead}>{t('wizard.lead')}</p>}
           <p className={styles.lead}>{t(leads[step]!, { root })}</p>
         </header>
 
@@ -220,7 +219,6 @@ export function SetupWizard() {
             {error}
           </p>
         )}
-        {step === STEPS - 1 && <p className={styles.hint}>{t('wizard.finishHint')}</p>}
         <div className={styles.actions}>
           {step > 0 && (
             <Button variant="secondary" disabled={disabled} onClick={() => setStep(step - 1)}>

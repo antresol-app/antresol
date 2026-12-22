@@ -76,17 +76,17 @@ const KEYWORDS: Record<string, Key | Key[]> = {
 /** The settings inside each section's screen (Settings.tsx and the sections it draws). */
 const INNER: Record<string, Inner[]> = {
   'settings/library': [
-    { title: 'settings.metadataLanguage', also: ['settings.metadataLanguage.hint'] },
+    { title: 'settings.metadataLanguage' },
     { title: 'storage.title' },
     { title: 'storage.perms' },
     { title: 'settings.rescan' },
   ],
   'settings/watching': [
-    { title: 'settings.remoteQuality', also: ['settings.remoteQuality.hint'] },
-    { title: 'settings.myLanguages', also: ['settings.languages', 'settings.myLanguages.hint'] },
-    { title: 'settings.studios', also: ['settings.studios.hint'] },
+    { title: 'settings.remoteQuality' },
+    { title: 'settings.myLanguages', also: ['settings.languages'] },
+    { title: 'settings.studios' },
   ],
-  'settings/music': [{ title: 'settings.remoteMusic', also: ['settings.remoteMusic.hint'] }],
+  'settings/music': [{ title: 'settings.remoteMusic' }],
   'settings/subtitles': [{ title: 'settings.autoSubtitles' }, { title: 'settings.subtitleLangs' }],
   'settings/processing': [
     { title: 'settings.group.transcoding' },
@@ -95,8 +95,9 @@ const INNER: Record<string, Inner[]> = {
     { title: 'optimize.quality' },
     { title: 'optimize.keep' },
     { title: 'optimize.audio.title', also: ['optimize.audio.slim', 'optimize.audio.tracks'] },
-    { title: 'optimize.when.title' },
-    { title: 'settings.trickplay', also: ['settings.trickplayGroup', 'settings.trickplay.hint'] },
+    { title: 'optimize.when' },
+    { title: 'optimize.pace.title', also: ['optimize.minSaving', 'optimize.freeFloor'] },
+    { title: 'settings.trickplay', also: ['settings.trickplayGroup'] },
     { title: 'settings.trickplayBudget' },
     { title: 'settings.voclean.group' },
     { title: 'settings.voclean.recheck' },
@@ -117,6 +118,16 @@ const INNER: Record<string, Inner[]> = {
 
 /** Where an inner setting opens, when it is not its section's own screen. */
 const INNER_TO: Partial<Record<Key, string>> = {
+  'settings.group.transcoding': '/manage/settings/processing/transcoding',
+  'optimize.group': '/manage/settings/processing/compression',
+  'optimize.auto': '/manage/settings/processing/compression',
+  'optimize.quality': '/manage/settings/processing/compression',
+  'optimize.keep': '/manage/settings/processing/compression',
+  'optimize.audio.title': '/manage/settings/processing/compression',
+  'optimize.when': '/manage/settings/processing/compression',
+  'optimize.pace.title': '/manage/settings/processing/advanced',
+  'settings.voclean.group': '/manage/settings/processing/cleaning',
+  'settings.voclean.recheck': '/manage/settings/processing/cleaning',
   'optimize.page.title': '/manage/processing/compression',
   'manage.search.history': '/manage/processing/compression/history',
 }
@@ -145,7 +156,7 @@ const href = (to: string) => (to.startsWith('/') ? to : `/manage/${to}`)
 export function buildSettingsIndex(t: TFunction, opts: { userName: string; sections: SearchSection[]; tiles: SearchTile[]; groupTitle: (group: string) => string }): SettingsEntry[] {
   const out: SettingsEntry[] = []
   const mine = t('manage.part.mine')
-  out.push({ id: '/settings', to: '/settings', title: opts.userName, crumbs: [mine], also: `${t('manage.profileHint')} ${t('manage.search.kw.profile')}`, glyph: 'person', tint: 'gray' })
+  out.push({ id: '/settings', to: '/settings', title: opts.userName, crumbs: [mine], also: t('manage.search.kw.profile'), glyph: 'person', tint: 'gray' })
   for (const m of MINE) {
     out.push({ id: `/settings#${m.title}`, to: m.to, title: t(m.title), crumbs: [mine], also: (m.also ?? []).map((k) => t(k)).join(' '), glyph: 'person', tint: 'gray' })
   }

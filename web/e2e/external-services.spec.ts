@@ -37,7 +37,7 @@ for (const width of [390, 1440]) {
       for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Пропустить', exact: true }).click()
       await expect(page.getByRole('heading', { name: 'Внешние сервисы' })).toBeVisible()
       await expect(page.getByText('Шаг 4 из 4')).toBeVisible()
-      for (const name of ['Wikidata', 'Рейтинги IMDb', 'Тексты песен (LRCLIB)', 'Заставки и титры (TheIntroDB, IntroDB)']) {
+      for (const name of ['Франшизы и оценки (Wikidata)', 'Рейтинги IMDb', 'Тексты песен (LRCLIB)', 'Заставки и титры (TheIntroDB, IntroDB)']) {
         await expect(sw(page, name)).toHaveAttribute('aria-checked', 'true')
       }
       await shot(page, 'wizard-external')
@@ -53,10 +53,10 @@ for (const width of [390, 1440]) {
       await shot(page, 'settings-external')
       // a switch saves at once and the server's answer holds after a reload
       const saved = page.waitForResponse((r) => r.url().endsWith('/api/settings/external') && r.request().method() === 'PUT')
-      await sw(page, 'Wikidata').click()
+      await sw(page, 'Франшизы и оценки (Wikidata)').click()
       expect((await saved).ok()).toBe(true)
       await page.reload()
-      await expect(sw(page, 'Wikidata')).toHaveAttribute('aria-checked', 'false')
+      await expect(sw(page, 'Франшизы и оценки (Wikidata)')).toHaveAttribute('aria-checked', 'false')
       // chosen: «Состояние» has no notice
       await page.goto('/manage/health')
       await expect(page.getByRole('heading', { name: 'Состояние' })).toBeVisible()
@@ -76,7 +76,7 @@ for (const width of [390, 1440]) {
       await expect(page).toHaveURL(/\/manage\/settings\/external$/)
       // IMDb and lyrics wait for a yes; Wikidata and the intro databases are on
       await expect(sw(page, 'Рейтинги IMDb')).toHaveAttribute('aria-checked', 'false')
-      await expect(sw(page, 'Wikidata')).toHaveAttribute('aria-checked', 'true')
+      await expect(sw(page, 'Франшизы и оценки (Wikidata)')).toHaveAttribute('aria-checked', 'true')
       await page.goto('/manage/health')
       await expect(page.getByRole('heading', { name: 'Состояние' })).toBeVisible()
       await expect(page.getByText('Выберите внешние сервисы')).toHaveCount(0)

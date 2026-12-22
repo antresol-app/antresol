@@ -1,7 +1,7 @@
 // «Аккаунты и синхронизация» of the signed-in profile's settings
 // (/settings/accounts, the row in pages/ProfileSettings.tsx): every service
-// the profile can link as a card — linked as whom (or not), what syncs which
-// way in one line, when the last sync ran and how it went, and its actions
+// the profile can link as a card — linked as whom (or not), what went wrong
+// with its sync, and its actions
 // (link, unlink, the write-back switch, the Goodreads file). What applies to
 // the whole server (Shikimori's application) is the admin's, in «Управление →
 // Настройки сервера → Аккаунты и синхронизация». Not for a kid; an admin's
@@ -87,7 +87,7 @@ export function AccountsSettings() {
             <Spinner track className={m.spinner} /> {t('common.loading')}
           </div>
         ) : offered === false ? (
-          <EmptyState as="h3" icon={<Icon name="info" size={40} strokeWidth={1.4} />} title={t('acct.empty.title')} hint={t('acct.empty.text')} />
+          <EmptyState as="h3" icon={<Icon name="info" size={40} strokeWidth={1.4} />} title={t('acct.empty.title')} />
         ) : (
           <>
             <ShikimoriAccount />

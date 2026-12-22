@@ -9,12 +9,10 @@
 export default {
   'sc.summary.bad': 'Сломано: {count}',
   'sc.summary.warn': 'Поправить: {count}',
-  'sc.summary.ok': 'Всё работает',
   'sc.summary.checking': 'Проверяем…',
   'sc.checking': 'Проверяем…',
   'sc.failed': 'Не удалось проверить',
   'sc.fixTitle': 'Как починить',
-  'sc.checkedAt': 'Проверено в {time}',
 
   'sc.t.selfcheck': 'Проверки сервера',
   'sc.state.ok': 'В порядке',
@@ -69,7 +67,6 @@ export default {
   'sc.f.connection.bare': 'Включите передачу X-Forwarded-For в настройках прокси.',
   'sc.f.connection.host': 'Если это имя вашего сервера, добавьте его в .env и выполните docker compose up -d.',
 
-  'sc.v.https.secure': 'Включён',
   'sc.v.https.plainHome': 'Без шифрования',
   'sc.v.https.lost': 'Не виден',
   'sc.v.https.plainPublic': 'Без шифрования',
@@ -89,7 +86,6 @@ export default {
   'sc.f.address.invalid': 'Укажите адрес целиком, например https://media.example.org.',
 
   'sc.v.data.free': '{free} свободно',
-  'sc.v.data.ok': 'В порядке',
   'sc.v.data.denied': 'Нет записи',
   'sc.v.data.readonlyFS': 'Только чтение',
   'sc.v.data.other': 'Нет записи',
@@ -117,7 +113,6 @@ export default {
   'sc.f.space.full': 'Освободите место: новые закачки не стартуют, а перекодированию не хватает места под временные файлы.',
   'sc.f.space.offline': 'Подключите диск: пока его нет, медиатека не меняется.',
 
-  'sc.v.folders.ok': 'Запись работает',
   'sc.v.folders.bad': 'Нет записи',
   'sc.v.folders.missing': 'Нет папки',
   'sc.d.folders.bad': 'Сервер не может писать в: {list}.',
@@ -132,7 +127,6 @@ export default {
   'sc.f.scan.failed': 'Исправьте причину и запустите сканирование снова.',
   'sc.f.scan.empty': 'Проверьте, как названы папки и файлы: «Название (2014)/Название (2014).mkv».',
 
-  'sc.v.ffmpeg.ok': 'Есть',
   'sc.v.ffmpeg.missing': 'Не найден',
   'sc.v.ffmpeg.broken': 'Не запускается',
   'sc.d.ffmpeg.missing': 'Сервер не нашёл {tool}: без него играет только прямое воспроизведение.',
@@ -144,12 +138,10 @@ export default {
 
   'sc.v.gpu.cpu': 'Процессор',
   'sc.v.gpu.problem': 'Не работает',
-  'sc.v.intros.ok': 'Работает',
   'sc.v.intros.missing': 'Нет chromaprint',
 
   'sc.v.tmdb.unset': 'Нет ключа',
   'sc.v.tmdb.set': 'Ключ задан',
-  'sc.v.tmdb.accepted': 'Ключ принят',
   'sc.v.tmdb.rejected': 'Ключ не принят',
   'sc.v.tmdb.unreachable': 'Нет ответа',
   'sc.v.tmdb.failed': 'Ошибка {status}',
@@ -164,7 +156,6 @@ export default {
   'sc.f.tmdb.unreachable': 'Проверьте, что сервер выходит в интернет.',
   'sc.f.tmdb.failed': 'Это может быть временный сбой TMDB: проверьте позже.',
 
-  'sc.v.internet.ok': 'Доступен',
   'sc.v.internet.partial': 'Не всё доступно',
   'sc.v.internet.none': 'Нет связи',
   'sc.v.internet.certs': 'Нет сертификатов',
@@ -184,7 +175,6 @@ export default {
   'sc.f.clock.skew': 'Включите синхронизацию времени на компьютере с сервером: иначе сессии и сертификаты ведут себя странно.',
   'sc.f.clock.utc': 'Задайте часовой пояс сервера в .env и выполните docker compose up -d.',
 
-  'sc.v.tv.ok': { one: '{count} источник', few: '{count} источника', many: '{count} источников' },
   'sc.v.tv.failing': 'Не обновляется',
   'sc.v.tv.pending': 'Ждёт решения',
   'sc.v.tv.stale': 'Не обновлялся',
@@ -197,7 +187,6 @@ export default {
 
   'sc.v.mail.unset': 'Не настроена',
   'sc.v.mail.set': 'Настроена',
-  'sc.v.mail.works': 'Работает',
   'sc.v.mail.auth': 'Логин не принят',
   'sc.v.mail.noTLS': 'Без шифрования',
   'sc.v.mail.tls': 'Сертификат',
@@ -236,7 +225,6 @@ export default {
   'sc.f.addon.stopped': 'Откройте «Расширения»: там журнал и кнопка запуска.',
   'sc.f.addon.needsCore': 'Обновите сервер: расширение подтянется само. На компьютере с сервером, в папке с compose.yml:',
 
-  'sc.v.helper.ok': 'Отвечает',
   'sc.v.helper.dns': 'Не найдена',
   'sc.v.helper.down': 'Не отвечает',
   'sc.v.helper.auth': 'Не пускает',

@@ -72,32 +72,30 @@ describe('ShikimoriAccount', () => {
     expect(calls).toContain('PUT /api/accounts/shikimori {"nickname":"tester"}')
   })
 
-  it('says it is not linked, and that it syncs both ways once marks may go back', async () => {
+  it('says it is not linked, with nothing to sync or unlink', async () => {
     await open()
     expect(await screen.findByText('Не связан')).toBeInTheDocument()
-    expect(screen.getByText(/В обе стороны: список с Shikimori попадает в отметки, а отметки уходят обратно после одного входа/)).toBeInTheDocument()
     // no unlink, no last sync for a card that has no link
     expect(screen.queryByRole('button', { name: 'Отвязать' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Синхронизировать' })).toBeNull()
     expect(screen.queryByText(/Синхронизировано|Ещё не синхронизировано/)).toBeNull()
   })
 
-  it('is honest about the direction: reading only until marks are allowed to go back', async () => {
+  it('sends marks only once that is switched on', async () => {
     state = linked()
     const { unmount } = await open()
-    expect(await screen.findByText(/Только чтение: список с Shikimori попадает в отметки/)).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Отмечать и на Shikimori' })).not.toBeChecked()
     unmount()
     resetAccounts()
     state = linked({ writeState: 'enabled' })
     await open()
-    expect(await screen.findByText('В обе стороны: список с Shikimori попадает в отметки, а ваши отметки уходят на Shikimori.')).toBeInTheDocument()
+    expect(await screen.findByRole('switch', { name: 'Отмечать и на Shikimori' })).toBeChecked()
   })
 
-  it('shows the last sync and how it went, and unlinks', async () => {
+  it('says nothing about a sync that went well, and unlinks', async () => {
     state = linked()
     await open()
-    expect(await screen.findByText('Синхронизировано 5 мин назад')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Отвязать' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Отвязать' }))
     expect(await screen.findByText('Не связан')).toBeInTheDocument()
     expect(calls).toContain('DELETE /api/accounts/shikimori')
   })
@@ -105,7 +103,7 @@ describe('ShikimoriAccount', () => {
   it('syncs now: says it runs, then shows how it went', async () => {
     state = linked({ unmapped: 2 })
     await open()
-    expect(await screen.findByText('Синхронизировано 5 мин назад · не найдено в TMDB: 2')).toBeInTheDocument()
+    expect(await screen.findByText('Не нашлось в TMDB: 2')).toBeInTheDocument()
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       await userEvent.click(screen.getByRole('button', { name: 'Синхронизировать' }))
@@ -114,7 +112,8 @@ describe('ShikimoriAccount', () => {
       expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeDisabled()
       state = linked({ lastSync: new Date().toISOString(), unmapped: 0 }) // it ended on the server
       await vi.advanceTimersByTimeAsync(2100)
-      expect(await screen.findByText('Синхронизировано только что')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('Синхронизация…')).toBeNull())
+      expect(screen.queryByText(/Не нашлось в TMDB/)).toBeNull()
       expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeEnabled()
     } finally {
       vi.useRealTimers()
@@ -142,10 +141,10 @@ describe('ShikimoriAccount', () => {
     expect(await screen.findByText('Не удалось синхронизировать: Shikimori не отвечает')).toBeInTheDocument()
   })
 
-  it('shows synced status with the unmapped count', async () => {
+  it('shows the unmapped count', async () => {
     state = linked({ unmapped: 3 })
     await open()
-    expect(await screen.findByText('Синхронизировано 5 мин назад · не найдено в TMDB: 3')).toBeInTheDocument()
+    expect(await screen.findByText('Не нашлось в TMDB: 3')).toBeInTheDocument()
   })
 
   it('shows private list status', async () => {
@@ -227,7 +226,7 @@ describe('ShikimoriAdmin', () => {
         <ShikimoriAdmin />
       </MemoryRouter>,
     )
-    expect(await screen.findByText(/строится из внешнего адреса сервера/)).toBeInTheDocument()
+    expect(await screen.findByText(/Сначала укажите адрес сервера/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Задать адрес сервера' })).toHaveAttribute('href', '/manage/settings/address')
   })
 })

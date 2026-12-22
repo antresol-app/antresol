@@ -6,6 +6,7 @@ export default {
   'common.cancelAction': 'Cancel',
   'common.close': 'Close',
   'common.done': 'Done',
+  'common.howToSetUp': 'How to Set Up',
   'common.save': 'Save',
   'common.delete': 'Delete',
   'common.retry': 'Try Again',

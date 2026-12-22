@@ -28,7 +28,7 @@ for (const size of SIZES) {
           // every row has its answer: nothing is still «Проверяем»
           await expect(page.getByRole('img', { name: /^(Проверяем|Checking)/ })).toHaveCount(0)
           if (broken) await expect(page.getByText(/^(Сломано|Broken): \d/)).toBeVisible()
-          else await expect(page.getByText(lang.id === 'ru' ? 'Всё работает' : 'Everything works')).toBeVisible()
+          else await expect(page.getByText(/^(Сломано|Broken|Исправить|To fix): \d/)).toHaveCount(0)
           expect(await layoutProblems(page), 'the list').toEqual([])
 
           if (!broken) {

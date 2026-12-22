@@ -33,12 +33,9 @@ export function TogetherSection() {
       <GroupedSection
         title={t('wt.admin.title')}
         footer={
-          <>
-            {t('wt.admin.footer')}{' '}
-            <a href={`${DOCS_URL}together.html`} target="_blank" rel="noreferrer">
-              {t('wt.admin.docs')}
-            </a>
-          </>
+          <a href={`${DOCS_URL}together.html`} target="_blank" rel="noreferrer">
+            {t('common.howToSetUp')}
+          </a>
         }
       >
         <ListLinkRow

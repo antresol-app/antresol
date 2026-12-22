@@ -67,7 +67,7 @@ describe('«Расширения»', () => {
     // a newer release right in the version line, «Обновить» beside it
     expect(screen.getByText('Версия 1.0.0 → 1.2.0')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Обновить «Привет»' })).toBeInTheDocument()
-    expect(screen.getByText(/Версия 0\.3\.1 · Выключено/)).toBeInTheDocument()
+    expect(screen.getByText('Версия 0.3.1')).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Привет' })).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByRole('switch', { name: 'Заметки' })).toHaveAttribute('aria-checked', 'false')
   })
@@ -87,7 +87,7 @@ describe('«Расширения»', () => {
     expect(within(sheet).getByText('Присылать события в приложение')).toBeInTheDocument()
     expect(
       within(sheet).getByText(
-        'Расширение — это программа, которая работает на сервере с теми же правами, что и Antresol. Оно может читать данные сервера, включая базу. Ставьте только те, которым доверяете.',
+        'Расширение работает на сервере с правами Antresol и может читать все его данные.',
       ),
     ).toBeInTheDocument()
     expect(calls.find((c) => c.url === '/api/addons/preview')?.body).toEqual({ url: 'https://github.com/a/sub' })
@@ -144,7 +144,7 @@ describe('«Расширения»', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Обновить «Привет»' }))
     const sheet = await screen.findByRole('dialog', { name: 'Обновить «Привет»' })
     expect(await within(sheet).findByText('Читать медиатеку')).toBeInTheDocument()
-    expect(within(sheet).getByText(/Ставьте только те, которым доверяете/)).toBeInTheDocument()
+    expect(within(sheet).getByText(/может читать все его данные/)).toBeInTheDocument()
     expect(within(sheet).getByText('1.2.0')).toBeInTheDocument()
     expect(calls.find((c) => c.url === '/api/addons/preview')?.body).toEqual({ url: 'https://github.com/a/hello' })
     expect(calls.some((c) => c.url === '/api/addons/hello/update')).toBe(false)
@@ -239,7 +239,7 @@ describe('«Расширения»', () => {
     })
     open()
     expect(await screen.findByText(/Версия 0\.3\.1 · Запускается/)).toBeInTheDocument()
-    expect(await screen.findByText(/Версия 0\.3\.1 · Работает/, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(await screen.findByText('Версия 0.3.1', undefined, { timeout: 5000 })).toBeInTheDocument()
     await waitFor(() => expect(reload).toHaveBeenCalled())
     // running: no more polling
     const after = gets
@@ -256,7 +256,7 @@ describe('«Расширения»', () => {
     })
     open()
     expect(await screen.findByText(/Версия 0\.3\.1 · Запускается/)).toBeInTheDocument()
-    expect(await screen.findByText(/Версия 0\.3\.1 · Работает/, undefined, { timeout: 6000 })).toBeInTheDocument()
+    expect(await screen.findByText('Версия 0.3.1', undefined, { timeout: 6000 })).toBeInTheDocument()
     expect(gets).toBeGreaterThanOrEqual(4)
     expect(screen.queryByText('сервер занят')).not.toBeInTheDocument()
   }, 10_000)
@@ -276,7 +276,7 @@ describe('«Расширения»', () => {
     expect(await screen.findByText(/Версия 0\.3\.1 · Запускается/)).toBeInTheDocument()
     await waitFor(() => expect(gets).toBe(2), { timeout: 3000 })
     await userEvent.click(screen.getByRole('switch'))
-    expect(await screen.findByText(/Версия 0\.3\.1 · Остановлено|Версия 0\.3\.1 · Выключено/)).toBeInTheDocument()
+    expect(await screen.findByText('Версия 0.3.1')).toBeInTheDocument()
     answer(json([{ ...notes, enabled: true, status: 'starting' }]))
     await new Promise((r) => setTimeout(r, 100))
     expect(screen.queryByText(/Запускается/)).not.toBeInTheDocument()
@@ -312,7 +312,7 @@ describe('«Расширения»: update checks', () => {
         : undefined,
     )
     open()
-    expect(await screen.findByText(/Версия 0\.3\.1 · Выключено/)).toBeInTheDocument()
+    expect(await screen.findByText('Версия 0.3.1')).toBeInTheDocument()
     fresh = true
     await userEvent.click(screen.getByRole('button', { name: 'Проверить обновления' }))
     expect(await screen.findByText('Версия 0.3.1 → 0.4.0')).toBeInTheDocument()
@@ -337,7 +337,6 @@ describe('«Расширения»: «Обновлять расширения а
     open()
     const toggle = await screen.findByRole('switch', { name })
     expect(toggle).toHaveAttribute('aria-checked', 'false')
-    expect(screen.getByText('Раз в несколько часов, только когда ничего не воспроизводится')).toBeInTheDocument()
     await userEvent.click(toggle)
     await waitFor(() => expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'true'))
     expect(calls.filter((c) => c.url === '/api/settings' && c.method === 'PUT').map((c) => c.body)).toEqual([{ addonsAutoUpdate: true }])

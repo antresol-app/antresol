@@ -16,9 +16,9 @@ import styles from './LibraryScopeMenu.module.css'
 
 /** The two libraries, for this picker and the profile menu's. */
 export const LIBRARY_OPTIONS = [
-  { value: 'all', icon: 'people', label: 'comp.library.all', short: 'comp.library.allShort', detail: 'comp.library.allDetail' },
-  { value: 'mine', icon: 'person', label: 'comp.library.mine', short: 'comp.library.mineShort', detail: 'comp.library.mineDetail' },
-] as const satisfies readonly { value: LibraryScope; icon: 'people' | 'person'; label: string; short: string; detail: string }[]
+  { value: 'all', icon: 'people', label: 'comp.library.all', short: 'comp.library.allShort' },
+  { value: 'mine', icon: 'person', label: 'comp.library.mine', short: 'comp.library.mineShort' },
+] as const satisfies readonly { value: LibraryScope; icon: 'people' | 'person'; label: string; short: string }[]
 
 export function LibraryScopeMenu() {
   const t = useT()
@@ -45,7 +45,6 @@ export function LibraryScopeMenu() {
           <MenuItem
             key={o.value}
             label={t(o.label)}
-            detail={t(o.detail)}
             icon={<Icon name={o.icon} size={19} />}
             checked={o.value === scope}
             onSelect={() => {
@@ -83,7 +82,6 @@ export function MineEmpty({ heading, inset }: { heading?: 'h1' | 'h2'; inset?: b
       inset={inset}
       icon={<Icon name="person" size={48} strokeWidth={1.4} />}
       title={t('comp.library.mineEmpty')}
-      hint={t('comp.library.mineEmptyHint')}
       actions={
         <Button variant="secondary" icon="people" onClick={() => setScope('all')}>
           {t('comp.library.showAll')}

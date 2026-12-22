@@ -54,7 +54,7 @@ export function FolderBrowser({ kind, taken, onPick, onCancel }: {
   const status = !view
     ? ''
     : view.dir.status === 'ok'
-      ? t('storage.browse.writable', { items: itemsText(view.dir, t) })
+      ? itemsText(view.dir, t)
       : view.dir.status === 'readonly'
         ? t('storage.browse.readonly', { items: itemsText(view.dir, t) })
         : t('storage.status.unreadable')

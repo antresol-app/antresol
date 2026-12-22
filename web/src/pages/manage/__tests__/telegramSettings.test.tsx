@@ -44,7 +44,9 @@ describe('«Бот Telegram» в настройках сервера', () => {
     expect(await screen.findByText('Не подключён')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Бот Telegram/ }))
     const sheet = screen.getByRole('dialog', { name: 'Бот Telegram' })
-    // the steps are first, until the bot is set up
+    // the steps are behind a row
+    expect(within(sheet).queryByRole('link', { name: 'Открыть @BotFather' })).toBeNull()
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Как настроить' }))
     expect(within(sheet).getByText(/@BotFather/, { selector: 'li' })).toBeInTheDocument()
     expect(within(sheet).getByRole('link', { name: 'Открыть @BotFather' })).toHaveAttribute('href', 'https://t.me/BotFather')
     const field = within(sheet).getByLabelText('Токен бота')
@@ -78,8 +80,8 @@ describe('«Бот Telegram» в настройках сервера', () => {
     expect(await screen.findByText('@home_bot')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Бот Telegram/ }))
     const sheet = screen.getByRole('dialog', { name: 'Бот Telegram' })
-    expect(within(sheet).getByText('Токен сохранён. Вставьте новый, чтобы заменить его.')).toBeInTheDocument()
-    // the steps are on demand now
+    expect(within(sheet).getByLabelText('Токен бота')).toHaveAttribute('placeholder', 'Сохранён')
+    // the steps are on demand
     expect(within(sheet).queryByRole('link', { name: 'Открыть @BotFather' })).toBeNull()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Проверить' }))
     await waitFor(() => expect(calls.some((c) => c.url === '/api/settings/telegram/check' && c.method === 'POST')).toBe(true))

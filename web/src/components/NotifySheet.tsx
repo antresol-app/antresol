@@ -51,14 +51,14 @@ export interface NotifySheetProps {
 
 // The labels of the core's topics (an unknown one is not shown; the
 // addons' come with their titles, addonTopics).
-const topicLabel = (topic: NotifyTopic): { label: Key; hint?: Key } | null => {
+const topicLabel = (topic: NotifyTopic): Key | null => {
   switch (topic) {
     case 'episodes':
-      return { label: 'comp.notify.episodes', hint: 'comp.notify.episodesHint' }
+      return 'comp.notify.episodes'
     case 'available':
-      return { label: 'comp.notify.available', hint: 'comp.notify.availableHint' }
+      return 'comp.notify.available'
     case 'requests':
-      return { label: 'comp.notify.requests' }
+      return 'comp.notify.requests'
   }
   return null
 }
@@ -89,16 +89,6 @@ const inputOf = (p: NotifyPrefs, touched: ReadonlySet<string>): NotifyPrefsInput
 function pushChanges(p: NotifyPrefs, touched: ReadonlySet<string>): NotifyPrefsInput['push'] {
   const topics = (p.push?.topics ?? []).filter((x) => touched.has(x.topic)).map(({ topic, on }) => ({ topic, on }))
   return topics.length > 0 ? { topics } : undefined
-}
-
-/** Where the instant topics arrive, by what the profile has. */
-function instantWhere(p: NotifyPrefs, ownSheet: boolean): Key {
-  const devices = (p.push?.devices.length ?? 0) > 0
-  const chat = Boolean(p.telegramLinked) && p.telegramOn !== false
-  if (chat) return devices ? 'comp.notify.instant.appsAndTg' : 'comp.notify.instant.tg'
-  if (p.telegramLinked) return devices ? 'comp.notify.instant.appsTgOff' : 'comp.notify.instant.tgOff'
-  if (ownSheet && p.telegramReady) return devices ? 'comp.notify.instant.appsConnect' : 'comp.notify.instant.connect'
-  return 'comp.notify.instant.apps'
 }
 
 export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
@@ -357,26 +347,21 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
             <GroupedSection
               id={`${id}-topics`}
               title={t('comp.notify.topics')}
+              // a server setting: only the admin can do anything about it
               footer={
-                <>
-                  {t('comp.notify.digest')}
-                  {/* a server setting: only the admin can do anything about it */}
-                  {!prefs.publicLinks && isAdmin && (
-                    <>
-                      {' '}
-                      {t('comp.notify.noLinks')} <Link to={PUBLIC_ADDRESS_PATH}>{t('comp.notify.setUrl')}</Link>
-                    </>
-                  )}
-                </>
+                !prefs.publicLinks && isAdmin ? (
+                  <>
+                    {t('comp.notify.noLinks')} <Link to={PUBLIC_ADDRESS_PATH}>{t('comp.notify.setUrl')}</Link>
+                  </>
+                ) : undefined
               }
             >
               {prefs.topics.map((topic) => {
-                const l = topicLabel(topic)
-                if (!l) return null
-                const hintId = l.hint ? `${id}-${topic}-hint` : undefined
+                const label = topicLabel(topic)
+                if (!label) return null
                 return (
-                  <ListRow key={topic} label={t(l.label)} hint={l.hint ? t(l.hint) : undefined} hintId={hintId}>
-                    <Toggle label={t(l.label)} checked={Boolean(prefs[topic as keyof NotifyPrefs])} describedBy={hintId} onChange={(on) => flip({ [topic]: on })} />
+                  <ListRow key={topic} label={t(label)}>
+                    <Toggle label={t(label)} checked={Boolean(prefs[topic as keyof NotifyPrefs])} onChange={(on) => flip({ [topic]: on })} />
                   </ListRow>
                 )
               })}
@@ -394,16 +379,7 @@ export function NotifySheet({ userId, name, onClose }: NotifySheetProps) {
               </ListRow>
             </GroupedSection>
             {instantRows.length > 0 && (
-              <GroupedSection
-                id={`${id}-instant`}
-                title={t('comp.notify.instant.title')}
-                footer={
-                  <>
-                    {t(instantWhere(prefs, userId === undefined))}
-                    {instantRows.some((x) => x.topic === 'together') && <> {t('comp.notify.instant.night')}</>}
-                  </>
-                }
-              >
+              <GroupedSection id={`${id}-instant`} title={t('comp.notify.instant.title')}>
                 {instantRows.map((x) => (
                   <ListRow key={x.topic} label={x.title}>
                     <Toggle label={x.title} checked={x.on} onChange={(on) => flipPush(x.topic, on)} />

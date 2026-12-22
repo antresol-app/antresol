@@ -52,11 +52,6 @@
 .spacer {
   flex: 1;
 }
-.hint {
-  font: var(--t-footnote);
-  color: var(--label-2);
-  text-align: right;
-}
 .error {
   color: var(--destructive-text);
   font: var(--t-callout);

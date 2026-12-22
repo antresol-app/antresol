@@ -140,7 +140,6 @@ export function CompressSheet({ scope, kinds = [], title, count = 1, onClose, on
                 onChange={setQuality}
               />
             </div>
-            {audio && <p className={styles.hint}>{t('optimize.sheet.musicByRules')}</p>}
           </>
         )}
         {audio && !video && !library && (

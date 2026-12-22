@@ -105,7 +105,7 @@ describe('ProfileSettings: the photo', () => {
 })
 
 describe('ProfileSettings', () => {
-  it('an adult sees the whole list, with short hints', async () => {
+  it('an adult sees the whole list', async () => {
     await open(adult)
     expect(screen.getByRole('heading', { name: 'Настройки', level: 1 })).toBeInTheDocument()
     for (const name of ['Звук и субтитры', 'Уведомления', 'Пароль для приложений', 'Устройства', 'О сервере']) {
@@ -113,7 +113,7 @@ describe('ProfileSettings', () => {
     }
     // «Уведомления» is a row; a heading over it that says the same is not drawn
     expect(screen.queryByRole('heading', { name: 'Уведомления' })).toBeNull()
-    expect(screen.getByRole('switch', { name: 'Скрывать прогресс просмотра' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Скрывать прогресс от семьи' })).toBeInTheDocument()
     // no server-wide settings here (the Kindle address is the profile's own; the mailbox is the server's)
     expect(screen.queryByText(/Качество видео|Мои языки|Почта для отправки/)).toBeNull()
     expect(screen.getByRole('textbox', { name: 'Адрес Kindle' })).toBeInTheDocument()
@@ -122,7 +122,7 @@ describe('ProfileSettings', () => {
   it('the Kindle address is the profile’s own: saved on leaving the field, through PATCH /api/me', async () => {
     const calls = await open(adult)
     const field = screen.getByRole('textbox', { name: 'Адрес Kindle' })
-    expect(screen.getByText(/Добавьте почту сервера в одобренные отправители Amazon/)).toBeInTheDocument()
+    expect(screen.getByText(/Добавьте ящик сервера в разрешённые отправители Amazon/)).toBeInTheDocument()
     await userEvent.type(field, 'mama_42@kindle.com')
     fireEvent.blur(field)
     await waitFor(() => expect(calls.some(([u, m, b]) => u.endsWith('/api/me') && m === 'PATCH' && (b as { kindleEmail?: string }).kindleEmail === 'mama_42@kindle.com')).toBe(true))
@@ -136,7 +136,7 @@ describe('ProfileSettings', () => {
     expect(screen.queryByRole('button', { name: /Звук и субтитры/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Уведомления/ })).toBeNull()
     expect(await screen.findByRole('switch', { name: 'Избранные каналы первыми' })).toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'Скрывать прогресс просмотра' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Скрывать прогресс от семьи' })).toBeNull()
     expect(screen.queryByRole('textbox', { name: 'Адрес Kindle' })).toBeNull()
   })
 
@@ -163,10 +163,10 @@ describe('ProfileSettings', () => {
 
   it('«Скрывать прогресс просмотра»: an adult turns it on for itself', async () => {
     const calls = await open(adult)
-    const sw = screen.getByRole('switch', { name: 'Скрывать прогресс просмотра' })
+    const sw = screen.getByRole('switch', { name: 'Скрывать прогресс от семьи' })
     expect(sw).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(sw)
-    await waitFor(() => expect(screen.getByRole('switch', { name: 'Скрывать прогресс просмотра' })).toHaveAttribute('aria-checked', 'true'))
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Скрывать прогресс от семьи' })).toHaveAttribute('aria-checked', 'true'))
     expect(calls.at(-1)).toEqual(['/api/me', 'PATCH', { hideProgress: true }])
   })
 
@@ -174,7 +174,6 @@ describe('ProfileSettings', () => {
     localStorage.removeItem('vault.player.dataSaver')
     const calls = await open(kid)
     expect(screen.getByText('Это устройство')).toBeInTheDocument()
-    expect(screen.getByText('Видео до 480p (около 2 Мбит/с) — для медленного Wi-Fi в поездках')).toBeInTheDocument()
     const sw = screen.getByRole('switch', { name: 'Экономия трафика' })
     expect(sw).toHaveAttribute('aria-checked', 'false')
     const before = calls.length
@@ -190,7 +189,7 @@ describe('ProfileSettings', () => {
   it('«Пароль для приложений» warns a passwordless profile that apps work only at home', async () => {
     await open(adult)
     fireEvent.click(screen.getByRole('button', { name: /Пароль для приложений/ }))
-    expect(await screen.findByTestId('app-password-home-only')).toHaveTextContent('Вне дома приложения не подключатся')
+    expect(await screen.findByTestId('app-password-home-only')).toHaveTextContent('вне дома приложения не подключатся')
   })
 
   it('no home-only note for a profile with a password', async () => {

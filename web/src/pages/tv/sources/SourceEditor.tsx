@@ -87,7 +87,6 @@ export function SourceEditor({
       label={t('iptv.editor.name')}
       value={name}
       placeholder={autoName || t('iptv.editor.namePlaceholder')}
-      hint={isNew ? t('iptv.editor.nameAuto') : undefined}
       onChange={(e) => setName(e.target.value)}
     />
   )
@@ -163,7 +162,7 @@ export function SourceEditor({
             value={url}
             autoFocus={isNew}
             placeholder={s?.url || 'http://…/playlist.m3u'}
-            hint={isNew ? t('iptv.editor.urlHint') : t('iptv.editor.secretKeep')}
+            hint={isNew ? undefined : t('iptv.editor.secretKeep')}
             onChange={(e) => setUrl(e.target.value)}
           />
         ) : (
@@ -185,7 +184,7 @@ export function SourceEditor({
         {isNew && nameField}
 
         <GroupedSection title={t('iptv.editor.channels')}>
-          <ListRow label={t('iptv.editor.defaultShown')} hint={t('iptv.editor.defaultShownHint')}>
+          <ListRow label={t('iptv.editor.defaultShown')}>
             <Select
               label={t('iptv.editor.defaultShown')}
               placement="bottom-end"
@@ -198,16 +197,16 @@ export function SourceEditor({
               ]}
             />
           </ListRow>
-          <ListRow label={t('iptv.editor.presetTimeshift')} hint={t('iptv.editor.presetTimeshiftHint')}>
+          <ListRow label={t('iptv.editor.presetTimeshift')}>
             <Toggle label={t('iptv.editor.presetTimeshift')} checked={timeshift} onChange={setTimeshift} />
           </ListRow>
-          <ListRow label={t('iptv.editor.presetVariants')} hint={t('iptv.editor.presetVariantsHint')}>
+          <ListRow label={t('iptv.editor.presetVariants')}>
             <Toggle label={t('iptv.editor.presetVariants')} checked={variants} onChange={setVariants} />
           </ListRow>
-          <ListRow label={t('iptv.editor.presetAdult')} hint={t('iptv.editor.presetAdultHint')}>
+          <ListRow label={t('iptv.editor.presetAdult')}>
             <Toggle label={t('iptv.editor.presetAdult')} checked={adult} onChange={setAdult} />
           </ListRow>
-          <ListRow label={t('iptv.editor.langs')} hint={t('iptv.editor.langsHint')}>
+          <ListRow label={t('iptv.editor.langs')}>
             <MultiSelect
               label={t('iptv.editor.langs')}
               placement="bottom-end"
@@ -217,7 +216,7 @@ export function SourceEditor({
               none={t('iptv.editor.langsAll')}
             />
           </ListRow>
-          <ListRow label={t('iptv.editor.hideUrls')} hint={t('iptv.editor.hideUrlsHint')}>
+          <ListRow label={t('iptv.editor.hideUrls')}>
             <Toggle label={t('iptv.editor.hideUrls')} checked={hideUrls} onChange={setHideUrls} />
           </ListRow>
           <ListRow label={t('iptv.editor.profiles')} hint={t('iptv.editor.profilesHint')}>
@@ -229,12 +228,12 @@ export function SourceEditor({
           <ListRow label={t('iptv.interval')}>
             <Select label={t('iptv.interval')} placement="bottom-end" value={String(hours) as `${RefreshHours}`} options={intervalOptions(t)} onChange={(v) => setHours(Number(v) as RefreshHours)} />
           </ListRow>
-          <ListRow label={t('iptv.onOpen')} hint={t('iptv.onOpenHint')}>
+          <ListRow label={t('iptv.onOpen')}>
             <Toggle label={t('iptv.onOpen')} checked={onOpen} onChange={setOnOpen} />
           </ListRow>
         </GroupedSection>
 
-        <GroupedSection title={t('iptv.epgList')} footer={t('iptv.epgListFoot')}>
+        <GroupedSection title={t('iptv.epgList')}>
           {guides.map((g, i) => (
             <ListRow
               key={g.key}

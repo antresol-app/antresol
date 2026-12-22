@@ -2,7 +2,8 @@
 // device sees (Antresol's own channels are in every one); «Все мои каналы»
 // (id 0) is the default and cannot change. Devices are the profiles' app
 // sign-ins (iPhone, Apple TV, Android TV…) and their IPTV links; each gets
-// a set from the pop-up at the row's end. «Новая ссылка для TiviMate»
+// a set from the pop-up at the row's end (a browser always has all, named
+// there instead). «Новая ссылка для TiviMate»
 // makes a link for a profile with a set and shows its two addresses.
 import { useState } from 'react'
 import { ApiError, errorText } from '../../../api/client'
@@ -27,17 +28,14 @@ const GLYPH: Record<Device['client'], IconName> = { tvos: 'tv', androidtv: 'tv',
 
 const copy = (text: string) => navigator.clipboard?.writeText(text).catch(() => undefined)
 
-export function SetsPanel({ sets, sources, devices, onSets, onToast }: { sets: ChannelSet[]; sources: Source[]; devices: Device[]; onSets: (s: ChannelSet[]) => void; onToast: (s: string) => void }) {
+export function SetsPanel({ sets, sources, onSets, onToast }: { sets: ChannelSet[]; sources: Source[]; onSets: (s: ChannelSet[]) => void; onToast: (s: string) => void }) {
   const t = useT()
   const [editing, setEditing] = useState<ChannelSet | 'new' | null>(null)
   const [removing, setRemoving] = useState<ChannelSet | null>(null)
-  // browsers always get «Все мои каналы» and pick no set: not counted
-  const used = (id: number) => devices.filter((d) => d.kind !== 'web' && d.setId === id).length
-  const usedLine = (id: number) => (used(id) ? t('iptv.setDevices', { count: used(id) }) : t('iptv.setNoDevices'))
-  const names = (ids: number[]) => [t('iptv.ownChannels'), ...ids.map((id) => sources.find((x) => x.id === id)?.name ?? '')].filter(Boolean).join(' · ')
+  const names = (ids: number[]) => ids.map((id) => sources.find((x) => x.id === id)?.name ?? '').filter(Boolean).join(' · ')
   return (
     <>
-      <GroupedSection title={t('iptv.sets')} footer={t('iptv.setsFoot')}>
+      <GroupedSection title={t('iptv.sets')}>
         <ListRow
           label={
             <span className={styles.nameLine}>
@@ -45,23 +43,12 @@ export function SetsPanel({ sets, sources, devices, onSets, onToast }: { sets: C
               <Badge>{t('iptv.setDefaultBadge')}</Badge>
             </span>
           }
-          hint={
-            <>
-              <span className={styles.line}>{t('iptv.setDefaultHint')}</span>
-              <span className={styles.line}>{usedLine(0)}</span>
-            </>
-          }
         />
         {sets.map((s) => (
           <ListRow
             key={s.id}
             label={s.name}
-            hint={
-              <>
-                <span className={styles.line}>{names(s.sources)}</span>
-                <span className={styles.line}>{usedLine(s.id)}</span>
-              </>
-            }
+            hint={names(s.sources) || undefined}
           >
             <Menu label={t('iptv.setMore', { name: s.name })} placement="bottom-end" trigger={(p) => <IconButton {...p} size="sm" icon="ellipsis" label={t('iptv.setMore', { name: s.name })} />}>
               {(close) => (
@@ -151,8 +138,8 @@ export function DevicesPanel({
   const clientName = (d: Device) => (d.client === 'other' ? d.clientName : t(`iptv.client.${d.client}`))
   return (
     <>
-      <GroupedSection title={t('iptv.devices')} footer={t('iptv.devicesFoot')}>
-        {devices.length === 0 && <ListRow label={t('iptv.devicesEmpty')} hint={t('iptv.devicesEmptyHint')} />}
+      <GroupedSection title={t('iptv.devices')}>
+        {devices.length === 0 && <ListRow label={t('iptv.devicesEmpty')} />}
         {devices.map((d) => (
           <ListRow
             key={d.kind === 'iptv' ? `l${d.linkId}` : d.kind === 'web' ? `w${d.userId}:${d.name}` : `${d.userId}:${d.deviceId}`}
@@ -170,11 +157,13 @@ export function DevicesPanel({
             }
             hint={
               <>
-                {d.kind === 'web' ? `${d.profile} · ${t('iptv.webAlwaysAll')} · ` : `${d.profile} · ${clientName(d)} · `}
+                {d.kind === 'web' ? `${d.profile} · ` : `${d.profile} · ${clientName(d)} · `}
                 <span className={styles.nowrap}>{d.lastSeen ? t('iptv.deviceSeen', { ago: ago(d.lastSeen) }) : t('iptv.deviceNeverSeen')}</span>
               </>
             }
           >
+            {/* a browser picks no set: it always has every channel */}
+            {d.kind === 'web' && <span className={styles.line}>{t('iptv.setDefault')}</span>}
             {d.kind !== 'web' && <Select label={t('iptv.deviceSet')} showLabel={compact} placement="bottom-end" value={String(d.setId)} options={options} onChange={(v) => assign(d, Number(v))} />}
             {d.kind === 'iptv' && (
               <Menu label={t('iptv.linkMore', { name: d.name })} placement="bottom-end" trigger={(p) => <IconButton {...p} size="sm" icon="ellipsis" label={t('iptv.linkMore', { name: d.name })} />}>

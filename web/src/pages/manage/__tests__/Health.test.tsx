@@ -87,7 +87,8 @@ describe('«Состояние»', () => {
   it('a healthy server: the groups and their rows with a short value each, nothing to read', async () => {
     serve()
     page()
-    expect(await screen.findByText('Всё работает')).toBeInTheDocument()
+    await screen.findByText('7.1')
+    expect(screen.queryByText(/Сломано|Исправить/)).toBeNull()
     for (const group of ['Доступ', 'Диск и папки', 'Видео', 'Каталог и интернет', 'ТВ и почта', 'Версии и обновления']) {
       expect(screen.getByRole('heading', { name: group })).toBeInTheDocument()
     }
@@ -98,7 +99,6 @@ describe('«Состояние»', () => {
     expect(within(rowOf('Antresol')).getByText('0.8.28')).toBeInTheDocument()
     // a row that is fine opens nothing: no chevron, no button
     expect(within(rowOf('Соединение')).queryByRole('button')).toBeNull()
-    expect(screen.getByText('Проверено в 14:02')).toBeInTheDocument()
     // each state is named for a screen reader
     expect(within(rowOf('Соединение')).getByRole('img', { name: 'В порядке' })).toBeInTheDocument()
     expect(within(rowOf('Почта')).getByRole('img', { name: 'Не настроено' })).toBeInTheDocument()
@@ -174,13 +174,13 @@ describe('«Состояние»', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Проверить вход' }))
     await waitFor(() => expect(s.posts).toEqual(['/api/admin/selfcheck/mail']))
     expect(await within(await screen.findByRole('dialog')).findByText('Почтовый сервер smtp.example.com принял вход.')).toBeInTheDocument()
-    expect(within(rowOf('Почта')).getByText('Работает')).toBeInTheDocument()
+    expect(within(rowOf('Почта')).getByRole('img', { name: 'В порядке' })).toBeInTheDocument()
   })
 
   it('«Проверить снова» asks everything again, fresh, with what the page knows of itself', async () => {
     const s = serve()
     page()
-    await screen.findByText('Всё работает')
+    await screen.findByText('7.1')
     const first = s.urls.filter((u) => u.startsWith('/api/admin/selfcheck'))
     expect(first).toHaveLength(1)
     // its clock and zone are sent, https is not (a plain test page)
@@ -195,7 +195,7 @@ describe('«Состояние»', () => {
     serve({ selfcheck: 'fail' })
     page()
     const row = await answered('Проверки сервера', 'Не удалось проверить')
-    expect(await screen.findByText('Запись работает')).toBeInTheDocument()
+    expect(await screen.findByText('Папки медиатеки')).toBeInTheDocument()
     await userEvent.click(within(row).getByRole('button'))
     expect(within(await screen.findByRole('dialog')).getByText('Что-то пошло не так')).toBeInTheDocument()
   })
@@ -242,7 +242,7 @@ describe('«Состояние»: the addons', () => {
     await answered('Трейлеры', 'Остановлено')
     expect(within(rowOf('Онлайн')).getByText('Не загрузилось')).toBeInTheDocument()
     const helper = await answered('Решатель · Онлайн', 'Не отвечает')
-    expect(within(rowOf('cache · Онлайн')).getByText('Отвечает')).toBeInTheDocument()
+    expect(rowOf('cache · Онлайн')).toBeInTheDocument()
     expect(within(rowOf('Не настроены')).getByText('warp')).toBeInTheDocument()
     await userEvent.click(within(helper).getByRole('button'))
     const sheet = await screen.findByRole('dialog')

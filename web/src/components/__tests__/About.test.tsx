@@ -85,20 +85,19 @@ describe('the source offer (AGPL §13)', () => {
     render(<AboutSheet onClose={() => {}} />)
     expect(await screen.findByText('http://antresol-2.local:8420')).toBeInTheDocument()
     expect(screen.getByText('В домашней сети')).toBeInTheDocument()
-    expect(screen.getByText(/на любом устройстве дома/)).toBeInTheDocument()
   })
 
   it('«О сервере» says why there is no address in a Docker bridge network', async () => {
     serve(official, admin, { state: 'bridge' })
     render(<AboutSheet onClose={() => {}} />)
     expect(await screen.findByText(/antresol-mdns/)).toBeInTheDocument()
-    expect(screen.queryByText(/на любом устройстве дома/)).toBeNull()
+    expect(screen.queryByText('http://antresol.local:8420')).toBeNull()
   })
 
   it('«О сервере» says why there is no address under Docker Desktop', async () => {
     serve(official, admin, { state: 'vm' })
     render(<AboutSheet onClose={() => {}} />)
-    expect(await screen.findByText(/Docker Desktop/)).toBeInTheDocument()
+    expect(await screen.findByText(/в виртуальной машине/)).toBeInTheDocument()
   })
 
   it('«О сервере» has no address row when mDNS is off or the server is older', async () => {

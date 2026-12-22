@@ -1,8 +1,6 @@
 // Russian source strings (apiKeys group: «Ключи API и ИИ», pages/ApiKeysSettings.tsx).
 export default {
   'apikeys.title': 'Ключи API и ИИ',
-  'apikeys.row.hint': 'Для ИИ-помощников и скриптов',
-  'apikeys.intro': 'Ключ даёт ИИ-помощнику (Claude, ChatGPT и другим клиентам MCP) или вашему скрипту доступ к {app} от вашего имени.',
   'apikeys.keys': 'Ключи',
   'apikeys.none': 'Ключей пока нет.',
   'apikeys.create': 'Создать ключ',
@@ -13,10 +11,9 @@ export default {
   'apikeys.scope.read': 'Только чтение',
   'apikeys.scope.act': 'Чтение и действия',
   'apikeys.scope.admin': 'Администрирование',
-  'apikeys.scope.read.hint': 'Искать в медиатеке, смотреть сведения, календарь серий и что идёт по ТВ. Ничего не меняет.',
-  'apikeys.scope.act.hint': 'Ещё отмечать просмотренное и ставить фильмы и сериалы на загрузку.',
-  'apikeys.scope.admin.hint': 'Ещё сканировать медиатеку, перезапускать расширения и видеть профили.',
-  'apikeys.created': 'создан {date}',
+  'apikeys.scope.read.hint': 'Ищет и читает медиатеку. Ничего не меняет.',
+  'apikeys.scope.act.hint': 'Ещё отмечает просмотренное и запускает загрузки.',
+  'apikeys.scope.admin.hint': 'Ещё сканирует медиатеку, перезапускает расширения и видит профили.',
   'apikeys.lastUsed': 'использован {date}',
   'apikeys.neverUsed': 'ещё не использовался',
   'apikeys.revoke': 'Отозвать',
@@ -34,7 +31,6 @@ export default {
   'apikeys.connect.config': 'JSON',
   'apikeys.connect.header': 'Заголовок',
   'apikeys.connect.yourKey': 'ВАШ_КЛЮЧ',
-  'apikeys.connect.footer': 'Вместо {placeholder} — ключ, который показывается при создании.',
   'apikeys.log': 'Последние действия',
   'apikeys.log.refused': 'отказано',
 }

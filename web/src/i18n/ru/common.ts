@@ -4,6 +4,7 @@ export default {
   'common.cancelAction': 'Отменить',
   'common.close': 'Закрыть',
   'common.done': 'Готово',
+  'common.howToSetUp': 'Как настроить',
   'common.save': 'Сохранить',
   'common.delete': 'Удалить',
   'common.retry': 'Повторить',

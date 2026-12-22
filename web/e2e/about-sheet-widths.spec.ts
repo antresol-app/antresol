@@ -37,7 +37,7 @@ for (const width of [320, 390, 445, 1440]) {
     await page.goto('/settings')
     await page.getByRole('button', { name: 'О сервере' }).click()
     const sheet = page.getByRole('dialog')
-    await expect(sheet.getByText('Процессор: нет доступа к /dev/dri/renderD128 — добавьте в group_add группу 105')).toBeVisible()
+    await expect(sheet.getByText('Нет доступа к /dev/dri/renderD128 — добавьте в group_add группу 105')).toBeVisible()
     for (const label of ['Видео', 'Версия', 'Лицензия']) {
       const el = sheet.getByText(label, { exact: true })
       const box = await el.evaluate((n) => {
@@ -59,7 +59,7 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 1100 })
     await setupAdmin(page.request)
     await noPermission(page)
-    await page.goto('/manage/settings/processing')
+    await page.goto('/manage/settings/processing/transcoding')
     await expect(page.getByText(/принадлежит группе 105/)).toBeVisible()
     await expect(page.getByText(detail)).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth), 'no sideways scroll').toBe(width)

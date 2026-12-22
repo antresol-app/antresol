@@ -73,7 +73,7 @@ export function ChannelFetch({ value, onChange, channelId, globalGB, onGlobalGB,
         }
         footer={need ? t('tv.fetch.need') : t('tv.fetch.about')}
       >
-        <ListRow label={t('tv.picks.listLabel')} hint={t('tv.fetch.listHint')} wide>
+        <ListRow label={t('tv.picks.listLabel')} wide>
           <SortableList
             label={t('tv.picks.title')}
             items={value.titles}
@@ -94,7 +94,7 @@ export function ChannelFetch({ value, onChange, channelId, globalGB, onGlobalGB,
         <FetchSearch has={has} onAdd={add} />
       </GroupedSection>
 
-      <GroupedSection title={t('tv.fetch.disk')} footer={t('tv.fetch.diskFooter')}>
+      <GroupedSection title={t('tv.fetch.disk')}>
         <ListRow
           label={t('tv.fetch.channelBudget')}
           hint={status ? t('tv.fetch.used', { used: formatSize(status.channel.used), budget: formatSize(status.channel.budget) }) : undefined}
@@ -111,15 +111,11 @@ export function ChannelFetch({ value, onChange, channelId, globalGB, onGlobalGB,
         </ListRow>
         <ListRow
           label={t('tv.fetch.globalBudget')}
-          hint={
-            status
-              ? t('tv.fetch.usedAll', { used: formatSize(status.global.used), budget: formatSize(status.global.budget) })
-              : t('tv.fetch.globalHint')
-          }
+          hint={status ? t('tv.fetch.usedAll', { used: formatSize(status.global.used), budget: formatSize(status.global.budget) }) : undefined}
         >
           <NumberField label={t('tv.fetch.globalBudget')} value={globalGB} onChange={onGlobalGB} unit={t('tv.fetch.gb')} min={1} max={100000} chars={3} />
         </ListRow>
-        <ListRow label={t('tv.fetch.grace')} hint={t('tv.fetch.graceHint')}>
+        <ListRow label={t('tv.fetch.grace')}>
           <NumberField
             label={t('tv.fetch.grace')}
             value={value.graceHours || FETCH_DEFAULT_GRACE_HOURS}

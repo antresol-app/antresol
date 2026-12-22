@@ -365,7 +365,6 @@ describe('NotifySheet', () => {
       expect(await screen.findByRole('heading', { name: 'Сразу, без ожидания' })).toBeInTheDocument()
       expect(screen.getByRole('switch', { name: 'Смотреть вместе' })).toHaveAttribute('aria-checked', 'true')
       expect(screen.getByRole('switch', { name: 'Запросы детей' })).toBeInTheDocument()
-      expect(screen.getByText(/Приходят сразу в Telegram, а не раз в час\./)).toHaveTextContent('Приглашения смотреть вместе — даже ночью.')
       expect(screen.queryByText('Уведомления в приложениях')).toBeNull()
       expect(screen.queryByRole('switch', { name: 'Новые серии' })).toBeNull()
     })
@@ -378,23 +377,10 @@ describe('NotifySheet', () => {
       expect((calls.find((c) => c.method === 'PUT')!.body as { push: unknown }).push).toEqual({ topics: [{ topic: 'together', on: false }] })
     })
 
-    it('a bot but no chat yet: says to connect Telegram', async () => {
-      instant({})
-      render(<NotifySheet onClose={() => {}} />)
-      expect(await screen.findByText(/Подключите Telegram — и они будут приходить туда сразу\./)).toBeInTheDocument()
-    })
-
-    it('the chat turned off: says to turn it on', async () => {
-      instant({ telegramLinked: true, telegramOn: false })
-      render(<NotifySheet onClose={() => {}} />)
-      expect(await screen.findByText(/Включите «Присылать в Telegram»/)).toBeInTheDocument()
-    })
-
-    it('with apps: they leave the apps’ section for their own, which names both', async () => {
+    it('with apps: they leave the apps’ section for their own', async () => {
       instant({ telegramLinked: true, telegramOn: true, push: { devices: [{ kid: 'k1', name: 'iPhone', model: '', lastSeen: '' }], topics } })
       render(<NotifySheet onClose={() => {}} />)
-      expect(await screen.findByText(/Приходят сразу в приложения и в Telegram/)).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Уведомления в приложениях' })).toBeInTheDocument()
+      expect(await screen.findByRole('heading', { name: 'Уведомления в приложениях' })).toBeInTheDocument()
       expect(screen.getAllByRole('switch', { name: 'Смотреть вместе' })).toHaveLength(1)
       expect(screen.getByRole('switch', { name: 'Новые серии' })).toBeInTheDocument()
     })

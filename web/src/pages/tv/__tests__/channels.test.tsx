@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import type { Channel, ChannelTrack } from '../../../api/channels'
-import { rulesSummary } from '../TvManage'
 import { ChannelCard } from '../ChannelCard'
 import { ChannelRow } from '../ChannelRow'
 import { channelInitials } from '../ChannelLogo'
@@ -274,11 +273,6 @@ describe('audio and subtitles', () => {
 })
 
 describe('the rows', () => {
-  it('says what a channel plays', () => {
-    expect(rulesSummary({ kinds: ['movie'], genres: ['комедия'], yearFrom: 1990, maxRating: '12+' })).toBe('Фильмы · комедия · 1990-е · до 12+ · Перемешать')
-    expect(rulesSummary({ titles: [1, 2, 3], order: 'ordered' })).toBe('3 названия · По порядку')
-  })
-
   it('a row: number, logo or initials, name, what is on, a thin bar — and the star turns it', () => {
     const now = ms('12:35')
     const c = ch(4, 7, 'Кино', {

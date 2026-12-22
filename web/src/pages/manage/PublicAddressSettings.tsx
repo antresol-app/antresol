@@ -31,12 +31,12 @@ export function PublicAddressSection({ values, onChange }: { values: Values; onC
         <>
           {t('settings.address.footer')}{' '}
           <a href={`${DOCS_URL}configuration.html`} target="_blank" rel="noreferrer">
-            {t('settings.address.docs')}
+            {t('common.howToSetUp')}
           </a>
         </>
       }
     >
-      <ListRow wide label={t('settings.address')} hint={t('settings.address.hint')} status={env ? t('settings.address.fromEnv') : undefined}>
+      <ListRow wide label={t('settings.address')} status={env ? t('settings.address.fromEnv') : undefined}>
         <div className={styles.aiFields}>
           <TextField
             label={t('settings.address.field')}

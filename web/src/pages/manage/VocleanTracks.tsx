@@ -2,11 +2,11 @@
 // the voice-overs the server did not clean, grouped by why — the failed ones
 // first (each with its error cut to two lines, the rest behind «Подробнее»,
 // and «Повторить»; «Повторить все» on the group), then the not eligible ones
-// by reason, the most common first, each group's footnote saying what the
-// reason means. A row: the film or «Сериал · S2E6 · Серия», the track
-// («Русский · LostFilm · EAC3 · 5.1») and the file. A file whose tracks say no
-// language lists them all, with «Указать язык» (TrackLanguages.tsx); the files
-// with a language set by hand or heard by the server (said so) come last, to
+// by reason, the most common first, with a footnote only where something can be
+// done about it. A row: the film or «Сериал · S2E6 · Серия» and the studio. A
+// file whose tracks say no language has «Указать язык» (TrackLanguages.tsx,
+// which lists them); the files
+// with a language set by hand or heard by the server come last, to
 // put right or take back.
 // Its own endpoint (/api/admin/voclean/tracks).
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -14,10 +14,8 @@ import { APP_NAME } from '../../brand'
 import { errorText, getVocleanTracks, retryVocleanFailed, retryVocleanTrack } from '../../api/client'
 import type { VocleanReason, VocleanTrack } from '../../api/types'
 import { Icon } from '../../components/Icon'
-import { codecName } from '../../components/optimize/format'
 import { fileTitle } from '../../components/optimize/fileText'
-import { locale, useT, type Key } from '../../i18n'
-import { languageName } from '../../player/timeline'
+import { useT, type Key } from '../../i18n'
 import { usePolling } from '../../state/usePolling'
 import { Button } from '../../ui/Button'
 import { ClampedText } from '../../ui/ClampedText'
@@ -27,50 +25,16 @@ import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
-import { channelLabel, TrackLanguages, trackFacts, trackLanguageName } from './TrackLanguages'
+import { TrackLanguages } from './TrackLanguages'
 
 /** Where this page lives, and where its back link leads. */
 export const VOCLEAN_TRACKS_PATH = '/manage/settings/processing/voclean'
-const BACK = '/manage/settings/processing'
+const BACK = '/manage/settings/processing/cleaning'
 
 /** How often the list is read again while the page is open (a pass may move tracks). */
 export const VOCLEAN_TRACKS_POLL_MS = 15_000
 /** How many files waiting for a language (and set by hand) one «Показать ещё» adds. */
 export const VOCLEAN_TRACKS_PAGE = 200
-
-type T = ReturnType<typeof useT>
-
-const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1)
-
-/** The track: «Русский · LostFilm · EAC3 · 5.1» (an external one: «· внешняя»). */
-export function trackLine(tr: VocleanTrack, t: T): string {
-  const name = tr.trackTitle.trim()
-  const parts = [
-    languageName(tr.lang),
-    tr.studio,
-    name && name !== tr.studio && languageName(name) !== languageName(tr.lang) ? name : '',
-    codecName(tr.codec),
-    channelLabel(tr.channels, t),
-    tr.external ? t('settings.voclean.list.external') : '',
-  ]
-  return parts.filter(Boolean).join(' · ')
-}
-
-/** A failed track's tries: «Попыток: 2 · следующая 17 декабря, 10:00», or given up. */
-export function triesLine(tr: VocleanTrack, t: T, now = Date.now()): string {
-  if (!tr.retryAt) return t('settings.voclean.list.givenUp', { n: tr.fails })
-  const at = Date.parse(tr.retryAt)
-  if (Number.isNaN(at) || at <= now) return t('settings.voclean.list.triesDue', { n: tr.fails })
-  const when = new Date(at).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
-  return t('settings.voclean.list.tries', { n: tr.fails, when })
-}
-
-/** A track waiting for memory: when it is tried next (no try is counted). */
-export function waitsLine(tr: VocleanTrack, t: T, now = Date.now()): string {
-  const at = Date.parse(tr.retryAt ?? '')
-  if (Number.isNaN(at) || at <= now) return t('settings.voclean.list.waitsDue')
-  return t('settings.voclean.list.waits', { when: new Date(at).toLocaleString(locale(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) })
-}
 
 export interface ReasonGroup {
   reason: VocleanReason
@@ -88,6 +52,9 @@ export function groupByReason(tracks: VocleanTrack[]): ReasonGroup[] {
   const order = (g: ReasonGroup) => (g.reason === 'failed' ? 0 : g.reason === 'no_language' ? 1 : g.reason === 'other' ? 3 : 2)
   return [...by].map(([reason, list]) => ({ reason, tracks: list })).sort((a, b) => order(a) - order(b) || b.tracks.length - a.tracks.length)
 }
+
+/** The reasons a person can do something about: what, in one sentence under the group. */
+const HINTED: VocleanReason[] = ['stereo', 'interleaved', 'memory']
 
 const reasonKey = (r: VocleanReason) => `settings.voclean.reason.${r}` as Key
 
@@ -158,20 +125,6 @@ export function VocleanTracks() {
       <ListRow
         key={tr.fileId}
         label={title}
-        hint={
-          <>
-            {(tr.audio ?? []).map((a, i) => (
-              <ClampedText
-                key={a.index}
-                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), trackLanguageName(a.lang), a.detected ? t('settings.voclean.lang.detected') : ''].filter(Boolean).join(' · ')}
-                title={title}
-                lines={2}
-              />
-            ))}
-            <ClampedText text={baseName(tr.path)} title={title} lines={1} />
-            {tr.undetected && <ClampedText text={t('settings.voclean.lang.undetected')} title={title} />}
-          </>
-        }
       >
         <Button
           size="small"
@@ -195,11 +148,8 @@ export function VocleanTracks() {
         label={title}
         hint={
           <>
-            {trackLine(tr, t)}
-            <ClampedText text={tr.external ? baseName(tr.external) : baseName(tr.path)} title={title} lines={1} />
-            {tr.state === 'failed' && <ClampedText text={tr.reason === 'memory' ? waitsLine(tr, t) : triesLine(tr, t)} title={title} />}
-            {(tr.reason === 'failed' || tr.reason === 'other') &&
-              (tr.detail ? <ClampedText text={tr.detail} title={title} mono /> : tr.reason === 'failed' && <ClampedText text={t('settings.voclean.list.noError')} title={title} />)}
+            {tr.studio || tr.trackTitle}
+            {(tr.reason === 'failed' || tr.reason === 'other') && tr.detail && <ClampedText text={tr.detail} title={title} mono />}
           </>
         }
       >
@@ -214,7 +164,7 @@ export function VocleanTracks() {
 
   return (
     <section aria-labelledby="voclean-tracks-title">
-      <SettingsBackLink to={BACK} label={t('settings.group.processing')} />
+      <SettingsBackLink to={BACK} label={t('settings.voclean.group')} />
       <header className={m.header}>
         <h2 id="voclean-tracks-title" className={m.title}>
           {t('settings.voclean.list.title')}
@@ -237,7 +187,6 @@ export function VocleanTracks() {
           role="status"
           icon={<Icon name="check" size={40} strokeWidth={1.4} />}
           title={t('settings.voclean.list.empty')}
-          hint={t('settings.voclean.list.emptyHint')}
         />
       )}
       {groups.map((g) => (
@@ -245,7 +194,7 @@ export function VocleanTracks() {
           key={g.reason}
           id={`voclean-reason-${g.reason}`}
           title={t('settings.voclean.list.group', { title: t(reasonKey(g.reason)), count: g.tracks.length + (g.reason === 'no_language' ? more.waiting : 0) })}
-          footer={t(`settings.voclean.reason.${g.reason}.hint` as Key)}
+          footer={HINTED.includes(g.reason) ? t(`settings.voclean.reason.${g.reason}.hint` as Key) : undefined}
           action={
             g.reason === 'failed' && g.tracks.length > 1 ? (
               <Button variant="link" disabled={busy !== ''} loading={busy === 'all'} onClick={() => void retryAll()}>
@@ -258,7 +207,7 @@ export function VocleanTracks() {
         </GroupedSection>
       ))}
       {stated.length > 0 && (
-        <GroupedSection id="voclean-stated" title={t('settings.voclean.lang.stated')} footer={t('settings.voclean.lang.stated.hint')}>
+        <GroupedSection id="voclean-stated" title={t('settings.voclean.lang.stated')}>
           {stated.map((tr) => fileRow(tr, true))}
         </GroupedSection>
       )}

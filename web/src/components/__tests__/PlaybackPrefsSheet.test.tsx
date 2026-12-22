@@ -54,12 +54,11 @@ describe('PlaybackPrefsSheet', () => {
     expect(put.body).toEqual({ audioLangs: ['en', 'ru'], subMode: 'foreign', subLangs: ['ru', 'en'], subSize: 'xl', subBackground: 'solid' })
   })
 
-  it('«Выбирать очищенную озвучку»: off by default, explained, saved as it flips, apart from the defaults', async () => {
+  it('«Выбирать очищенную озвучку»: off by default, saved as it flips, apart from the defaults', async () => {
     const onClose = vi.fn()
     render(<PlaybackPrefsSheet onClose={onClose} />)
     const sw = await screen.findByRole('switch', { name: 'Выбирать очищенную озвучку' })
     expect(sw).toHaveAttribute('aria-checked', 'false')
-    expect(sw).toHaveAccessibleDescription('Без оригинальной речи под закадровым переводом')
     await userEvent.click(sw)
     expect(sw).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))

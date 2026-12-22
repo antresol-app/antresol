@@ -129,7 +129,7 @@ export function ChannelSheet({
       ]}
     >
       <div className={styles.form}>
-        <TextField label={t('iptv.sheet.name')} value={name} placeholder={c.providerName} hint={t('iptv.sheet.nameHint')} onChange={(e) => setName(e.target.value)} />
+        <TextField label={t('iptv.sheet.name')} value={name} placeholder={c.providerName} onChange={(e) => setName(e.target.value)} />
         <GroupedSection>
           <ListRow label={t('iptv.table.shown')}>
             <Toggle label={t('iptv.table.show', { name: c.name })} checked={shown} onChange={setShown} />
@@ -147,7 +147,7 @@ export function ChannelSheet({
           </ListRow>
           <ListRow
             label={t('iptv.table.epg')}
-            hint={c.epg.how ? `${c.epg.xmlId} · ${epgLabel(t, c)}` : t('iptv.how.none')}
+            hint={c.epg.how ? c.epg.xmlId : t('iptv.how.none')}
           >
             <Button variant="secondary" size="small" onClick={() => setBinding(true)}>
               {c.epg.how ? t('iptv.sheet.epgChange') : t('iptv.sheet.epgBind')}
@@ -156,10 +156,7 @@ export function ChannelSheet({
           <ChannelLogoRow channelId={c.channelId} url={logo} onChanged={setLogo} pending={pending} onPending={setPending} />
         </GroupedSection>
         {variantsOn && c.present && (
-          <GroupedSection
-            title={t('iptv.sheet.variants')}
-            footer={v?.manual === 'own' ? t('iptv.sheet.variantHow.own') : v?.how ? t(`iptv.sheet.variantHow.${v.how}`) : t('iptv.sheet.variantsNone')}
-          >
+          <GroupedSection title={t('iptv.sheet.variants')}>
             {v?.members.map((m, i) => (
               <ListRow
                 key={m.memberId}
@@ -173,7 +170,7 @@ export function ChannelSheet({
               />
             ))}
             {(v?.members.length ?? 0) > 0 && (
-              <ListRow label={t('iptv.sheet.variantSplit')} hint={t('iptv.sheet.variantSplitHint')}>
+              <ListRow label={t('iptv.sheet.variantSplit')}>
                 <Button variant="secondary" size="small" onClick={() => variantWord('own')}>
                   {t('iptv.sheet.variantSplitAction')}
                 </Button>
@@ -181,7 +178,7 @@ export function ChannelSheet({
             )}
             <ListLinkRow label={t('iptv.sheet.variantMerge')} onOpen={() => setMerging(true)} />
             {v?.manual && (
-              <ListRow label={t('iptv.sheet.variantAuto')} hint={t('iptv.sheet.variantAutoHint')}>
+              <ListRow label={t('iptv.sheet.variantAuto')}>
                 <Button variant="secondary" size="small" onClick={() => variantWord('auto')}>
                   {t('iptv.sheet.variantAutoAction')}
                 </Button>
@@ -191,7 +188,7 @@ export function ChannelSheet({
         )}
         {c.present && (
           <GroupedSection>
-            <ListRow label={t('iptv.sheet.remove')} hint={t('iptv.sheet.removeHint')}>
+            <ListRow label={t('iptv.sheet.remove')}>
               <Button variant="destructive" size="small" onClick={() => onRemove(c)}>
                 {t('iptv.sheet.removeAction')}
               </Button>

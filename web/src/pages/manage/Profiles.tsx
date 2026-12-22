@@ -69,7 +69,7 @@ function role(u: User, members: number) {
   if (u.isFamily) return t('profiles.role.family', { count: members })
   if (u.isAdmin) return t('common.role.admin')
   if (u.isKid) return t('profiles.role.kid', { rating: u.maxRating || '12+' })
-  return u.hasPassword ? t('profiles.role.password') : t('profiles.role.noPassword')
+  return u.hasPassword ? '' : t('profiles.role.noPassword')
 }
 
 /** Profiles without a password sign in only from the home network. */
@@ -164,7 +164,7 @@ export function Profiles() {
                   {u.name}
                   {u.id === me?.id && <span className={styles.me}> · {t('profiles.you')}</span>}
                 </p>
-                <p className={m.rowHint}>{role(u, membersOf(list, u).length)}</p>
+                {role(u, membersOf(list, u).length) && <p className={m.rowHint}>{role(u, membersOf(list, u).length)}</p>}
                 {u.isKid && openTo(u).length > 0 && (
                   <p className={styles.warning}>{t('comp.screen.passwordless', { names: openTo(u).join(', ') })}</p>
                 )}
@@ -410,10 +410,7 @@ function ProfileSheet({
         <TextField label={t('common.name')} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
         {!isFamily && (
           <div className={styles.switchRow}>
-            <div>
-              <p className={m.rowLabel}>{t('common.role.kid')}</p>
-              <p className={m.rowHint}>{t('profiles.kidHint')}</p>
-            </div>
+            <p className={m.rowLabel}>{t('common.role.kid')}</p>
             <Toggle label={t('common.role.kid')} checked={kid} onChange={(v) => (setKid(v), v && setAdmin(false))} />
           </div>
         )}
@@ -456,17 +453,13 @@ function ProfileSheet({
         )}
         {user && !isFamily && (
           <div className={styles.switchRow}>
-            <div>
-              <p className={m.rowLabel}>{t('profiles.hideProgress')}</p>
-              <p className={m.rowHint}>{t('profiles.hideProgressHint')}</p>
-            </div>
+            <p className={m.rowLabel}>{t('profiles.hideProgress')}</p>
             <Toggle label={t('profiles.hideProgress')} checked={hidden} onChange={setHidden} />
           </div>
         )}
         {user && !isFamily && (
           <TextField
             label={t('profiles.kindleEmail')}
-            hint={t('profiles.kindleEmailHint')}
             type="email"
             value={kindle}
             onChange={(e) => setKindle(e.target.value)}
@@ -485,15 +478,7 @@ function ProfileSheet({
           }}
           autoComplete="new-password"
           error={tooShort ? t('profiles.tooShort', { n: minPassword }) : undefined}
-          hint={
-            admin
-              ? t('profiles.adminPassword')
-              : dropPassword
-                ? `${t('profiles.passwordDropped')} ${lanOnlyHint()}`
-                : hasPassword
-                  ? t('profiles.keepEmpty')
-                  : lanOnlyHint()
-          }
+          hint={admin ? t('profiles.adminPassword') : dropPassword ? t('profiles.passwordDropped') : hasPassword ? undefined : lanOnlyHint()}
         />
         {user?.hasPassword && !admin && (
           <div className={styles.switchRow}>
@@ -546,7 +531,7 @@ function ProfileSheet({
             {people.length > 0 && (
               <GroupedSection id="family-members-title" title={t('profiles.familyMembers')}>
                 {people.map((p) => (
-                  <ListRow key={p.id} leading={<Avatar name={p.name} avatar={p.avatar} photo={p.photo} size={32} />} label={p.name} hint={role(p, 0)}>
+                  <ListRow key={p.id} leading={<Avatar name={p.name} avatar={p.avatar} photo={p.photo} size={32} />} label={p.name}>
                     <Toggle
                       label={p.name}
                       checked={memberIds.has(p.id)}

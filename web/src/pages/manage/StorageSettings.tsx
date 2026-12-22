@@ -24,7 +24,6 @@ import m from './Manage.module.css'
 export function StorageSection() {
   const t = useT()
   const storage = useStorage()
-  const [saved, setSaved] = useState(false)
   const [manual, setManual] = useState(false)
   const [asking, setAsking] = useState<null | { reset: boolean }>(null)
   const { view } = storage
@@ -54,11 +53,9 @@ export function StorageSection() {
       return
     }
     setAsking(null)
-    setSaved(false)
     const moves = reset || storage.moves
     const ok = await storage.save(reset, confirm)
     if (ok) {
-      setSaved(true)
       setManual(!view.restarts && moves)
     }
   }
@@ -72,16 +69,14 @@ export function StorageSection() {
           {storage.error}
         </div>
       )}
-      <GroupedSection title={t('storage.title')} footer={t('storage.settings.footer')}>
+      <GroupedSection title={t('storage.title')}>
         {/* the actions are rows of their own, as in iOS Settings (accent words) */}
         {storage.dirty && <ListSelectRow tone="accent" label={view.restarts && storage.moves ? t('storage.apply') : t('storage.applyManual')} disabled={disabled} onSelect={() => void apply(false)} />}
         {view.custom && !storage.dirty && <ListSelectRow tone="accent" label={t('storage.reset')} disabled={disabled} onSelect={() => void apply(true)} />}
-        {saved && !storage.dirty && !manual && <ListRow label={t('storage.saved')} />}
         {manual && <ListRow label={t('storage.restartManual')} />}
         <ListSelectRow
           tone="accent"
           label={storage.busy && !storage.restarting ? t('storage.checking') : t('storage.check')}
-          hint={t('storage.perms')}
           disabled={disabled}
           onSelect={() => void storage.recheck()}
         />
@@ -99,7 +94,7 @@ export function StorageSection() {
         />
       )}
       {/* the library's folders say their write test in their rows above: only the others here */}
-      <StoragePerms view={view} libraryFolders={false} title={t('storage.perms.serverFolders')} />
+      <StoragePerms view={view} libraryFolders={false} quiet title={t('storage.perms.serverFolders')} />
     </>
   )
 }

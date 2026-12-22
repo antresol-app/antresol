@@ -109,7 +109,6 @@ export function SongMenu({ song, hide, extra, onStarChange, onAdded, className }
               <MenuItem
                 // a CUE slice lives inside the album image: that file is what downloads
                 label={song.cue ? t('music.song.downloadAlbumFile') : t('music.song.download')}
-                detail={song.cue ? t('music.song.cueDetail') : t('music.song.downloadDetail')}
                 icon={<Icon name="download" size={17} />}
                 href={downloadUrl(song.fileId)}
                 download

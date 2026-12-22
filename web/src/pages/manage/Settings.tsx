@@ -30,9 +30,7 @@ import { PublicAddressSection } from './PublicAddressSettings'
 import { StorageSection } from './StorageSettings'
 import { TelegramSection } from './TelegramSettings'
 import { TogetherSection } from './TogetherSettings'
-import { TranscodingSection } from './TranscodingSettings'
-import { OptimizeSection } from './OptimizeSettings'
-import { VocleanSection } from './VocleanSettings'
+import { ProcessingLinks } from './ProcessingSettings'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
 import styles from './Settings.module.css'
@@ -79,7 +77,6 @@ const TRICKPLAY_BUDGETS = [5, 10, 20, 50]
 export function Settings() {
   const [values, setValues] = useState<Values | null>(null)
   const [error, setError] = useState('')
-  const [saved, setSaved] = useState<'' | 'saving' | 'saved'>('')
   const timer = useRef<number | undefined>(undefined)
   const latest = useRef<Values | null>(null)
   const pending = useRef(false)
@@ -107,11 +104,9 @@ export function Settings() {
   const flush = useCallback(async (): Promise<Values | undefined> => {
     const v = latest.current
     if (!v) return undefined
-    setSaved('saving')
     try {
       const out = await saveSettings(v)
       setError('')
-      setSaved('saved')
       // keep what the person is typing; only take the server's view when nothing changed meanwhile
       if (latest.current === v) {
         latest.current = out
@@ -119,7 +114,6 @@ export function Settings() {
       }
       return out
     } catch (e) {
-      setSaved('')
       setError(errorText(e, t('settings.saveFailed')))
       return undefined
     }
@@ -145,7 +139,6 @@ export function Settings() {
     pending.current = false
     const out = await saveSettings(latest.current)
     setError('')
-    setSaved('saved')
     latest.current = { ...out }
     setValues(out)
     if (!out.ai) throw new Error(t('settings.saveFailed'))
@@ -181,7 +174,7 @@ export function Settings() {
   const mine = languages.map((c) => ({ value: c, label: langLabel(c) }))
   const groups = settingsGroups()
   // «Перекодирование» became part of «Обработка»
-  if ((group as string) === 'transcoding') return <Navigate to="/manage/settings/processing" replace />
+  if ((group as string) === 'transcoding') return <Navigate to="/manage/settings/processing/transcoding" replace />
   const current = groups.find((g) => g.id === group)
   if (!current) {
     // the groups are rows of «Управление» (Manage.tsx), not a list of their own:
@@ -212,7 +205,7 @@ export function Settings() {
 
       {at('library') && values.metadataLanguage !== undefined && (
         <GroupedSection>
-          <ListRow label={t('settings.metadataLanguage')} hint={t('settings.metadataLanguage.hint')}>
+          <ListRow label={t('settings.metadataLanguage')}>
             <SegmentedControl
               label={t('settings.metadataLanguage')}
               segments={[
@@ -228,10 +221,7 @@ export function Settings() {
 
       {at('watching') && (
       <GroupedSection>
-        <ListRow
-          label={t('settings.remoteQuality')}
-          hint={t('settings.remoteQuality.hint')}
-        >
+        <ListRow label={t('settings.remoteQuality')}>
           <SegmentedControl
             label={t('settings.remoteQuality')}
             segments={[
@@ -252,7 +242,6 @@ export function Settings() {
         <ListRow
           wide
           label={t('settings.myLanguages')}
-          hint={t('settings.myLanguages.hint')}
           id="my-langs"
         >
           <RankedList
@@ -267,12 +256,7 @@ export function Settings() {
           />
         </ListRow>
         {languages.includes('ru') && (
-          <ListRow
-            wide
-            label={t('settings.studios')}
-            hint={t('settings.studios.hint')}
-            id="studios"
-          >
+          <ListRow wide label={t('settings.studios')} id="studios">
             <StudioList labelledBy="studios" studios={values.studios ?? []} onChange={(studios) => change({ studios })} />
           </ListRow>
         )}
@@ -281,7 +265,7 @@ export function Settings() {
 
       {at('music') && (
       <GroupedSection>
-        <ListRow label={t('settings.remoteMusic')} hint={t('settings.remoteMusic.hint')}>
+        <ListRow label={t('settings.remoteMusic')}>
           <SegmentedControl
             label={t('settings.remoteMusic')}
             segments={[
@@ -324,20 +308,18 @@ export function Settings() {
 
       {at('kindle') && (
         <GroupedSection>
-          <MailRow values={values} saved={saved} error={error} onChange={(mail) => change({ mail })} />
+          <MailRow values={values} error={error} onChange={(mail) => change({ mail })} />
         </GroupedSection>
       )}
       {at('kindle') && <TelegramSection />}
 
       {at('heavy') && <HeavyWindowSection />}
 
-      {at('processing') && <TranscodingSection title={t('settings.group.transcoding')} />}
-
-      {at('processing') && <OptimizeSection title={t('optimize.group')} />}
+      {at('processing') && <ProcessingLinks />}
 
       {at('processing') && (
-        <GroupedSection title={t('settings.trickplayGroup')}>
-          <ListRow label={t('settings.trickplay')} hint={t('settings.trickplay.hint')}>
+        <GroupedSection>
+          <ListRow label={t('settings.trickplay')} hint={(values.trickplay ?? true) ? t('settings.trickplay.hint') : undefined}>
             <Toggle label={t('settings.trickplay')} checked={values.trickplay ?? true} onChange={(on) => change({ trickplay: on })} />
           </ListRow>
           {(values.trickplay ?? true) && (
@@ -354,8 +336,6 @@ export function Settings() {
       )}
 
       {at('ai') && <AISettingsSection ai={values.ai} edit={aiEdit && aiEditable(values.ai)} onChange={(ai) => change({ ai })} onSave={saveAI} />}
-
-      {at('processing') && <VocleanSection />}
 
       {at('accounts') && <AccountsSection />}
 
@@ -399,13 +379,12 @@ function AccountsSection() {
  * настроена») as its value; the steps and the SMTP fields are in the sheet
  * it opens, set up once and rarely seen again.
  */
-function MailRow({ values, saved, error, onChange }: { values: Values; saved: '' | 'saving' | 'saved'; error: string; onChange: (m: MailSettings) => void }) {
+function MailRow({ values, error, onChange }: { values: Values; error: string; onChange: (m: MailSettings) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const mail = values.mail
   const ready = Boolean(mail?.host && mail.from && (!mail.username || values.mailPasswordSet))
-  // not set up yet: the steps are what is needed first
-  const [guide, setGuide] = useState(!ready)
+  const [guide, setGuide] = useState(false)
   // a field saves when it is left: leave it before the sheet goes (Enter in a
   // field runs «Готово», and an unmounted field never blurs)
   const close = () => {
@@ -425,15 +404,12 @@ function MailRow({ values, saved, error, onChange }: { values: Values; saved: ''
           actions={[{ label: t('common.done'), kind: 'primary', run: () => close() }]}
         >
           <div className={styles.mailBlock}>
-            {/* the fields first; the long how-to only on demand (already set up: rarely needed) */}
-            {guide ? (
-              <MailGuide />
-            ) : (
-              <Button size="small" variant="plain" icon="info" onClick={() => setGuide(true)}>
-                {t('settings.mail.showGuide')}
-              </Button>
-            )}
-            <MailFields mail={mail} passwordSet={values.mailPasswordSet ?? false} onChange={onChange} saved={saved} error={error} />
+            {/* the long how-to only on demand */}
+            <GroupedSection>
+              <ListSelectRow tone="accent" label={t('common.howToSetUp')} onSelect={() => setGuide(!guide)} />
+            </GroupedSection>
+            {guide && <MailGuide />}
+            <MailFields mail={mail} passwordSet={values.mailPasswordSet ?? false} onChange={onChange} error={error} />
           </div>
         </Sheet>
       )}
@@ -450,7 +426,7 @@ function MailGuide() {
     </a>
   )
   return (
-    <ol className={styles.mailGuide} aria-label={t('settings.mail.guide')}>
+    <ol className={styles.mailGuide} aria-label={t('common.howToSetUp')}>
       <li>
         {t('settings.mail.step1')} {out('https://myaccount.google.com/apppasswords', t('settings.mail.step1Link'))}
       </li>
@@ -471,7 +447,7 @@ function MailGuide() {
  * on every key: half an address is not worth an error. The stored password
  * never comes back, so its field stays empty and an empty one keeps it.
  */
-function MailFields({ mail, passwordSet, onChange, saved: saveState, error }: { mail?: MailSettings; passwordSet: boolean; onChange: (m: MailSettings) => void; saved: '' | 'saving' | 'saved'; error: string }) {
+function MailFields({ mail, passwordSet, onChange, error }: { mail?: MailSettings; passwordSet: boolean; onChange: (m: MailSettings) => void; error: string }) {
   const t = useT()
   const [draft, setDraft] = useState<MailSettings>({ host: mail?.host ?? '', port: mail?.port ?? 587, username: mail?.username ?? '', from: mail?.from ?? '', password: '' })
   const saved = useRef(draft)
@@ -492,7 +468,8 @@ function MailFields({ mail, passwordSet, onChange, saved: saveState, error }: { 
       <TextField label={t('settings.mail.username')} autoComplete="off" spellCheck={false} value={draft.username} onChange={(e) => field({ username: e.target.value })} onBlur={() => commit()} />
       <TextField
         label={t('settings.mail.password')}
-        hint={passwordSet ? t('settings.mail.passwordSet') : t('settings.mail.passwordHint')}
+        placeholder={passwordSet ? t('settings.ai.keySaved') : undefined}
+        hint={passwordSet ? undefined : t('settings.mail.passwordHint')}
         type="password"
         revealable
         autoComplete="new-password"
@@ -505,9 +482,9 @@ function MailFields({ mail, passwordSet, onChange, saved: saveState, error }: { 
         }}
       />
       <TextField label={t('settings.mail.from')} hint={t('settings.mail.fromHint')} type="email" autoComplete="off" spellCheck={false} value={draft.from} onChange={(e) => field({ from: e.target.value })} onBlur={() => commit()} />
-      {touched && (error || saveState) && (
-        <p className={error ? styles.mailError : m.rowHint} role={error ? 'alert' : 'status'}>
-          {error || (saveState === 'saving' ? t('settings.mail.saving') : t('settings.mail.saved'))}
+      {touched && error && (
+        <p className={styles.mailError} role="alert">
+          {error}
         </p>
       )}
     </div>
@@ -517,7 +494,6 @@ function MailFields({ mail, passwordSet, onChange, saved: saveState, error }: { 
 function Rescan() {
   const [status, setStatus] = useState<LibraryStatus | null>(null)
   const [error, setError] = useState('')
-  const [started, setStarted] = useState(false)
   // Polls only from «Начать» until the scan has finished.
   const [polling, setPolling] = useState(false)
   const running = Boolean(status && (status.running || status.queued))
@@ -555,7 +531,6 @@ function Rescan() {
     setError('')
     try {
       await scanLibrary()
-      setStarted(true)
       setStatus((s) => (s ? { ...s, queued: true } : s))
       setPolling(true)
     } catch (e) {
@@ -563,20 +538,7 @@ function Rescan() {
     }
   }
 
-  let hint: string | undefined
-  if (running) hint = t('settings.rescan.running')
-  else if (started && status) {
-    const counts = [
-      t('settings.rescan.movies', { count: status.movies }),
-      t('settings.rescan.episodes', { count: status.episodes }),
-      ...(status.albums ? [t('settings.rescan.albums', { count: status.albums })] : []),
-      t('settings.rescan.books', { count: status.books }),
-      ...(status.audiobooks ? [t('settings.rescan.audiobooks', { count: status.audiobooks })] : []),
-      ...(status.comics ? [t('settings.rescan.comics', { count: status.comics })] : []),
-    ]
-    hint = t('settings.rescan.done', { list: counts.join(', ') })
-  }
-  if (error) hint = error
+  const hint = error || (running ? t('settings.rescan.running') : undefined)
   return (
     // an action row, as «Проверить» is elsewhere: its status is the line under it
     <ListSelectRow id="rescan" tone="accent" label={t('settings.rescan')} hint={hint} disabled={running} onSelect={() => void run()} />

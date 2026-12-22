@@ -334,8 +334,9 @@ describe('the first-run wizard', () => {
     await userEvent.click(button('Пропустить'))
     expect(await screen.findByRole('heading', { name: 'Видеокарта' })).toBeInTheDocument()
     expect(screen.getByText('Шаг 3 из 4')).toBeInTheDocument()
-    expect(await screen.findByText('Процессор: контейнер не видит видеокарту — откройте /dev/dri в compose.yml')).toBeInTheDocument()
+    expect(await screen.findByText('В контейнере нет видеокарты: добавьте /dev/dri в compose.yml')).toBeInTheDocument()
     expect(screen.getByText(/Видеокарту в контейнер не передали/)).toBeInTheDocument()
+    await userEvent.click(button('Как настроить'))
     expect(screen.getByText(/devices:\s+- \/dev\/dri:\/dev\/dri/)).toBeInTheDocument()
     expect(screen.getByText((_, el) => el?.tagName === 'PRE' && el.textContent === 'devices:\n  - /dev/dri:/dev/dri')).toBeInTheDocument()
     expect(finished(calls)).toBe(false)
@@ -354,7 +355,7 @@ describe('the first-run wizard', () => {
     for (let i = 0; i < 3; i++) await userEvent.click(button('Пропустить'))
     expect(await screen.findByRole('heading', { name: 'Внешние сервисы' })).toBeInTheDocument()
     expect(screen.getByText('Шаг 4 из 4')).toBeInTheDocument()
-    for (const name of ['Wikidata', 'Рейтинги IMDb', 'Тексты песен (LRCLIB)', 'Заставки и титры (TheIntroDB, IntroDB)']) {
+    for (const name of ['Франшизы и оценки (Wikidata)', 'Рейтинги IMDb', 'Тексты песен (LRCLIB)', 'Заставки и титры (TheIntroDB, IntroDB)']) {
       expect(screen.getByRole('switch', { name })).toHaveAttribute('aria-checked', 'true')
     }
     expect(screen.getByRole('link', { name: 'lrclib.net' })).toHaveAttribute('href', 'https://lrclib.net')
@@ -388,7 +389,7 @@ describe('the first-run wizard', () => {
     await screen.findByRole('heading', { name: 'Медиа-папки' })
     await userEvent.click(button('Пропустить'))
     await userEvent.click(button('Пропустить'))
-    expect(await screen.findByText('Видеокарта Intel Quick Sync: аппаратное декодирование и кодирование работают · HEVC · тонмаппинг на видеокарте')).toBeInTheDocument()
+    expect(await screen.findByText('Intel Quick Sync')).toBeInTheDocument()
     expect(screen.queryByText(/Видеокарту в контейнер не передали/)).toBeNull()
   })
 

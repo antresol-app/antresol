@@ -93,7 +93,7 @@ describe('Управление → Файлы: sections, sort and filters', () =
     expect(screen.getByTestId('storage-summary')).toHaveTextContent('6 названий')
     const seg = screen.getByRole('radiogroup', { name: 'Раздел медиатеки' })
     expect(within(seg).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Все', 'Фильмы', 'Сериалы', 'Музыка'])
-    expect(screen.getByText(/Альбом · Кино · добавлен .*, ещё не слушали/)).toBeInTheDocument()
+    expect(screen.getByText(/Альбом · Кино · ещё не слушали/)).toBeInTheDocument()
     await userEvent.click(within(seg).getByRole('radio', { name: 'Музыка' }))
     expect(await names()).toEqual(['Группа крови'])
     expect(screen.getByTestId('where')).toHaveTextContent('?kind=music')

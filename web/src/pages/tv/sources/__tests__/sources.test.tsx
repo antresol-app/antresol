@@ -98,7 +98,7 @@ describe('a source’s page', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /^Удалить из источника/ }))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText('Удалить канал «Канал 2 HD» из источника?')).toBeInTheDocument()
-    expect(within(dialog).getByText(/Вернуть его можно в списке «Скрыты»/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Вернуть можно из списка скрытых/)).toBeInTheDocument()
     fireEvent.click(within(dialog).getByRole('button', { name: 'Отмена' }))
     expect(writes()).toEqual([])
     fireEvent.click(screen.getByRole('button', { name: 'Действия: Канал 2 HD' }))
@@ -177,7 +177,6 @@ describe('a source’s page', () => {
     await screen.findByRole('table')
     fireEvent.click(screen.getAllByRole('button', { name: /^Программа:/ })[0]!)
     expect(await screen.findByText('Варианты канала')).toBeTruthy()
-    expect(screen.getByText('Объединены ИИ-помощником: правила не были уверены')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Отделить' }))
     await waitFor(() => expect(writes()).toContainEqual({ method: 'PUT', url: '/api/tv/sources/1/members/1/variant', body: { mode: 'own', with: 0 } }))
     fireEvent.click(screen.getAllByRole('button', { name: /^Программа:/ })[0]!)
@@ -209,9 +208,8 @@ describe('the sources page', () => {
     await screen.findByText('Гостиная')
     const row = screen.getByText('Safari · macOS').closest('li')!
     expect(within(row).getByText('Браузер')).toBeInTheDocument()
-    expect(within(row).getByText(/Борис · всегда «Все мои каналы»/)).toBeInTheDocument()
+    expect(within(row).getByText('Все мои каналы')).toBeInTheDocument()
     expect(within(row).queryByRole('button', { name: /^Набор:/ })).toBeNull()
-    expect(screen.getByText(/Здесь устройства всех профилей/)).toBeInTheDocument()
   })
 
   it('deletes an IPTV link after asking', async () => {

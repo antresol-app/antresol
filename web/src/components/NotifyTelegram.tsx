@@ -133,7 +133,6 @@ export function NotifyTelegram({ prefs, onLinked, onToggle, onError, watchMs = W
         </>
       ) : (
         <>
-          <p className={styles.hint}>{t('comp.notify.tg.hint', { bot: prefs.telegramBot ?? '' })}</p>
           {expired && <p className={styles.hint}>{t('comp.notify.tg.expired')}</p>}
           <div className={styles.row}>
             <Button size="small" variant="secondary" icon="send" loading={busy} disabled={busy} onClick={() => void connect()}>

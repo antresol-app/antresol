@@ -12,7 +12,7 @@ import type { AddonInfo, CoreUpdate, HelperHealth, LibraryStatus, NetCheck, Tran
 import { gpuProbeFailed } from '../../components/storage/GpuHint'
 import { hasProblem } from '../../components/storage/StoragePerms'
 import type { Key, TFunction } from '../../i18n'
-import { ago, formatSize } from '../../state/format'
+import { formatSize } from '../../state/format'
 import { statusLine } from './TranscodingSettings'
 
 /** The command that updates a Compose install (docs/updates.md). */
@@ -145,22 +145,24 @@ function serverRow(c: ServerCheck, input: HealthInput, t: TFunction): CheckRow |
       if (c.code === 'set') value = String(c.params?.host ?? '')
       break
     case 'data':
-      if (settled) value = c.params?.free !== undefined ? t('sc.v.data.free', p) : t('sc.v.data.ok')
+      if (settled) value = c.params?.free !== undefined ? t('sc.v.data.free', p) : ''
       break
     case 'space':
       value = settled ? t('sc.v.space.free', p) : t('sc.v.space.unavailable')
       break
     case 'clock':
-      if (c.code === 'ok') value = String(c.params?.zone ?? '')
+      if (c.code === 'ok') value = ''
       break
     case 'ffmpeg':
-      if (c.code === 'ok' || c.code === 'old') value = c.params?.version ? String(c.params.version) : t('sc.v.ffmpeg.ok')
+      if (c.code === 'ok' || c.code === 'old') value = c.params?.version ? String(c.params.version) : ''
       break
     case 'tv':
-      if (c.code === 'ok') value = t('sc.v.tv.ok', { count: Number(c.params?.count ?? 0) })
+      if (c.code === 'ok') value = ''
       break
   }
-  value ??= say(t, key('v'), p) ?? t('sc.failed')
+  // all is well: the ring says it, the row says nothing more
+  if (c.state === 'ok' && ['secure', 'accepted', 'works'].includes(c.code)) value = ''
+  value ??= say(t, key('v'), p) ?? (c.state === 'ok' ? '' : t('sc.failed'))
   const row: CheckRow = { id: c.id, group, title: t(`sc.t.${c.id}` as Key), state: c.state, value }
   row.detail = say(t, key('d'), p)
   row.fix = say(t, key('f'), p) ?? (c.id === 'clock' && (c.code === 'ahead' || c.code === 'behind') ? t('sc.f.clock.skew') : undefined)
@@ -204,7 +206,7 @@ function foldersRow(storage: Load<StorageView>, t: TFunction): CheckRow {
   if (storage.status === 'loading') return loadingRow('folders', 'disk', title, t)
   if (storage.status === 'error') return failedRow('folders', 'disk', title, storage.message, t)
   const v = storage.value
-  const row: CheckRow = { id: 'folders', group: 'disk', title, state: 'ok', value: t('sc.v.folders.ok') }
+  const row: CheckRow = { id: 'folders', group: 'disk', title, state: 'ok', value: '' }
   if (v.root.status === 'missing' || v.root.status === 'notdir') {
     return { ...row, state: 'bad', value: t('sc.v.folders.missing'), detail: t('storage.rootMissing', { root: v.root.path }) }
   }
@@ -255,7 +257,7 @@ function scanRow(library: Load<LibraryStatus>, storage: Load<StorageView>, t: TF
   if (found === 0 && filled) {
     return { ...row, state: 'warn', value: t('sc.v.scan.empty'), detail: t('sc.d.scan.empty'), fix: t('sc.f.scan.empty'), action: link('sc.a.library', LINKS.library) }
   }
-  return { ...row, value: ago(s.finishedAt) }
+  return row
 }
 
 /** The GPU: it works, the CPU does the work by choice or for want of a GPU, or the GPU failed its test. */
@@ -280,7 +282,7 @@ function gpuRow(hw: Load<TranscodingView>, t: TFunction): CheckRow {
 /** Whether ffmpeg can analyse episodes (chromaprint): a feature, never a fault. */
 function introsRow(hw: Load<TranscodingView>, t: TFunction): CheckRow | null {
   if (hw.status !== 'ready' || hw.value.fingerprint === undefined) return null
-  const row: CheckRow = { id: 'intros', group: 'video', title: t('sc.t.intros'), state: 'ok', value: t('sc.v.intros.ok') }
+  const row: CheckRow = { id: 'intros', group: 'video', title: t('sc.t.intros'), state: 'ok', value: '' }
   if (hw.value.fingerprint) return row
   return { ...row, state: 'off', value: t('sc.v.intros.missing'), detail: t('settings.tc.fingerprint.missing') }
 }
@@ -291,7 +293,7 @@ function internetRow(net: Load<NetCheck[]>, t: TFunction): CheckRow {
   if (net.status === 'loading') return loadingRow('internet', 'catalog', title, t)
   if (net.status === 'error') return failedRow('internet', 'catalog', title, net.message, t)
   const failed = net.value.filter((n) => !n.ok)
-  const row: CheckRow = { id: 'internet', group: 'catalog', title, state: 'ok', value: t('sc.v.internet.ok') }
+  const row: CheckRow = { id: 'internet', group: 'catalog', title, state: 'ok', value: '' }
   if (failed.length === 0) return row
   // «x509: certificate signed by unknown authority»: no root certificates, every HTTPS call fails
   const certs = failed.some((n) => /x509|certificate/i.test(n.error ?? ''))
@@ -383,7 +385,7 @@ function helperRows(helpers: Load<HelperHealth[]>, addons: Load<AddonInfo[]> | n
     .map((h): CheckRow => {
       const owner = addons?.status === 'ready' ? addons.value.find((a) => a.id === h.addon)?.name : undefined
       const name = h.title || h.name
-      const row: CheckRow = { id: `helper:${h.addon}:${h.name}`, group: 'helpers', title: owner ? `${name} · ${owner}` : name, state: 'ok', value: t('sc.v.helper.ok') }
+      const row: CheckRow = { id: `helper:${h.addon}:${h.name}`, group: 'helpers', title: owner ? `${name} · ${owner}` : name, state: 'ok', value: '' }
       if (h.ok) return row
       const word = h.problem === 'dns' ? 'dns' : h.problem === 'auth' ? 'auth' : h.problem === 'unset' ? 'unset' : 'down'
       const out: CheckRow = { ...row, state: 'bad', value: t(`sc.v.helper.${word}` as Key), detail: helperProblemText(t, h), action: link('sc.a.addons', LINKS.addons) }

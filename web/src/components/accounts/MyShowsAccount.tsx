@@ -7,7 +7,6 @@ import { errorText, linkMyShows, syncAccount, unlinkMyShows } from '../../api/cl
 import type { MyShowsState } from '../../api/types'
 import { useT } from '../../i18n'
 import { loadMyShows, setMyShowsState } from '../../state/accounts'
-import { ago } from '../../state/format'
 import { useSession } from '../../state/session'
 import { InlineForm } from '../../ui/InlineForm'
 import { GroupedSection, ListRow } from '../../ui/List'
@@ -71,7 +70,7 @@ export function MyShowsAccount() {
 
   return (
     <GroupedSection title={t('acct.myshows.title')} footer={error || undefined}>
-      <AccountRow linked={s.linked} name={s.nickname} direction={t('acct.dir.myshows')} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void unlink()} />
+      <AccountRow linked={s.linked} name={s.nickname} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void unlink()} />
       {!s.linked ? (
         <ListRow wide label={<span className="visually-hidden">{t('acct.linkTitle')}</span>} hint={t('acct.myshows.hint')}>
           <InlineForm
@@ -90,7 +89,7 @@ export function MyShowsAccount() {
 
 type T = ReturnType<typeof useT>
 
-function statusLine(s: MyShowsState, t: T): string {
+function statusLine(s: MyShowsState, t: T): string | undefined {
   switch (s.status) {
     case 'private':
       return t('acct.myshows.status.private')
@@ -99,7 +98,6 @@ function statusLine(s: MyShowsState, t: T): string {
     case 'error':
       return t('acct.status.error', { error: s.lastError })
     default:
-      if (!s.lastSync) return t('acct.status.never')
-      return s.unmapped > 0 ? t('acct.status.okUnmapped', { ago: ago(s.lastSync), n: s.unmapped }) : t('acct.status.ok', { ago: ago(s.lastSync) })
+      return s.unmapped > 0 ? t('acct.status.okUnmapped', { n: s.unmapped }) : undefined
   }
 }

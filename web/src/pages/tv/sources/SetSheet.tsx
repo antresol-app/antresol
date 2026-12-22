@@ -12,7 +12,6 @@ import { GroupedSection, ListRow } from '../../../ui/List'
 import { Sheet } from '../../../ui/Sheet'
 import { TextField } from '../../../ui/TextField'
 import { Toggle } from '../../../ui/Toggle'
-import { num } from './SourcesPage'
 import styles from './Sources.module.css'
 
 const key = (s: string) => s.trim().toLocaleLowerCase()
@@ -88,7 +87,7 @@ export function SetSheet({ set, sources, onClose, onSaved }: { set: ChannelSet |
     >
       <div className={styles.form}>
         <TextField label={t('iptv.setName')} placeholder={t('iptv.setNamePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} autoFocus={!set} />
-        <GroupedSection title={t('iptv.setSources')} footer={t('iptv.setSourcesFoot')}>
+        <GroupedSection title={t('iptv.setSources')}>
           {sources.map((s) => (
             <ListRow key={s.id} label={s.name}>
               <Toggle label={s.name} checked={chosen.includes(s.id)} onChange={(on) => setChosen((c) => (on ? [...c, s.id] : c.filter((x) => x !== s.id)))} />
@@ -100,8 +99,8 @@ export function SetSheet({ set, sources, onClose, onSaved }: { set: ChannelSet |
           <GroupedSection key={s.id} title={t('iptv.setCategories', { name: s.name })} footer={t('iptv.setCategoriesFoot')}>
             {!channels[s.id] && <ListRow label={t('iptv.loading')} />}
             {channels[s.id] && categories(s.id).length === 0 && <ListRow label={t('iptv.setNoVisible')} />}
-            {categories(s.id).map(([g, count]) => (
-              <ListRow key={g} label={g || t('iptv.table.noGroup')} hint={t('iptv.setCategoryCount', { count: num(count) })}>
+            {categories(s.id).map(([g]) => (
+              <ListRow key={g} label={g || t('iptv.table.noGroup')}>
                 <Toggle label={t('iptv.setCategoryIn', { name: g })} checked={!isGroupHidden(g)} onChange={(on) => toggleGroup(g, on)} />
               </ListRow>
             ))}
@@ -109,7 +108,7 @@ export function SetSheet({ set, sources, onClose, onSaved }: { set: ChannelSet |
         ))}
 
         {inSet.length > 0 && (
-          <GroupedSection title={t('iptv.setChannels')} footer={t('iptv.setChannelsFoot')}>
+          <GroupedSection title={t('iptv.setChannels')}>
             <ListRow label={t('iptv.setChannelSearch')} wide>
               <TextField type="search" size="small" label={t('iptv.setChannelSearch')} hideLabel placeholder={t('iptv.setChannelSearchPlaceholder')} value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ('')} className={styles.nameField} />
             </ListRow>

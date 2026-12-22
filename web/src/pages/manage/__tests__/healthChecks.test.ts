@@ -29,7 +29,7 @@ describe('a healthy server', () => {
     expect(rows.map((r) => r.id)).toEqual(['connection', 'address', 'https', 'folders', 'space', 'data', 'scan', 'ffmpeg', 'gpu', 'intros', 'tmdb', 'internet', 'clock', 'mail', 'server'])
   })
 
-  it('says the short value of each', () => {
+  it('says a value only where there is something to tell', () => {
     const rows = rowsOf()
     const value = (id: string) => row(rows, id)?.value
     expect(value('connection')).toBe('Из дома')
@@ -40,9 +40,9 @@ describe('a healthy server', () => {
     expect(value('ffmpeg')).toBe('7.1')
     expect(value('gpu')).toBe('VA-API')
     expect(value('tmdb')).toBe('Ключ задан')
-    expect(value('clock')).toBe('Europe/Berlin')
-    expect(value('internet')).toBe('Доступен')
-    expect(value('folders')).toBe('Запись работает')
+    expect(value('clock')).toBe('')
+    expect(value('internet')).toBe('')
+    expect(value('folders')).toBe('')
     expect(value('server')).toBe('0.8.28')
     expect(row(rows, 'mail')).toMatchObject({ state: 'off', value: 'Не настроена' })
   })
@@ -102,13 +102,13 @@ describe('the server\'s own checks', () => {
   it('ffmpeg: missing names the tool, an old one the version', () => {
     expect(answer({ id: 'ffmpeg', state: 'bad', code: 'missing', params: { tool: 'ffprobe' } })).toMatchObject({ state: 'bad', value: 'Не найден', detail: expect.stringContaining('ffprobe') })
     expect(answer({ id: 'ffmpeg', state: 'warn', code: 'old', params: { version: '6.0' } })).toMatchObject({ state: 'warn', value: '6.0' })
-    expect(answer({ id: 'ffmpeg', state: 'ok', code: 'ok' })?.value).toBe('Есть')
+    expect(answer({ id: 'ffmpeg', state: 'ok', code: 'ok' })?.value).toBe('')
   })
 
   it('the TMDB key: none is a fix with the line to write, set is tested by a button, a refused one is bad', () => {
     expect(answer({ id: 'tmdb', state: 'warn', code: 'unset' })).toMatchObject({ state: 'warn', value: 'Нет ключа', command: 'VAULT_TMDB_KEY=YOUR_KEY' })
     expect(answer({ id: 'tmdb', state: 'ok', code: 'set' })).toMatchObject({ state: 'ok', value: 'Ключ задан', action: { kind: 'test', id: 'tmdb', label: 'sc.a.testKey' } })
-    expect(answer({ id: 'tmdb', state: 'ok', code: 'accepted', at: '2026-11-25T14:00:00Z' })).toMatchObject({ value: 'Ключ принят', action: { kind: 'test', id: 'tmdb', label: 'sc.a.again' } })
+    expect(answer({ id: 'tmdb', state: 'ok', code: 'accepted', at: '2026-11-25T14:00:00Z' })).toMatchObject({ value: '', action: { kind: 'test', id: 'tmdb', label: 'sc.a.again' } })
     const bad = answer({ id: 'tmdb', state: 'bad', code: 'rejected' })!
     expect(bad).toMatchObject({ state: 'bad', value: 'Ключ не принят', action: { kind: 'test', id: 'tmdb' } })
     expect(bad.detail).toContain('401')
@@ -123,7 +123,7 @@ describe('the server\'s own checks', () => {
   })
 
   it('TV sources: the count, or the one that fails with its reason, pointing at the sources', () => {
-    expect(answer({ id: 'tv', state: 'ok', code: 'ok', params: { count: 3 } })?.value).toBe('3 источника')
+    expect(answer({ id: 'tv', state: 'ok', code: 'ok', params: { count: 3 } })?.value).toBe('')
     const r = answer({ id: 'tv', state: 'warn', code: 'failing', params: { name: 'Провайдер', error: 'HTTP 403', count: 1 } })!
     expect(r).toMatchObject({ state: 'warn', value: 'Не обновляется', detail: 'Источник «Провайдер»: HTTP 403.', action: { kind: 'link', to: '/manage/channels/sources' } })
   })
@@ -132,7 +132,7 @@ describe('the server\'s own checks', () => {
     expect(answer({ id: 'mail', state: 'off', code: 'unset' })).toMatchObject({ state: 'off', value: 'Не настроена', action: { kind: 'link', to: '/manage/settings/kindle' } })
     expect(answer({ id: 'mail', state: 'warn', code: 'unsetKindle' })?.state).toBe('warn')
     expect(answer({ id: 'mail', state: 'ok', code: 'set', params: { host: 'smtp.example.com' } })).toMatchObject({ state: 'ok', value: 'Настроена', action: { kind: 'test', id: 'mail', label: 'sc.a.testMail' } })
-    expect(answer({ id: 'mail', state: 'ok', code: 'works', params: { host: 'smtp.example.com' } })).toMatchObject({ value: 'Работает', action: { kind: 'test', id: 'mail', label: 'sc.a.again' } })
+    expect(answer({ id: 'mail', state: 'ok', code: 'works', params: { host: 'smtp.example.com' } })).toMatchObject({ value: '', action: { kind: 'test', id: 'mail', label: 'sc.a.again' } })
     const auth = answer({ id: 'mail', state: 'bad', code: 'auth', params: { host: 'smtp.example.com' } })!
     expect(auth).toMatchObject({ state: 'bad', action: { kind: 'link', to: '/manage/settings/kindle' } })
     expect(auth.fix).toMatch(/Gmail/)
@@ -206,8 +206,8 @@ describe('every code the server can answer has its words, in both languages', ()
 })
 
 describe('the folders', () => {
-  it('writable: only its value', () => {
-    expect(row(rowsOf(), 'folders')).toMatchObject({ state: 'ok', value: 'Запись работает' })
+  it('writable: nothing to say or open', () => {
+    expect(row(rowsOf(), 'folders')).toMatchObject({ state: 'ok', value: '' })
     expect(tappable(row(rowsOf(), 'folders')!)).toBe(false)
   })
 
@@ -242,8 +242,8 @@ describe('the folders', () => {
 })
 
 describe('the last scan', () => {
-  it('says when, not a sentence', () => {
-    expect(row(rowsOf(), 'scan')).toMatchObject({ state: 'ok', value: 'только что' })
+  it('a scan that went well says nothing', () => {
+    expect(row(rowsOf(), 'scan')).toMatchObject({ state: 'ok', value: '' })
   })
 
   it('running, queued, never run', () => {
@@ -280,7 +280,7 @@ describe('the GPU and the intros', () => {
   })
 
   it('ffmpeg without chromaprint is off, never a fault', () => {
-    expect(row(rowsOf(), 'intros')).toMatchObject({ state: 'ok', value: 'Работает' })
+    expect(row(rowsOf(), 'intros')).toMatchObject({ state: 'ok', value: '' })
     const r = row(rowsOf({ hw: ready({ ...transcoding, fingerprint: false }) }), 'intros')!
     expect(r).toMatchObject({ state: 'off', value: 'Нет chromaprint' })
     expect(rowsOf({ hw: ready({ ...transcoding, fingerprint: undefined }) }).some((x) => x.id === 'intros')).toBe(false)
@@ -291,7 +291,7 @@ describe('the internet', () => {
   const down = (...names: string[]) => network.map((n) => (names.includes(n.name) ? { ...n, ok: false, error: 'context deadline exceeded' } : n))
 
   it('all reached; some not (named); none; no root certificates', () => {
-    expect(row(rowsOf(), 'internet')).toMatchObject({ state: 'ok', value: 'Доступен' })
+    expect(row(rowsOf(), 'internet')).toMatchObject({ state: 'ok', value: '' })
     const some = row(rowsOf({ net: ready(down('MusicBrainz')) }), 'internet')!
     expect(some).toMatchObject({ state: 'warn', value: 'Не всё доступно', detail: 'Сервер не достучался до: MusicBrainz.' })
     expect(row(rowsOf({ net: ready(down('GitHub', 'MusicBrainz')) }), 'internet')).toMatchObject({ state: 'bad', value: 'Нет связи' })
@@ -364,7 +364,7 @@ describe('the helper services', () => {
 
   it('one that answers is a quiet row, named by the manifest\'s title and its addon', () => {
     const rows = rowsWith([helper({ title: 'Решатель' })])
-    expect(hrow(rows, 'solver')).toMatchObject({ state: 'ok', value: 'Отвечает', title: 'Решатель · Расширение', group: 'helpers' })
+    expect(hrow(rows, 'solver')).toMatchObject({ state: 'ok', value: '', title: 'Решатель · Расширение', group: 'helpers' })
   })
 
   it('one that does not: broken, with the page\'s words, and for a compose service the memory hint and the command to start it', () => {

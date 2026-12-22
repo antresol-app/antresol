@@ -1,7 +1,7 @@
 // How the optimizer's numbers and codes read. The totals as one line: «Освобождено 12 ГБ · ещё 3 ГБ освободится 5 декабря».
 // Only the saving counts, never an original's whole size: while the original is kept the disk holds both files.
 import { ApiError, errorText } from '../../api/client'
-import { OPTIMIZE_CONFLICTS, type OptimizeDiskSavings, type OptimizeJobQuality, type OptimizePhase, type OptimizeTotals } from '../../api/optimize'
+import { OPTIMIZE_CONFLICTS, type OptimizeDiskSavings, type OptimizeJobQuality, type OptimizePhase } from '../../api/optimize'
 import { locale, type Key, type TFunction } from '../../i18n'
 import { formatDuration } from '../../pages/files/model'
 import { formatSize } from '../../state/format'
@@ -16,18 +16,6 @@ const PHASE_LABEL = {
 /** The name of a running job's stage: «Подбор качества»; '' for none, or one this app does not know (an older app, a newer server). */
 export function phaseName(phase: string | undefined, t: TFunction): string {
   return phase && Object.hasOwn(PHASE_LABEL, phase) ? t(PHASE_LABEL[phase as OptimizePhase]) : ''
-}
-
-export function totalsLine(totals: OptimizeTotals, t: TFunction): string {
-  const { freed, pendingSaving, nextPurge } = totals
-  const soon = pendingSaving > 0 && nextPurge
-  if (freed <= 0 && !soon) return t('optimize.totals.none')
-  if (soon) {
-    const date = new Date(nextPurge).toLocaleDateString(locale(), { day: 'numeric', month: 'long' })
-    const pending = formatSize(pendingSaving)
-    return freed > 0 ? t('optimize.totals.pending', { freed: formatSize(freed), pending, date }) : t('optimize.totals.soon', { pending, date })
-  }
-  return t('optimize.totals', { freed: formatSize(freed) })
 }
 
 /** A day as people say it: «8 декабря». */

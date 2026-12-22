@@ -144,7 +144,7 @@ export function ProfileSettings() {
           <GroupedSection title={t('prefs.watching')}>
             {adult && <ListLinkRow icon="speaker" tint="pink" label={t('prefs.playback')} onOpen={() => setOpen('playback')} />}
             {adult && (
-              <ListRow label={t('comp.profile.hideProgress')} hint={t('prefs.hideProgress.hint')} status={hideFailed ? t('comp.profile.hideProgressFailed') : undefined}>
+              <ListRow label={t('comp.profile.hideProgress')} status={hideFailed ? t('comp.profile.hideProgressFailed') : undefined}>
                 <Toggle label={t('comp.profile.hideProgress')} checked={!!user.hideProgress} onChange={toggleHidden} />
               </ListRow>
             )}
@@ -158,7 +158,7 @@ export function ProfileSettings() {
 
         {/* a switch of this browser or app alone (localStorage), for everyone: a kid too */}
         <GroupedSection title={t('prefs.device')}>
-          <ListRow label={t('prefs.dataSaver')} hint={t('prefs.dataSaver.hint')}>
+          <ListRow label={t('prefs.dataSaver')}>
             <Toggle label={t('prefs.dataSaver')} checked={dataSaver} onChange={setDataSaver} />
           </ListRow>
         </GroupedSection>
@@ -183,9 +183,9 @@ export function ProfileSettings() {
         )}
 
         <GroupedSection title={t('prefs.apps')}>
-          <ListLinkRow icon="key" tint="gray" label={t('prefs.appPassword')} hint={t('prefs.appPassword.hint')} onOpen={() => setOpen('appPassword')} />
+          <ListLinkRow icon="key" tint="gray" label={t('prefs.appPassword')} onOpen={() => setOpen('appPassword')} />
           <ListLinkRow icon="devices" tint="blue" label={t('prefs.devices')} onOpen={() => setOpen('devices')} />
-          {adult && <ListLinkRow icon="sparkles" tint="purple" label={t('apikeys.title')} hint={t('apikeys.row.hint')} onOpen={() => navigate('/settings/api-keys')} />}
+          {adult && <ListLinkRow icon="sparkles" tint="purple" label={t('apikeys.title')} onOpen={() => navigate('/settings/api-keys')} />}
           {offlineSupported() && <ListLinkRow icon="phoneDown" tint="green" label={t('comp.profile.onDevice')} onOpen={() => navigate('/offline')} />}
         </GroupedSection>
 

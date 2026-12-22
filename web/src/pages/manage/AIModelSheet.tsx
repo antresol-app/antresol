@@ -305,7 +305,7 @@ export function AIModelSheet({
         )}
 
         {!saved && (
-          <GroupedSection footer={t(speech ? 'settings.ai.kind.speech.hint' : 'settings.ai.kind.text.hint')}>
+          <GroupedSection footer={speech ? t('settings.ai.kind.speech.hint') : undefined}>
             <ListRow label={t('settings.ai.kind')}>
               <SegmentedControl
                 label={t('settings.ai.kind')}
@@ -379,9 +379,9 @@ export function AIModelSheet({
         )}
 
         {!speech && (
-          <GroupedSection title={t('settings.ai.tasks')} footer={t('settings.ai.tasksFooter')}>
+          <GroupedSection title={t('settings.ai.tasks')}>
             {TIERS.map((x) => (
-              <ListRow key={x} label={t(`settings.ai.tier.${x}`)} hint={t(`settings.ai.tier.${x}.hint`)}>
+              <ListRow key={x} label={t(`settings.ai.tier.${x}`)}>
                 <Toggle label={t(`settings.ai.tier.${x}`)} checked={draft.tiers.includes(x)} disabled={draft.tiers.length === 1 && draft.tiers.includes(x)} onChange={(on) => toggleTier(x, on)} />
               </ListRow>
             ))}

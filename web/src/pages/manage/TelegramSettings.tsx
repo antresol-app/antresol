@@ -9,7 +9,7 @@ import { checkTelegramBot, clearTelegramBot, getTelegramBot, setTelegramToken, e
 import type { TelegramBot } from '../../api/types'
 import { useT } from '../../i18n'
 import { Button } from '../../ui/Button'
-import { GroupedSection, ListLinkRow } from '../../ui/List'
+import { GroupedSection, ListLinkRow, ListSelectRow } from '../../ui/List'
 import { Sheet } from '../../ui/Sheet'
 import { TextField } from '../../ui/TextField'
 import styles from './Settings.module.css'
@@ -50,7 +50,9 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [guide, setGuide] = useState(!bot?.set)
+  const [guide, setGuide] = useState(false)
+  // the bot's name answers «Проверить»: the row behind the sheet names it already
+  const [checked, setChecked] = useState(false)
 
   // a token typed: it is checked and kept; nothing typed: the stored one is asked again
   const check = async () => {
@@ -59,6 +61,7 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
     try {
       const next = token.trim() ? await setTelegramToken(token.trim()) : await checkTelegramBot()
       setToken('')
+      setChecked(true)
       onBot(next)
     } catch (e) {
       setError(errorText(e, t('settings.tg.checkFailed')))
@@ -71,7 +74,6 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
     setError('')
     try {
       onBot(await clearTelegramBot())
-      setGuide(true)
     } catch (e) {
       setError(errorText(e, t('settings.tg.removeFailed')))
     } finally {
@@ -81,8 +83,11 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
 
   return (
     <div className={styles.mailBlock}>
-      {guide ? (
-        <ol className={styles.mailGuide} aria-label={t('settings.tg.guide')}>
+      <GroupedSection>
+        <ListSelectRow tone="accent" label={t('common.howToSetUp')} onSelect={() => setGuide(!guide)} />
+      </GroupedSection>
+      {guide && (
+        <ol className={styles.mailGuide} aria-label={t('common.howToSetUp')}>
           <li>
             {t('settings.tg.step1')}{' '}
             <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">
@@ -92,15 +97,11 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
           <li>{t('settings.tg.step2')}</li>
           <li>{t('settings.tg.step3')}</li>
         </ol>
-      ) : (
-        <Button size="small" variant="plain" icon="info" onClick={() => setGuide(true)}>
-          {t('settings.tg.guide')}
-        </Button>
       )}
       <div className={styles.tgFields}>
         <TextField
           label={t('settings.tg.token')}
-          hint={bot?.set ? t('settings.tg.tokenSet') : t('settings.tg.tokenHint')}
+          placeholder={bot?.set ? t('settings.ai.keySaved') : undefined}
           type="password"
           revealable
           autoComplete="new-password"
@@ -125,7 +126,7 @@ function TelegramFields({ bot, onBot }: { bot: TelegramBot | null; onBot: (b: Te
           <p className={styles.mailError} role="alert">
             {error}
           </p>
-        ) : bot?.set && bot.username ? (
+        ) : checked && bot?.set && bot.username ? (
           <p className={styles.tgOk} role="status">
             {t('settings.tg.botOk', { bot: bot.username })}
           </p>

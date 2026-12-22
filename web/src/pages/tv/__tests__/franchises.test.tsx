@@ -59,17 +59,15 @@ describe('«Франшизы»', () => {
     expect(screen.getByText('TMDB')).toBeInTheDocument()
     expect(screen.getByText('Wikidata')).toBeInTheDocument()
     expect(screen.getByText('Свой порядок')).toBeInTheDocument()
-    expect(screen.getByText('ваш порядок · 3 фильма или сериала · есть канал')).toBeInTheDocument()
-    expect(screen.getByText('по выходу · 2 фильма или сериала · есть канал')).toBeInTheDocument()
-    expect(screen.getByText('по выходу · 2 фильма или сериала · канала нет — мало для показа')).toBeInTheDocument()
-    expect(screen.getByText(/Порядок по сюжету расставляет ИИ-помощник/)).toBeInTheDocument()
+    // only a franchise without its channel says something under its name
+    expect(screen.getByText('Нет канала: мало эфира')).toBeInTheDocument()
   })
 
   it('says a franchise channel was deleted, not that the library has too little for it', async () => {
     list = [GONE]
     open()
-    expect(await screen.findByText('по выходу · 2 фильма или сериала · канал удалён — вернуть его можно на странице «Управление каналами»')).toBeInTheDocument()
-    expect(screen.queryByText(/мало для показа/)).toBeNull()
+    expect(await screen.findByText('Канал удалён')).toBeInTheDocument()
+    expect(screen.queryByText(/мало эфира/)).toBeNull()
   })
 
   it('saves the new order with a removed title hidden', async () => {

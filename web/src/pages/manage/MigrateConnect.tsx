@@ -139,7 +139,6 @@ export function MigrateConnectForm({ source, locked, onChanged }: { source: Migr
   if (connect.mounted && !connect.connected && !open) {
     return (
       <div className={s.line} data-testid="migrate-connect-offer">
-        <span className={s.text}>{t('migrate.connect.mounted')}</span>
         <span className={s.actions}>
           <Button size="small" variant="secondary" icon="plug" disabled={disabled} onClick={() => setOpen(true)}>
             {t('migrate.connect.open')}

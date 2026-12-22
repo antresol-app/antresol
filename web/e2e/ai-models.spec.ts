@@ -69,12 +69,12 @@ for (const width of [390, 1440]) {
         })
         await page.goto('/manage/settings/ai')
         const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
-        await expect(row('gemini-flash-lite')).toContainText('Не проверена')
+        await expect(row('gemini-flash-lite')).toBeVisible()
         await expect(row('claude-haiku-5-5')).toContainText('Нет ключа')
         await page.getByRole('button', { name: /^Проверить все/ }).click()
-        await expect(row('gemini-flash-lite')).toContainText(/\d+ мс/)
+        await expect(row('gemini-flash-lite')).toHaveText('gemini-flash-lite')
         await expect(row('openai/gpt-oss-120b')).toContainText('Ошибка 401')
-        await expect(page.getByRole('status').filter({ hasText: 'Проверено только что: 1 работает, 1 с ошибкой, 1 без ключа' })).toBeVisible()
+        await expect(page.getByRole('status').filter({ hasText: '1 работает, 1 с ошибкой, 1 без ключа' })).toBeVisible()
         await nothingCut(page)
 
         // «Изменить»: the second model moves up (the order is saved at once and is the priority)
@@ -86,7 +86,7 @@ for (const width of [390, 1440]) {
         await expect.poll(() => order(page.request)).toEqual(['openai/gpt-oss-120b', 'gemini-flash-lite', 'claude-haiku-5-5'])
         await page.getByRole('button', { name: 'Готово', exact: true }).click()
         await page.reload()
-        await expect(page.getByRole('button', { name: /·/ }).first()).toContainText('openai/gpt-oss-120b')
+        await expect(page.getByRole('button', { name: /^(openai|gemini|claude)/ }).first()).toContainText('openai/gpt-oss-120b')
         // the status survived the save (it is stored with the entry)
         await expect(row('openai/gpt-oss-120b')).toContainText('Ошибка 401')
 
@@ -105,7 +105,7 @@ for (const width of [390, 1440]) {
         // the key is never answered back
         expect(JSON.stringify(await (await page.request.get('/api/settings')).json())).not.toContain('sk-good')
         await sheet.getByRole('button', { name: 'Готово' }).click()
-        await expect(row('groq-gpt-oss')).toContainText(/\d+ мс/)
+        await expect(row('groq-gpt-oss')).toHaveText('groq-gpt-oss')
         await nothingCut(page)
       } finally {
         await fake.close()
@@ -150,7 +150,6 @@ test.describe('the server’s own LiteLLM and the AI features', () => {
 
       // the server's own model reads as a provider: LiteLLM, from the server
       const env = page.getByRole('button', { name: /^gemini-flash-lite/ })
-      await expect(env).toContainText('LiteLLM · с сервера')
       await env.click()
       let sheet = page.getByRole('dialog', { name: 'gemini-flash-lite' })
       await expect(sheet.getByLabel('Ключ API')).toHaveCount(0)
@@ -162,9 +161,9 @@ test.describe('the server’s own LiteLLM and the AI features', () => {
       await expect.poll(() => order(page.request)).toEqual(['groq-gpt-oss'])
       // kept over a reload; a check asks that model, with the server's key
       await page.reload()
-      await expect(page.getByRole('button', { name: /^groq-gpt-oss/ })).toContainText('LiteLLM · с сервера')
+      await expect(page.getByRole('button', { name: /^groq-gpt-oss/ })).toBeVisible()
       await page.getByRole('button', { name: /^Проверить все/ }).click()
-      await expect(page.getByRole('button', { name: /^groq-gpt-oss/ })).toContainText(/\d+ мс/)
+      await expect(page.getByRole('status').filter({ hasText: '1 работает' })).toBeVisible()
       expect(server.lastModel()).toBe('groq-gpt-oss')
 
       // another model of the same LiteLLM: its address, the server's key, no key field
@@ -172,12 +171,12 @@ test.describe('the server’s own LiteLLM and the AI features', () => {
       sheet = page.getByRole('dialog', { name: 'Новая модель' })
       await expect(sheet.getByLabel('Адрес')).toHaveValue(server.url)
       await expect(sheet.getByLabel('Ключ API')).toHaveCount(0)
-      await expect(sheet.getByText(/у самого сервера/)).toBeVisible()
+      await expect(sheet.getByText(/ключ самого сервера/)).toBeVisible()
       await sheet.getByRole('button', { name: /^Модель/ }).click()
       await page.getByRole('menuitemradio', { name: 'local-gemma' }).click()
       await sheet.getByRole('button', { name: 'Сохранить' }).click()
       await expect.poll(() => order(page.request)).toEqual(['groq-gpt-oss', 'local-gemma'])
-      await expect(page.getByRole('button', { name: /^local-gemma/ })).toContainText(/\d+ мс/) // saved, then checked: the server's key is used
+      await expect(page.getByRole('button', { name: /^local-gemma/ })).toHaveText('local-gemma') // saved, then checked: the server's key is used
       expect(JSON.stringify(await (await page.request.get('/api/settings')).json())).not.toContain('env-key')
       await nothingCut(page)
 
@@ -189,10 +188,9 @@ test.describe('the server’s own LiteLLM and the AI features', () => {
       await expect.poll(async () => ((await (await page.request.get('/api/settings')).json()) as { ai: { features?: Record<string, boolean> } }).ai.features).toEqual({ chapters: false })
       await page.reload()
       await expect(page.getByRole('switch', { name: 'Главы аудиокниг' })).not.toBeChecked()
-      await expect(page.getByRole('switch', { name: 'Описание канала' })).toBeChecked()
+      await expect(page.getByRole('switch', { name: 'Каналы по описанию' })).toBeChecked()
       await page.getByRole('switch', { name: 'ИИ-помощник' }).click()
-      await expect(page.getByRole('switch', { name: 'Описание канала' })).toBeDisabled()
-      await expect(page.getByText(/Пока ИИ-помощник выключен/)).toBeVisible()
+      await expect(page.getByRole('switch', { name: 'Каналы по описанию' })).toBeDisabled()
       await nothingCut(page)
     })
   }

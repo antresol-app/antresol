@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AccountsState, MyShowsState, ShikimoriState, User } from '../../../api/types'
 import { resetAccounts } from '../../../state/accounts'
@@ -66,11 +66,10 @@ describe('MyShowsAccount', () => {
     expect(calls).toContain('PUT /api/accounts/myshows {"nickname":"tester"}')
   })
 
-  it('says in one line that it only reads, and shows the status line', async () => {
+  it('shows what was not found, and nothing else about a sync that went well', async () => {
     state = linked()
     await open()
-    expect(await screen.findByText('Только чтение: список с MyShows попадает в отметки.')).toBeInTheDocument()
-    expect(screen.getByText(/Синхронизировано .* · не найдено в TMDB: 3/)).toBeInTheDocument()
+    expect(await screen.findByText('Не нашлось в TMDB: 3')).toBeInTheDocument()
   })
 
   it('polls after a link until the first sync lands', async () => {
@@ -92,7 +91,7 @@ describe('MyShowsAccount', () => {
       expect(getsNow() - before).toBeGreaterThan(during)
       state = linked({ unmapped: 0 }) // the pull finished on the server
       await vi.advanceTimersByTimeAsync(31000)
-      expect(await screen.findByText(/Синхронизировано/)).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByText('Синхронизация…')).toBeNull())
       const gets = () => calls.filter((c) => c === 'GET /api/accounts').length
       const n = gets()
       await vi.advanceTimersByTimeAsync(20000)
@@ -119,7 +118,7 @@ describe('MyShowsAccount', () => {
       expect(screen.getByText('Синхронизация…')).toBeInTheDocument()
       state = linked({ lastSync: new Date().toISOString(), unmapped: 1 }) // it ended on the server
       await vi.advanceTimersByTimeAsync(31000)
-      expect(await screen.findByText('Синхронизировано только что · не найдено в TMDB: 1')).toBeInTheDocument()
+      expect(await screen.findByText('Не нашлось в TMDB: 1')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Синхронизировать' })).toBeEnabled()
       const gets = () => calls.filter((c) => c === 'GET /api/accounts').length
       const n = gets()
@@ -156,7 +155,7 @@ describe('MyShowsAccount', () => {
       expect(calls.some((c) => c.includes('/sync'))).toBe(false)
       state = linked({ lastSync: new Date().toISOString() })
       await vi.advanceTimersByTimeAsync(5000)
-      expect(await screen.findByText('Синхронизировано только что · не найдено в TMDB: 3')).toBeInTheDocument()
+      expect(await screen.findByText('Не нашлось в TMDB: 3')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }

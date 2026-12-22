@@ -39,7 +39,6 @@ describe('Настройки: музыка и субтитры', () => {
     const puts = stub(base)
     const { go } = renderSettings('music')
     const music = await screen.findByRole('radiogroup', { name: 'Музыка вне дома' })
-    expect(screen.getByText('Высокое — AAC 256 кбит/с, экономно — 128 кбит/с')).toBeInTheDocument()
     expect(within(music).getByRole('radio', { name: 'Высокое' })).toHaveAttribute('aria-checked', 'true')
     await userEvent.click(within(music).getByRole('radio', { name: 'Экономно' }))
     await waitFor(() => expect(puts.at(-1)?.remoteMusic).toBe('low'))
@@ -77,22 +76,22 @@ describe('Настройки: музыка и субтитры', () => {
     expect(within(screen.getByRole('list', { name: 'Мои языки' })).getAllByRole('listitem').map((li) => li.dataset.value)).toEqual(['en', 'ja'])
   })
 
-  it('«Превью при перемотке»: on when the server says nothing, saved when turned off', async () => {
+  it('«Кадры для перемотки»: on when the server says nothing, saved when turned off', async () => {
     const puts = stub(base)
     // the preview frames are made by the server: «Обработка»
     renderSettings('processing')
-    const sw = await screen.findByRole('switch', { name: 'Превью при перемотке' })
+    const sw = await screen.findByRole('switch', { name: 'Кадры для перемотки' })
     expect(sw).toBeChecked()
     await userEvent.click(sw)
     await waitFor(() => expect(puts.at(-1)?.trickplay).toBe(false))
     // off: no space to choose
-    expect(screen.queryByRole('radiogroup', { name: 'Место для превью' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Место' })).not.toBeInTheDocument()
   })
 
-  it('«Место для превью»: 10 ГБ by default, saved when changed', async () => {
+  it('«Место» of the previews: 10 ГБ by default, saved when changed', async () => {
     const puts = stub(base)
     renderSettings('processing')
-    const space = await screen.findByRole('radiogroup', { name: 'Место для превью' })
+    const space = await screen.findByRole('radiogroup', { name: 'Место' })
     expect(within(space).getByRole('radio', { name: '10 ГБ' })).toHaveAttribute('aria-checked', 'true')
     await userEvent.click(within(space).getByRole('radio', { name: '20 ГБ' }))
     await waitFor(() => expect(puts.at(-1)?.trickplayBudgetGB).toBe(20))
@@ -126,13 +125,15 @@ describe('Настройки сервера: the groups', () => {
     expect(await screen.findByText('Любимые озвучки')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Мои языки' })).toBeInTheDocument()
     expect(screen.queryByRole('switch', { name: /онлайн/i })).toBeNull()
-    // «Перекодирование» became part of «Обработка», with the preview frames and the cleaned voice-overs
+    // «Перекодирование» became a page of «Обработка»
     go('transcoding' as never)
-    expect(await screen.findByRole('heading', { name: 'Обработка', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Превью при перемотке' })).toBeInTheDocument()
-    expect(await screen.findByText('Очищенные озвучки')).toBeInTheDocument()
-    // the library compression sits after the transcoding
-    expect(screen.getByRole('heading', { name: 'Сжатие медиатеки', level: 3 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Перекодирование', level: 2 })).toBeInTheDocument()
+    // «Обработка»: the preview frames' switch and the links to the short pages
+    go('processing')
+    expect(await screen.findByRole('switch', { name: 'Кадры для перемотки' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /^Перекодирование/ })).toHaveAttribute('href', '/manage/settings/processing/transcoding')
+    expect(screen.getByRole('link', { name: /^Сжатие медиатеки/ })).toHaveAttribute('href', '/manage/settings/processing/compression')
+    expect(screen.getByRole('link', { name: /^Очищенные озвучки/ })).toHaveAttribute('href', '/manage/settings/processing/cleaning')
   })
 })
 
@@ -158,7 +159,6 @@ describe('Настройки сервера: язык описаний', () => {
     const puts = stub({ ...base, metadataLanguage: 'ru' })
     renderSettings('library')
     const meta = await screen.findByRole('radiogroup', { name: 'Язык описаний медиатеки' })
-    expect(screen.getByText('Для новых сканирований: названия и описания из TMDB')).toBeInTheDocument()
     expect(within(meta).getByRole('radio', { name: 'Русский' })).toHaveAttribute('aria-checked', 'true')
     await userEvent.click(within(meta).getByRole('radio', { name: 'English' }))
     await waitFor(() => expect(puts.at(-1)?.metadataLanguage).toBe('en'))
@@ -176,7 +176,6 @@ describe('Настройки: любимые озвучки', () => {
     stub({ ...base, languages: ['ru', 'en'] })
     renderSettings('watching')
     expect(await screen.findByText('Любимые озвучки')).toBeInTheDocument()
-    expect(screen.getByText('Очищенные озвучки делаются в этом порядке.')).toBeInTheDocument()
     expect(screen.getByText('Пока ни одной.')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/[Рр]аздач/)
   })
@@ -226,7 +225,7 @@ describe('Настройки: отправка на Kindle', () => {
   it('not set up: says so', async () => {
     stub(base)
     renderSettings('kindle')
-    expect(await screen.findByText('Не настроена')).toBeInTheDocument()
+    expect(await screen.findByText('Не задан')).toBeInTheDocument()
   })
 
   it('the row opens the steps and the fields; a field saves when left; «Готово» closes', async () => {
@@ -234,9 +233,9 @@ describe('Настройки: отправка на Kindle', () => {
     renderSettings('kindle')
     await userEvent.click(await screen.findByRole('button', { name: /^Почта для отправки/ }))
     const sheet = screen.getByRole('dialog', { name: 'Почта для отправки' })
-    // set up already: the fields first, the steps on demand
+    // the fields first, the steps on demand
     expect(within(sheet).queryByText(/Создайте пароль для отправки/)).toBeNull()
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Как настроить Gmail и Amazon' }))
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Как настроить' }))
     expect(within(sheet).getByText(/Создайте пароль для отправки/)).toBeInTheDocument()
     const host = within(sheet).getByRole('textbox', { name: 'Сервер SMTP' })
     await userEvent.clear(host)

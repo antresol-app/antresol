@@ -69,7 +69,7 @@ test.describe('speech recognition in the models list', () => {
 
       // VAULT_STT_* is an entry of the list, marked as speech; the separate section is gone
       const env = page.getByRole('button', { name: /^stt-large/ })
-      await expect(env).toContainText('Распознавание речи · LiteLLM · с сервера')
+      await expect(env).toContainText('Распознавание речи')
       await expect(page.getByRole('heading', { name: 'Распознавание речи' })).toHaveCount(0)
       await expect(page.getByText('Нет модели распознавания речи')).toHaveCount(0)
 
@@ -82,7 +82,7 @@ test.describe('speech recognition in the models list', () => {
       await expect(page.getByRole('menuitemradio')).toHaveText(['stt-large', 'stt-small', 'whisper-1', 'Другая…'])
       await page.getByRole('menuitemradio', { name: 'stt-small' }).click()
       await sheet.getByRole('button', { name: 'Сохранить' }).click()
-      await expect(page.getByRole('button', { name: /^stt-small/ })).toContainText(/\d+ мс/)
+      await expect(page.getByRole('button', { name: /^stt-small/ })).toHaveText('stt-smallРаспознавание речи')
       expect(speech.lastModel()).toBe('stt-small')
       await expect.poll(async () => (await settings(page.request)).ai.list.map((e) => `${e.id}:${e.model}`)).toEqual(['env-stt:stt-small'])
 
@@ -118,7 +118,7 @@ test.describe('speech recognition in the models list', () => {
       // «Проверить все» asks both speech entries that are on... the first is off: only the new one
       const before = speech.asked()
       await page.getByRole('button', { name: /^Проверить все/ }).click()
-      await expect(page.getByRole('status').filter({ hasText: 'Проверено только что: 1 работает' })).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: '1 работает' })).toBeVisible()
       expect(speech.asked()).toBe(before + 1)
 
       // the master switch: the whole list is dimmed and disabled, the page stays whole

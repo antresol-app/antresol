@@ -125,7 +125,6 @@ function AddonTile({ tile }: { tile: Contribution<'manageTiles'> }) {
 
 /** The admin's own profile, first on the list: its «Настройки». */
 function ProfileRow() {
-  const t = useT()
   const { user } = useSession()
   const compact = useIsCompact()
   if (!user) return null
@@ -136,7 +135,6 @@ function ProfileRow() {
           <Avatar name={user.name} avatar={user.avatar} photo={user.photo} size={compact ? 60 : 26} className={styles.profileAvatar} />
           <span className={styles.navLabel}>
             <span className={styles.profileName}>{user.name}</span>
-            {compact && <span className={styles.profileHint}>{t('manage.profileHint')}</span>}
           </span>
           <Icon name="chevronRight" size={14} strokeWidth={2.4} className={styles.navChevron} />
         </NavLink>

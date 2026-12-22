@@ -99,7 +99,6 @@ export function ChannelEditor({
     channel ? !!r.skipSegments : true,
   );
   const [logoUrl, setLogoUrl] = useState(channel?.logoUrl);
-  const [logoAuto, setLogoAuto] = useState(Boolean(channel?.logoAuto));
   const [pendingLogo, setPendingLogo] = useState<File | null>(null);
   const [options, setOptions] = useState<ChannelOptions | null>(null);
   const [busy, setBusy] = useState(false);
@@ -295,7 +294,6 @@ export function ChannelEditor({
             />
             <TextField
               label={t("tv.editor.category")}
-              hint={t("tv.editor.categoryHint")}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               autoComplete="off"
@@ -335,12 +333,10 @@ export function ChannelEditor({
           url={logoUrl}
           onChanged={(u) => {
             setLogoUrl(u);
-            setLogoAuto(false);
             onLogoChanged?.();
           }}
           pending={pendingLogo}
           onPending={setPendingLogo}
-          auto={logoAuto}
         />
         <ListRow label={t("tv.enabled")}>
           <Toggle
@@ -365,16 +361,7 @@ export function ChannelEditor({
           <ChannelExtrasRow checked={extras} onChange={setExtras} />
         )}
         {content !== "fetch" && (
-          <ListRow
-            label={t("tv.editor.order")}
-            hint={
-              content === "picks"
-                ? order === "ordered"
-                  ? t("tv.picks.orderedHint")
-                  : t("tv.picks.shuffleHint")
-                : t("tv.editor.orderHint")
-            }
-          >
+          <ListRow label={t("tv.editor.order")}>
             <SegmentedControl
               label={t("tv.editor.order")}
               size="small"
@@ -387,10 +374,7 @@ export function ChannelEditor({
             />
           </ListRow>
         )}
-        <ListRow
-          label={t("tv.editor.skipSegments")}
-          hint={t("tv.editor.skipSegmentsHint")}
-        >
+        <ListRow label={t("tv.editor.skipSegments")}>
           <Toggle
             label={t("tv.editor.skipSegments")}
             checked={skipSegments}

@@ -1,6 +1,6 @@
 // «Внешние сервисы» (Настройки сервера): one switch per public service the
 // server asks about the titles already in its library, with what it sends
-// and what it gives, and a link to it. A switch applies at once (the server
+// and a link to it. A switch applies at once (the server
 // re-checks it before every request: no restart). A service the server's
 // environment sets (its VAULT_* variable) shows locked. The first-run wizard
 // lists the same rows (ExternalServiceRows) with every service checked.
@@ -93,12 +93,9 @@ export function ExternalServicesSection() {
       )}
       <GroupedSection
         footer={
-          <>
-            {t('ext.footer')}{' '}
-            <a href={`${DOCS_URL}configuration.html#external-services`} target="_blank" rel="noreferrer">
-              {t('ext.docs')}
-            </a>
-          </>
+          <a href={`${DOCS_URL}configuration.html#external-services`} target="_blank" rel="noreferrer">
+            {t('ext.docs')}
+          </a>
         }
       >
         {view ? (

@@ -25,7 +25,6 @@ test('a separate history gets an app password that Jellyfin and Subsonic sign in
   await devices.getByRole('button', { name: 'Действия: Гостиная' }).click()
   await page.getByRole('menuitem', { name: 'Пароль для приложений' }).click()
   const sheet = page.getByRole('dialog', { name: 'Пароль для приложений: Гостиная' })
-  await expect(sheet.getByText(/запишется в «Гостиная»/)).toBeVisible()
   await sheet.getByRole('button', { name: 'Создать пароль' }).click()
   const field = sheet.getByRole('textbox', { name: 'Пароль' })
   await expect(field).toHaveValue(/^[a-z0-9]{4}(-[a-z0-9]{4}){3}$/)

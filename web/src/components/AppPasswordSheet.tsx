@@ -159,13 +159,7 @@ export function AppPasswordSheet({ userName, passwordless, managed, onClose }: A
         title={managed ? t('comp.appPassword.managedTitle', { history: managed.name }) : t('comp.appPassword.title')}
         role="dialog"
         size="wide"
-        message={
-          <>
-            {managed
-              ? t('comp.appPassword.managedMessage', { history: managed.name })
-              : t('comp.appPassword.message')}
-          </>
-        }
+        message={managed ? t('comp.appPassword.managedMessage', { history: managed.name }) : undefined}
         onCancel={onClose}
         closeButton={false}
         actions={[{ label: t('common.done'), kind: 'primary', run: onClose }]}

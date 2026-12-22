@@ -2,12 +2,10 @@
 export default {
   'sc.summary.bad': 'Broken: {count}',
   'sc.summary.warn': 'To fix: {count}',
-  'sc.summary.ok': 'Everything works',
   'sc.summary.checking': 'Checking…',
   'sc.checking': 'Checking…',
   'sc.failed': 'Couldn’t check',
   'sc.fixTitle': 'How to Fix',
-  'sc.checkedAt': 'Checked at {time}',
 
   'sc.t.selfcheck': 'Server Checks',
   'sc.state.ok': 'OK',
@@ -61,7 +59,6 @@ export default {
   'sc.f.connection.bare': 'Turn on X-Forwarded-For in the proxy’s settings.',
   'sc.f.connection.host': 'If this is your server’s name, add it to .env and run docker compose up -d.',
 
-  'sc.v.https.secure': 'On',
   'sc.v.https.plainHome': 'Not encrypted',
   'sc.v.https.lost': 'Not detected',
   'sc.v.https.plainPublic': 'Not encrypted',
@@ -81,7 +78,6 @@ export default {
   'sc.f.address.invalid': 'Write the whole address, for example https://media.example.org.',
 
   'sc.v.data.free': '{free} free',
-  'sc.v.data.ok': 'OK',
   'sc.v.data.denied': 'Can’t write',
   'sc.v.data.readonlyFS': 'Read-only',
   'sc.v.data.other': 'Can’t write',
@@ -109,7 +105,6 @@ export default {
   'sc.f.space.full': 'Free up space: new downloads will not start and transcoding has no room for its temporary files.',
   'sc.f.space.offline': 'Connect the disk: until it is back the library stays as it is.',
 
-  'sc.v.folders.ok': 'Writable',
   'sc.v.folders.bad': 'Can’t write',
   'sc.v.folders.missing': 'Missing',
   'sc.d.folders.bad': 'The server can’t write to: {list}.',
@@ -124,7 +119,6 @@ export default {
   'sc.f.scan.failed': 'Fix the cause and scan again.',
   'sc.f.scan.empty': 'Check how the folders and files are named: “Title (2014)/Title (2014).mkv”.',
 
-  'sc.v.ffmpeg.ok': 'Installed',
   'sc.v.ffmpeg.missing': 'Not found',
   'sc.v.ffmpeg.broken': 'Won’t run',
   'sc.d.ffmpeg.missing': 'The server couldn’t find {tool}: without it only direct play works.',
@@ -136,12 +130,10 @@ export default {
 
   'sc.v.gpu.cpu': 'CPU',
   'sc.v.gpu.problem': 'Not working',
-  'sc.v.intros.ok': 'Works',
   'sc.v.intros.missing': 'No chromaprint',
 
   'sc.v.tmdb.unset': 'No key',
   'sc.v.tmdb.set': 'Key set',
-  'sc.v.tmdb.accepted': 'Key accepted',
   'sc.v.tmdb.rejected': 'Key refused',
   'sc.v.tmdb.unreachable': 'No answer',
   'sc.v.tmdb.failed': 'Error {status}',
@@ -156,7 +148,6 @@ export default {
   'sc.f.tmdb.unreachable': 'Check that the server reaches the internet.',
   'sc.f.tmdb.failed': 'This may be a temporary TMDB fault: check again later.',
 
-  'sc.v.internet.ok': 'Reachable',
   'sc.v.internet.partial': 'Some failed',
   'sc.v.internet.none': 'No connection',
   'sc.v.internet.certs': 'No certificates',
@@ -176,7 +167,6 @@ export default {
   'sc.f.clock.skew': 'Turn on time synchronization on the computer with the server: otherwise sessions and certificates misbehave.',
   'sc.f.clock.utc': 'Set the server’s time zone in .env and run docker compose up -d.',
 
-  'sc.v.tv.ok': { one: '{count} source', other: '{count} sources' },
   'sc.v.tv.failing': 'Not refreshing',
   'sc.v.tv.pending': 'Needs a look',
   'sc.v.tv.stale': 'Out of date',
@@ -189,7 +179,6 @@ export default {
 
   'sc.v.mail.unset': 'Not set up',
   'sc.v.mail.set': 'Set up',
-  'sc.v.mail.works': 'Works',
   'sc.v.mail.auth': 'Sign-in refused',
   'sc.v.mail.noTLS': 'Not encrypted',
   'sc.v.mail.tls': 'Certificate',
@@ -228,7 +217,6 @@ export default {
   'sc.f.addon.stopped': 'Open Extensions: it has the log and a start button.',
   'sc.f.addon.needsCore': 'Update the server and the extension follows. On the computer with the server, in the folder with compose.yml:',
 
-  'sc.v.helper.ok': 'Responding',
   'sc.v.helper.dns': 'Not found',
   'sc.v.helper.down': 'Not responding',
   'sc.v.helper.auth': 'Refuses login',

@@ -9,7 +9,7 @@ import type { VocleanTrack } from '../../../api/types'
 import { setLanguagePref, translate } from '../../../i18n'
 import en from '../../../i18n/en/manageSettings'
 import ru from '../../../i18n/ru/manageSettings'
-import { groupByReason, trackLine, VocleanTracks } from '../VocleanTracks'
+import { groupByReason, VocleanTracks } from '../VocleanTracks'
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -73,12 +73,13 @@ const page = () =>
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the reasons', () => {
-  it('has a title and a hint for every reason, in both languages', () => {
+  it('has a title for every reason, and a hint where something can be done, in both languages', () => {
     const reasons = ['failed', 'layouts_differ', 'stereo', 'mono', 'layout', 'too_short', 'silent', 'another_cut', 'not_laid_over', 'no_voices', 'drifts', 'no_dialogue', 'dub', 'interleaved', 'other_master', 'memory', 'no_language', 'other']
     for (const r of reasons) {
       for (const cat of [ru, en] as unknown as Record<string, unknown>[]) {
         expect(cat[`settings.voclean.reason.${r}`], r).toBeTruthy()
-        expect(cat[`settings.voclean.reason.${r}.hint`], r).toBeTruthy()
+        if (['stereo', 'interleaved', 'memory'].includes(r)) expect(cat[`settings.voclean.reason.${r}.hint`], r).toBeTruthy()
+        else expect(cat[`settings.voclean.reason.${r}.hint`], r).toBeUndefined()
       }
     }
     expect(translate('ru', 'settings.voclean.reason.mono')).toBe('Озвучка в моно')
@@ -93,29 +94,24 @@ describe('the reasons', () => {
     ])
   })
 
-  it('names the track by its language, studio, codec and layout', () => {
-    expect(trackLine(TRACKS[0]!, ((k: string, v?: Record<string, unknown>) => translate('ru', k as never, v as never)) as never)).toBe('Русский · LostFilm · EAC3 · 5.1')
-  })
 })
 
 describe('«Неподходящие дорожки»', () => {
   it('lists the tracks grouped by reason, with the count per group', async () => {
-    stub(TRACKS)
+    stub([...TRACKS, track({ fileId: 9, reason: 'stereo', title: 'Солярис' })])
     page()
     expect(await screen.findByRole('heading', { name: 'Ошибка обработки · 2' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Дубляж · 2' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Озвучка в моно · 1' })).toBeInTheDocument()
-    expect(screen.getByText(/В моно нет центрального канала/)).toBeInTheDocument()
-    // the episode by its show and numbers; the file by its name
+    // a footnote only where something can be done
+    expect(screen.getByText('Их очистят локальные аудиомодели.')).toBeInTheDocument()
+    expect(within(screen.getByRole('heading', { name: 'Озвучка в моно · 1' }).closest('section')!).queryByText(/\.$/)).toBeNull()
+    // the episode by its show and numbers
     const ep = screen.getByText(/^Тьма · /).closest('li')!
-    expect(ep).toHaveTextContent('Dark.S02E06.mkv')
-    expect(ep).toHaveTextContent('Моно')
-    // a failure: its error, the tries; no «Повторить» on a not eligible track
+    // a failure: its studio and error; no «Повторить» on a not eligible track
     const failed = screen.getByText('Брат').closest('li')!
+    expect(failed).toHaveTextContent('LostFilm')
     expect(failed).toHaveTextContent('ffmpeg: exit status 1')
-    expect(failed).toHaveTextContent(/Попыток: 2 · следующая/)
-    expect(screen.getByText('Брат 2').closest('li')).toHaveTextContent('Попыток: 5 · больше не повторяется сама')
-    expect(screen.getByText('Брат 2').closest('li')).toHaveTextContent('Текст ошибки не сохранился')
     expect(within(ep).queryByRole('button', { name: 'Повторить' })).toBeNull()
   })
 
@@ -152,7 +148,6 @@ describe('«Неподходящие дорожки»', () => {
       page()
       expect(await screen.findByRole('heading', { name: 'Processing Failed · 2' })).toBeInTheDocument()
       expect(screen.getByRole('heading', { name: 'Dub · 2' })).toBeInTheDocument()
-      expect(screen.getByText(/full dub, not a voice-over/)).toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: 'Try Again' })).toHaveLength(2)
     } finally {
       setLanguagePref('ru')
@@ -198,17 +193,18 @@ describe('«Указать язык»', () => {
     const posts = stubLanguages({ tracks: [UNTAGGED] })
     page()
     expect(await screen.findByRole('heading', { name: 'Не указан язык · 1' })).toBeInTheDocument()
-    expect(screen.getByText('Дорожка 2 · AC3 · Стерео · Commentary')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Указать язык: Маяк/ }))
     const sheet = screen.getByRole('dialog', { name: 'Указать язык' })
-    expect(sheet).toHaveTextContent('файл от этого не изменится')
+    // the tracks are listed here, not on the page
+    expect(within(sheet).getByText('AC3 · Стерео · Commentary')).toBeInTheDocument()
+    expect(sheet).toHaveTextContent('язык запишется в него навсегда')
     const save = within(sheet).getByRole('button', { name: 'Сохранить' })
     expect(save).toBeDisabled()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 1: Не указан' }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Русский' }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 2: Не указан' }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Английский' }))
-    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Применить ко всему сезону' }))
+    await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Ко всем таким же сериям сезона' }))
     await userEvent.click(save)
     await waitFor(() =>
       expect(posts).toEqual([
@@ -230,7 +226,7 @@ describe('«Указать язык»', () => {
     })
     const posts = stubLanguages({ tracks: [], stated: [stated] })
     page()
-    expect(await screen.findByRole('heading', { name: 'Заданные языки' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Добавленные языки' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Изменить язык: Фильм' }))
     const sheet = screen.getByRole('dialog')
     // a film has no season
@@ -293,7 +289,7 @@ describe('«Указать язык», more', () => {
 })
 
 describe('the local audio models’ work', () => {
-  it('labels a heard language, says what could not be told and when a track waiting for memory is tried', async () => {
+  it('lists a heard language to change, a file whose sound could not be told to set, and a track waiting for memory to retry', async () => {
     const heard = track({
       fileId: 30,
       title: 'Услышанный',
@@ -310,10 +306,9 @@ describe('the local audio models’ work', () => {
     const waiting = track({ fileId: 32, state: 'failed', reason: 'memory', title: 'Ждущий', retryAt: '2099-01-01T10:00:00Z', detail: 'voclean: not enough free memory' })
     stubLanguages({ tracks: [unsure, waiting], stated: [heard] })
     page()
-    expect(await screen.findByText(/определён автоматически/)).toBeInTheDocument()
-    expect(screen.getByText('Не удалось определить по звуку')).toBeInTheDocument()
-    expect(screen.getByText(/^Следующая попытка/)).toBeInTheDocument()
-    expect(screen.queryByText(/Попыток/)).toBeNull()
-    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Изменить язык: Услышанный' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Указать язык: Непонятный' })).toBeInTheDocument()
+    expect(screen.getByText('Нужно около 1,8 ГБ свободной памяти. Повтор раз в час.')).toBeInTheDocument()
+    expect(within(screen.getByText('Ждущий').closest('li')!).getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
   })
 })

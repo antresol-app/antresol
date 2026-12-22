@@ -11,7 +11,6 @@ import { getFranchises, refreshFranchises, resetFranchiseOrder, setFranchiseOrde
 import { Icon } from '../../components/Icon'
 import { LoadFailed } from '../../components/LoadFailed'
 import { useT } from '../../i18n'
-import { ago } from '../../state/format'
 import { useLoad } from '../../state/useLoad'
 import { Badge } from '../../ui/Badge'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -62,11 +61,6 @@ export function FranchisesPage() {
     )
 
   const status = data?.status
-  const statusLine = !status
-    ? ''
-    : status.running
-      ? t('tv.franchises.running')
-      : [status.model ? t('tv.franchises.byAI') : t('tv.franchises.byTMDB'), status.at ? t('tv.franchises.at', { ago: ago(status.at) }) : ''].filter(Boolean).join(' · ')
 
   return (
     <div className={frame.page(styles.page)}>
@@ -94,14 +88,14 @@ export function FranchisesPage() {
         )}
         {data?.available && (
           <>
-            {statusLine && <p className={styles.franchiseStatus}>{statusLine}</p>}
+            {status?.running && <p className={styles.franchiseStatus}>{t('tv.franchises.running')}</p>}
             {status?.error && (
               <Notice tone="warning" title={t('tv.franchises.passError')}>
                 {status.error}
               </Notice>
             )}
             {status?.incomplete && <Notice tone="accent">{t('tv.franchises.incomplete')}</Notice>}
-            {/* why franchises may stay apart: no Wikidata, Wikidata not read for everything yet, no AI helper */}
+            {/* Wikidata off: franchises of one universe stay apart */}
             {data.evidence && !data.evidence.wikidata && (
               <Notice
                 tone="warning"
@@ -114,16 +108,11 @@ export function FranchisesPage() {
                 {t('tv.franchises.whyNoWikidata')}
               </Notice>
             )}
-            {data.evidence?.wikidata && data.evidence.read < data.evidence.titles && !status?.running && (
-              <Notice tone="accent">{t('tv.franchises.whyPartial', { read: data.evidence.read, titles: data.evidence.titles })}</Notice>
-            )}
-            {status && !status.model && !status.running && <p className={styles.franchiseStatus}>{t('tv.franchises.whyNoAI')}</p>}
             {data.franchises.length === 0 ? (
-              <EmptyState title={t('tv.franchises.empty')} hint={t('tv.franchises.emptyHint')} />
+              <EmptyState title={t('tv.franchises.empty')} />
             ) : (
-              <GroupedSection title={t('tv.franchises.list')} footer={t('tv.franchises.footer')}>
+              <GroupedSection title={t('tv.franchises.list')}>
                 {data.franchises.map((f) => {
-                  const shown = f.items.filter((x) => !x.hidden).length
                   return (
                     <ListRow
                       key={f.key}
@@ -136,15 +125,8 @@ export function FranchisesPage() {
                           {f.manual && <Badge tone="accent">{t('tv.franchises.manual')}</Badge>}
                         </span>
                       }
-                      hint={[
-                        // who put it in this order
-                        f.manual ? t('tv.franchises.orderBy.manual') : f.source === 'ai' ? t('tv.franchises.orderBy.ai') : t('tv.franchises.orderBy.release'),
-                        t('tv.franchises.titles', { count: shown }),
-                        f.channelId ? t('tv.franchises.hasChannel') : f.channelRemoved ? t('tv.franchises.removedChannel') : t('tv.franchises.noChannel'),
-                        f.untied && data.evidence?.wikidata ? t('tv.franchises.untied') : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
+                      // only what is wrong: a franchise without its channel
+                      hint={f.channelId ? undefined : f.channelRemoved ? t('tv.franchises.removedChannel') : t('tv.franchises.noChannel')}
                     >
                       <Button variant="secondary" size="small" onClick={() => setEditing(f)}>
                         {t('tv.franchises.edit')}
@@ -216,7 +198,7 @@ export function FranchiseOrderSheet({ franchise, onClose, onSaved }: { franchise
   return (
     <Sheet title={t('tv.franchises.orderTitle', { name: franchise.name })} role="dialog" size="large" busy={busy} onCancel={onClose} actions={actions}>
       {franchise.error && <Notice tone="warning">{t('tv.franchises.itemError', { error: franchise.error })}</Notice>}
-      <GroupedSection title={t('tv.franchises.order')} footer={error || t('tv.franchises.orderHint')}>
+      <GroupedSection title={t('tv.franchises.order')} footer={error || undefined}>
         <ListRow label={t('tv.franchises.order')} wide>
           <SortableList
             label={t('tv.franchises.order')}

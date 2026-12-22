@@ -1,7 +1,7 @@
 // The files of one group of «Не предлагается», in a sheet: each as a card like
-// the suggestions' — its name, what it is (codec, picture, bit rate), its size —
-// and the reason it is left out in words (the server says it per file: the same
-// judgement the counts come from). The biggest first, the server's cap says
+// the suggestions' — its name and its size, and the reason it is left out only
+// when the list holds several (the server says it per file: the same judgement
+// the counts come from). The biggest first, the server's cap says
 // how many it sends; «Показать ещё» shows them a hundred at a time.
 //
 // Some files can be acted on, and stand first under a name of their own:
@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { errorText } from '../../api/client'
 import { enqueueOptimize, getOptimizeSkipped, releaseOptimize, type OptimizeParams, type OptimizeReleaseRefused, type OptimizeSkippedFile, type OptimizeSkippedList } from '../../api/optimize'
-import { fileFacts, fileTitle, skippedWhy } from '../../components/optimize/fileText'
+import { fileTitle, skippedWhy } from '../../components/optimize/fileText'
 import { reasonText, type SkipGroup } from '../../components/optimize/format'
 import { useT, type Key } from '../../i18n'
 import { formatSize } from '../../state/format'
@@ -50,6 +50,8 @@ const actsOn = (a: Action | null, f: OptimizeSkippedFile) => (a === 'release' ? 
 
 export interface OptimizeSkippedProps {
   group: SkipGroup
+  /** Why the group is left out, when its name does not say it. */
+  hint?: string
   onClose: () => void
   /** Something was queued or let go: the page reads its lists again. */
   onChanged?: () => void
@@ -57,7 +59,7 @@ export interface OptimizeSkippedProps {
   videoParams?: OptimizeParams
 }
 
-export function OptimizeSkipped({ group, onClose, onChanged, videoParams }: OptimizeSkippedProps) {
+export function OptimizeSkipped({ group, hint, onClose, onChanged, videoParams }: OptimizeSkippedProps) {
   const t = useT()
   const [list, setList] = useState<OptimizeSkippedList | null>(null)
   const [error, setError] = useState('')
@@ -72,6 +74,7 @@ export function OptimizeSkipped({ group, onClose, onChanged, videoParams }: Opti
   const [done, setDone] = useState('')
   const [refused, setRefused] = useState<OptimizeReleaseRefused[]>([])
   const codes = group.codes.map(([code]) => code).join(',')
+  const mixed = group.id === 'tried' || group.codes.length > 1
 
   useEffect(() => {
     const ac = new AbortController()
@@ -148,12 +151,8 @@ export function OptimizeSkipped({ group, onClose, onChanged, videoParams }: Opti
     <ListRow
       key={f.fileId}
       label={fileTitle(f)}
-      hint={
-        <>
-          <span className={styles.why}>{f.releasable ? t('optimize.release.why') : skippedWhy(f, t)}</span>
-          {fileFacts(f, t)}
-        </>
-      }
+      // the list's name says why, unless it holds several reasons
+      hint={mixed && !f.releasable ? skippedWhy(f, t) : undefined}
       leading={box ? <Checkbox aria-label={t('optimize.selected', { title: fileTitle(f) })} checked={picked.has(f.fileId)} onChange={(on) => pick(f.fileId, on)} disabled={busy} /> : undefined}
     >
       {f.size > 0 && <span className={styles.after}>{formatSize(f.size)}</span>}
@@ -172,7 +171,7 @@ export function OptimizeSkipped({ group, onClose, onChanged, videoParams }: Opti
     <>
       <Sheet
         title={t(`optimize.suggest.group.${group.id}` as Key)}
-        message={list ? t('optimize.skipped.summary', { count: list.total, size: formatSize(list.bytes) }) : undefined}
+        message={hint || undefined}
         role="dialog"
         size="large"
         dismissOnOutside={!picking}

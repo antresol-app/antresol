@@ -7,9 +7,8 @@
 import { useEffect, useState } from 'react'
 import { errorText, linkShikimori, safeHttpUrl, setShikimoriWrite, syncAccount, unlinkShikimori } from '../../api/client'
 import type { ShikimoriState } from '../../api/types'
-import { useT, type Key } from '../../i18n'
+import { useT } from '../../i18n'
 import { loadAccounts, setAccountsState } from '../../state/accounts'
-import { ago } from '../../state/format'
 import { useSession } from '../../state/session'
 import { InlineForm } from '../../ui/InlineForm'
 import { GroupedSection, ListRow } from '../../ui/List'
@@ -84,7 +83,7 @@ export function ShikimoriAccount() {
 
   return (
     <GroupedSection title={t('acct.shikimori.title')} footer={error || undefined}>
-      <AccountRow linked={s.linked} name={s.nickname} direction={t(direction(s))} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void unlink()} />
+      <AccountRow linked={s.linked} name={s.nickname} status={statusLine(s, t)} syncing={s.syncing} busy={busy} onSync={() => void sync()} onUnlink={() => void unlink()} />
       {!s.linked ? (
         <ListRow wide label={<span className="visually-hidden">{t('acct.linkTitle')}</span>} hint={t('acct.hint')}>
           <InlineForm
@@ -95,7 +94,7 @@ export function ShikimoriAccount() {
           />
         </ListRow>
       ) : (
-        <ListRow label={t('acct.write')} hint={s.canWrite || s.writeState === 'enabled' ? t('acct.write.hint') : t('acct.write.unavailable')}>
+        <ListRow label={t('acct.write')} hint={s.canWrite || s.writeState === 'enabled' ? undefined : t('acct.write.unavailable')}>
           <Toggle label={t('acct.write')} checked={s.writeState === 'enabled'} disabled={busy || (!s.canWrite && s.writeState !== 'enabled')} onChange={(on) => void write(on)} />
         </ListRow>
       )}
@@ -105,13 +104,7 @@ export function ShikimoriAccount() {
 
 type T = ReturnType<typeof useT>
 
-/** What flows which way: both ways only once the profile has allowed marks to go to Shikimori. */
-function direction(s: ShikimoriState): Key {
-  if (!s.linked) return 'acct.dir.shikimori.setup'
-  return s.writeState === 'enabled' ? 'acct.dir.shikimori.both' : 'acct.dir.shikimori.read'
-}
-
-function statusLine(s: ShikimoriState, t: T): string {
+function statusLine(s: ShikimoriState, t: T): string | undefined {
   switch (s.status) {
     case 'private':
       return t('acct.status.private')
@@ -122,7 +115,6 @@ function statusLine(s: ShikimoriState, t: T): string {
     case 'error':
       return t('acct.status.error', { error: s.lastError })
     default:
-      if (!s.lastSync) return t('acct.status.never')
-      return s.unmapped > 0 ? t('acct.status.okUnmapped', { ago: ago(s.lastSync), n: s.unmapped }) : t('acct.status.ok', { ago: ago(s.lastSync) })
+      return s.unmapped > 0 ? t('acct.status.okUnmapped', { n: s.unmapped }) : undefined
   }
 }
