@@ -7,7 +7,7 @@ LDFLAGS := -X github.com/antresol-app/antresol/internal/version.Version=$(VERSIO
 	-X github.com/antresol-app/antresol/internal/version.Commit=$(COMMIT) \
 	-X github.com/antresol-app/antresol/internal/version.SourceURL=$(SOURCE_URL)
 
-.PHONY: build web go test test-web e2e linux docker-check
+.PHONY: build web go audioml audioml-runtime test test-web e2e linux docker-check
 
 build: go
 
@@ -17,6 +17,14 @@ web:
 
 go: web
 	go build -ldflags "$(LDFLAGS)" -o bin/vault ./cmd/vault
+
+# The audio helper (internal/audioml) and, beside it, the runtime it loads.
+audioml:
+	CGO_ENABLED=0 go build -trimpath -o bin/antresol-audioml ./cmd/antresol-audioml
+
+audioml-runtime:
+	scripts/onnxruntime.sh $$(go env GOOS)-$$(go env GOARCH) bin/onnxruntime
+	cp bin/onnxruntime/lib/* bin/
 
 test:
 	go test ./...

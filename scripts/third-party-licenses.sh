@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes THIRD_PARTY_LICENSES.md for the core build (Antresol Server):
-# every Go module of `go build ./cmd/vault`, the Go standard
-# library, and every npm package and vendored file whose code is in the
+# every Go module of `go build ./cmd/vault ./cmd/antresol-audioml`, the Go
+# standard library, the audio helper's runtime and models, and every npm package and vendored file whose code is in the
 # library web bundle (the public tree's: the web build's edition is the
 # tree's), each with its licence's full text. The web bundle is
 # built (with source maps) into a temp dir; web/dist is left alone.

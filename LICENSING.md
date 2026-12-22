@@ -145,6 +145,14 @@ comes from Debian's `non-free` component: `intel-media-va-driver-non-free`,
 Intel's VA-API driver (MIT; in non-free only because its prebuilt GPU
 kernels come without their source), which may be redistributed.
 
+The image also holds the audio helper (`cmd/antresol-audioml`, AGPL like the
+rest) and ONNX Runtime's official CPU library (MIT), with its licence and
+third-party notices in `/usr/share/doc/onnxruntime`. The helper's two models
+are not part of the image or of this repository: the server downloads one when
+asked to. They are Whisper base by OpenAI (MIT) and Bandit v2 by Karn N.
+Watcharasupat, Chih-Wei Wu and Iroro Orife (CC BY-SA 4.0,
+<https://zenodo.org/records/12701995>).
+
 ## The name and the logo
 
 The licences above cover code. They do not grant any right to the name

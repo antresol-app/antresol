@@ -42,6 +42,21 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     -o /out/vault ./cmd/vault \
  && scripts/check-library-edition.sh /out/vault
 
+# The audio helper (cmd/antresol-audioml, internal/audioml): a second
+# binary without CGO that loads ONNX Runtime at run time, so it cross-compiles
+# like the server. Its models are not in the image: the server downloads one
+# when asked to.
+FROM go-src AS build-audioml
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -trimpath -ldflags "-s -w" -o /out/antresol-audioml ./cmd/antresol-audioml
+
+# ONNX Runtime's official CPU library, pinned by version and checksum.
+FROM --platform=$BUILDPLATFORM golang:1.27 AS onnxruntime
+ARG TARGETARCH
+COPY scripts/onnxruntime.sh /usr/local/bin/
+RUN onnxruntime.sh linux-${TARGETARCH} /out
+
 # 3. Рантайм
 # GPU transcoding (README, "Hardware transcoding"): VA-API drivers for AMD
 # (mesa) and, on amd64, Intel (iHD with its prebuilt kernels, from Debian's
@@ -73,6 +88,9 @@ VOLUME /config
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS http://127.0.0.1:8420/api/health || exit 1
 COPY --from=build-library /out/vault /usr/local/bin/vault
+COPY --from=build-audioml /out/antresol-audioml /usr/local/bin/antresol-audioml
+COPY --from=onnxruntime /out/lib/ /usr/local/lib/antresol/
+COPY --from=onnxruntime /out/doc/ /usr/share/doc/onnxruntime/
 # The render node's group is the host's (render: a number that differs per
 # distribution; video, which vault is in, only on some), so a fixed group in
 # the image or a number copied into compose.yml misses on most hosts and the

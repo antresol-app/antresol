@@ -1,8 +1,9 @@
 // Writes THIRD_PARTY_LICENSES.md (Markdown, on stdout) for the library
-// edition of the server: every Go module in `go list -deps
-// ./cmd/vault`, the Go standard library, every npm package whose code is in
-// the library web bundle (read from that build's source maps) and the code
-// vendored in web/src/vendor — each with its licence's full text.
+// edition of the server: every Go module in `go list -deps ./cmd/vault
+// ./cmd/antresol-audioml`, the Go standard library, every npm package whose
+// code is in the library web bundle (read from that build's source maps), the
+// code vendored in web/src/vendor, and the audio helper's runtime and models
+// (third_party/audioml) — each with its licence's text.
 //
 //   node scripts/third-party-licenses.mjs <dir of a sourcemapped library web build>
 //
@@ -90,7 +91,7 @@ const escapePath = (p) => p.replace(/[A-Z]/g, (c) => '!' + c.toLowerCase())
 function goModules() {
   const out = execFileSync(
     'go',
-    ['list', '-deps', '-f', '{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}\t{{.Main}}\t{{with .Replace}}{{.Path}}{{end}}\t{{$.Dir}}{{end}}', './cmd/vault'],
+    ['list', '-deps', '-f', '{{with .Module}}{{.Path}}\t{{.Version}}\t{{.Dir}}\t{{.Main}}\t{{with .Replace}}{{.Path}}{{end}}\t{{$.Dir}}{{end}}', './cmd/vault', './cmd/antresol-audioml'],
     // the core build's modules: no GOFLAGS of the caller (vault's GNUmakefile sets the sources build's)
     { cwd: root, encoding: 'utf8', env: { ...process.env, GOFLAGS: '' } },
   )
@@ -208,6 +209,43 @@ function npmEntries(sources) {
   return entries.sort((a, b) => a.name.localeCompare(b.name))
 }
 
+// What the audio helper uses that is neither Go nor npm: ONNX Runtime, in the
+// container image, and the two models the server downloads when asked.
+function audioEntries() {
+  const dir = join(root, 'third_party', 'audioml')
+  const text = (name) => [{ name, text: readFileSync(join(dir, name), 'utf8').trim() }]
+  const ort = readFileSync(join(root, 'scripts', 'onnxruntime.sh'), 'utf8').match(/^VERSION=(\S+)$/m)[1]
+  return [
+    {
+      group: 'audio',
+      name: 'ONNX Runtime',
+      version: ort,
+      license: 'MIT',
+      files: text('onnxruntime.LICENSE'),
+      source: `https://github.com/microsoft/onnxruntime/releases/tag/v${ort}`,
+      note: "The official CPU library, in the container image; its own third-party notices are in the image's /usr/share/doc/onnxruntime.",
+    },
+    {
+      group: 'audio',
+      name: 'Whisper base (weights and language list)',
+      version: 'ONNX export by onnx-community',
+      license: 'MIT',
+      files: text('whisper.LICENSE'),
+      source: 'https://huggingface.co/onnx-community/whisper-base',
+      note: 'OpenAI Whisper. Not in the image: downloaded when asked. The list of languages in internal/audioml/worker follows Whisper\'s tokenizer. The export declares Apache-2.0.',
+    },
+    {
+      group: 'audio',
+      name: 'Bandit v2 (speech model)',
+      version: 'zenodo 12701995',
+      license: 'CC-BY-SA-4.0',
+      files: text('bandit-v2.NOTICE'),
+      source: 'https://zenodo.org/records/12701995',
+      note: 'Not in the image: downloaded when asked.',
+    },
+  ]
+}
+
 function vendorEntries(sources) {
   const vendor = join(root, 'web', 'src', 'vendor', 'foliate')
   const used = (p) => sources.some((s) => s.startsWith(p))
@@ -242,7 +280,8 @@ if (!sources.length) {
 }
 const go = goEntries()
 const web = [...npmEntries(sources), ...vendorEntries(sources)]
-const all = [...go, ...web]
+const audio = audioEntries()
+const all = [...go, ...web, ...audio]
 const problems = all.filter((e) => e.problem)
 
 const anchor = (e) => (e.group + '-' + e.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -257,10 +296,11 @@ Antresol Server contains the third-party software below. Each entry gives
 the component, its version, its licence and the licence's full text as
 shipped with the component.
 
-The list is generated from the build itself: the Go modules in the server
-binary's build graph, the Go standard library and runtime, and the npm
-packages and vendored code whose source is in its web interface's bundle
-(read from that bundle's source maps).
+The list is generated from the build itself: the Go modules in the build
+graphs of the server binary and its audio helper, the Go standard library and
+runtime, and the npm packages and vendored code whose source is in its web
+interface's bundle (read from that bundle's source maps). The audio helper's
+runtime library and models are listed last.
 
 ## Summary
 
@@ -281,6 +321,7 @@ const section = (title, list) => {
 }
 section('Go: standard library and modules', go)
 section('Web interface: npm packages and vendored code', web)
+section('Audio helper: runtime and models', audio)
 process.stdout.write(md)
 for (const p of problems) console.error(`third-party-licenses: ${p.name}: ${p.problem}`)
 console.error(`third-party-licenses: ${go.length} Go entries, ${web.length} web entries`)

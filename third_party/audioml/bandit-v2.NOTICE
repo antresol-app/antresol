@@ -1,0 +1,10 @@
+Bandit v2 weights
+by Karn N. Watcharasupat, Chih-Wei Wu and Iroro Orife
+https://zenodo.org/records/12701995
+
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International
+(CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes: the server downloads an ONNX export of the speech head alone, made
+by a third party from these weights and under the same licence:
+https://huggingface.co/gagni/bandit-v2-speech-onnx
