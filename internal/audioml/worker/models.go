@@ -37,7 +37,7 @@ func Whisper(encoder, decoder *ort.Session) Listener {
 		if err != nil {
 			return nil, err
 		}
-		if len(out.Float) < firstLang+len(languages) {
+		if len(out.Float) < noSpeechToken+1 {
 			return nil, fmt.Errorf("decoder: output of shape %v", out.Shape)
 		}
 		return out.Float, nil

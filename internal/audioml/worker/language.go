@@ -18,6 +18,8 @@ import (
 const (
 	startToken = 50258
 	firstLang  = 50259
+	// <|nocaptions|>, Whisper's "no speech" token
+	noSpeechToken = 50362
 )
 
 var languages = strings.Fields(`
@@ -30,6 +32,11 @@ var languages = strings.Fields(`
 // silentDB: an excerpt quieter than this (RMS, dBFS) is not put to the
 // model, which would name a language for silence too.
 const silentDB = -60
+
+// noSpeech: from this probability of Whisper's no-speech token an excerpt
+// counts as silent. Measured with whisper-base: tones and noise 0.80–0.99,
+// speech alone under 0.05, voice-overs over loud music up to 0.71.
+const noSpeech = 0.75
 
 // Listener returns the decoder's logits after the start token for one
 // excerpt's log-mel features.
@@ -74,11 +81,24 @@ func Languages(r io.Reader, w io.Writer, listen Listener) error {
 				return err
 			}
 			g = guess(logits)
+			if g.NoSpeech >= noSpeech {
+				g = audioml.Guess{Silent: true, NoSpeech: g.NoSpeech}
+			}
 		}
 		if err := enc.Encode(g); err != nil {
 			return err
 		}
 	}
+}
+
+// probability is the softmax of one token over the whole vocabulary.
+func probability(logits []float32, token int) float64 {
+	top := float64(slices.Max(logits))
+	var sum float64
+	for _, v := range logits {
+		sum += math.Exp(float64(v) - top)
+	}
+	return math.Exp(float64(logits[token])-top) / sum
 }
 
 // guess is the softmax of the language tokens' logits.
@@ -105,7 +125,7 @@ func guess(logits []float32) audioml.Guess {
 		}
 		return 0
 	})
-	g := audioml.Guess{Lang: languages[order[0]], Prob: p[order[0]], Probs: map[string]float64{}}
+	g := audioml.Guess{Lang: languages[order[0]], Prob: p[order[0]], Probs: map[string]float64{}, NoSpeech: probability(logits, noSpeechToken)}
 	for rank, i := range order {
 		if rank < 5 || languages[i] == "rus" || languages[i] == "ukr" {
 			g.Probs[languages[i]] = p[i]

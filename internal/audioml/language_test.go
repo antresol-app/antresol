@@ -10,6 +10,12 @@ func g(lang string, p float64, probs ...any) Guess {
 	return out
 }
 
+func speechless(lang string, p, noSpeech float64) Guess {
+	out := g(lang, p)
+	out.NoSpeech = noSpeech
+	return out
+}
+
 func TestDecide(t *testing.T) {
 	silent := Guess{Silent: true}
 	for name, c := range map[string]struct {
@@ -33,6 +39,9 @@ func TestDecide(t *testing.T) {
 		"leaning towards ukrainian":         {[]Guess{g("rus", 0.99), g("rus", 0.99), g("rus", 0.65, "ukr", 0.3)}, ""},
 		"russian not sure enough":           {[]Guess{g("rus", 0.8), g("rus", 0.8), g("rus", 0.8)}, ""},
 		"ukrainian against russian":         {[]Guess{g("ukr", 0.9, "rus", 0.05), g("rus", 0.9, "ukr", 0.05)}, ""},
+		// no excerpt that is clearly speech: tones and music get a language too
+		"not clearly speech":       {[]Guess{speechless("vie", 0.77, 0.5), speechless("vie", 0.77, 0.52)}, ""},
+		"one clear excerpt enough": {[]Guess{speechless("rus", 0.99, 0.6), speechless("rus", 0.98, 0.2)}, "rus"},
 	} {
 		got, ok := Decide(c.in)
 		if got != c.want || ok != (c.want != "") {

@@ -218,6 +218,27 @@ func TestLogMel(t *testing.T) {
 	}
 }
 
+func TestNoSpeechIsSilent(t *testing.T) {
+	var in, out bytes.Buffer
+	binary.Write(&in, binary.LittleEndian, uint32(16000))
+	in.Write(pcm(noise(16000)))
+	err := Languages(&in, &out, func([]float32) ([]float32, error) {
+		l := make([]float32, 51865)
+		l[50263], l[noSpeechToken] = 10, 20
+		return l, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var g audioml.Guess
+	if err := json.Unmarshal(out.Bytes(), &g); err != nil {
+		t.Fatal(err)
+	}
+	if !g.Silent || g.Lang != "" || g.NoSpeech < 0.9 {
+		t.Fatalf("%+v", g)
+	}
+}
+
 func TestLanguagesProtocol(t *testing.T) {
 	if len(languages) != 99 {
 		t.Fatal(len(languages))
