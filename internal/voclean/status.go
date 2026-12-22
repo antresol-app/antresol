@@ -36,12 +36,10 @@ func (w *Worker) Status(ctx context.Context) (Status, error) {
 		return st, err
 	}
 	st.Queued = rowsDue
-	unknown, _, err := w.noLanguage(ctx)
-	if err != nil {
+	if st.NoLanguage, err = w.waiting(ctx); err != nil {
 		return st, err
 	}
-	st.NoLanguage = len(unknown)
-	st.NotEligible += len(unknown)
+	st.NotEligible += st.NoLanguage
 	if w.dueKnown.Load() {
 		st.Queued = int(w.due.Load())
 	}

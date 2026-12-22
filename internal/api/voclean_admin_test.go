@@ -23,6 +23,8 @@ type fakeVoclean struct {
 	retried  [][2]int64
 	set      []string
 	setErr   error
+	limit    int
+	more     int
 }
 
 func (f *fakeVoclean) Status(context.Context) (voclean.Status, error) { return f.st, nil }
@@ -32,13 +34,18 @@ func (f *fakeVoclean) Recheck(context.Context) (int, error) {
 	f.st.NotEligible = 0
 	return 0, nil
 }
-func (f *fakeVoclean) Kick()                                                { f.kicks++ }
-func (f *fakeVoclean) Stated(context.Context) ([]voclean.NotCleaned, error) { return nil, nil }
-func (f *fakeVoclean) SetLanguages(_ context.Context, file int64, langs map[int]string, season bool) (int, error) {
-	f.set = append(f.set, fmt.Sprint(file, langs, season))
+func (f *fakeVoclean) Kick() { f.kicks++ }
+func (f *fakeVoclean) Stated(context.Context, int) ([]voclean.NotCleaned, int, error) {
+	return nil, 0, nil
+}
+func (f *fakeVoclean) SetLanguages(_ context.Context, file int64, layout string, langs map[int]string, season bool) (int, error) {
+	f.set = append(f.set, fmt.Sprint(file, layout, langs, season))
 	return 1, f.setErr
 }
-func (f *fakeVoclean) NotCleaned(context.Context) ([]voclean.NotCleaned, error) { return f.list, nil }
+func (f *fakeVoclean) NotCleaned(_ context.Context, limit int) ([]voclean.NotCleaned, int, error) {
+	f.limit = limit
+	return f.list, f.more, nil
+}
 func (f *fakeVoclean) Retry(_ context.Context, file int64, vo int) (bool, error) {
 	for _, n := range f.list {
 		if n.FileID == file && n.VoIndex == vo && n.State == "failed" {
@@ -163,7 +170,7 @@ func TestVocleanLanguages(t *testing.T) {
 	f := &fakeVoclean{}
 	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
 	const path = "/api/admin/voclean/files/7/languages"
-	body := `{"tracks":[{"index":1,"lang":"rus"},{"index":2,"lang":""}],"season":true}`
+	body := `{"layout":"abc","tracks":[{"index":1,"lang":"rus"},{"index":2,"lang":""}],"season":true}`
 	if w := e.do("POST", path, body, e.kid("")); w.Code != 403 {
 		t.Fatalf("kid: %d", w.Code)
 	}
@@ -177,20 +184,38 @@ func TestVocleanLanguages(t *testing.T) {
 	if w.Code != 200 || w.Body.String() != `{"files":1}`+"\n" {
 		t.Fatalf("%d %q", w.Code, w.Body)
 	}
-	if want := "7 map[1:rus 2:] true"; len(f.set) != 1 || f.set[0] != want {
+	if want := "7abcmap[1:rus 2:] true"; len(f.set) != 1 || f.set[0] != want {
 		t.Fatalf("%q", f.set)
 	}
-	for err, code := range map[error]int{voclean.ErrNoFile: 404, voclean.ErrBadLanguage: 400} {
+	for err, code := range map[error]int{voclean.ErrNoFile: 404, voclean.ErrBadLanguage: 400, voclean.ErrChanged: 409, voclean.ErrBusy: 409} {
 		f.setErr = err
 		if w := e.do("POST", path, body, e.admin); w.Code != code {
 			t.Errorf("%v: %d", err, w.Code)
 		}
 	}
-	if w := e.do("POST", path, `{"tracks":[{"index":1,"lang":"rus"},{"index":1,"lang":"eng"}]}`, e.admin); w.Code != 400 {
+	if w := e.do("POST", path, `{"layout":"abc","tracks":[{"index":1,"lang":"rus"},{"index":1,"lang":"eng"}]}`, e.admin); w.Code != 400 {
 		t.Errorf("a track twice: %d", w.Code)
 	}
 	if w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin); w.Code != 200 || w.Body.String() != `{"tracks":[]}`+"\n" {
 		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+// The lists are capped: ?limit= is handed on, and what is left out is said.
+func TestVocleanTracksLimit(t *testing.T) {
+	f := &fakeVoclean{}
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
+	for query, want := range map[string]int{"": voclean.ListLimit, "?limit=400": 400, "?limit=-1": voclean.ListLimit, "?limit=999999": vocleanMaxLimit} {
+		if w := e.do("GET", "/api/admin/voclean/tracks"+query, "", e.admin); w.Code != 200 || f.limit != want {
+			t.Errorf("%q: %d, limit %d, want %d", query, w.Code, f.limit, want)
+		}
+	}
+	f.more = 3
+	if w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin); w.Body.String() != `{"more":3,"tracks":[]}`+"\n" {
+		t.Fatalf("%q", w.Body)
+	}
+	if w := e.do("POST", "/api/admin/voclean/files/7/languages", `{"tracks":[{"index":1,"lang":"rus"}]}`, e.admin); w.Code != 400 || len(f.set) != 0 {
+		t.Fatalf("no layout: %d %v", w.Code, f.set)
 	}
 }
 

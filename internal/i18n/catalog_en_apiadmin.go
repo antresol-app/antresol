@@ -11,8 +11,10 @@ func init() {
 		"Не найдено":                  "Not found",
 		"Неверный id":                 "Invalid id",
 		"Файл не найден":              "File not found",
-		"Нужно войти":                 "Sign in required",
-		"Недостаточно прав":           "Not allowed",
+		"Дорожки файла изменились: укажите язык заново":             "The file’s tracks have changed: set the language again",
+		"Файл сейчас заменяется оптимизацией, повторите чуть позже": "The optimizer is replacing the file now, try again shortly",
+		"Нужно войти":       "Sign in required",
+		"Недостаточно прав": "Not allowed",
 
 		// auth, profiles
 		"Первую настройку можно сделать только из домашней сети": "The first setup can only be done from the home network",

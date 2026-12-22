@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/db"
@@ -30,6 +29,11 @@ var (
 	ErrNoFile = errors.New("voclean: no such file")
 	// ErrBadLanguage: not a language, or not an audio track of the file.
 	ErrBadLanguage = errors.New("voclean: bad track language")
+	// ErrChanged: the file's audio tracks are not the ones the caller was
+	// shown.
+	ErrChanged = errors.New("voclean: the file's tracks changed")
+	// ErrBusy: the optimizer is putting another file in its place now.
+	ErrBusy = errors.New("voclean: the file is being replaced")
 )
 
 // AudioTrack is one audio stream of a file, as «Указать язык» shows it.
@@ -69,87 +73,107 @@ func unknownTrack(audio []media.AudioStream) (media.AudioStream, bool) {
 	return media.AudioStream{}, false
 }
 
-// untagged remembers which files have an unknown track: the admin's page and
-// its counts are read every few seconds, and a probe is parsed once, again
-// only after it changed (files.probe_rev).
-type untagged struct {
-	mu    sync.Mutex
-	files map[int64]untaggedFile
+// judgeBatch: how many probes are judged in one go (files.audio_unknown).
+const judgeBatch = 500
+
+// waitsForLanguage: the file has a track of no known language and no
+// voice-over can be told without it. One that is cleaned as it is (a tagged
+// pair beside an untagged commentary) does not wait.
+func waitsForLanguage(p media.ProbeResult) bool {
+	if p.Video == nil {
+		return false
+	}
+	_, ok := unknownTrack(p.Audio)
+	return ok && len(voiceOvers(p.Audio, nil)) == 0
 }
 
-type untaggedFile struct {
-	// rev, size, mtime: what the verdict was read from (a reused row id
-	// differs in the last two)
-	rev, size, mtime int64
-	audio            []media.AudioStream // nil: every track is known
-}
-
-// untaggedFiles are the movie and episode files on disk with an unknown
-// track, their audio streams by file id.
-func (w *Worker) untaggedFiles(ctx context.Context) (map[int64][]media.AudioStream, error) {
-	c := &w.untagged
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	rows, err := w.DB.QueryContext(ctx, `SELECT f.id, f.probe_rev, f.size, f.mtime FROM files f JOIN items i ON i.id=f.item_id
-		WHERE i.kind IN ('movie','episode') AND f.missing_since IS NULL AND i.missing_since IS NULL`)
-	if err != nil {
-		return nil, err
-	}
-	next := make(map[int64]untaggedFile, len(c.files))
-	var stale []int64
-	for rows.Next() {
-		var id int64
-		var f untaggedFile
-		if err := rows.Scan(&id, &f.rev, &f.size, &f.mtime); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if old, ok := c.files[id]; ok && old.rev == f.rev && old.size == f.size && old.mtime == f.mtime {
-			f = old
-		} else {
-			stale = append(stale, id)
-		}
-		next[id] = f
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	for part := range slices.Chunk(stale, 500) {
-		rows, err := w.DB.QueryContext(ctx, `SELECT id, COALESCE(probe_json,'') FROM files WHERE id IN `+db.In(len(part)), db.Args(part)...)
+// judge fills files.audio_unknown where it is NULL: a probe written since the
+// last look (a trigger puts NULL back), and every one right after the
+// migration.
+func (w *Worker) judge(ctx context.Context) error {
+	for {
+		rows, err := w.DB.QueryContext(ctx, `SELECT id, probe_rev, probe_json FROM files
+			WHERE audio_unknown IS NULL AND probe_json IS NOT NULL LIMIT ?`, judgeBatch)
 		if err != nil {
-			return nil, err
+			return err
 		}
+		type verdict struct {
+			id, rev int64
+			waits   bool
+		}
+		var list []verdict
 		for rows.Next() {
-			var id int64
+			var v verdict
 			var js string
-			if err := rows.Scan(&id, &js); err != nil {
+			if err := rows.Scan(&v.id, &v.rev, &js); err != nil {
 				rows.Close()
-				return nil, err
+				return err
 			}
 			var p media.ProbeResult
-			if json.Unmarshal([]byte(js), &p) != nil || p.Video == nil {
-				continue
-			}
-			if _, ok := unknownTrack(p.Audio); ok {
-				f := next[id]
-				f.audio = p.Audio
-				next[id] = f
-			}
+			v.waits = json.Unmarshal([]byte(js), &p) == nil && waitsForLanguage(p)
+			list = append(list, v)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, err
+			return err
+		}
+		if len(list) == 0 {
+			return nil
+		}
+		tx, err := w.DB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		for _, v := range list {
+			// a probe stored meanwhile is judged by the next round
+			if _, err := tx.ExecContext(ctx, `UPDATE files SET audio_unknown=? WHERE id=? AND probe_rev=?`, v.waits, v.id, v.rev); err != nil {
+				tx.Rollback()
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
 		}
 	}
-	c.files = next
-	out := map[int64][]media.AudioStream{}
-	for id, f := range next {
-		if f.audio != nil {
-			out[id] = f.audio
-		}
+}
+
+// waitingSQL: the movie and episode files on disk that wait for a language
+// (CROSS JOIN: driven by the partial index, not by the items).
+const waitingSQL = ` FROM files f CROSS JOIN items i ON i.id=f.item_id
+	WHERE f.audio_unknown=1 AND i.kind IN ('movie','episode') AND f.missing_since IS NULL AND i.missing_since IS NULL`
+
+// waiting counts the files that wait for a language.
+func (w *Worker) waiting(ctx context.Context) (int, error) {
+	if err := w.judge(ctx); err != nil {
+		return 0, err
 	}
-	return out, nil
+	var n int
+	err := w.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+waitingSQL).Scan(&n)
+	return n, err
+}
+
+// pickAudio reads the ids of query and each file's audio tracks.
+func (w *Worker) pickAudio(ctx context.Context, query string, args ...any) ([]int64, map[int64][]media.AudioStream, error) {
+	rows, err := w.DB.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	audio := map[int64][]media.AudioStream{}
+	for rows.Next() {
+		var id int64
+		var js string
+		if err := rows.Scan(&id, &js); err != nil {
+			return nil, nil, err
+		}
+		var p media.ProbeResult
+		if json.Unmarshal([]byte(js), &p) != nil {
+			continue
+		}
+		ids, audio[id] = append(ids, id), p.Audio
+	}
+	return ids, audio, rows.Err()
 }
 
 // fileRows are the list entries of the files ids, without their tracks:
@@ -181,87 +205,79 @@ func (w *Worker) fileRows(ctx context.Context, ids []int64) ([]NotCleaned, []*in
 	return out, parents, nil
 }
 
-// noLanguage are «Неподходящие дорожки»'s files with an unknown track. They
-// have no cleaned_audio row: nothing was measured.
-func (w *Worker) noLanguage(ctx context.Context) ([]NotCleaned, []*int64, error) {
-	files, err := w.untaggedFiles(ctx)
+// noLanguage are «Неподходящие дорожки»'s files that wait for a language,
+// the newest limit of them, and how many more there are. They have no
+// cleaned_audio row: nothing was measured.
+func (w *Worker) noLanguage(ctx context.Context, limit int) ([]NotCleaned, []*int64, int, error) {
+	total, err := w.waiting(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
-	ids := make([]int64, 0, len(files))
-	for id := range files {
-		ids = append(ids, id)
+	ids, audio, err := w.pickAudio(ctx, `SELECT f.id, f.probe_json`+waitingSQL+` ORDER BY f.id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, nil, 0, err
 	}
-	slices.Sort(ids)
 	list, parents, err := w.fileRows(ctx, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	for i := range list {
 		n := &list[i]
-		a, _ := unknownTrack(files[n.FileID])
+		tracks := audio[n.FileID]
+		a, _ := unknownTrack(tracks)
 		n.State, n.Reason = "not_eligible", ReasonNoLanguage
 		n.VoIndex, n.Codec, n.Channels, n.TrackTitle = a.Index, a.Codec, a.Channels, a.Title
-		n.Audio = audioTracks(files[n.FileID])
+		n.Audio, n.Layout = audioTracks(tracks), audiolang.Token(tracks)
 	}
-	return list, parents, nil
+	return list, parents, max(total-len(list), 0), nil
 }
 
-// Stated lists the files with a language stated for a track, so that it can
-// be put right or taken back; those still in NotCleaned are left to it.
-func (w *Worker) Stated(ctx context.Context) ([]NotCleaned, error) {
+// Stated lists the files with a language set by hand, the latest limit of
+// them (and how many more there are), so that it can be put right or taken
+// back; those that still wait for a language are NotCleaned's.
+func (w *Worker) Stated(ctx context.Context, limit int) ([]NotCleaned, int, error) {
 	if w.DB == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
-	unknown, err := w.untaggedFiles(ctx)
+	if err := w.judge(ctx); err != nil {
+		return nil, 0, err
+	}
+	const from = ` FROM (SELECT file_id, MAX(set_at) AS at FROM audio_lang WHERE source='manual' GROUP BY file_id) s
+		JOIN files f ON f.id=s.file_id JOIN items i ON i.id=f.item_id
+		WHERE f.audio_unknown IS NOT 1 AND instr(f.probe_json, '"Stated":true')>0
+		  AND f.missing_since IS NULL AND i.missing_since IS NULL`
+	var total int
+	if err := w.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+from).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	ids, audio, err := w.pickAudio(ctx, `SELECT f.id, f.probe_json`+from+` ORDER BY s.at DESC, f.id DESC LIMIT ?`, limit)
 	if err != nil {
-		return nil, err
-	}
-	audio := map[int64][]media.AudioStream{}
-	var ids []int64
-	rows, err := w.DB.QueryContext(ctx, `SELECT id, COALESCE(probe_json,'') FROM files
-		WHERE id IN (SELECT file_id FROM audio_lang WHERE source=?) ORDER BY id`, audiolang.Manual)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id int64
-		var js string
-		if err := rows.Scan(&id, &js); err != nil {
-			return nil, err
-		}
-		var p media.ProbeResult
-		if _, ok := unknown[id]; ok || json.Unmarshal([]byte(js), &p) != nil ||
-			!slices.ContainsFunc(p.Audio, func(a media.AudioStream) bool { return a.Stated }) {
-			continue
-		}
-		audio[id], ids = p.Audio, append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	list, parents, err := w.fileRows(ctx, ids)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	for i := range list {
-		list[i].Audio = audioTracks(audio[list[i].FileID])
+		list[i].Audio, list[i].Layout = audioTracks(audio[list[i].FileID]), audiolang.Token(audio[list[i].FileID])
 	}
 	if err := w.showTitles(ctx, list, parents); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sortNotCleaned(list)
-	return list, nil
+	return list, max(total-len(list), 0), nil
 }
 
 // SetLanguages states the languages of a file's audio tracks, by stream
 // index ("" takes the statement back: what was detected, else the file's own
 // tag, is restored). With
 // season, the other files of the episode's season with the same audio layout
-// get the same. The media files are not changed. It returns how many files
-// took it.
-func (w *Worker) SetLanguages(ctx context.Context, fileID int64, langs map[int]string, season bool) (int, error) {
+// get the same. layout is the file's audio layout as the caller was shown it
+// (NotCleaned.Layout): another one now is ErrChanged, since the indices would
+// name other streams. The media files are not changed. It returns how many
+// files took it. All of it, the cleaned tracks' rows too, is one
+// transaction.
+func (w *Worker) SetLanguages(ctx context.Context, fileID int64, token string, langs map[int]string, season bool) (int, error) {
 	if w.DB == nil {
 		return 0, ErrNoFile
 	}
@@ -282,11 +298,6 @@ func (w *Worker) SetLanguages(ctx context.Context, fileID int64, langs map[int]s
 		return 0, fmt.Errorf("%w: no track", ErrBadLanguage)
 	}
 
-	type change struct {
-		id       int64
-		was, now []media.AudioStream
-	}
-	var changes []change
 	// one transaction with the probes: a rescan storing one meanwhile waits
 	tx, err := w.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -312,8 +323,8 @@ func (w *Worker) SetLanguages(ctx context.Context, fileID int64, langs map[int]s
 		return 0, err
 	}
 	first, ok := read(fileID, js)
-	if !ok {
-		return 0, ErrNoFile
+	if !ok || audiolang.Token(first.Audio) != token {
+		return 0, ErrChanged // replaced, or being probed again
 	}
 	for i := range clean {
 		if !slices.ContainsFunc(first.Audio, func(a media.AudioStream) bool { return a.Index == i }) {
@@ -348,6 +359,15 @@ func (w *Worker) SetLanguages(ctx context.Context, fileID int64, langs map[int]s
 	}
 	at := w.now()
 	for _, id := range ids {
+		// the optimizer marks the job before it looks at the statements and
+		// renames: one saved after that look would be lost with the original
+		var swapping bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM optimize_jobs WHERE file_id=? AND state='swapping')`, id).Scan(&swapping); err != nil {
+			return 0, err
+		}
+		if swapping {
+			return 0, ErrBusy
+		}
 		for i, l := range clean {
 			if l == "" {
 				err = audiolang.ClearManual(ctx, tx, id, i)
@@ -362,34 +382,35 @@ func (w *Worker) SetLanguages(ctx context.Context, fileID int64, langs map[int]s
 		if err != nil {
 			return 0, err
 		}
-		if out == probes[id] {
-			continue
+		if out != probes[id] {
+			if _, err := tx.ExecContext(ctx, `UPDATE files SET probe_json=? WHERE id=?`, out, id); err != nil {
+				return 0, err
+			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE files SET probe_json=? WHERE id=?`, out, id); err != nil {
-			return 0, err
-		}
+		// also when the probe says the same already: rows out of line with
+		// it are put right
 		was, _ := read(id, probes[id])
 		now, _ := read(id, out)
-		changes = append(changes, change{id, was.Audio, now.Audio})
+		if err := w.repair(ctx, tx, id, was.Audio, now.Audio); err != nil {
+			return 0, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, err
-	}
-	for _, c := range changes {
-		if err := w.repair(ctx, c.id, c.was, c.now); err != nil {
-			return 0, err
-		}
 	}
 	w.Kick()
 	return len(ids), nil
 }
 
-// repair brings a file's cleaned_audio rows in line after its tracks'
-// languages changed from was to now: a track that is no voice-over any more
-// loses its row (the pass removes the file made), one with another original
-// is measured again, the others are kept as they are.
-func (w *Worker) repair(ctx context.Context, fileID int64, was, now []media.AudioStream) error {
-	rows, err := w.DB.QueryContext(ctx, `SELECT vo_index, orig_index, vo_path FROM cleaned_audio WHERE file_id=?`, fileID)
+// repair brings a file's cleaned_audio rows in line with its tracks' languages,
+// which changed from was to now (or did not): a track that is no voice-over
+// any more loses its row (the pass removes the file made), one with another
+// original is measured again, the others are kept as they are. A row queued
+// again takes the new orig_index (-1 for an external one, picked by the next
+// pass), so that a job under way, which writes to the original it measured
+// (runFile), no longer matches it.
+func (w *Worker) repair(ctx context.Context, tx *sql.Tx, fileID int64, was, now []media.AudioStream) error {
+	rows, err := tx.QueryContext(ctx, `SELECT vo_index, orig_index, vo_path FROM cleaned_audio WHERE file_id=?`, fileID)
 	if err != nil {
 		return err
 	}
@@ -417,21 +438,22 @@ func (w *Worker) repair(ctx context.Context, fileID int64, was, now []media.Audi
 	for _, r := range list {
 		var gone, again bool
 		var lang *string
+		orig := -1
 		if r.external != "" {
 			gone, again = externalPair(r.orig, was, now)
 		} else if t, ok := pairs[r.vo]; !ok {
 			gone = true
 		} else {
-			again, lang = t.Orig.Index != r.orig, &t.Vo.Lang
+			again, lang, orig = t.Orig.Index != r.orig, &t.Vo.Lang, t.Orig.Index
 		}
 		switch {
 		case gone:
-			_, err = w.DB.ExecContext(ctx, `DELETE FROM cleaned_audio WHERE file_id=? AND vo_index=?`, fileID, r.vo)
+			_, err = tx.ExecContext(ctx, `DELETE FROM cleaned_audio WHERE file_id=? AND vo_index=?`, fileID, r.vo)
 		case again:
-			_, err = w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', measure_json='', path='', fails=0, retry_at=NULL, error='',
-				lang=COALESCE(?, lang), updated_at=? WHERE file_id=? AND vo_index=?`, lang, w.stamp(), fileID, r.vo)
+			_, err = tx.ExecContext(ctx, `UPDATE cleaned_audio SET state='queued', orig_index=?, measure_json='', path='', fails=0, retry_at=NULL,
+				error='', lang=COALESCE(?, lang), updated_at=? WHERE file_id=? AND vo_index=?`, orig, lang, w.stamp(), fileID, r.vo)
 		case lang != nil:
-			_, err = w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET lang=? WHERE file_id=? AND vo_index=?`, *lang, fileID, r.vo)
+			_, err = tx.ExecContext(ctx, `UPDATE cleaned_audio SET lang=? WHERE file_id=? AND vo_index=?`, *lang, fileID, r.vo)
 		}
 		if err != nil {
 			return err
@@ -441,21 +463,23 @@ func (w *Worker) repair(ctx context.Context, fileID int64, was, now []media.Audi
 }
 
 // externalPair is repair's verdict on an external voice-over, whose layout
-// the file's probe does not say: it is measured again when, for any layout it
-// could have, the original it was measured against is picked no more, and
-// goes when the file has no original left.
+// the file's probe does not say: it is measured again when no layout it could
+// have picks the original it was measured against, or one that did picks it
+// no more; it goes when the file has no original left.
 func externalPair(orig int, was, now []media.AudioStream) (gone, again bool) {
 	gone = true
+	picked := false
 	for _, ch := range []int{1, 2, 6, 8} {
 		vo := media.AudioStream{Channels: ch}
 		a, okWas := OriginalOf(was, vo)
 		b, okNow := OriginalOf(now, vo)
 		if okNow {
 			gone = false
+			picked = picked || b.Index == orig
 		}
 		if okWas && a.Index == orig && (!okNow || b.Index != orig) {
 			again = true
 		}
 	}
-	return gone, again
+	return gone, again || !picked
 }

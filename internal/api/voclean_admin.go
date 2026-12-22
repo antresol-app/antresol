@@ -24,11 +24,11 @@ const vocleanBackfillKey = "voclean_backfill"
 type VocleanAdmin interface {
 	Status(ctx context.Context) (voclean.Status, error)
 	Recheck(ctx context.Context) (int, error)
-	NotCleaned(ctx context.Context) ([]voclean.NotCleaned, error)
+	NotCleaned(ctx context.Context, limit int) ([]voclean.NotCleaned, int, error)
 	Retry(ctx context.Context, fileID int64, voIndex int) (bool, error)
 	RetryFailed(ctx context.Context) (int, error)
-	Stated(ctx context.Context) ([]voclean.NotCleaned, error)
-	SetLanguages(ctx context.Context, fileID int64, langs map[int]string, season bool) (int, error)
+	Stated(ctx context.Context, limit int) ([]voclean.NotCleaned, int, error)
+	SetLanguages(ctx context.Context, fileID int64, layout string, langs map[int]string, season bool) (int, error)
 	Kick()
 }
 
@@ -64,12 +64,14 @@ type vocleanView struct {
 //   - GET /api/admin/voclean/tracks: «Неподходящие дорожки», the tracks not
 //     eligible or failed, each with its reason ({tracks: [voclean.NotCleaned],
 //     stated: the files with a language stated, the same shape, left out
-//     when there are none});
+//     when there are none}). ?limit= (200) caps the no_language entries and
+//     the stated ones; more and statedMore say how many were left out;
 //   - POST /api/admin/voclean/files/{fileId}/languages
-//     {tracks: [{index, lang}], season}: «Указать язык» of a file's audio
+//     {layout, tracks: [{index, lang}], season}: «Указать язык» of a file's audio
 //     tracks by ffprobe index (ISO 639-2; "" takes it back), with season for
 //     the season's episodes of the same audio layout too. The files are not
-//     changed. Answers {files: n};
+//     changed. layout is the entry's: 409 when the file's tracks are others
+//     by now, or while the optimizer swaps it. Answers {files: n};
 //   - POST /api/admin/voclean/tracks/{fileId}/{voIndex}/retry: «Повторить» on
 //     a failed track (204; 409 when it is not failed now);
 //   - POST /api/admin/voclean/retry-failed: «Повторить все неудавшиеся»
@@ -131,8 +133,15 @@ func (v *vocleanAPI) backfill(w http.ResponseWriter, r *http.Request) {
 	v.get(w, r)
 }
 
+// vocleanMaxLimit bounds ?limit= of the tracks.
+const vocleanMaxLimit = 5000
+
 func (v *vocleanAPI) tracks(w http.ResponseWriter, r *http.Request) {
-	list, err := v.w.NotCleaned(r.Context())
+	limit := voclean.ListLimit
+	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
+		limit = min(n, vocleanMaxLimit)
+	}
+	list, more, err := v.w.NotCleaned(r.Context(), limit)
 	if err != nil {
 		internalErr(w, r, "voclean tracks", err)
 		return
@@ -140,7 +149,7 @@ func (v *vocleanAPI) tracks(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []voclean.NotCleaned{}
 	}
-	stated, err := v.w.Stated(r.Context())
+	stated, statedMore, err := v.w.Stated(r.Context(), limit)
 	if err != nil {
 		internalErr(w, r, "voclean stated", err)
 		return
@@ -148,6 +157,12 @@ func (v *vocleanAPI) tracks(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"tracks": list}
 	if len(stated) > 0 {
 		out["stated"] = stated
+	}
+	if more > 0 {
+		out["more"] = more
+	}
+	if statedMore > 0 {
+		out["statedMore"] = statedMore
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -159,6 +174,7 @@ func (v *vocleanAPI) languages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Layout string `json:"layout"`
 		Tracks []struct {
 			Index int    `json:"index"`
 			Lang  string `json:"lang"`
@@ -176,10 +192,18 @@ func (v *vocleanAPI) languages(w http.ResponseWriter, r *http.Request) {
 		}
 		langs[t.Index] = t.Lang
 	}
-	n, err := v.w.SetLanguages(r.Context(), fileID, langs, body.Season)
+	if body.Layout == "" {
+		writeErr(w, r, http.StatusBadRequest, "Неверный запрос")
+		return
+	}
+	n, err := v.w.SetLanguages(r.Context(), fileID, body.Layout, langs, body.Season)
 	switch {
 	case errors.Is(err, voclean.ErrNoFile):
 		writeErr(w, r, http.StatusNotFound, "Файл не найден")
+	case errors.Is(err, voclean.ErrChanged):
+		writeErr(w, r, http.StatusConflict, "Дорожки файла изменились: укажите язык заново")
+	case errors.Is(err, voclean.ErrBusy):
+		writeErr(w, r, http.StatusConflict, "Файл сейчас заменяется оптимизацией, повторите чуть позже")
 	case errors.Is(err, voclean.ErrBadLanguage):
 		writeErr(w, r, http.StatusBadRequest, "Неверный запрос")
 	case err != nil:

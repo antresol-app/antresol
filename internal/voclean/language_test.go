@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -26,9 +27,15 @@ func (fx *wfix) audio(name string) []media.AudioStream {
 	return p.Audio
 }
 
+// token is the layout the admin's page would have been shown.
+func (fx *wfix) token(name string) string {
+	fx.t.Helper()
+	return audiolang.Token(fx.audio(name))
+}
+
 func (fx *wfix) say(name string, season bool, langs map[int]string) int {
 	fx.t.Helper()
-	n, err := fx.w.SetLanguages(context.Background(), fx.files[name], langs, season)
+	n, err := fx.w.SetLanguages(context.Background(), fx.files[name], fx.token(name), langs, season)
 	if err != nil {
 		fx.t.Fatal(err)
 	}
@@ -50,7 +57,7 @@ func TestStatedLanguagesAreCleaned(t *testing.T) {
 
 	check := func(titles ...string) {
 		t.Helper()
-		list, err := fx.w.NotCleaned(ctx)
+		list, _, err := fx.w.NotCleaned(ctx, ListLimit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +73,7 @@ func TestStatedLanguagesAreCleaned(t *testing.T) {
 		}
 	}
 	check("Film")
-	list, _ := fx.w.NotCleaned(ctx)
+	list, _, _ := fx.w.NotCleaned(ctx, ListLimit)
 	if n := list[0]; n.State != "not_eligible" || n.VoIndex != 1 || len(n.Audio) != 2 || n.Audio[1].Index != 2 || n.Channels != 6 {
 		t.Fatalf("%+v", n)
 	}
@@ -97,7 +104,7 @@ func TestStatedLanguagesAreCleaned(t *testing.T) {
 	if s, _, _ := fx.state("film", 1); s != "done" {
 		t.Fatalf("film: %q", s)
 	}
-	stated, err := fx.w.Stated(ctx)
+	stated, _, err := fx.w.Stated(ctx, ListLimit)
 	if err != nil || len(stated) != 1 || stated[0].Title != "Film" || !stated[0].Audio[0].Stated || stated[0].Audio[0].FileLang != "" {
 		t.Fatalf("stated %+v %v", stated, err)
 	}
@@ -180,7 +187,7 @@ func TestDetectedLanguages(t *testing.T) {
 	if err != nil || len(jobs) != 1 || !jobs[0].asked.IsZero() {
 		t.Fatalf("detected: %+v %v", jobs, err)
 	}
-	if list, err := fx.w.Stated(ctx); err != nil || len(list) != 0 {
+	if list, _, err := fx.w.Stated(ctx, ListLimit); err != nil || len(list) != 0 {
 		t.Fatalf("listed as stated by hand: %+v %v", list, err)
 	}
 	fx.say("film", false, map[int]string{2: "ger"})
@@ -224,11 +231,11 @@ func TestStatedLanguagesRefused(t *testing.T) {
 	ctx := context.Background()
 	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("::6", "::6"))
 	for _, langs := range []map[int]string{{1: "xx"}, {1: "und"}, {9: "rus"}, {}} {
-		if _, err := fx.w.SetLanguages(ctx, id, langs, false); !errors.Is(err, ErrBadLanguage) {
+		if _, err := fx.w.SetLanguages(ctx, id, fx.token("film"), langs, false); !errors.Is(err, ErrBadLanguage) {
 			t.Errorf("%v: %v", langs, err)
 		}
 	}
-	if _, err := fx.w.SetLanguages(ctx, id+100, map[int]string{1: "rus"}, false); !errors.Is(err, ErrNoFile) {
+	if _, err := fx.w.SetLanguages(ctx, id+100, fx.token("film"), map[int]string{1: "rus"}, false); !errors.Is(err, ErrNoFile) {
 		t.Errorf("no file: %v", err)
 	}
 	var n int
@@ -273,5 +280,158 @@ func TestExternalPair(t *testing.T) {
 		if gone, again := externalPair(1, c.was, c.now); gone != c.gone || again != c.again {
 			t.Errorf("%+v → %+v: %v %v", c.was, c.now, gone, again)
 		}
+	}
+}
+
+// «Весь сезон» leaves an episode that names its languages itself.
+func TestSeasonLeavesTaggedEpisodes(t *testing.T) {
+	fx := newWFix(t)
+	season := fx.item("season", fx.item("series", 0, "Show", 1, 0, 0), "Season 1", 1, 1, 0)
+	for i, tracks := range [][]string{{"::2", "::2"}, {"jpn::2", "eng::2"}, {"und::2", "::2"}} {
+		name := fmt.Sprint("e", i+1)
+		fx.file(name, fx.item("episode", season, name, 1, 1, i+1), probeOf(tracks...))
+	}
+	if n := fx.say("e1", true, map[int]string{1: "rus", 2: "eng"}); n != 2 {
+		t.Fatalf("files %d", n)
+	}
+	if a := fx.audio("e2"); a[0].Lang != "jpn" || a[0].Stated {
+		t.Fatalf("tagged episode: %+v", a)
+	}
+}
+
+// A file cleaned as it is does not wait for a language because of an
+// untagged commentary.
+func TestCleanableFileDoesNotWait(t *testing.T) {
+	fx := newWFix(t)
+	ctx := context.Background()
+	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "::2"))
+	list, _, err := fx.w.NotCleaned(ctx, ListLimit)
+	st, serr := fx.w.Status(ctx)
+	if err != nil || serr != nil || len(list) != 0 || st.NoLanguage != 0 || st.NotEligible != 0 {
+		t.Fatalf("%+v %+v %v %v", list, st, err, serr)
+	}
+}
+
+// The count is kept per file and follows every write of a probe; the list is
+// capped and says how many are left out.
+func TestWaitingIsKeptAndCapped(t *testing.T) {
+	fx := newWFix(t)
+	ctx := context.Background()
+	for _, name := range []string{"a", "b", "c"} {
+		fx.file(name, fx.item("movie", 0, name, 1, 0, 0), probeOf("::6", "::6"))
+	}
+	count := func(want int) {
+		t.Helper()
+		st, err := fx.w.Status(ctx)
+		var pending int
+		qerr := fx.d.QueryRow(`SELECT COUNT(*) FROM files WHERE audio_unknown IS NULL AND probe_json IS NOT NULL`).Scan(&pending)
+		if err != nil || qerr != nil || st.NoLanguage != want || pending != 0 {
+			t.Fatalf("count %d (%d not judged) %v %v, want %d", st.NoLanguage, pending, err, qerr, want)
+		}
+	}
+	count(3)
+	list, more, err := fx.w.NotCleaned(ctx, 2)
+	if err != nil || len(list) != 2 || more != 1 || list[0].Layout == "" {
+		t.Fatalf("%+v %d %v", list, more, err)
+	}
+	fx.exec(`UPDATE files SET probe_json=? WHERE id=?`, probeOf("rus:", "eng:"), fx.files["a"])
+	count(2)
+	fx.exec(`UPDATE files SET probe_json=NULL WHERE id=?`, fx.files["b"])
+	count(1)
+	fx.say("c", false, map[int]string{1: "rus", 2: "eng"})
+	count(0)
+	if stated, more, err := fx.w.Stated(ctx, 0); err != nil || len(stated) != 0 || more != 1 {
+		t.Fatalf("stated capped: %+v %d %v", stated, more, err)
+	}
+}
+
+// A sheet read before the file changed names other streams: refused. So is a
+// statement while the optimizer swaps the file.
+func TestStatedLanguagesStaleOrBusy(t *testing.T) {
+	fx := newWFix(t)
+	ctx := context.Background()
+	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("::6", "::6"))
+	shown := fx.token("film")
+	fx.exec(`UPDATE files SET probe_json=? WHERE id=?`, probeOf("::2", "::6"), id)
+	if _, err := fx.w.SetLanguages(ctx, id, shown, map[int]string{1: "rus"}, false); !errors.Is(err, ErrChanged) {
+		t.Fatalf("stale: %v", err)
+	}
+	fx.exec(`INSERT INTO optimize_jobs(file_id, source, params_json, state, src_path, created_at) VALUES(?,'manual','{}','swapping','/x','2026-01-01T00:00:00Z')`, id)
+	if _, err := fx.w.SetLanguages(ctx, id, fx.token("film"), map[int]string{1: "rus"}, false); !errors.Is(err, ErrBusy) {
+		t.Fatalf("swapping: %v", err)
+	}
+	var n int
+	if err := fx.d.QueryRow(`SELECT COUNT(*) FROM audio_lang`).Scan(&n); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}
+
+// The rows are put right in the statement's own transaction: when that fails
+// nothing is saved, and saying it again does it. Rows out of line with an
+// unchanged probe are put right too.
+func TestRepairWithTheStatement(t *testing.T) {
+	fx := newWFix(t)
+	ctx := context.Background()
+	id := fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
+	fx.pass()
+	fx.exec(`CREATE TRIGGER boom BEFORE UPDATE ON cleaned_audio BEGIN SELECT RAISE(ABORT, 'boom'); END`)
+	langs := map[int]string{2: "fre", 3: "eng"}
+	if _, err := fx.w.SetLanguages(ctx, id, fx.token("film"), langs, false); err == nil {
+		t.Fatal("no error")
+	}
+	if a := fx.audio("film"); a[1].Lang != "eng" {
+		t.Fatalf("saved without its rows: %+v", a)
+	}
+	fx.exec(`DROP TRIGGER boom`)
+	fx.say("film", false, langs)
+	if s, _, _ := fx.state("film", 1); s != "queued" {
+		t.Fatalf("%q", s)
+	}
+	fx.pass()
+	fx.exec(`UPDATE cleaned_audio SET orig_index=2`) // out of line
+	fx.say("film", false, langs)
+	if s, _, _ := fx.state("film", 1); s != "queued" {
+		t.Fatalf("unchanged probe: %q", s)
+	}
+}
+
+// A language stated while the file is cleaned, with the server stopping
+// right after: the old pair's verdict is not stored as done.
+func TestStatedThenStopped(t *testing.T) {
+	fx := newWFix(t)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
+	fx.onClean = func() {
+		fx.say("film", false, map[int]string{2: "fre", 3: "eng"})
+		stop()
+	}
+	_ = fx.w.Pass(ctx)
+	if s, _, _ := fx.state("film", 1); s == "done" {
+		t.Fatal("done against the old original")
+	}
+}
+
+// A statement between the read of the queue and the job's first write: the
+// job does not go on with the pair it was queued with.
+func TestStatedAfterQueued(t *testing.T) {
+	fx := newWFix(t)
+	ctx := context.Background()
+	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf("rus:", "eng:", "ger:"))
+	jobs, err := fx.w.jobs(ctx, nil, nil, nil)
+	if err != nil || len(jobs) != 1 {
+		t.Fatal(jobs, err)
+	}
+	fx.say("film", false, map[int]string{2: "fre", 3: "eng"})
+	turn, err := fx.w.gate().Acquire(ctx, jobs[0].job())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer turn.Release()
+	if _, err := fx.w.runFile(turn, jobs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if c := fx.takeCalls(); len(c) != 0 {
+		t.Fatalf("ran with the old pair: %v", c)
 	}
 }

@@ -2623,19 +2623,21 @@ func (w *Worker) swap(ctx context.Context, j Job, st Settings, pr media.ProbeRes
 		w.skip(ctx, j, reasonChanged, false)
 		return
 	}
-	// a language stated while the encode ran is not in it, and the original
-	// it would replace is where it was stated: the job runs again
-	if changed, err := w.statedSince(ctx, j.FileID, pr); err != nil || changed {
-		if err != nil {
-			w.Log.Warn("optimize: stated languages", "job", j.ID, "err", err)
-		}
+	j.State, j.OrigPath = StateSwapping, orig
+	if err := svc.Store.Set(ctx, j); err != nil {
+		w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
 		w.removeTemp(tmp)
 		w.requeue(ctx, j)
 		return
 	}
-	j.State, j.OrigPath = StateSwapping, orig
-	if err := svc.Store.Set(ctx, j); err != nil {
-		w.Log.Warn("optimize: job state", "job", j.ID, "err", err)
+	// a language stated while the encode ran is not in it, and the original
+	// it would replace is where it was stated: the job runs again. Looked at
+	// once the job is marked swapping, from when no statement is taken
+	// (voclean.ErrBusy)
+	if changed, err := w.statedSince(ctx, j.FileID, pr); err != nil || changed {
+		if err != nil {
+			w.Log.Warn("optimize: stated languages", "job", j.ID, "err", err)
+		}
 		w.removeTemp(tmp)
 		w.requeue(ctx, j)
 		return

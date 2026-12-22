@@ -109,14 +109,21 @@ type NotCleaned struct {
 	// Audio: every audio track of the file, on a no_language entry and on
 	// one of Stated (what «Указать язык» shows).
 	Audio []AudioTrack `json:"audio,omitempty"`
+	// Layout names the audio layout Audio is of (SetLanguages' token).
+	Layout string `json:"layout,omitempty"`
 }
 
+// ListLimit is how many files NotCleaned and Stated name of those that wait
+// for a language or have one set, when the caller says no other.
+const ListLimit = 200
+
 // NotCleaned lists the tracks Status counts as failed or not eligible, and
-// the files with a track of no known language (ReasonNoLanguage, one entry a
-// file): the failed first, then by title and track.
-func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
+// the files that wait for a language (ReasonNoLanguage, one entry a file, the
+// newest limit of them; more is how many are left out): the failed first,
+// then by title and track.
+func (w *Worker) NotCleaned(ctx context.Context, limit int) (list []NotCleaned, more int, err error) {
 	if w.DB == nil {
-		return nil, nil
+		return nil, 0, nil
 	}
 	rows, err := w.DB.QueryContext(ctx, `SELECT c.file_id, c.vo_index, c.orig_index, c.state, c.studio, c.lang, c.title,
 		  c.measure_json, c.error, c.fails, COALESCE(c.retry_at,''), c.vo_path, f.path, COALESCE(f.probe_json,''),
@@ -124,7 +131,7 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 		FROM cleaned_audio c JOIN files f ON f.id=c.file_id JOIN items i ON i.id=f.item_id
 		WHERE c.state IN ('failed','not_eligible')`)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	out := []NotCleaned{}
@@ -138,7 +145,7 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 		if err := rows.Scan(&n.FileID, &n.VoIndex, &orig, &n.State, &n.Studio, &n.Lang, &n.TrackTitle,
 			&measure, &errText, &n.Fails, &n.RetryAt, &n.External, &n.Path, &probeJSON,
 			&n.Kind, &n.Title, &n.Season, &n.Episode, &parent); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if n.State == "failed" {
 			n.Reason, n.Detail = ReasonFailed, errText
@@ -163,21 +170,21 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 		out, parents = append(out, n), append(parents, parent)
 	}
 	if err := rows.Close(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	unknown, unknownParents, err := w.noLanguage(ctx)
+	unknown, unknownParents, more, err := w.noLanguage(ctx, limit)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	out, parents = append(out, unknown...), append(parents, unknownParents...)
 	if err := w.showTitles(ctx, out, parents); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	sortNotCleaned(out)
-	return out, nil
+	return out, more, nil
 }
 
 // showTitles names the show of each entry that has a parent.

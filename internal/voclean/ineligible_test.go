@@ -50,7 +50,7 @@ func TestWorkerNotCleanedAndRetry(t *testing.T) {
 	fx.pass()
 	fx.exec(`UPDATE cleaned_audio SET fails=5, retry_at=NULL WHERE file_id=?`, fx.files["gone"])
 
-	list, err := fx.w.NotCleaned(ctx)
+	list, _, err := fx.w.NotCleaned(ctx, ListLimit)
 	if err != nil || len(list) != 3 {
 		t.Fatalf("%+v %v", list, err)
 	}
@@ -103,7 +103,7 @@ func TestWorkerNotCleanedAndRetry(t *testing.T) {
 	delete(fx.cleanErr, "ep/1")
 	delete(fx.cleanErr, "gone/1")
 	fx.pass()
-	if list, _ := fx.w.NotCleaned(ctx); len(list) != 1 || list[0].Title != "Аватар" {
+	if list, _, _ := fx.w.NotCleaned(ctx, ListLimit); len(list) != 1 || list[0].Title != "Аватар" {
 		t.Fatalf("after the pass: %+v", list)
 	}
 }

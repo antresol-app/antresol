@@ -584,7 +584,15 @@ func (s *Service) dropOriginal(ctx context.Context, j Job) (int64, error) {
 		}
 		freed = fi.Size()
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE optimize_jobs SET orig_until=NULL WHERE id=?`, j.ID)
+	if _, err = s.DB.ExecContext(ctx, `UPDATE optimize_jobs SET orig_until=NULL WHERE id=?`, j.ID); err != nil {
+		return freed, err
+	}
+	// the languages stated for the original go with it: the file in its place
+	// says them itself, and they matched it only (a Revert could have brought
+	// it back until now). Those stated since the swap are the new file's.
+	if j.FinishedAt != nil {
+		_, err = s.DB.ExecContext(ctx, `DELETE FROM audio_lang WHERE file_id=? AND set_at<?`, j.FileID, j.FinishedAt.UTC().Format(time.RFC3339))
+	}
 	return freed, err
 }
 

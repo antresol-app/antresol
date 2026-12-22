@@ -130,7 +130,6 @@ type Worker struct {
 	due atomic.Int64
 	// dueKnown: due was read at least once
 	dueKnown atomic.Bool
-	untagged untagged // the files with an unknown track (NotCleaned)
 }
 
 func (w *Worker) init() { w.once.Do(func() { w.kick = make(chan struct{}, 1) }) }
@@ -235,8 +234,6 @@ type job struct {
 	added, asked time.Time
 	tracks       []track
 	order        int // the queue's order as the rows came
-	// audio: the file's streams as the queue read them (restated)
-	audio []media.AudioStream
 }
 
 // job is what the file's cleaning asks the queue.
@@ -351,11 +348,6 @@ func (w *Worker) Pass(ctx context.Context) error {
 		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
 		turn.Release()
 		done += n
-		if ctx.Err() == nil {
-			if err := w.restated(ctx, *next); err != nil {
-				return err
-			}
-		}
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -377,25 +369,49 @@ func (w *Worker) Pass(ctx context.Context) error {
 	}
 }
 
-// restated repairs the rows the job wrote when a language of the file was
-// stated while it ran: what it measured may be the wrong pair.
-func (w *Worker) restated(ctx context.Context, j job) error {
+// begin writes the rows of the job's tracks, in one transaction with a look at
+// the file's probe: false when a language stated since the queue was read
+// pairs them otherwise (the next read of the queue has the new pairs). From
+// here on a statement finds the rows and puts them right (repair).
+func (w *Worker) begin(ctx context.Context, j job) (bool, error) {
+	tx, err := w.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
 	var js string
-	err := w.DB.QueryRowContext(ctx, `SELECT COALESCE(probe_json,'') FROM files WHERE id=?`, j.fileID).Scan(&js)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(probe_json,'') FROM files WHERE id=?`, j.fileID).Scan(&js)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	var p media.ProbeResult
-	if json.Unmarshal([]byte(js), &p) != nil || len(p.Audio) == 0 {
-		return nil // being probed again
+	if json.Unmarshal([]byte(js), &p) != nil {
+		return false, nil // being probed again
 	}
-	if slices.EqualFunc(j.audio, p.Audio, func(a, b media.AudioStream) bool { return a.Lang == b.Lang }) {
-		return nil
+	now := map[int]track{}
+	for _, t := range voiceOvers(p.Audio, nil) {
+		now[t.Vo.Index] = t
 	}
-	return w.repair(ctx, j.fileID, j.audio, p.Audio)
+	for _, t := range j.tracks {
+		if t.extPath != "" {
+			if orig, ok := OriginalOf(p.Audio, t.Vo); !ok || orig.Index != t.Orig.Index {
+				return false, nil
+			}
+		} else if n, ok := now[t.Vo.Index]; !ok || n.Orig.Index != t.Orig.Index || n.Vo.Lang != t.Vo.Lang {
+			return false, nil
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO cleaned_audio(file_id, vo_index, orig_index, studio, lang, title, state, file_size, file_mtime, vo_path, updated_at)
+			VALUES(?,?,?,?,?,?,'queued',?,?,?,?)
+			ON CONFLICT(file_id, vo_index) DO UPDATE SET orig_index=excluded.orig_index, studio=excluded.studio, lang=excluded.lang,
+			  title=excluded.title, file_size=excluded.file_size, file_mtime=excluded.file_mtime, vo_path=excluded.vo_path, updated_at=excluded.updated_at`,
+			j.fileID, t.Vo.Index, t.Orig.Index, t.studio, t.Vo.Lang, t.Vo.Title, j.size, j.mtime, t.extPath, w.stamp()); err != nil {
+			return false, err
+		}
+	}
+	return true, tx.Commit()
 }
 
 // urgent is the job's Urgent while the file current is cleaned: a file of a
@@ -454,14 +470,8 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		}
 		t.VoInput = k
 	}
-	for _, t := range j.tracks {
-		if _, err := w.DB.ExecContext(ctx, `INSERT INTO cleaned_audio(file_id, vo_index, orig_index, studio, lang, title, state, file_size, file_mtime, vo_path, updated_at)
-			VALUES(?,?,?,?,?,?,'queued',?,?,?,?)
-			ON CONFLICT(file_id, vo_index) DO UPDATE SET orig_index=excluded.orig_index, studio=excluded.studio, lang=excluded.lang,
-			  title=excluded.title, file_size=excluded.file_size, file_mtime=excluded.file_mtime, vo_path=excluded.vo_path, updated_at=excluded.updated_at`,
-			j.fileID, t.Vo.Index, t.Orig.Index, t.studio, t.Vo.Lang, t.Vo.Title, j.size, j.mtime, t.extPath, w.stamp()); err != nil {
-			return 0, err
-		}
+	if ok, err := w.begin(ctx, j); err != nil || !ok {
+		return 0, err
 	}
 	in := Input{Path: j.path, DurationMs: j.durationMs, Limit: jobLimit, External: ext, Busy: turn.Hold, MaxRSS: w.MaxDecoderRSS}
 	pairs := make([]Pair, len(j.tracks))
@@ -487,7 +497,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		if !m.Eligible {
 			w.log().Info("voclean: not eligible", "file", j.path, "track", t.Vo.Index, "why", m.Why)
 			if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='not_eligible', measure_json=?, path='', retry_at=NULL, updated_at=?
-				WHERE file_id=? AND vo_index=?`, measureJSON(m), w.stamp(), j.fileID, t.Vo.Index); err != nil {
+				WHERE file_id=? AND vo_index=? AND orig_index=?`, measureJSON(m), w.stamp(), j.fileID, t.Vo.Index, t.Orig.Index); err != nil {
 				return 0, err
 			}
 			continue
@@ -540,7 +550,8 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		w.log().Info("voclean: cleaned", "file", j.path, "track", t.Vo.Index, "studio", t.studio,
 			"lag_ms", cleanMs[i].LagMs, "took", time.Since(start).Round(time.Second))
 		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=json_set(?, '$.tailOK', 1), start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
-			WHERE file_id=? AND vo_index=?`, jobs[i].Out, MethodSubtraction, measureJSON(cleanMs[i]), offset, w.stamp(), j.fileID, t.Vo.Index); err != nil {
+			WHERE file_id=? AND vo_index=? AND orig_index=?`, jobs[i].Out, MethodSubtraction, measureJSON(cleanMs[i]), offset, w.stamp(),
+			j.fileID, t.Vo.Index, t.Orig.Index); err != nil {
 			return made, err
 		}
 	}
@@ -566,7 +577,7 @@ func (w *Worker) notEligible(ctx context.Context, j job, tracks []track, cause e
 	for _, t := range tracks {
 		w.log().Info("voclean: not eligible", "file", j.path, "track", t.Vo.Index, "why", m.Why)
 		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='not_eligible', measure_json=?, path='', retry_at=NULL, updated_at=?
-			WHERE file_id=? AND vo_index=?`, measureJSON(m), w.stamp(), j.fileID, t.Vo.Index); err != nil {
+			WHERE file_id=? AND vo_index=? AND orig_index=?`, measureJSON(m), w.stamp(), j.fileID, t.Vo.Index, t.Orig.Index); err != nil {
 			return err
 		}
 	}
@@ -668,7 +679,7 @@ func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure
 			m = ms[i]
 		}
 		var fails int
-		err := w.DB.QueryRowContext(ctx, `SELECT fails FROM cleaned_audio WHERE file_id=? AND vo_index=?`, j.fileID, t.Vo.Index).Scan(&fails)
+		err := w.DB.QueryRowContext(ctx, `SELECT fails FROM cleaned_audio WHERE file_id=? AND vo_index=? AND orig_index=?`, j.fileID, t.Vo.Index, t.Orig.Index).Scan(&fails)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue // no voice-over any more (a language stated meanwhile)
 		}
@@ -976,7 +987,6 @@ func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, prob
 		if j.durationMs <= 0 {
 			j.durationMs = p.DurationMs
 		}
-		j.audio = p.Audio
 		// a statement made for another file that had this place does not count
 		if slices.ContainsFunc(p.Audio, func(a media.AudioStream) bool { return a.Stated }) {
 			j.asked = stated[j.fileID]
