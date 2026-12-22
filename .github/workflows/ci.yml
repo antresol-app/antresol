@@ -41,6 +41,8 @@ jobs:
           chown -R ci: "$GITHUB_WORKSPACE"
       - name: go vet
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go vet ./...
+      # -p 2, not one package per core: within a package the tests already run
+      # in parallel, and many wait on real processes and timeouts.
       - name: go test
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go test -p 2 ./...
       # The audio helper loads ONNX Runtime at run time, which no other step

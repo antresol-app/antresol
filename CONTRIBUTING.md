@@ -101,6 +101,10 @@ and `vault.db`; do not rename them. The product is called Antresol.
   is red for a reason you cannot fix in the same change is `test.fixme` with
   a one-line reason.
 - Timing-sensitive tests must not depend on a fast machine.
+- Go tests stay fast: open a database with `dbtest.Open`, not `db.Open`;
+  write a program the test will run with `testexec.Write`; call
+  `t.Parallel()` unless the test changes the environment or a package
+  variable, reads a shared counter, or measures time or memory.
 
 ### Database
 
