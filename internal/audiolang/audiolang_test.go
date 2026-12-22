@@ -1,6 +1,9 @@
 package audiolang
 
 import (
+	"maps"
+	"os"
+	"regexp"
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/media"
@@ -77,5 +80,45 @@ func TestApplySources(t *testing.T) {
 		if want := map[bool]string{true: "rus", false: tag}[Untagged(tag)]; p.Audio[0].Lang != want {
 			t.Errorf("stale manual over %q: %+v", tag, p.Audio[0])
 		}
+	}
+}
+
+// The file's own tags are part of the layout: a tagged episode or a properly
+// tagged replacement does not take a statement made for untagged tracks. A
+// stated language is not: the statement still matches once laid over.
+func TestLayoutHasOwnTags(t *testing.T) {
+	untagged := probe("", "und")
+	set := Set{1: {{Source: Manual, Lang: "rus", Layout: Layout(untagged.Audio)}}}
+	tagged := probe("jpn", "eng")
+	if set.Apply(&tagged) || tagged.Audio[0].Lang != "jpn" {
+		t.Fatalf("laid over a tagged file: %+v", tagged.Audio)
+	}
+	before := Token(untagged.Audio)
+	set.Apply(&untagged)
+	if !untagged.Audio[0].Stated || Token(untagged.Audio) != before {
+		t.Fatalf("%+v", untagged.Audio)
+	}
+}
+
+// The admin's picker offers every language the server takes.
+func TestPickerOffersEveryCode(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/pages/manage/TrackLanguages.tsx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	common := regexp.MustCompile(`(?s)const COMMON = \[(.*?)\]`).FindSubmatch(src)
+	others := regexp.MustCompile(`(?s)const OTHERS[^{]*\{(.*?)\}`).FindSubmatch(src)
+	if common == nil || others == nil {
+		t.Fatal("the lists are not there")
+	}
+	offered := map[string]bool{}
+	for _, m := range regexp.MustCompile(`'([a-z]{3})'`).FindAllSubmatch(common[1], -1) {
+		offered[string(m[1])] = true
+	}
+	for _, m := range regexp.MustCompile(`\b([a-z]{3}):`).FindAllSubmatch(others[1], -1) {
+		offered[string(m[1])] = true
+	}
+	if !maps.Equal(offered, codes) {
+		t.Fatalf("offered %d, taken %d", len(offered), len(codes))
 	}
 }

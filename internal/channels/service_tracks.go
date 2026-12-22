@@ -177,7 +177,9 @@ func (s *Service) ProgrammeTracks(ctx context.Context, ch, fileID int64, lang st
 
 // encoderProbe is p with every audio stream's profile known: a probe
 // stored before profiles were kept is read again (kept tracksTTL), so an
-// AAC-LC track can be copied instead of encoded.
+// AAC-LC track can be copied instead of encoded. Only the profiles are taken
+// from the second look: the rest of p is what the library stores (stated
+// languages among it, which the file itself does not say).
 func (s *Service) encoderProbe(ctx context.Context, fileID int64, path string, p media.ProbeResult) media.ProbeResult {
 	if s.Probe == nil || !slices.ContainsFunc(p.Audio, func(a media.AudioStream) bool { return a.Profile == "" && strings.EqualFold(a.Codec, "aac") }) {
 		return p
@@ -185,23 +187,32 @@ func (s *Service) encoderProbe(ctx context.Context, fileID int64, path string, p
 	s.tmu.Lock()
 	e, ok := s.probes[fileID]
 	s.tmu.Unlock()
-	if ok && time.Since(e.at) < tracksTTL {
-		return e.p
-	}
-	fresh, err := s.Probe(ctx, path)
-	if err != nil || len(fresh.Audio) != len(p.Audio) {
-		if err != nil && ctx.Err() == nil {
-			log.Printf("channels: probing file %d again: %v", fileID, err)
+	fresh := e.p
+	if !ok || time.Since(e.at) >= tracksTTL {
+		var err error
+		if fresh, err = s.Probe(ctx, path); err != nil {
+			if ctx.Err() == nil {
+				log.Printf("channels: probing file %d again: %v", fileID, err)
+			}
+			fresh = p
 		}
-		fresh = p
+		s.tmu.Lock()
+		if s.probes == nil || len(s.probes) >= maxTracks {
+			s.probes = map[int64]probeEntry{}
+		}
+		s.probes[fileID] = probeEntry{p: fresh, at: time.Now()}
+		s.tmu.Unlock()
 	}
-	s.tmu.Lock()
-	if s.probes == nil || len(s.probes) >= maxTracks {
-		s.probes = map[int64]probeEntry{}
+	if len(fresh.Audio) != len(p.Audio) {
+		return p
 	}
-	s.probes[fileID] = probeEntry{p: fresh, at: time.Now()}
-	s.tmu.Unlock()
-	return fresh
+	p.Audio = slices.Clone(p.Audio)
+	for i := range p.Audio {
+		if p.Audio[i].Index == fresh.Audio[i].Index {
+			p.Audio[i].Profile = fresh.Audio[i].Profile
+		}
+	}
+	return p
 }
 
 type probeEntry struct {

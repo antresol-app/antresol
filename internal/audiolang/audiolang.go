@@ -8,7 +8,9 @@ package audiolang
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"time"
@@ -45,22 +47,38 @@ func Code(lang string) (string, bool) {
 }
 
 // Layout is what a statement is tied to: the file's audio streams in order,
-// without their languages (a statement must still match once it is laid
-// over, and after a rescan). The stream indices are part of it, since a
-// statement is keyed by one.
+// each with the file's OWN language tag (not a stated one, so a statement
+// still matches once it is laid over, and after a rescan). The tags keep a
+// statement off a file that says its languages itself: a tagged episode of the
+// same season, or a replacement properly tagged. The stream indices are part
+// of it, since a statement is keyed by one.
 func Layout(audio []media.AudioStream) string {
 	type stream struct {
 		I  int    `json:"i"`
 		C  string `json:"c"`
 		Ch int    `json:"ch"`
 		T  string `json:"t,omitempty"`
+		L  string `json:"l,omitempty"`
 	}
 	s := make([]stream, len(audio))
 	for i, a := range audio {
-		s[i] = stream{a.Index, a.Codec, a.Channels, a.Title}
+		own := a.Lang
+		if a.Stated {
+			own = a.FileLang
+		}
+		if Untagged(own) {
+			own = ""
+		}
+		s[i] = stream{a.Index, a.Codec, a.Channels, a.Title, strings.ToLower(strings.TrimSpace(own))}
 	}
 	b, _ := json.Marshal(s)
 	return string(b)
+}
+
+// Token is Layout in short, for a client to say which layout it was shown.
+func Token(audio []media.AudioStream) string {
+	h := sha256.Sum256([]byte(Layout(audio)))
+	return hex.EncodeToString(h[:12])
 }
 
 // The sources of a statement. A manual one is a person's word: it wins over a
