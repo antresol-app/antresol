@@ -170,6 +170,7 @@ const UNTAGGED = track({
   episode: 1,
   path: '/tv/Lighthouse.S01E01.mkv',
   lang: '',
+  layout: 'abc',
   audio: [
     { index: 1, codec: 'ac3', channels: 2, title: '', lang: '' },
     { index: 2, codec: 'ac3', channels: 2, title: 'Commentary', lang: 'und' },
@@ -200,7 +201,7 @@ describe('«Указать язык»', () => {
     expect(screen.getByText('Дорожка 2 · AC3 · Стерео · Commentary')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /^Указать язык: Маяк/ }))
     const sheet = screen.getByRole('dialog', { name: 'Указать язык' })
-    expect(sheet).toHaveTextContent('Сам файл не изменится')
+    expect(sheet).toHaveTextContent('файл от этого не изменится')
     const save = within(sheet).getByRole('button', { name: 'Сохранить' })
     expect(save).toBeDisabled()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 1: Не указан' }))
@@ -211,7 +212,7 @@ describe('«Указать язык»', () => {
     await userEvent.click(save)
     await waitFor(() =>
       expect(posts).toEqual([
-        { path: '/api/admin/voclean/files/9/languages', body: { tracks: [{ index: 1, lang: 'rus' }, { index: 2, lang: 'eng' }], season: true } },
+        { path: '/api/admin/voclean/files/9/languages', body: { layout: 'abc', tracks: [{ index: 1, lang: 'rus' }, { index: 2, lang: 'eng' }], season: true } },
       ]),
     )
     expect(await screen.findByText('Сохранено. Файлов: 2')).toBeInTheDocument()
@@ -237,6 +238,56 @@ describe('«Указать язык»', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 2: Немецкий' }))
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Как в файле (Английский)' }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
-    await waitFor(() => expect(posts[0]?.body).toEqual({ tracks: [{ index: 2, lang: '' }], season: false }))
+    await waitFor(() => expect(posts[0]?.body).toEqual({ layout: '', tracks: [{ index: 2, lang: '' }], season: false }))
+  })
+})
+
+describe('«Указать язык», more', () => {
+  it('offers every language, the usual ones first', async () => {
+    stubLanguages({ tracks: [UNTAGGED] })
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: /^Указать язык: Маяк/ }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Дорожка 1: Не указан' }))
+    const names = screen.getAllByRole('menuitemradio').map((e) => e.textContent)
+    expect(names).toHaveLength(52)
+    expect(names.slice(0, 3)).toEqual(['Не указан', 'Русский', 'Английский'])
+    expect(names).toContain('Словенский')
+  })
+
+  it('closes, says why and reads the list again when the file changed', async () => {
+    let reads = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_: RequestInfo | URL, init?: RequestInit) => {
+        if ((init?.method ?? 'GET') !== 'GET') return json({ error: 'Дорожки файла изменились: укажите язык заново' }, 409)
+        reads++
+        return json({ tracks: [UNTAGGED] })
+      }),
+    )
+    page()
+    await userEvent.click(await screen.findByRole('button', { name: /^Указать язык: Маяк/ }))
+    const sheet = screen.getByRole('dialog')
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Дорожка 1: Не указан' }))
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Русский' }))
+    const before = reads
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Дорожки файла изменились: укажите язык заново')).toBeInTheDocument()
+    await waitFor(() => expect(reads).toBeGreaterThan(before))
+  })
+
+  it('asks for more when the list was cut', async () => {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        asked.push(new URL(String(input), 'http://x').search)
+        return json({ tracks: [UNTAGGED], more: 7 })
+      }),
+    )
+    page()
+    expect(await screen.findByRole('heading', { name: 'Не указан язык · 8' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Показать ещё' }))
+    await waitFor(() => expect(asked).toContain('?limit=400'))
   })
 })

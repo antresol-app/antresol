@@ -1055,6 +1055,8 @@ export interface VocleanTrack {
   retryAt?: string
   /** every audio track of the file: on a no_language entry and a stated one */
   audio?: VocleanAudioTrack[]
+  /** names the layout `audio` is of: sent back with the languages */
+  layout?: string
 }
 
 /** A background worker's progress (bgtask.Progress), «Задачи». */

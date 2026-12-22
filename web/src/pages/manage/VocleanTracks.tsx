@@ -26,7 +26,7 @@ import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
-import { channelLabel, TrackLanguages, trackFacts } from './TrackLanguages'
+import { channelLabel, TrackLanguages, trackFacts, trackLanguageName } from './TrackLanguages'
 
 /** Where this page lives, and where its back link leads. */
 export const VOCLEAN_TRACKS_PATH = '/manage/settings/processing/voclean'
@@ -34,6 +34,8 @@ const BACK = '/manage/settings/processing'
 
 /** How often the list is read again while the page is open (a pass may move tracks). */
 export const VOCLEAN_TRACKS_POLL_MS = 15_000
+/** How many files waiting for a language (and set by hand) one «Показать ещё» adds. */
+export const VOCLEAN_TRACKS_PAGE = 200
 
 type T = ReturnType<typeof useT>
 
@@ -85,6 +87,9 @@ export function VocleanTracks() {
   const t = useT()
   const [tracks, setTracks] = useState<VocleanTrack[] | null>(null)
   const [stated, setStated] = useState<VocleanTrack[]>([])
+  // how many files are left out of the two lists, and how many are asked for
+  const [more, setMore] = useState({ waiting: 0, stated: 0 })
+  const [limit, setLimit] = useState(VOCLEAN_TRACKS_PAGE)
   // the file whose languages are being set
   const [editing, setEditing] = useState<VocleanTrack | null>(null)
   const [error, setError] = useState('')
@@ -98,17 +103,18 @@ export function VocleanTracks() {
   }, [t])
   const load = useCallback(
     (signal?: AbortSignal) =>
-      getVocleanTracks(signal).then(
+      getVocleanTracks(limit, signal).then(
         (r) => {
           setTracks(r.tracks)
           setStated(r.stated ?? [])
+          setMore({ waiting: r.more ?? 0, stated: r.statedMore ?? 0 })
           setError('')
         },
         (e: unknown) => !signal?.aborted && setError(errorText(e, t('settings.voclean.list.loadFailed'))),
       ),
-    [t],
+    [t, limit],
   )
-  usePolling(load, VOCLEAN_TRACKS_POLL_MS)
+  usePolling(load, VOCLEAN_TRACKS_POLL_MS, { key: limit })
   const groups = useMemo(() => groupByReason(tracks ?? []), [tracks])
 
   const run = async (key: string, call: () => Promise<string>) => {
@@ -149,7 +155,7 @@ export function VocleanTracks() {
             {(tr.audio ?? []).map((a, i) => (
               <ClampedText
                 key={a.index}
-                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), languageName(a.lang)].filter(Boolean).join(' · ')}
+                text={[t('settings.voclean.lang.track', { n: i + 1 }), trackFacts(a, t), trackLanguageName(a.lang)].filter(Boolean).join(' · ')}
                 title={title}
                 lines={2}
               />
@@ -229,7 +235,7 @@ export function VocleanTracks() {
         <GroupedSection
           key={g.reason}
           id={`voclean-reason-${g.reason}`}
-          title={t('settings.voclean.list.group', { title: t(reasonKey(g.reason)), count: g.tracks.length })}
+          title={t('settings.voclean.list.group', { title: t(reasonKey(g.reason)), count: g.tracks.length + (g.reason === 'no_language' ? more.waiting : 0) })}
           footer={t(`settings.voclean.reason.${g.reason}.hint` as Key)}
           action={
             g.reason === 'failed' && g.tracks.length > 1 ? (
@@ -247,11 +253,22 @@ export function VocleanTracks() {
           {stated.map((tr) => fileRow(tr, true))}
         </GroupedSection>
       )}
+      {(more.waiting > 0 || more.stated > 0) && (
+        <Button variant="secondary" onClick={() => setLimit(limit + VOCLEAN_TRACKS_PAGE)}>
+          {t('settings.voclean.lang.more')}
+        </Button>
+      )}
       {editing && (
         <TrackLanguages
           file={editing}
           title={titleOf(editing)}
           onClose={() => setEditing(null)}
+          onStale={(why) => {
+            setEditing(null)
+            setDone('')
+            setProblem(why)
+            void load()
+          }}
           onSaved={(files) => {
             setEditing(null)
             setProblem('')
