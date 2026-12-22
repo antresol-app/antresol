@@ -106,10 +106,14 @@ type NotCleaned struct {
 	OrigChannels int    `json:"origChannels"`
 	Fails        int    `json:"fails"`
 	RetryAt      string `json:"retryAt,omitempty"`
+	// Audio: every audio track of the file, on a no_language entry and on
+	// one of Stated (what «Указать язык» shows).
+	Audio []AudioTrack `json:"audio,omitempty"`
 }
 
-// NotCleaned lists the tracks Status counts as failed or not eligible: the
-// failed first, then by title and track.
+// NotCleaned lists the tracks Status counts as failed or not eligible, and
+// the files with a track of no known language (ReasonNoLanguage, one entry a
+// file): the failed first, then by title and track.
 func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 	if w.DB == nil {
 		return nil, nil
@@ -124,7 +128,7 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 	}
 	defer rows.Close()
 	out := []NotCleaned{}
-	parents := map[int64][]int{} // an episode's parent → its rows
+	var parents []*int64 // of each entry of out
 	probes := map[string]media.ProbeResult{}
 	for rows.Next() {
 		var n NotCleaned
@@ -156,10 +160,7 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 				n.OrigLang, n.OrigChannels = a.Lang, a.Channels
 			}
 		}
-		if parent != nil {
-			parents[*parent] = append(parents[*parent], len(out))
-		}
-		out = append(out, n)
+		out, parents = append(out, n), append(parents, parent)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -167,15 +168,39 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for pid, at := range parents {
-		show, err := w.rootTitle(ctx, pid)
-		if err != nil {
-			return nil, err
-		}
-		for _, i := range at {
-			out[i].Show = show
-		}
+	unknown, unknownParents, err := w.noLanguage(ctx)
+	if err != nil {
+		return nil, err
 	}
+	out, parents = append(out, unknown...), append(parents, unknownParents...)
+	if err := w.showTitles(ctx, out, parents); err != nil {
+		return nil, err
+	}
+	sortNotCleaned(out)
+	return out, nil
+}
+
+// showTitles names the show of each entry that has a parent.
+func (w *Worker) showTitles(ctx context.Context, list []NotCleaned, parents []*int64) error {
+	titles := map[int64]string{}
+	for i, pid := range parents {
+		if pid == nil {
+			continue
+		}
+		show, ok := titles[*pid]
+		if !ok {
+			var err error
+			if show, err = w.rootTitle(ctx, *pid); err != nil {
+				return err
+			}
+			titles[*pid] = show
+		}
+		list[i].Show = show
+	}
+	return nil
+}
+
+func sortNotCleaned(out []NotCleaned) {
 	sort.SliceStable(out, func(a, b int) bool {
 		x, y := out[a], out[b]
 		if (x.State == "failed") != (y.State == "failed") {
@@ -198,7 +223,6 @@ func (w *Worker) NotCleaned(ctx context.Context) ([]NotCleaned, error) {
 		}
 		return x.VoIndex < y.VoIndex
 	})
-	return out, nil
 }
 
 // nameOf is what a track sorts under: its show, or its own title.

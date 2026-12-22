@@ -4,8 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/antresol-app/antresol/internal/audiolang"
+	"github.com/antresol-app/antresol/internal/media"
 	"github.com/antresol-app/antresol/internal/voclean"
 )
 
@@ -15,6 +21,8 @@ type fakeVoclean struct {
 	rechecks int
 	list     []voclean.NotCleaned
 	retried  [][2]int64
+	set      []string
+	setErr   error
 }
 
 func (f *fakeVoclean) Status(context.Context) (voclean.Status, error) { return f.st, nil }
@@ -24,7 +32,12 @@ func (f *fakeVoclean) Recheck(context.Context) (int, error) {
 	f.st.NotEligible = 0
 	return 0, nil
 }
-func (f *fakeVoclean) Kick()                                                    { f.kicks++ }
+func (f *fakeVoclean) Kick()                                                { f.kicks++ }
+func (f *fakeVoclean) Stated(context.Context) ([]voclean.NotCleaned, error) { return nil, nil }
+func (f *fakeVoclean) SetLanguages(_ context.Context, file int64, langs map[int]string, season bool) (int, error) {
+	f.set = append(f.set, fmt.Sprint(file, langs, season))
+	return 1, f.setErr
+}
 func (f *fakeVoclean) NotCleaned(context.Context) ([]voclean.NotCleaned, error) { return f.list, nil }
 func (f *fakeVoclean) Retry(_ context.Context, file int64, vo int) (bool, error) {
 	for _, n := range f.list {
@@ -141,5 +154,71 @@ func TestVocleanAdminTracks(t *testing.T) {
 	}
 	if len(f.retried) != 1 {
 		t.Fatalf("a kid retried: %v", f.retried)
+	}
+}
+
+// «Указать язык»: admins only, the tracks handed on by index, the worker's
+// refusals answered as they are.
+func TestVocleanLanguages(t *testing.T) {
+	f := &fakeVoclean{}
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
+	const path = "/api/admin/voclean/files/7/languages"
+	body := `{"tracks":[{"index":1,"lang":"rus"},{"index":2,"lang":""}],"season":true}`
+	if w := e.do("POST", path, body, e.kid("")); w.Code != 403 {
+		t.Fatalf("kid: %d", w.Code)
+	}
+	if w := e.do("POST", path, body, nil); w.Code != 401 {
+		t.Fatalf("anonymous: %d", w.Code)
+	}
+	if len(f.set) != 0 {
+		t.Fatalf("set by no admin: %v", f.set)
+	}
+	w := e.do("POST", path, body, e.admin)
+	if w.Code != 200 || w.Body.String() != `{"files":1}`+"\n" {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+	if want := "7 map[1:rus 2:] true"; len(f.set) != 1 || f.set[0] != want {
+		t.Fatalf("%q", f.set)
+	}
+	for err, code := range map[error]int{voclean.ErrNoFile: 404, voclean.ErrBadLanguage: 400} {
+		f.setErr = err
+		if w := e.do("POST", path, body, e.admin); w.Code != code {
+			t.Errorf("%v: %d", err, w.Code)
+		}
+	}
+	if w := e.do("POST", path, `{"tracks":[{"index":1,"lang":"rus"},{"index":1,"lang":"eng"}]}`, e.admin); w.Code != 400 {
+		t.Errorf("a track twice: %d", w.Code)
+	}
+	if w := e.do("GET", "/api/admin/voclean/tracks", "", e.admin); w.Code != 200 || w.Body.String() != `{"tracks":[]}`+"\n" {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
+
+// A file probed when it is first played gets the stated languages in that
+// very answer, not only from the next read of the cache.
+func TestFirstProbeHasStatedLanguages(t *testing.T) {
+	probe := media.ProbeResult{Container: "mkv", Video: &media.VideoStream{Codec: "h264"},
+		Audio: []media.AudioStream{{Index: 1, Codec: "aac", Channels: 2}}}
+	e := newLibEnv(t)
+	_, fileID := e.movie("Film", "", "x")
+	if _, err := e.db.Exec(`INSERT INTO audio_lang(file_id, stream_index, source, lang, layout, set_at) VALUES(?,1,'manual','rus',?,'2026-12-22T00:00:00Z')`,
+		fileID, audiolang.Layout(probe.Audio)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := e.repo.FileByPath(context.Background(), filepath.Join(e.media, "Film.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &lib{Deps: Deps{Library: e.repo, Probe: func(context.Context, string) (media.ProbeResult, error) {
+		p := probe
+		p.Audio = slices.Clone(probe.Audio)
+		return p, nil
+	}}}
+	p, err := h.probe(context.Background(), f)
+	if err != nil || p.Audio[0].Lang != "rus" {
+		t.Fatalf("%+v %v", p.Audio, err)
+	}
+	if f, err = e.repo.FileByPath(context.Background(), filepath.Join(e.media, "Film.mkv")); err != nil || !strings.Contains(f.ProbeJSON, `"Lang":"rus"`) {
+		t.Fatalf("stored: %s %v", f.ProbeJSON, err)
 	}
 }

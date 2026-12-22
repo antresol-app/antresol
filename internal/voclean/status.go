@@ -13,6 +13,9 @@ type Status struct {
 	Queued      int `json:"queued"`
 	Failed      int `json:"failed"`
 	NotEligible int `json:"notEligible"`
+	// NoLanguage: the files of NotEligible that wait for a language to be
+	// stated (no track of theirs was measured).
+	NoLanguage int `json:"noLanguage,omitempty"`
 }
 
 // Status counts the tracks by state. Queued is what the last queue read
@@ -33,6 +36,12 @@ func (w *Worker) Status(ctx context.Context) (Status, error) {
 		return st, err
 	}
 	st.Queued = rowsDue
+	unknown, _, err := w.noLanguage(ctx)
+	if err != nil {
+		return st, err
+	}
+	st.NoLanguage = len(unknown)
+	st.NotEligible += len(unknown)
 	if w.dueKnown.Load() {
 		st.Queued = int(w.due.Load())
 	}

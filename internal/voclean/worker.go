@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/antresol-app/antresol/internal/audiolang"
 	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/extaudio"
 	"github.com/antresol-app/antresol/internal/heavy"
@@ -129,6 +130,7 @@ type Worker struct {
 	due atomic.Int64
 	// dueKnown: due was read at least once
 	dueKnown atomic.Bool
+	untagged untagged // the files with an unknown track (NotCleaned)
 }
 
 func (w *Worker) init() { w.once.Do(func() { w.kick = make(chan struct{}, 1) }) }
@@ -233,6 +235,8 @@ type job struct {
 	added, asked time.Time
 	tracks       []track
 	order        int // the queue's order as the rows came
+	// audio: the file's streams as the queue read them (restated)
+	audio []media.AudioStream
 }
 
 // job is what the file's cleaning asks the queue.
@@ -240,15 +244,15 @@ func (j job) job() heavy.Job {
 	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked}
 }
 
-// key names the work, so a pass does it once: the file and its tracks due, in
-// whatever order (Urgent does not ask for the favourite studios). A file with
+// key names the work, so a pass does it once: the file and its tracks due
+// with their originals, in whatever order (Urgent does not ask for the favourite studios). A file with
 // other work since (a voice-over found, a new download) is tried again.
 func (j job) key() string {
-	tracks := make([]int, len(j.tracks))
+	tracks := make([][2]int, len(j.tracks))
 	for i, t := range j.tracks {
-		tracks[i] = t.Vo.Index
+		tracks[i] = [2]int{t.Vo.Index, t.Orig.Index}
 	}
-	slices.Sort(tracks)
+	slices.SortFunc(tracks, func(a, b [2]int) int { return a[0] - b[0] })
 	return fmt.Sprint(j.fileID, j.size, j.mtime, tracks)
 }
 
@@ -347,6 +351,11 @@ func (w *Worker) Pass(ctx context.Context) error {
 		setAside := errors.Is(context.Cause(turn.Context()), heavy.ErrPreempted)
 		turn.Release()
 		done += n
+		if ctx.Err() == nil {
+			if err := w.restated(ctx, *next); err != nil {
+				return err
+			}
+		}
 		if err != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -366,6 +375,27 @@ func (w *Worker) Pass(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// restated repairs the rows the job wrote when a language of the file was
+// stated while it ran: what it measured may be the wrong pair.
+func (w *Worker) restated(ctx context.Context, j job) error {
+	var js string
+	err := w.DB.QueryRowContext(ctx, `SELECT COALESCE(probe_json,'') FROM files WHERE id=?`, j.fileID).Scan(&js)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var p media.ProbeResult
+	if json.Unmarshal([]byte(js), &p) != nil || len(p.Audio) == 0 {
+		return nil // being probed again
+	}
+	if slices.EqualFunc(j.audio, p.Audio, func(a, b media.AudioStream) bool { return a.Lang == b.Lang }) {
+		return nil
+	}
+	return w.repair(ctx, j.fileID, j.audio, p.Audio)
 }
 
 // urgent is the job's Urgent while the file current is cleaned: a file of a
@@ -638,7 +668,11 @@ func (w *Worker) failed(ctx context.Context, j job, tracks []track, ms []Measure
 			m = ms[i]
 		}
 		var fails int
-		if err := w.DB.QueryRowContext(ctx, `SELECT fails FROM cleaned_audio WHERE file_id=? AND vo_index=?`, j.fileID, t.Vo.Index).Scan(&fails); err != nil {
+		err := w.DB.QueryRowContext(ctx, `SELECT fails FROM cleaned_audio WHERE file_id=? AND vo_index=?`, j.fileID, t.Vo.Index).Scan(&fails)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue // no voice-over any more (a language stated meanwhile)
+		}
+		if err != nil {
 			return err
 		}
 		fails++
@@ -884,6 +918,29 @@ func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, prob
 		return false // done, not eligible
 	}
 
+	// when a language was last stated for a file by hand: a person asking
+	// (a detected one is nobody's asking)
+	stated := map[int64]time.Time{}
+	lrows, err := w.DB.QueryContext(ctx, `SELECT file_id, MAX(set_at) FROM audio_lang WHERE source=? GROUP BY file_id`, audiolang.Manual)
+	if err != nil {
+		return nil, err
+	}
+	for lrows.Next() {
+		var f int64
+		var at string
+		if err := lrows.Scan(&f, &at); err != nil {
+			lrows.Close()
+			return nil, err
+		}
+		if t, err := time.Parse(time.RFC3339, at); err == nil {
+			stated[f] = heavy.Recent(t, w.now())
+		}
+	}
+	lrows.Close()
+	if err := lrows.Err(); err != nil {
+		return nil, err
+	}
+
 	// the external voice-overs fitted to their videos (stage B)
 	fits, err := vofit.Fitted(ctx, w.DB, items...)
 	if err != nil {
@@ -918,6 +975,11 @@ func (w *Worker) jobs(ctx context.Context, items []int64, studios []string, prob
 		}
 		if j.durationMs <= 0 {
 			j.durationMs = p.DurationMs
+		}
+		j.audio = p.Audio
+		// a statement made for another file that had this place does not count
+		if slices.ContainsFunc(p.Audio, func(a media.AudioStream) bool { return a.Stated }) {
+			j.asked = stated[j.fileID]
 		}
 		if len(fits[j.fileID]) > 0 {
 			withExt = append(withExt, fileProbe{j, p})
