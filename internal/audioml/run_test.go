@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -47,6 +48,9 @@ func TestMain(m *testing.M) {
 	case "oom":
 		syscall.Kill(os.Getpid(), syscall.SIGKILL)
 		time.Sleep(time.Minute)
+	case "die":
+		os.Stdout.Write(make([]byte, 1024))
+		os.Exit(1)
 	case "json":
 		io.Copy(io.Discard, os.Stdin)
 		io.WriteString(os.Stdout, `{"lang":"eng","prob":0.9}`+"\n"+`{"silent":true}`+"\n")
@@ -175,7 +179,10 @@ func TestHoldResumeAndCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- h.run(ctx, Options{Busy: busy.Load}, nil, &out, "speech") }()
+	go func() {
+		_, err := h.run(ctx, Options{Busy: busy.Load}, nil, &out, "speech")
+		done <- err
+	}()
 	wait(t, "output", func() bool { return out.n.Load() > 3 })
 
 	held := func() bool {
@@ -206,8 +213,146 @@ func TestLimit(t *testing.T) {
 	old := yieldEvery
 	yieldEvery = 10 * time.Millisecond
 	t.Cleanup(func() { yieldEvery = old })
-	err := fake(t, "tick").run(context.Background(), Options{Limit: 100 * time.Millisecond}, nil, io.Discard, "speech")
+	_, err := fake(t, "tick").run(context.Background(), Options{Limit: 100 * time.Millisecond}, nil, io.Discard, "speech")
 	if !errors.Is(err, ErrTimeLimit) {
 		t.Fatal(err)
+	}
+}
+
+// stuck is a source and a destination that never return until the test ends.
+type stuck struct{ end chan struct{} }
+
+func newStuck(t *testing.T) stuck {
+	s := stuck{make(chan struct{})}
+	t.Cleanup(func() { close(s.end) })
+	return s
+}
+
+func (s stuck) Read([]byte) (int, error)  { <-s.end; return 0, io.EOF }
+func (s stuck) Write([]byte) (int, error) { <-s.end; return 0, io.ErrClosedPipe }
+
+// Speech returns when the run is over, however long the caller's source or
+// destination stays in its Read or Write.
+func TestSpeechReturnsWhileCallerBlocks(t *testing.T) {
+	old := yieldEvery
+	yieldEvery = 10 * time.Millisecond
+	t.Cleanup(func() { yieldEvery = old })
+	input := func() io.Reader { return bytes.NewReader(make([]byte, 1<<20)) }
+	for _, c := range []struct {
+		name, helper string
+		blockIn      bool
+		cancel       bool
+		o            Options
+		want         error // nil: a *HelperError
+	}{
+		{name: "cancel, source blocked", helper: "copy", blockIn: true, cancel: true, want: context.Canceled},
+		{name: "cancel, destination blocked", helper: "copy", cancel: true, want: context.Canceled},
+		{name: "time limit, source blocked", helper: "tick", blockIn: true, o: Options{Limit: 100 * time.Millisecond}, want: ErrTimeLimit},
+		{name: "time limit, destination blocked", helper: "tick", o: Options{Limit: 100 * time.Millisecond}, want: ErrTimeLimit},
+		{name: "helper dies, source blocked", helper: "crash", blockIn: true},
+		{name: "helper dies, destination blocked", helper: "die"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, block := fake(t, c.helper), newStuck(t)
+			var in io.Reader = input()
+			var out io.Writer = block
+			if c.blockIn {
+				in, out = block, io.Discard
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if c.cancel {
+				time.AfterFunc(300*time.Millisecond, cancel)
+			}
+			done := make(chan error, 1)
+			go func() { done <- h.Speech(ctx, "m", in, out, c.o) }()
+			select {
+			case err := <-done:
+				var he *HelperError
+				if c.want != nil && !errors.Is(err, c.want) || c.want == nil && !errors.As(err, &he) {
+					t.Fatal(err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("Speech did not return")
+			}
+		})
+	}
+}
+
+// The helper is done and its last output waits in the pipe for a destination
+// that is stuck: ctx still ends the run.
+func TestSpeechCancelWhileDraining(t *testing.T) {
+	h, block := fake(t, "copy"), newStuck(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- h.Speech(ctx, "m", bytes.NewReader(make([]byte, 4096)), block, Options{}) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Speech did not return")
+	}
+}
+
+// pausing is an encoder held for a while at its first block.
+type pausing struct {
+	bytes.Buffer
+	pause time.Duration
+}
+
+func (p *pausing) Write(b []byte) (int, error) {
+	time.Sleep(p.pause)
+	p.pause = 0
+	return p.Buffer.Write(b)
+}
+
+func TestSpeechSlowConsumerKeepsTheTail(t *testing.T) {
+	if testing.Short() {
+		t.Skip("takes 11 s")
+	}
+	in := bytes.Repeat([]byte{1, 2, 3, 4}, 10<<10) // fits the pipes: the helper ends at once
+	out := &pausing{pause: 11 * time.Second}
+	if err := fake(t, "copy").Speech(context.Background(), "m", bytes.NewReader(in), out, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(out.Bytes(), in) {
+		t.Fatalf("%d bytes of %d", out.Len(), len(in))
+	}
+}
+
+func TestStoreFileSourceHonoursCancel(t *testing.T) {
+	mirror := t.TempDir()
+	os.WriteFile(filepath.Join(mirror, "m.onnx"), content, 0o644)
+	s := &Store{Dir: t.TempDir(), BaseURL: "file://" + mirror}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m := testModel("")
+	if err := s.Download(ctx, m); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := s.Paths(m); !errors.Is(err, ErrNotReady) {
+		t.Fatal("a cancelled install finished")
+	}
+}
+
+// A pipe as a file:// source would block with no way to cancel it.
+func TestStoreFileSourceMustBeAFile(t *testing.T) {
+	mirror := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(mirror, "m.onnx"), 0o644); err != nil {
+		t.Skip(err)
+	}
+	s := &Store{Dir: t.TempDir(), BaseURL: "file://" + mirror, Stall: 100 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() { done <- s.Download(context.Background(), testModel("")) }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("passed")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Download did not return")
 	}
 }

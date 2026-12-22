@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/media"
@@ -142,8 +143,11 @@ func (o Options) threads() int {
 // yieldEvery is how often Busy is asked.
 var yieldEvery = 250 * time.Millisecond
 
-// run runs one mode of the helper over stdin and stdout.
-func (h *Helper) run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer, mode string, args ...string) error {
+// run runs one mode of the helper over stdin (nil: none) and stdout, and
+// returns once the helper has ended and, when it succeeded, stdout has taken
+// all it wrote. It does not wait for a Read of stdin or a Write of stdout
+// that does not return (see pump).
+func (h *Helper) run(ctx context.Context, o Options, stdin io.Reader, stdout io.Writer, mode string, args ...string) (moved, error) {
 	all := []string{mode, "--threads", strconv.Itoa(o.threads())}
 	if h.Library != "" {
 		all = append(all, "--lib", h.Library)
@@ -151,9 +155,34 @@ func (h *Helper) run(ctx context.Context, o Options, stdin io.Reader, stdout io.
 	cmd := exec.CommandContext(ctx, h.Path, append(all, args...)...)
 	cmd.SysProcAttr = sysProcAttr()
 	stderr := &tail{max: 4 << 10}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
-	// a reader that never returns must not hold Wait after the helper is gone
-	cmd.WaitDelay = 10 * time.Second
+	cmd.Stderr = stderr
+	cmd.WaitDelay = 10 * time.Second // for stderr alone
+
+	// The pipes are ours, not exec's: Wait would wait for its copying
+	// goroutines however long they sit in the caller's Read or Write, and
+	// its WaitDelay would cut a slow consumer's last output off.
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		return moved{}, err
+	}
+	cmd.Stdout = outW
+	var inR, inW *os.File
+	if stdin != nil {
+		if inR, inW, err = os.Pipe(); err != nil {
+			outR.Close()
+			outW.Close()
+			return moved{}, err
+		}
+		cmd.Stdin = inR
+	}
+	out := newPump(outR)
+	go out.drain(stdout, outR)
+	var in *pump
+	if stdin != nil {
+		in = newPump(inW)
+		go in.feed(inW, stdin)
+	}
+
 	media.LowPriority(cmd)
 	busy := o.Busy
 	if busy == nil {
@@ -161,33 +190,163 @@ func (h *Helper) run(ctx context.Context, o Options, stdin io.Reader, stdout io.
 	}
 	// Pdeathsig follows the thread that started the child: keep this one.
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	err := media.RunYieldingLimit(cmd, busy, yieldEvery, o.Limit)
+	err = media.RunYieldingLimit(cmd, busy, yieldEvery, o.Limit)
+	runtime.UnlockOSThread()
+
+	// the helper is gone: without our copies of its ends, stdin's writer
+	// gets EPIPE and stdout's reader the end of what it wrote
+	outW.Close()
+	if inR != nil {
+		inR.Close()
+	}
+	if err == nil {
+		select {
+		case <-out.done: // however slowly stdout takes it
+		case <-ctx.Done():
+		}
+	}
+	var m moved
+	m.out, _, m.outErr = out.stop()
+	if in != nil {
+		m.in, m.inEnded, m.inErr = in.stop()
+	}
+
 	switch {
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return m, ctx.Err()
 	case err == nil:
-		return nil
+		return m, nil
 	case errors.Is(err, media.ErrPastLimit):
-		return ErrTimeLimit
+		return m, ErrTimeLimit
 	case media.KilledBySignal(err):
-		return ErrKilled
+		return m, ErrKilled
 	}
 	said := strings.TrimSpace(stderr.String())
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		for code, kind := range map[int]error{ExitRuntime: ErrNoRuntime, ExitModel: ErrBadModel, ExitInput: ErrBadInput} {
 			if ee.ExitCode() == code {
-				return fmt.Errorf("%w: %s", kind, said)
+				return m, fmt.Errorf("%w: %s", kind, said)
 			}
 		}
 	}
-	return &HelperError{Err: err, Stderr: said}
+	return m, &HelperError{Err: err, Stderr: said}
+}
+
+// moved is what went through a run's pipes.
+type moved struct {
+	in, out       int64 // bytes read from stdin, taken by stdout
+	inErr, outErr error // the caller's Read's and Write's
+	inEnded       bool  // stdin was read to its end
+}
+
+// pump copies between the caller's reader or writer and one of our pipe
+// ends. A call into the caller's code may never return, so stop does not
+// wait for one in progress; after stop no other one starts.
+type pump struct {
+	pipe io.Closer
+	done chan struct{}
+
+	mu              sync.Mutex
+	stopped, inCall bool
+	ended           bool
+	n               int64
+	err             error
+}
+
+func newPump(pipe io.Closer) *pump { return &pump{pipe: pipe, done: make(chan struct{})} }
+
+// call makes one call into the caller's code; false: stopped, not made.
+func (p *pump) call(f func() (int, error)) (n int, err error, ok bool) {
+	p.mu.Lock()
+	if p.stopped {
+		p.mu.Unlock()
+		return 0, nil, false
+	}
+	p.inCall = true
+	p.mu.Unlock()
+
+	n, err = f()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.inCall = false
+	p.n += int64(n)
+	switch {
+	case err == io.EOF:
+		p.ended = true
+	case err != nil:
+		p.err = err
+	}
+	return n, err, true
+}
+
+// feed writes r into the helper's stdin w and closes it.
+func (p *pump) feed(w io.WriteCloser, r io.Reader) {
+	defer close(p.done)
+	defer w.Close()
+	buf := make([]byte, 64<<10)
+	for {
+		n, err, ok := p.call(func() (int, error) { return r.Read(buf) })
+		if !ok {
+			return
+		}
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return // the helper is gone; its exit says why
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// drain writes the helper's stdout r to w. It closes r when it ends, so a
+// failed w stops the helper.
+func (p *pump) drain(w io.Writer, r io.ReadCloser) {
+	defer close(p.done)
+	defer r.Close()
+	buf := make([]byte, 64<<10)
+	for {
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			_, err, ok := p.call(func() (int, error) {
+				wrote, err := w.Write(buf[:n])
+				if err == nil && wrote < n {
+					err = io.ErrShortWrite
+				}
+				return wrote, err
+			})
+			if !ok || err != nil {
+				return
+			}
+		}
+		if rerr != nil {
+			return
+		}
+	}
+}
+
+// stop ends the pump and reports what it moved.
+func (p *pump) stop() (n int64, ended bool, err error) {
+	p.mu.Lock()
+	p.stopped = true
+	inCall := p.inCall
+	p.mu.Unlock()
+	p.pipe.Close() // ends a read or write of the pipe itself
+	if !inCall {
+		<-p.done
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.n, p.ended, p.err
 }
 
 // Check runs the helper far enough to load the runtime library.
 func (h *Helper) Check(ctx context.Context) error {
-	return h.run(ctx, Options{OneThread: true, Limit: time.Minute}, nil, io.Discard, "check")
+	_, err := h.run(ctx, Options{OneThread: true, Limit: time.Minute}, nil, io.Discard, "check")
+	return err
 }
 
 // Speech extracts the speech of a mono track: in is raw float32
@@ -195,59 +354,31 @@ func (h *Helper) Check(ctx context.Context) error {
 // of the speech alone, sample-aligned. It streams in bounded memory: out is
 // written while in is read, about 8 s behind.
 //
-// On an error out holds only a part. When ctx ends while in blocks, Speech
-// returns after 10 s and the goroutine reading in may still be in its Read:
-// close the source then.
+// It returns when out has taken everything, however slowly, or when the run
+// fails: ctx ends, Options.Limit is passed, the helper dies, in or out
+// fails. A Read of in or a Write of out that is blocked then is not waited
+// for: it may still be running when Speech has returned (close the source or
+// destination to end it), and no other one starts. On an error out holds
+// only a part.
 func (h *Helper) Speech(ctx context.Context, model string, in io.Reader, out io.Writer, o Options) error {
-	cr, cw := &countReader{r: in}, &countWriter{w: out}
-	err := h.run(ctx, o, cr, cw, "speech", "--model", model)
+	m, err := h.run(ctx, o, in, out, "speech", "--model", model)
 	// a failing destination or source (a full disk) is the cause, not the
 	// helper's death of the broken pipe that follows
 	if ctx.Err() == nil {
-		if cw.err != nil {
-			return fmt.Errorf("audioml: writing the speech: %w", cw.err)
+		if m.outErr != nil {
+			return fmt.Errorf("audioml: writing the speech: %w", m.outErr)
 		}
-		if cr.err != nil {
-			return fmt.Errorf("audioml: reading the audio: %w", cr.err)
+		if m.inErr != nil {
+			return fmt.Errorf("audioml: reading the audio: %w", m.inErr)
 		}
 	}
 	if err != nil {
 		return err
 	}
-	if cr.n != cw.n {
-		return &HelperError{Err: fmt.Errorf("%d bytes of speech for %d of input", cw.n, cr.n)}
+	if !m.inEnded || m.in != m.out {
+		return &HelperError{Err: fmt.Errorf("%d bytes of speech for %d of input", m.out, m.in)}
 	}
 	return nil
-}
-
-type countReader struct {
-	r   io.Reader
-	n   int64
-	err error // the first, but for the end
-}
-
-func (c *countReader) Read(p []byte) (int, error) {
-	n, err := c.r.Read(p)
-	c.n += int64(n)
-	if err != nil && err != io.EOF && c.err == nil {
-		c.err = err
-	}
-	return n, err
-}
-
-type countWriter struct {
-	w   io.Writer
-	n   int64
-	err error // the first
-}
-
-func (c *countWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += int64(n)
-	if err != nil && c.err == nil {
-		c.err = err
-	}
-	return n, err
 }
 
 // tail keeps the last max bytes written to it.

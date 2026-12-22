@@ -41,7 +41,7 @@ func (h *Helper) Languages(ctx context.Context, encoder, decoder string, excerpt
 		in = append(in, bytes.NewReader(b))
 	}
 	var out bytes.Buffer
-	if err := h.run(ctx, o, io.MultiReader(in...), &out, "language", "--encoder", encoder, "--decoder", decoder); err != nil {
+	if _, err := h.run(ctx, o, io.MultiReader(in...), &out, "language", "--encoder", encoder, "--decoder", decoder); err != nil {
 		return nil, err
 	}
 	var guesses []Guess

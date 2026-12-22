@@ -211,6 +211,10 @@ func (s *Store) fetch(ctx context.Context, f File, final string, st *Status, bef
 		defer out.Close()
 		buf := make([]byte, 256<<10)
 		for {
+			// a file:// source hears of ctx here alone
+			if ctx.Err() != nil {
+				return resumed, context.Cause(ctx)
+			}
 			n, rerr := body.Read(buf)
 			if n > 0 {
 				watch.Reset(stall)
@@ -272,7 +276,14 @@ func (s *Store) open(ctx context.Context, f File, from int64) (io.ReadCloser, in
 		return nil, 0, err
 	}
 	if u.Scheme == "file" {
-		in, err := os.Open(filepath.FromSlash(u.Path))
+		path := filepath.FromSlash(u.Path)
+		// a pipe or a device would block where ctx cannot reach
+		if st, err := os.Stat(path); err != nil {
+			return nil, 0, err
+		} else if !st.Mode().IsRegular() {
+			return nil, 0, fmt.Errorf("audioml: %s is not a file", f.Name)
+		}
+		in, err := os.Open(path)
 		if err != nil {
 			return nil, 0, err
 		}
