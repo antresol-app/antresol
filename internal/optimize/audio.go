@@ -197,7 +197,10 @@ func langCode(l string) string {
 // the original the cleaned voice-over (voclean) would pair the Russian one
 // with in the result, when the original-language track cannot be it.
 // Commentaries are never picked. A file none of whose tracks says its
-// language keeps them all.
+// language keeps them all. Only the file's own tags and what an admin stated
+// count: a language told by the language model never drops a track (the
+// original is deleted later). And where an admin stated a language, every
+// track still without one is kept: what it is, is not known.
 func keptTracks(audio []media.AudioStream, tracks, origLang string, studios []string) map[int]bool {
 	keep := map[int]bool{}
 	all := func() map[int]bool {
@@ -208,6 +211,14 @@ func keptTracks(audio []media.AudioStream, tracks, origLang string, studios []st
 	}
 	if tracks != TracksRuOrig {
 		return all()
+	}
+	stated := false
+	audio = slices.Clone(audio)
+	for i := range audio {
+		if audio[i].Detected {
+			audio[i] = audio[i].OwnLang()
+		}
+		stated = stated || audio[i].Stated
 	}
 	// rest: the other tracks, those that say their language first
 	var ru, rest, untagged []media.AudioStream
@@ -226,6 +237,11 @@ func keptTracks(audio []media.AudioStream, tracks, origLang string, studios []st
 	}
 	if len(ru) == 0 && len(rest) == 0 {
 		return all() // nothing says what any track is
+	}
+	if stated {
+		for _, a := range untagged {
+			keep[a.Index] = true
+		}
 	}
 	rest = append(rest, untagged...)
 	slices.SortStableFunc(ru, func(a, b media.AudioStream) int {

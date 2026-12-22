@@ -171,6 +171,9 @@ type AudioStream struct {
 	// probe.
 	Stated   bool   `json:",omitempty"`
 	FileLang string `json:",omitempty"`
+	// Detected: the stated Lang is the language model's guess, not an
+	// admin's word. Nothing irreversible goes by it (the optimizer).
+	Detected bool `json:",omitempty"`
 }
 
 type SubStream struct {
@@ -557,4 +560,13 @@ func bitDepth(raw, pixFmt string) int {
 		return 10
 	}
 	return 8
+}
+
+// OwnLang is the stream as the file itself has it: a stated or detected
+// language taken off again.
+func (a AudioStream) OwnLang() AudioStream {
+	if a.Stated {
+		a.Lang, a.FileLang, a.Stated, a.Detected = a.FileLang, "", false, false
+	}
+	return a
 }

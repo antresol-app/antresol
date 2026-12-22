@@ -169,14 +169,12 @@ func (s Set) Apply(p *media.ProbeResult) bool {
 	for i := range p.Audio {
 		a := &p.Audio[i]
 		was := *a
-		if a.Stated {
-			a.Lang, a.FileLang, a.Stated = a.FileLang, "", false
-		}
+		*a = a.OwnLang()
 		for _, st := range s[a.Index] {
 			if st.Layout != layout || st.Source == Detected && !Untagged(a.Lang) {
 				continue
 			}
-			a.FileLang, a.Lang, a.Stated = a.Lang, st.Lang, true
+			a.FileLang, a.Lang, a.Stated, a.Detected = a.Lang, st.Lang, true, st.Source == Detected
 			break
 		}
 		changed = changed || *a != was
