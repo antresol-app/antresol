@@ -1,6 +1,7 @@
 package media
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,9 @@ import (
 // SIGCONT; unsupported where there are no signals).
 func PauseProcess(p *os.Process) error  { return pauseProcess(p) }
 func ResumeProcess(p *os.Process) error { return resumeProcess(p) }
+
+// ErrPastLimit: RunYieldingLimit killed a command that ran too long.
+var ErrPastLimit = errors.New("ran past its time limit")
 
 // RunYielding runs cmd, holding it stopped (SIGSTOP) while busy says
 // playback needs the media disk: on a spinning disk a full-file read next to
@@ -53,7 +57,7 @@ func RunYieldingLimit(cmd *exec.Cmd, busy func() bool, every, limit time.Duratio
 		select {
 		case err := <-done:
 			if killed {
-				return fmt.Errorf("ran past its time limit (%v): %w", limit, err)
+				return fmt.Errorf("%w (%v): %w", ErrPastLimit, limit, err)
 			}
 			return err
 		case <-tick.C:
