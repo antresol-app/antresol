@@ -326,3 +326,28 @@ func TestRecapNeedsEarlierClips(t *testing.T) {
 		t.Fatal("a later episode's copy counted")
 	}
 }
+
+// Credits with a teaser or logos after them: the black run where the rest of
+// the season has its credits counts, a dark scene elsewhere does not.
+func TestSeasonCredits(t *testing.T) {
+	const dur, tail = 3000.0, 2550.0
+	known := func(id int64, left float64) Episode {
+		return Episode{File: id, DurSec: dur, TailAt: tail, Black: []Span{{dur - left, dur - 2}}}
+	}
+	odd := func(black ...Span) Episode { return Episode{File: 9, DurSec: dur, TailAt: tail, Black: black} }
+	for name, c := range map[string]struct {
+		eps  []Episode
+		want float64 // 0: none
+	}{
+		"teaser after":     {[]Episode{known(1, 45), known(2, 47), known(3, 50), odd(Span{dur - 54, dur - 33})}, dur - 54},
+		"nearest wins":     {[]Episode{known(1, 45), known(2, 47), known(3, 50), odd(Span{dur - 70, dur - 51}, Span{dur - 48, dur - 25})}, dur - 48},
+		"dark scene":       {[]Episode{known(1, 45), known(2, 47), known(3, 50), odd(Span{dur - 132, dur - 29})}, 0},
+		"short black":      {[]Episode{known(1, 45), known(2, 47), known(3, 50), odd(Span{dur - 54, dur - 44})}, 0},
+		"too few episodes": {[]Episode{known(1, 45), known(2, 47), odd(Span{dur - 54, dur - 33})}, 0},
+	} {
+		s, ok := FindCredits(c.eps)[9]
+		if ok != (c.want > 0) || ok && (s.Start != c.want || s.End != dur) {
+			t.Errorf("%s: got %v %v, want start %v", name, s, ok, c.want)
+		}
+	}
+}

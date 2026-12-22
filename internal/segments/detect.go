@@ -9,7 +9,7 @@ import (
 // an older one are analysed again (3: a recap may end in the black run
 // the intro starts in; 4: a season whose chapter recaps run into the
 // titles lends that to its episodes without chapters).
-const AnalysisVersion = 4
+const AnalysisVersion = 5
 
 // The analysis' limits (from the skip-segments design).
 const (
@@ -41,6 +41,14 @@ const (
 	blackSnapSec       = 10.0
 	blackCreditsMinSec = 30.0
 	blackJoinSec       = 2.0
+	// credits followed by a teaser or studio logos: a black run of at least
+	// seasonBlackMinSec counts when it starts about as long before the end as
+	// the season's credits do (their median over seasonMin episodes or more),
+	// at most seasonEarlySec before and seasonLateSec after that.
+	seasonBlackMinSec = 18.0
+	seasonMin         = 3
+	seasonEarlySec    = 25.0
+	seasonLateSec     = 20.0
 	// the recap: a sting of shared audio in the first stingWithinSec, then
 	// recap clips up to a black run of at least recapBlackSec.
 	stingWithinSec = 120.0
@@ -197,7 +205,8 @@ func agreed(cands []Span) (Span, int) {
 // to a black run just before it, and never before the tail window or the
 // middle of the file. The end is the file's when the shared audio runs
 // within postCreditsSec of it. Episodes without agreed end audio get
-// credits from black frames alone (BlackCredits).
+// credits from black frames alone (BlackCredits), or from the black run
+// that starts where the season's credits do (seasonCredits).
 func FindCredits(eps []Episode) map[int64]Span {
 	sortEpisodes(eps)
 	cache := pairCache{}
@@ -244,7 +253,45 @@ func FindCredits(eps []Episode) map[int64]Span {
 		}
 		out[e.File] = s
 	}
+	seasonCredits(eps, out)
 	return out
+}
+
+// seasonCredits adds the credits of the episodes still without any, whose
+// black stretch does not run to the end of the file (a teaser, studio logos
+// after it): the black run nearest to where the credits of the rest of the
+// season start, counted from the end. Too few known episodes, or no black
+// run near that place, and the episode stays without.
+func seasonCredits(eps []Episode, out map[int64]Span) {
+	var lens []float64
+	for _, e := range eps {
+		if s, ok := out[e.File]; ok {
+			lens = append(lens, e.DurSec-s.Start)
+		}
+	}
+	if len(lens) < seasonMin {
+		return
+	}
+	usual := median(lens)
+	for _, e := range eps {
+		if _, ok := out[e.File]; ok {
+			continue
+		}
+		floor := math.Max(e.TailAt, e.DurSec/2)
+		best, found := Span{}, false
+		for _, b := range joinBlack(e.Black) {
+			left := e.DurSec - b.Start
+			if b.Len() < seasonBlackMinSec || b.Start < floor || left > usual+seasonEarlySec || left < usual-seasonLateSec {
+				continue
+			}
+			if !found || math.Abs(left-usual) < math.Abs(e.DurSec-best.Start-usual) {
+				best, found = b, true
+			}
+		}
+		if found {
+			out[e.File] = Span{best.Start, e.DurSec}
+		}
+	}
 }
 
 // creditsRun is the run of one neighbour pair that marks e's credits: the
