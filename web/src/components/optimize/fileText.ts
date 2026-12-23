@@ -32,12 +32,5 @@ export function suggestionLine(s: OptimizeSuggestion, t: TFunction): string {
   return s.audioSaving ? t('optimize.suggest.withAudio', { line }) : line
 }
 
-/** Why a file is left out, in words: its code's, or for a file tried before how that ended («Раньше уже пробовали: отменено»). */
-export function skippedWhy(f: OptimizeSkippedFile, t: TFunction): string {
-  if (f.reason === 'tried' && f.detail) {
-    const why = reasonText(f.detail, t)
-    // a sentence goes on after the colon in lower case, an acronym («HDR») keeps its capitals
-    return t('optimize.skipped.tried', { why: /^\p{Lu}\p{Ll}/u.test(why) ? why.charAt(0).toLowerCase() + why.slice(1) : why })
-  }
-  return reasonText(f.reason, t)
-}
+/** Why a file is left out, in words: its code's, or for a file tried before (the group's name says so) how that ended: «Отменено». */
+export const skippedWhy = (f: OptimizeSkippedFile, t: TFunction): string => reasonText((f.reason === 'tried' && f.detail) || f.reason, t)

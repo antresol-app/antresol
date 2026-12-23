@@ -11,6 +11,19 @@
   color: var(--label);
   font-variant-numeric: tabular-nums;
 }
+/* the compression page's card: what was saved, and the library before and now at the line's end (under it on a phone) */
+.libraryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-4);
+}
+.libraryChange {
+  font: var(--t-subhead);
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
 .disks {
   display: flex;
   flex-direction: column;

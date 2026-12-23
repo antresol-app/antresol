@@ -75,8 +75,10 @@ type Service struct {
 	// Order lists the queued jobs in the order the worker takes them (the
 	// worker's Order); nil: in the order of a queue without a viewer.
 	Order func(ctx context.Context) ([]Job, error)
-	Log   *slog.Logger
-	Now   func() time.Time
+	// Window is the window the heavy tasks share now; nil: not known.
+	Window func() schedule.Schedule
+	Log    *slog.Logger
+	Now    func() time.Time
 	// Volumes are the disks the library's video and music folders lie on,
 	// with their use, a folder whose disk is away included as a volume that
 	// is Away (nil: read them from the Scanner's folders); tests set it.

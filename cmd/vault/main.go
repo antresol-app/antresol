@@ -554,6 +554,7 @@ func run() error {
 	queue.Watching = watching
 	segWorker.Queue, trickWorker.Queue, loudWorker.Queue, vocWorker.Queue = queue, queue, queue, queue
 	fitWorker.Queue, transcripts.Queue, optWorker.Queue = queue, queue, queue
+	optSvc.Window = queue.Window
 	// «ТВ-каналы»: one live encoder per watched channel, beside the HLS
 	// sessions on the media disk; schedules kept 48 h ahead
 	var live *channels.Live

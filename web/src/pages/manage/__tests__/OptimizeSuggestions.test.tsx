@@ -1,6 +1,6 @@
 // «Сжатие» (the suggestions): the files the rules would take with what each
 // becomes, the picks queued through the jobs API, the queue (a short list and
-// «Показать все»), «Проверить снова», the files left out in groups with what
+// «Показать все»), «Проверить сейчас», the files left out in groups with what
 // each means, and the states (loading, empty, error, an offer with the video
 // rule off).
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import type { OptimizeJob, OptimizeRun, OptimizeSkippedFile, OptimizeSkippedList, OptimizeSuggestions as Suggestions } from '../../../api/optimize'
 import { translate } from '../../../i18n'
+import { refusedByReason } from '../OptimizeSkipped'
 import { OptimizeSuggestions } from '../OptimizeSuggestions'
 import { GB, job, json, SAVINGS_PATH, savings, stubFetch, suggestion, suggestions } from './optimizeFixtures'
 
@@ -59,7 +60,7 @@ const two = () =>
 describe('«Предложения для сжатия»', () => {
   it('the card of what compression saved is the first thing under the title', async () => {
     mount(two)
-    const card = await screen.findByTestId('optimize-savings')
+    const card = await screen.findByTestId('optimize-library-card')
     expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
     const title = screen.getByRole('heading', { level: 2, name: 'Сжатие' })
     // after the title, before the queue and the list
@@ -68,7 +69,7 @@ describe('«Предложения для сжатия»', () => {
     expect(card.compareDocumentPosition(screen.getByText('Дюна')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('«Проверить снова» works the suggestions out again and says when and what came of it; the way back is «Обработка медиатеки»', async () => {
+  it('«Проверить сейчас» works the suggestions out again and says when and what came of it; the way back is «Обработка медиатеки»', async () => {
     let n = 0
     const calls = mount(() => (n++ === 0 ? two() : suggestions({ files: [], bytes: 0, estBytes: 0 })))
     await screen.findByText('Дюна')
@@ -76,7 +77,7 @@ describe('«Предложения для сжатия»', () => {
     expect(screen.getByRole('link', { name: /История/ })).toHaveAttribute('href', '/manage/processing/compression/history')
     const asks = () => calls.filter((c) => c.path === '/api/admin/optimize/suggestions').length
     const before = asks()
-    await userEvent.click(screen.getByRole('button', { name: 'Проверить снова' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Проверить сейчас' }))
     expect(await screen.findByText(/^Проверено в \d\d:\d\d: сжимать нечего$/)).toBeInTheDocument()
     expect(asks()).toBe(before + 1)
     expect(screen.queryByText('Дюна')).toBeNull()
@@ -121,7 +122,7 @@ describe('«Предложения для сжатия»', () => {
   it('queueing reads the card of what compression saved again, with the list', async () => {
     const calls = mount(two)
     await screen.findByText('Дюна')
-    await screen.findByTestId('optimize-savings')
+    await screen.findByTestId('optimize-library-card')
     const before = calls.filter((c) => c.path === SAVINGS_PATH).length
     await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать «Дюна»' }))
     await userEvent.click(screen.getByRole('button', { name: 'Сжать выбранные (1)' }))
@@ -160,38 +161,53 @@ describe('«Предложения для сжатия»', () => {
     await waitFor(() => expect(posted).toEqual({ scope: { fileIds: [5] }, params: { kind: 'video', maxHeight: 1080, hevc: true, quality: 'compact', mp3: '' } }))
   })
 
-  it('counts the others left out, in groups', async () => {
+  it('the library by the state of its files: a part of the bar and a row for each, how many and how big', async () => {
     mount(() =>
       suggestions({
-        skipped: { addon: 3, hardlink: 120, conforms: 40, not_worth: 12, dolby_vision: 2, interlaced: 1, no_probe: 4, missing: 1, tried: 2, brand_new_code: 5 },
+        skipped: { addon: 3, hardlink: 120, compressed: 269, conforms: 30, not_lossless: 10, not_worth: 12, dolby_vision: 2, interlaced: 1, no_probe: 4, missing: 1, tried: 2, brand_new_code: 5 },
+        skippedBytes: { addon: 40 * GB, hardlink: 5 * GB, compressed: 443 * GB, conforms: 11 * GB, not_worth: 200 * GB, tried: 94 * GB },
         musicRule: false,
       }),
     )
     await screen.findByText('Дюна')
     const left = (id: string) => screen.getByTestId(`optimize-suggest-left-${id}`)
-    expect(left('held')).toHaveTextContent('123')
-    expect(left('tried')).toHaveTextContent('2')
-    expect(left('efficient')).toHaveTextContent('40')
-    expect(left('notWorth')).toHaveTextContent('12')
-    expect(left('unsupported')).toHaveTextContent('3')
-    expect(left('unprobed')).toHaveTextContent('4')
-    expect(left('other')).toHaveTextContent('6')
-    // the ones a person can act on come first
-    const order = ['held', 'tried', 'notWorth', 'unprobed', 'efficient', 'unsupported', 'other'].map(left)
+    expect(left('compressed')).toHaveTextContent(/^269 · 443 ГБ$/)
+    expect(left('efficient')).toHaveTextContent(/^40 · 11,0 ГБ$/)
+    // what the rules would take now is a state too; its files are the list under the page
+    expect(left('offered')).toHaveTextContent(/^1 · 8,0 ГБ$/)
+    expect(screen.queryByRole('button', { name: /^Можно сжать/ })).toBeNull()
+    expect(left('held')).toHaveTextContent(/^123 · 45,0 ГБ$/)
+    expect(left('tried')).toHaveTextContent(/^14 · 294 ГБ$/)
+    // a size the server does not tell is left out
+    expect(left('unsupported')).toHaveTextContent(/^3$/)
+    expect(left('unprobed')).toHaveTextContent(/^4$/)
+    expect(left('other')).toHaveTextContent(/^6$/)
+    const order = ['compressed', 'efficient', 'offered', 'held', 'tried', 'unsupported', 'unprobed', 'other'].map(left)
     for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // a row is the group's name and its count; what it means is at the top of its list
-    expect(screen.queryByText('Сжатие сэкономило бы меньше 15 %.')).toBeNull()
+    // the bar has the same parts, named for assistive tech
+    const bar = within(await screen.findByTestId('optimize-library-card')).getByRole('img')
+    expect(bar).toHaveAccessibleName('Медиатека: Сжатые 443 ГБ, Уже компактные 11,0 ГБ, Можно сжать 8,0 ГБ, Заняты загрузками 45,0 ГБ, Сжимать невыгодно 294 ГБ')
+    expect(bar.children).toHaveLength(5)
     await userEvent.click(screen.getByRole('button', { name: /^Прочее/ }))
     // a code this app does not know is shown as it is
     expect(within(await screen.findByRole('dialog', { name: 'Прочее' })).getByText(/brand_new_code — 5/)).toBeInTheDocument()
   })
 
-  it('has a loading, an empty and a failed state', async () => {
+  it('the rows say what stands behind them: today’s saving, the chosen quality, the next run', async () => {
+    mount(() => suggestions({ files: [], skipped: { conforms: 1 }, next: { at: '01:00' }, videoParams: { kind: 'video', maxHeight: 1080, hevc: true, quality: 'balanced', mp3: '' } }))
+    expect(await screen.findByText(/^Ночью в\s01:00$/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Настройки сжатия/ })).toHaveTextContent('Баланс, 1080p')
+    // nothing waits in the queue: nothing to hurry
+    expect(screen.queryByRole('button', { name: 'Запустить сейчас' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Проверить сейчас' })).toBeEnabled()
+  })
+
+  it('has a loading and a failed state; with nothing to offer there is no list', async () => {
     mount(() => suggestions({ files: [], bytes: 0, estBytes: 0, skipped: { conforms: 7 } }))
-    expect(screen.getByRole('status')).toHaveTextContent('Считаем, что можно сжать')
-    expect(await screen.findByText('Предложить нечего')).toBeInTheDocument()
+    expect(screen.getByText('Считаем, что можно сжать')).toBeInTheDocument()
+    expect(await screen.findByTestId('optimize-suggest-left-efficient')).toHaveTextContent('7')
+    expect(screen.queryByText('Следующий запуск')).toBeNull()
     expect(screen.queryByRole('toolbar')).toBeNull()
-    expect(screen.getByTestId('optimize-suggest-left-efficient')).toHaveTextContent('7')
   })
 
   it('says it when the suggestions could not be read, and tries again', async () => {
@@ -290,7 +306,9 @@ describe('«Предложения для сжатия»', () => {
     it('no run row for a run of one job, nor from a server that does not tell it', async () => {
       const one = { since: '2026-12-17T01:00:00Z', total: 1, done: 0, skipped: 0, failed: 0, left: 1, bytes: 12 * GB, leftBytes: 12 * GB }
       mount(two, undefined, () => ({ jobs: [running()], totals: noQueue.totals, run: one }))
-      await screen.findByRole('heading', { name: 'В очереди' })
+      // nothing waits behind it: the section is what is done now
+      await screen.findByRole('heading', { name: 'Сейчас' })
+      expect(screen.queryByRole('heading', { name: 'В очереди' })).toBeNull()
       expect(screen.queryByText(/^Готово/)).toBeNull()
       expect(screen.queryByRole('progressbar', { name: /Ход очереди/ })).toBeNull()
     })
@@ -446,8 +464,8 @@ describe('«Предложения для сжатия»', () => {
           }
         },
       )
-      await userEvent.click(await screen.findByRole('button', { name: /Заняты расширением или жёсткой ссылкой/ }))
-      const sheet = await screen.findByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })
+      await userEvent.click(await screen.findByRole('button', { name: /Заняты загрузками/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Заняты загрузками' })
       // one request, for the codes of the group
       await waitFor(() => expect(asked).toHaveLength(1))
       expect(asked[0]).toEqual(['addon', 'hardlink'])
@@ -485,14 +503,14 @@ describe('«Предложения для сжатия»', () => {
           }
         },
       )
-      await userEvent.click(await screen.findByRole('button', { name: /Уже пробовали сжать/ }))
-      const sheet = await screen.findByRole('dialog', { name: 'Уже пробовали сжать' })
-      expect(await within(sheet).findByText('Раньше уже пробовали: оригинал возвращён')).toBeInTheDocument()
-      expect(within(sheet).getByText('Раньше уже пробовали: отменено')).toBeInTheDocument()
+      await userEvent.click(await screen.findByRole('button', { name: /Сжимать невыгодно/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Сжимать невыгодно' })
+      expect(await within(sheet).findByText('Оригинал возвращён')).toBeInTheDocument()
+      expect(within(sheet).getByText('Отменено')).toBeInTheDocument()
       // a failed job says why it failed; an old row that only says "failed" does not blame the encoder
-      expect(within(sheet).getByText('Раньше уже пробовали: результат не прошёл проверку')).toBeInTheDocument()
-      expect(within(sheet).getByText('Раньше уже пробовали: кодировщик не справился')).toBeInTheDocument()
-      expect(within(sheet).getByText('Раньше уже пробовали: задача не удалась')).toBeInTheDocument()
+      expect(within(sheet).getByText('Результат не прошёл проверку')).toBeInTheDocument()
+      expect(within(sheet).getByText('Кодировщик не справился')).toBeInTheDocument()
+      expect(within(sheet).getByText('Задача не удалась')).toBeInTheDocument()
       expect(within(sheet).getByText('Файла нет на диске')).toBeInTheDocument()
       expect(asked[0]).toEqual(['tried'])
     })
@@ -500,8 +518,8 @@ describe('«Предложения для сжатия»', () => {
     it('says when the list is cut to the biggest, shows a hundred at a time, and closes', async () => {
       const files = Array.from({ length: 130 }, (_, i) => file({ fileId: i + 1, title: `Файл ${i + 1}`, reason: 'conforms', size: (200 - i) * GB }))
       mount(() => suggestions({ skipped: { conforms: 130 } }), undefined, undefined, undefined, () => ({ files, total: 700, bytes: 900 * GB }))
-      await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
-      const sheet = await screen.findByRole('dialog', { name: 'Уже экономные' })
+      await userEvent.click(await screen.findByRole('button', { name: /Уже компактные/ }))
+      const sheet = await screen.findByRole('dialog', { name: 'Уже компактные' })
       expect(await within(sheet).findByText('Файл 1')).toBeInTheDocument()
       // the footer counts the rows on the screen, not the ones the server sent
       expect(within(sheet).getByText('Показаны самые крупные: 100 из 700')).toBeInTheDocument()
@@ -522,13 +540,20 @@ describe('«Предложения для сжатия»', () => {
         undefined,
         () => (fail ? json({ error: 'Что-то пошло не так' }, 500) : { files: [file({ title: 'Вернулся', reason: 'conforms' })], total: 1, bytes: GB }),
       )
-      await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
+      await userEvent.click(await screen.findByRole('button', { name: /Уже компактные/ }))
       const sheet = await screen.findByRole('dialog')
       expect(await within(sheet).findByRole('alert')).toHaveTextContent('Что-то пошло не так')
       fail = false
       await userEvent.click(within(sheet).getByRole('button', { name: 'Повторить' }))
       expect(await within(sheet).findByText('Вернулся')).toBeInTheDocument()
     })
+  })
+})
+
+describe('refusedByReason', () => {
+  it('gathers the files under their reason, the reason with the most files first', () => {
+    const refused = [1, 2, 3, 4, 5, 6].map((fileId) => ({ fileId, code: 'refused', error: fileId === 1 ? 'не загружен' : fileId < 4 ? 'нет в медиатеке' : 'не найден' }))
+    expect(refusedByReason(refused, (r) => r.error ?? '').map((g) => [g.why, g.files.length])).toEqual([['не найден', 3], ['нет в медиатеке', 2], ['не загружен', 1]])
   })
 })
 
@@ -548,8 +573,8 @@ describe('«Не предлагается»: letting go and forcing', () => {
     bytes: 34 * GB,
   })
   const openHeld = async () => {
-    await userEvent.click(await screen.findByRole('button', { name: /Заняты расширением или жёсткой ссылкой/ }))
-    const sheet = await screen.findByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })
+    await userEvent.click(await screen.findByRole('button', { name: /Заняты загрузками/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Заняты загрузками' })
     await within(sheet).findByText('Kalahari')
     return sheet
   }
@@ -651,11 +676,11 @@ describe('«Не предлагается»: letting go and forcing', () => {
     expect(within(sheet).getByRole('checkbox', { name: 'Выбрать «Kalahari»' })).toBeChecked()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Готово' }))
     expect(within(sheet).queryByRole('checkbox')).toBeNull()
-    expect(screen.getByRole('dialog', { name: 'Заняты расширением или жёсткой ссылкой' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Заняты загрузками' })).toBeInTheDocument()
     expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
   })
 
-  it('«Уже пробовали сжать»: what was tried before can be compressed by force, picked or all, with the offer’s choice when the video rule is off', async () => {
+  it('«Сжимать невыгодно»: what was tried before can be compressed by force, picked or all, with the offer’s choice when the video rule is off', async () => {
     const queued: unknown[] = []
     mount(
       () => suggestions({ skipped: { tried: 2, repack_pending: 1 }, preview: true, videoRule: false }),
@@ -672,11 +697,11 @@ describe('«Не предлагается»: letting go and forcing', () => {
         bytes: 49 * GB,
       }),
     )
-    await userEvent.click(await screen.findByRole('button', { name: /Уже пробовали/ }))
-    const sheet = await screen.findByRole('dialog', { name: 'Уже пробовали сжать' })
+    await userEvent.click(await screen.findByRole('button', { name: /Сжимать невыгодно/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Сжимать невыгодно' })
     await within(sheet).findByText('Славные парни')
     expect(within(sheet).getByRole('heading', { name: 'Можно сжать принудительно · 2' })).toBeInTheDocument()
-    expect(within(sheet).getAllByText('Раньше уже пробовали: кодировщик не справился')).toHaveLength(2)
+    expect(within(sheet).getAllByText('Кодировщик не справился')).toHaveLength(2)
     await userEvent.click(within(sheet).getByRole('button', { name: 'Выбрать' }))
     await userEvent.click(within(sheet).getByRole('checkbox', { name: 'Выбрать все (2)' }))
     await userEvent.click(within(sheet).getByRole('button', { name: 'Сжать принудительно (2)' }))
@@ -690,8 +715,8 @@ describe('«Не предлагается»: letting go and forcing', () => {
 
   it('a group with nothing to act on has no «Выбрать» and no section names', async () => {
     mount(() => suggestions({ skipped: { conforms: 1 } }), undefined, undefined, undefined, () => ({ files: [file({ title: 'Экономный', reason: 'conforms' })], total: 1, bytes: GB }))
-    await userEvent.click(await screen.findByRole('button', { name: /Уже экономные/ }))
-    const sheet = await screen.findByRole('dialog', { name: 'Уже экономные' })
+    await userEvent.click(await screen.findByRole('button', { name: /Уже компактные/ }))
+    const sheet = await screen.findByRole('dialog', { name: 'Уже компактные' })
     await within(sheet).findByText('Экономный')
     expect(within(sheet).queryByRole('button', { name: 'Выбрать' })).toBeNull()
     expect(within(sheet).queryByRole('heading', { level: 3 })).toBeNull()

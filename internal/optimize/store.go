@@ -605,6 +605,29 @@ func freedJobs(ctx context.Context, q queryer) ([]Freed, error) {
 	return out, rows.Err()
 }
 
+// CompressedFiles returns the library files that are the result of a
+// finished job, by id (a result that took another name is found by it).
+func (s Store) CompressedFiles(ctx context.Context) (map[int64]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT COALESCE(f.id, g.id)
+		FROM optimize_jobs j
+		LEFT JOIN files f ON f.id=j.file_id AND f.missing_since IS NULL
+		LEFT JOIN files g ON j.out_path<>'' AND g.path=j.out_path AND g.missing_since IS NULL
+		WHERE j.state='done' AND COALESCE(f.id, g.id) IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // LibraryBytes is the size of every file of the library that is on the
 // disk now (the compressed ones at their new size; a kept original is no
 // file of the library).

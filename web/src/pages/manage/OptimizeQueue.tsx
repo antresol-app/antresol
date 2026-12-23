@@ -1,4 +1,5 @@
-// «В очереди» on «Предложения для сжатия»: the jobs that are not over, as a
+// «В очереди» on «Сжатие» («Сейчас» while nothing waits behind the job that
+// is being worked on): the jobs that are not over, as a
 // transfer list of iOS 26's Files. A row is the file's name on one line;
 // the one being worked on has a thin bar under it (its stage's progress),
 // and under the bar its stage and percent («Подбор сцен · 2 %», while it
@@ -183,7 +184,7 @@ export function OptimizeQueue({ refreshKey = 0, onChanged }: { refreshKey?: numb
         </Notice>
       )}
       {jobs.length > 0 && (
-        <GroupedSection title={t('optimize.queue.title')} className={styles.queueGap} footer={all && total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
+        <GroupedSection title={t(working === total ? 'tasks.now.title' : 'optimize.queue.title')} className={styles.queueGap} footer={all && total > jobs.length ? t('optimize.queue.shown', { shown: jobs.length, total }) : undefined}>
           {run && (
             <ListRow
               label={<span className={styles.runTitle}>{run.title}</span>}

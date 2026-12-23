@@ -111,7 +111,7 @@ const INNER: Record<string, Inner[]> = {
   processing: [
     { title: 'tasks.now.title', also: ['manage.search.kw.tasksNow'] },
     { title: 'manage.section.tasks' },
-    { title: 'optimize.page.title', also: ['optimize.suggest.title', 'optimize.queue.title', 'optimize.suggest.left'] },
+    { title: 'optimize.page.title', also: ['optimize.suggest.title', 'optimize.queue.title', 'optimize.suggest.group.held', 'optimize.suggest.group.tried'] },
     { title: 'manage.search.history' },
   ],
 }

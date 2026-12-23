@@ -45,6 +45,30 @@
 .notice {
   margin-bottom: var(--s-4);
 }
+/* a group of the library: its colour of the bar where a row's icon stands */
+.state {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--settings-tile);
+}
+.stateDot {
+  width: var(--s-3);
+  height: var(--s-3);
+  border-radius: var(--r-pill);
+}
+.stateValue {
+  font-variant-numeric: tabular-nums;
+}
+.stateCount {
+  color: var(--label-3);
+}
+/* the smallest phones: the size alone, whole */
+@media (max-width: 359px) {
+  .stateCount {
+    display: none;
+  }
+}
 .sectionGap {
   margin-top: var(--s-8);
 }

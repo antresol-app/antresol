@@ -51,13 +51,19 @@ type Suggestion struct {
 // files are what re-encoding to HEVC under the settings' resolution and
 // quality would take: the list is an offer, queued by hand.
 type Suggestions struct {
-	Files     []Suggestion   `json:"files"`
-	Skipped   map[string]int `json:"skipped"`
-	Bytes     int64          `json:"bytes"`
-	EstBytes  int64          `json:"estBytes"`
-	VideoRule bool           `json:"videoRule"`
-	MusicRule bool           `json:"musicRule"`
-	Preview   bool           `json:"preview"`
+	Files   []Suggestion   `json:"files"`
+	Skipped map[string]int `json:"skipped"`
+	// SkippedBytes is the size of the files Skipped counts, by reason: as
+	// the disk has it, or the last scan for a file it was not asked about.
+	SkippedBytes map[string]int64 `json:"skippedBytes"`
+	Bytes        int64            `json:"bytes"`
+	EstBytes     int64            `json:"estBytes"`
+	VideoRule    bool             `json:"videoRule"`
+	MusicRule    bool             `json:"musicRule"`
+	Preview      bool             `json:"preview"`
+	// Next is when the optimizer may work next; nil while it may now, and
+	// when it has nothing it would do by itself (NextRun).
+	Next *NextRun `json:"next,omitempty"`
 	// VideoParams is the choice a video of the list is encoded with: the
 	// video rule's, and in a preview the rule as it would have to be to
 	// take them (HEVC on). A caller that queues files of a preview names it.
@@ -86,8 +92,43 @@ func freshInterlaced(code string, pr media.ProbeResult) bool {
 	return code == "interlaced" && pr.Video != nil && pr.Video.FieldOrder == ""
 }
 
-// skipQueued is counted for the files a job is already queued or running for.
-const skipQueued = "queued"
+// skipQueued is counted for the files a job is already queued or running for,
+// skipCompressed for those the rules need not take again because a job of the
+// optimizer made them what they are.
+const (
+	skipQueued     = "queued"
+	skipCompressed = "compressed"
+)
+
+// NextRun is when the window opens, as heavy.State says it: At is "HH:MM" in
+// the server's time, Day its weekday (0 is Sunday) when that is over a day
+// away.
+type NextRun struct {
+	At  string `json:"at"`
+	Day *int   `json:"day,omitempty"`
+}
+
+// nextRun is when the settings' window opens next, for a library that is
+// compressed by itself or has jobs waiting; nil while it is open.
+func (s *Service) nextRun(st Settings, waiting bool) *NextRun {
+	if s.Window == nil || !waiting && !(st.AutoLibrary && st.AnyRule()) {
+		return nil
+	}
+	w, now := st.When.Window(s.Window()), s.now()
+	if w.Open(now) {
+		return nil
+	}
+	next := w.NextOpen(now)
+	if next.IsZero() {
+		return nil
+	}
+	out := &NextRun{At: next.Format("15:04")}
+	if next.Sub(now) > 24*time.Hour {
+		day := int(next.Weekday())
+		out.Day = &day
+	}
+	return out
+}
 
 // SkippedFile is a library file the suggestions leave out, with why. Reason
 // is the code the file is counted under in Suggestions.Skipped (the codes
@@ -243,10 +284,22 @@ func (s *Service) suggest(ctx context.Context, list func(reason string) bool) (S
 	for _, j := range busy {
 		inQueue[j.FileID] = true
 	}
-	counts := map[string]int{}
+	ours, err := s.Store.CompressedFiles(ctx)
+	if err != nil {
+		return Suggestions{}, nil, err
+	}
+	counts, sizes := map[string]int{}, map[string]int64{}
 	var skipped []SkippedFile
 	leave := func(c Candidate, reason, detail string) {
+		if ours[c.FileID] && (reason == "conforms" || reason == "not_lossless" || reason == "not_worth") {
+			reason = skipCompressed
+		}
 		counts[reason]++
+		if c.Size > 0 {
+			sizes[reason] += c.Size
+		} else {
+			sizes[reason] += c.Stored
+		}
 		if list != nil && list(reason) && ctx.Err() == nil {
 			// a file the database already objected to was not looked at on the
 			// disk (a pass never touches it): a list of them is ordered by
@@ -290,7 +343,7 @@ func (s *Service) suggest(ctx context.Context, list func(reason string) bool) (S
 		out.Bytes += pl.Size
 		out.EstBytes += pl.dec.EstBytes
 	}
-	out.Skipped = counts
+	out.Skipped, out.SkippedBytes, out.Next = counts, sizes, s.nextRun(st, len(busy) > 0)
 	if err := ctx.Err(); err != nil {
 		return Suggestions{}, nil, err
 	}

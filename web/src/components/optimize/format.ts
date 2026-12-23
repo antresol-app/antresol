@@ -131,39 +131,50 @@ export function bitrateText(bps: number, t: TFunction): string {
 }
 
 /**
- * What the files that are not offered are told apart by: the codes of the server's skip reasons in a few groups, each with a
- * line of what it means and whether anything can be done (optimize.suggest.group.<id>.hint). The ones a person can act on
- * come first (let a download's file go, compress anyway), then those that need nothing (already queued, not analysed yet,
- * already efficient, lossy music), then what can't be changed.
+ * What the library is made of for the compression: the codes of the server's skip reasons in a few groups, each with its colour
+ * of the bar at the top of the page and what it means (optimize.suggest.group.<id>.hint, where the name does not say it). First
+ * what is done, then what waits, then what stays as it is.
  */
 export const SKIP_GROUPS = [
-  { id: 'held', codes: ['addon', 'held', 'hardlink'] },
-  { id: 'tried', codes: ['tried'] },
-  { id: 'notWorth', codes: ['not_worth'] },
-  { id: 'queued', codes: ['queued'] },
-  { id: 'unprobed', codes: ['no_probe'] },
-  { id: 'efficient', codes: ['conforms'] },
-  { id: 'lossy', codes: ['not_lossless'] },
-  { id: 'unsupported', codes: ['dolby_vision', 'interlaced'] },
+  { id: 'compressed', codes: ['compressed'], color: 'var(--green)' },
+  { id: 'efficient', codes: ['conforms', 'not_lossless'], color: 'var(--blue)' },
+  { id: 'queued', codes: ['queued'], color: 'var(--teal)' },
+  { id: 'held', codes: ['addon', 'held', 'hardlink'], color: 'var(--orange)' },
+  { id: 'tried', codes: ['tried', 'not_worth'], color: 'var(--gray)' },
+  { id: 'unsupported', codes: ['dolby_vision', 'interlaced'], color: 'var(--purple)' },
+  { id: 'unprobed', codes: ['no_probe'], color: 'var(--yellow)' },
 ] as const
+const OTHER_COLOR = 'var(--gray-3)'
 
 export type SkipGroupId = (typeof SKIP_GROUPS)[number]['id'] | 'other'
 
 export interface SkipGroup {
   id: SkipGroupId
   count: number
+  /** the size of its files, 0 when the server does not say */
+  bytes: number
+  color: string
   /** the codes of the group that have files, with their counts */
   codes: [string, number][]
 }
 
 /** The skipped counts in groups, in the order of SKIP_GROUPS; every other code (also one this app does not know yet) goes to «other», last. Empty groups are left out. */
-export function skipGroups(skipped: Record<string, number>): SkipGroup[] {
+export function skipGroups(skipped: Record<string, number>, bytes: Record<string, number> = {}): SkipGroup[] {
   const known = new Set<string>(SKIP_GROUPS.flatMap((g) => g.codes))
-  const pick = (codes: readonly string[]): [string, number][] => codes.filter((c) => (skipped[c] ?? 0) > 0).map((c): [string, number] => [c, skipped[c] ?? 0])
-  const groups: SkipGroup[] = SKIP_GROUPS.map((g) => ({ id: g.id, codes: pick(g.codes) }) as SkipGroup)
-  groups.push({ id: 'other', codes: pick(Object.keys(skipped).filter((c) => !known.has(c)).sort()), count: 0 })
-  for (const g of groups) g.count = g.codes.reduce((n, [, c]) => n + c, 0)
+  const group = (id: SkipGroupId, color: string, all: readonly string[]): SkipGroup => {
+    const codes = all.filter((c) => (skipped[c] ?? 0) > 0).map((c): [string, number] => [c, skipped[c] ?? 0])
+    return { id, color, codes, count: codes.reduce((n, [, c]) => n + c, 0), bytes: codes.reduce((n, [c]) => n + (bytes[c] ?? 0), 0) }
+  }
+  const groups = SKIP_GROUPS.map((g) => group(g.id, g.color, g.codes))
+  groups.push(group('other', OTHER_COLOR, Object.keys(skipped).filter((c) => !known.has(c)).sort()))
   return groups.filter((g) => g.count > 0)
+}
+
+/** When the library is compressed next: «Ночью в 01:00», «В 14:00», «Пн, 01:00». */
+export function nextRunText(next: { at: string; day?: number }, t: TFunction): string {
+  if (next.day !== undefined) return t('tasks.queue.windowDay', { day: t(`tasks.day.${next.day}` as Key), at: next.at })
+  const hour = Number(next.at.slice(0, 2))
+  return t(hour >= 20 || hour < 6 ? 'optimize.next.tonight' : 'tasks.queue.window', { at: next.at })
 }
 
 /** A file's sizes as a list row says them, the unit once when both share it: «10,5 → ≈1,9 ГБ», «900 МБ → ≈1,2 ГБ»; the size alone while no estimate is known. */

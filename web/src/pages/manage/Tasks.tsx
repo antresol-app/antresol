@@ -108,7 +108,7 @@ export interface TaskValue {
 }
 
 /** What a heavy task waits for in the queue («В 01:00»); '' when it has no job there. */
-function queueText(q: TaskQueue | undefined, t: T): string {
+export function queueText(q: TaskQueue | undefined, t: T): string {
   switch (q?.state) {
     case 'running':
       return t('tasks.running')
@@ -144,7 +144,7 @@ export function scanValue(s: LibraryStatus, t: T): TaskValue {
 export const vocleanValue = (v: VocleanStatus, t: T): TaskValue => ({ text: v.queued > 0 ? t('tasks.left', { count: v.queued.toLocaleString(locale()) }) : '' })
 
 /** The button a heavy task's row has: back to the schedule when hurried, «Запустить сейчас» while it waits, else none. */
-function queueAction(q: TaskQueue | undefined): 'return' | 'runNow' | null {
+export function queueAction(q: TaskQueue | undefined): 'return' | 'runNow' | null {
   if (q?.urgent) return 'return'
   return q?.state === 'queued' || q?.state === 'window' || q?.state === 'playback' ? 'runNow' : null
 }

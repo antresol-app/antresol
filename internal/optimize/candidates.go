@@ -54,6 +54,9 @@ type Candidate struct {
 	// OrigLang is the title's original language (the movie's, or the
 	// series' of an episode; ISO 639-1), "" when the metadata do not say.
 	OrigLang string
+	// Stored is the size the library's last scan saw: what a file is
+	// counted with when the disk was not looked at for it (Size 0).
+	Stored int64
 }
 
 // Skipped counts the files that were left out, by reason (the codes of
@@ -102,6 +105,7 @@ type row struct {
 	addon    bool
 	cueSplit bool
 	origLang string
+	size     int64
 }
 
 // fileSelect reads the files the optimizer may consider at all: those of a
@@ -115,7 +119,8 @@ const fileSelect = `SELECT f.id, f.path, i.title, COALESCE(f.probe_json, ''),
 	COALESCE(NULLIF(json_extract(i.meta_json, '$.orig_lang'), ''),
 		(SELECT COALESCE(NULLIF(json_extract(p.meta_json, '$.orig_lang'), ''),
 			(SELECT json_extract(g.meta_json, '$.orig_lang') FROM items g WHERE g.id = p.parent_id))
-		FROM items p WHERE p.id = i.parent_id), '')
+		FROM items p WHERE p.id = i.parent_id), ''),
+	COALESCE(f.size, 0)
 FROM files f JOIN items i ON i.id = f.item_id
 WHERE (i.kind IN ('movie', 'episode') OR EXISTS(SELECT 1 FROM tracks t WHERE t.file_id = f.id))`
 
@@ -128,7 +133,7 @@ func (c Checker) rows(ctx context.Context, where string, args ...any) ([]row, er
 	var out []row
 	for rs.Next() {
 		var r row
-		if err := rs.Scan(&r.id, &r.path, &r.title, &r.probe, &r.kind, &r.missing, &r.addon, &r.cueSplit, &r.origLang); err != nil {
+		if err := rs.Scan(&r.id, &r.path, &r.title, &r.probe, &r.kind, &r.missing, &r.addon, &r.cueSplit, &r.origLang, &r.size); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -276,7 +281,7 @@ func (c Checker) Check(ctx context.Context, fileID int64) (Candidate, string, er
 // only when the database has no objection), and returns the candidate it
 // makes of it together with the first reason it is not one.
 func (c Checker) judge(r row, originals map[string]string) (Candidate, string) {
-	cand := Candidate{FileID: r.id, Path: r.path, Title: r.title, Kind: r.kind, CueSplit: r.cueSplit, OrigLang: r.origLang}
+	cand := Candidate{FileID: r.id, Path: r.path, Title: r.title, Kind: r.kind, CueSplit: r.cueSplit, OrigLang: r.origLang, Stored: r.size}
 	if r.probe != "" {
 		// an unreadable probe is as good as none: Decide turns it down
 		_ = json.Unmarshal([]byte(r.probe), &cand.Probe)

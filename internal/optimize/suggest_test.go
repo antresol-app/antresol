@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/media"
+	"github.com/antresol-app/antresol/internal/schedule"
 )
 
 func (x *svcFx) suggest() Suggestions {
@@ -120,6 +121,78 @@ func TestSuggestCountsWhyTheOthersAreLeftOut(t *testing.T) {
 		if got.Skipped[code] != n {
 			t.Errorf("skipped[%s] = %d, want %d (all %v)", code, got.Skipped[code], n, got.Skipped)
 		}
+	}
+}
+
+// A file a job made what it is counts as compressed, not as one that never
+// needed it, and is listed so; the sizes are the disk's, or the last scan's
+// for a file the disk is not asked about.
+func TestSuggestCountsCompressedAndSizes(t *testing.T) {
+	t.Parallel()
+	x := newSvcFx(t)
+	x.settings(nil)
+	hevc := media.ProbeResult{DurationMs: 2 * time.Hour.Milliseconds(), Video: &media.VideoStream{Codec: "hevc", Width: 1920, Height: 1080}, Audio: []media.AudioStream{{Codec: "ac3", Channels: 2}}}
+	ours, oursPath := x.video("ours.mkv", 3*gib, 2*time.Hour)
+	theirs, _ := x.video("theirs.mkv", 2*gib, 2*time.Hour)
+	x.setProbe(ours, hevc)
+	x.setProbe(theirs, hevc)
+	undone, undonePath := x.video("undone.mkv", gib, 2*time.Hour)
+	x.setProbe(undone, hevc)
+	x.exec(`INSERT INTO optimize_jobs(file_id, source, params_json, state, src_path, out_path, size_before, size_after, created_at, finished_at)
+		VALUES(?, 'pass', '{}', 'done', ?, ?, 9, 3, 'x', 'x'), (?, 'pass', '{}', 'reverted', ?, ?, 9, 3, 'x', 'x')`,
+		ours, oursPath, oursPath, undone, undonePath, undonePath)
+	held, _ := x.video("held.mkv", 8*gib, 2*time.Hour)
+	x.exec(`UPDATE files SET size=? WHERE id=?`, 7*gib, held)
+	x.exec(`INSERT INTO addon_file_refs(file_id, addon_id, ref) VALUES(?, 'a', 'r')`, held)
+
+	got := x.suggest()
+	if got.Skipped["compressed"] != 1 || got.Skipped["conforms"] != 2 || got.Skipped["addon"] != 1 {
+		t.Errorf("skipped %v", got.Skipped)
+	}
+	if b := got.SkippedBytes; b["compressed"] != 3*gib || b["conforms"] != 3*gib || b["addon"] != 7*gib {
+		t.Errorf("bytes %v", b)
+	}
+	if l := x.skipped([]string{"compressed"}, 0); l.Total != 1 || l.Files[0].FileID != ours {
+		t.Errorf("listed %+v", l)
+	}
+}
+
+// Next is when the window opens for a library compressed by itself, or with
+// jobs waiting; nothing while it is open, or when nothing would run.
+func TestSuggestNextRun(t *testing.T) {
+	t.Parallel()
+	x := newSvcFx(t)
+	night := schedule.Schedule{Mode: "windows", Windows: []schedule.Window{nightly("01:00", "07:00")}}
+	x.svc.Window = func() schedule.Schedule { return night }
+	at := func(h int) {
+		now := time.Date(2026, 12, 23, h, 0, 0, 0, time.Local) // a Wednesday
+		x.svc.Now = func() time.Time { return now }
+	}
+	at(21)
+	x.settings(func(s *Settings) { s.AutoLibrary = false })
+	if n := x.suggest().Next; n != nil {
+		t.Errorf("nothing to do by itself, yet next %+v", n)
+	}
+	id, _ := x.video("a.mkv", 8*gib, 2*time.Hour)
+	if _, err := x.svc.Enqueue(context.Background(), Scope{FileIDs: []int64{id}}, nil, "manual", false); err != nil {
+		t.Fatal(err)
+	}
+	if n := x.suggest().Next; n == nil || n.At != "01:00" || n.Day != nil {
+		t.Errorf("a job waits: next %+v", n)
+	}
+	x.exec(`DELETE FROM optimize_jobs`)
+	x.settings(func(s *Settings) { s.AutoLibrary = true })
+	if n := x.suggest().Next; n == nil || n.At != "01:00" {
+		t.Errorf("the library by itself: next %+v", n)
+	}
+	at(2)
+	if n := x.suggest().Next; n != nil {
+		t.Errorf("the window is open: next %+v", n)
+	}
+	at(21)
+	night.Windows[0].Days = []int{0}
+	if n := x.suggest().Next; n == nil || n.Day == nil || *n.Day != 0 {
+		t.Errorf("on Sunday: next %+v", n)
 	}
 }
 

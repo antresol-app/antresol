@@ -1,40 +1,39 @@
-// «Обработка медиатеки → Сжатие»: the library files the optimizer's
-// rules would take now (the server's own judgement, from the stored media
-// info: nothing is probed here), the biggest saving first, with what each is
-// and what it would become. The total at the top; a file, a few or all are
-// picked and queued as a hand pick (when they are compressed is the heavy
-// tasks' queue: its shared window, and «Run Now» there). Under the list: how
-// many files are left out and why, in a few groups; a group opens the files in
-// it, each with its reason (OptimizeSkipped). Over the list, «В очереди»: the
-// jobs queued or running, as a transfer list with the running one's progress
-// (OptimizeQueue). At the very top, «Сжатие сэкономило …»: what compression
-// has given back, per disk (components/optimize/SavingsCard.tsx). With the
-// video rule off nothing is taken by itself, so the list says it is an offer
-// (what re-encoding to HEVC would give) and the queue names that choice.
-// Under the card the ways to the settings and the history, and «Проверить
-// снова»: the suggestions are worked out again from the files as they are on
-// the disk now, and the line under the group says when and what came of it.
+// «Обработка медиатеки → Сжатие», laid out as «Хранилище» of an iPhone: at the
+// top what compression has saved and one bar of the library by the state its
+// files are in (LibraryCard), under it a row for each state with its colour,
+// how many files and how big; a row opens the files in it, each with its
+// reason (OptimizeSkipped). Then what is being compressed (OptimizeQueue), and
+// the ways on: the history with what today saved, the settings with the chosen
+// quality, when the library is compressed next («Запустить сейчас» while jobs
+// wait for it), and «Проверить сейчас»: the states are worked out again from
+// the files as they are on the disk now. The one line under that group says
+// what the last press came to.
+// Last, only when there are any, the files the rules would take now (the
+// server's own judgement, from the stored media info: nothing is probed
+// here), the biggest saving first: a few or all are picked and queued as a
+// hand pick. With the video rule off nothing is taken by itself, so the list
+// says it is an offer (what re-encoding to HEVC would give) and the queue
+// names that choice.
 // Its own endpoint (/api/admin/optimize/suggestions).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { APP_NAME } from '../../brand'
 import { errorText } from '../../api/client'
 import { enqueueOptimize, getOptimizeSuggestions, type OptimizeSuggestion, type OptimizeSuggestions as Suggestions } from '../../api/optimize'
-import { Icon } from '../../components/Icon'
 import { fileTitle } from '../../components/optimize/fileText'
-import { reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
-import { SavingsCard } from '../../components/optimize/SavingsCard'
+import { nextRunText, reasonText, skipGroups, type SkipGroup } from '../../components/optimize/format'
+import { LibraryCard } from '../../components/optimize/LibraryCard'
+import { useSavings } from '../../components/optimize/SavingsCard'
 import { locale, useT, type Key } from '../../i18n'
 import { formatSize } from '../../state/format'
 import { Button } from '../../ui/Button'
 import { Checkbox } from '../../ui/Checkbox'
 import { GroupedSection, ListLinkRow, ListRow, ListSelectRow } from '../../ui/List'
-import { EmptyState } from '../../ui/EmptyState'
 import { Notice } from '../../ui/Notice'
 import { Spinner } from '../../ui/Spinner'
 import { SettingsBackLink } from './Manage'
 import m from './Manage.module.css'
 import { OptimizeQueue } from './OptimizeQueue'
-import { TaskRunGroup } from './Tasks'
+import { queueAction, queueText, useTasks } from './Tasks'
 import { OptimizeSkipped } from './OptimizeSkipped'
 import styles from './OptimizeSuggestions.module.css'
 
@@ -48,16 +47,46 @@ export const HISTORY_PATH = '/manage/processing/compression/history'
 type T = ReturnType<typeof useT>
 
 /** The groups whose name does not say why they are left out. */
-const HINTED: SkipGroup['id'][] = ['held', 'notWorth', 'tried', 'unprobed']
+const HINTED: SkipGroup['id'][] = ['held', 'tried', 'unprobed']
 
 /** What a group of the files that are left out means, at the top of its list; '' when its name says it, «Прочее» names its reasons. */
-export function groupHint(g: SkipGroup, minSaving: number, t: T): string {
+export function groupHint(g: SkipGroup, t: T): string {
   if (g.id === 'other') return g.codes.map(([code, n]) => `${reasonText(code, t)} — ${n}`).join(', ')
-  return HINTED.includes(g.id) ? t(`optimize.suggest.group.${g.id}.hint` as Key, { n: minSaving }) : ''
+  return HINTED.includes(g.id) ? t(`optimize.suggest.group.${g.id}.hint` as Key) : ''
 }
 
 /** A time of day as the clock shows it: «19:20». */
 const clockTime = (d: Date) => d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+
+/** The colour of the files the rules would take now: between what is done and what waits in the queue. */
+const OFFERED = 'var(--indigo)'
+
+/** A state's dot, where a row's icon stands. */
+const StateDot = ({ color }: { color: string }) => (
+  <span className={styles.state} aria-hidden>
+    <span className={styles.stateDot} style={{ background: color }} />
+  </span>
+)
+
+/** How many files a state has, and how big they are. */
+const StateValue = ({ id, count, bytes }: { id: string; count: number; bytes: number }) => (
+  <span className={styles.stateValue} data-testid={`optimize-suggest-left-${id}`}>
+    <span className={bytes > 0 ? styles.stateCount : undefined}>{count.toLocaleString(locale())}</span>
+    {bytes > 0 && (
+      <>
+        <span className={styles.stateCount}> · </span>
+        {formatSize(bytes)}
+      </>
+    )}
+  </span>
+)
+
+/** What the settings compress to: «Баланс, 1080p». */
+export function settingsValue(d: Suggestions, t: T): string {
+  if (!d.videoRule) return d.musicRule ? 'MP3' : t('tasks.state.off')
+  const { quality, maxHeight } = d.videoParams
+  return [quality && t(`optimize.quality.${quality}.short`), maxHeight > 0 && `${maxHeight}p`].filter(Boolean).join(', ')
+}
 
 export function OptimizeSuggestions() {
   const t = useT()
@@ -71,7 +100,7 @@ export function OptimizeSuggestions() {
   // the queue is read again after something was queued; the group whose files are open
   const [queueTick, setQueueTick] = useState(0)
   const [open, setOpen] = useState<SkipGroup | null>(null)
-  // «Проверить снова»: running, and when the last one ended with how many it offers
+  // «Проверить сейчас»: running, and when the last one ended with how many it offers
   const [checking, setChecking] = useState(false)
   const [checked, setChecked] = useState<{ at: Date; count: number } | null>(null)
 
@@ -103,7 +132,19 @@ export function OptimizeSuggestions() {
   const savingOf = (f: OptimizeSuggestion) => Math.max(f.size - f.estBytes, 0)
   const pickedFiles = useMemo(() => files.filter((f) => picked.has(f.fileId)), [files, picked])
   const pickedSaving = pickedFiles.reduce((n, f) => n + savingOf(f), 0)
-  const groups = data ? skipGroups(data.skipped) : []
+  const groups = data ? skipGroups(data.skipped, data.skippedBytes) : []
+  const savings = useSavings(queueTick)
+  const today = savings.data?.days?.at(-1)
+  const tasks = useTasks()
+  const waiting = tasks.view?.workers?.find((w) => w.id === 'optimize')?.queue
+  const action = queueAction(waiting)
+  // what holds the jobs up now, else when the window opens
+  const next = waiting?.state === 'queued' || waiting?.state === 'playback' ? queueText(waiting, t) : data?.next ? nextRunText(data.next, t) : ''
+  // the bar's parts and the rows under it: the states, and what the rules would take after what is done
+  const parts = groups.map((g) => ({ id: g.id as string, label: t(`optimize.suggest.group.${g.id}` as Key), bytes: g.bytes, count: g.count, color: g.color, open: () => setOpen(g) }))
+  const offered = files.length > 0 ? [{ id: 'offered', label: t('optimize.suggest.group.offered'), bytes: data?.bytes ?? 0, count: files.length, color: OFFERED, open: undefined }] : []
+  const settled = parts.filter((p) => p.id === 'compressed' || p.id === 'efficient').length
+  const states = [...parts.slice(0, settled), ...offered, ...parts.slice(settled)]
 
   const pick = (id: number, on: boolean) =>
     setPicked((p) => {
@@ -143,6 +184,7 @@ export function OptimizeSuggestions() {
       const params = data.preview && pickedFiles.some((f) => f.kind === 'video') ? data.videoParams : undefined
       const r = await enqueueOptimize({ scope: { fileIds: pickedFiles.map((f) => f.fileId) }, params })
       setDone(t(r.queued > 0 ? 'optimize.queued' : 'optimize.queued.none', { count: r.queued }))
+      setChecked(null)
       setPicked(new Set())
       setQueueTick((n) => n + 1)
       await load()
@@ -154,6 +196,8 @@ export function OptimizeSuggestions() {
   }
 
   const allPicked = files.length > 0 && picked.size === files.length
+  // what the last press came to: one line, never two
+  const said = checking ? t('optimize.recheck.running') : checked ? t(checked.count > 0 ? 'optimize.recheck.found' : 'optimize.recheck.none', { time: clockTime(checked.at) }) : done
   return (
     <section aria-labelledby="optimize-suggest-title">
       <SettingsBackLink to={PROCESSING_PATH} label={t('manage.section.processing')} />
@@ -162,43 +206,47 @@ export function OptimizeSuggestions() {
           {t('optimize.page.title')}
         </h2>
       </header>
-      <SavingsCard refreshKey={queueTick} />
-      <TaskRunGroup id="optimize" />
-      {/* the ways to the settings and the history, and «Проверить снова»: rows
-          of a group, as iOS Settings has them, not capsules over the page */}
-      <GroupedSection
-        className={styles.links}
-        footer={
-          checking ? t('optimize.recheck.running') : checked ? t(checked.count > 0 ? 'optimize.recheck.found' : 'optimize.recheck.none', { time: clockTime(checked.at) }) : undefined
-        }
-      >
-        <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} to="/manage/settings/processing/compression" />
-        <ListLinkRow icon="updates" tint="orange" label={t('optimize.history')} to={HISTORY_PATH} />
-        <ListSelectRow tone="accent" label={t('optimize.recheck')} disabled={checking || busy} onSelect={() => void recheck()} />
-      </GroupedSection>
+      <LibraryCard savings={savings.data} failed={savings.failed} parts={states} />
       {(error || problem) && (
         <Notice tone="destructive" className={styles.notice} actions={error ? <Button size="small" variant="secondary" onClick={() => void load()}>{t('optimize.history.retry')}</Button> : undefined}>
           {problem || error}
         </Notice>
-      )}
-      {done && (
-        <p className={`${m.groupFoot} ${m.ok} ${m.footGap}`} role="status">
-          {done}
-        </p>
       )}
       {!data && !error && (
         <div className={m.spinnerRow} role="status">
           <Spinner track className={m.spinner} /> {t('optimize.suggest.loading')}
         </div>
       )}
+      {states.length > 0 && (
+        <GroupedSection>
+          {states.map((p) =>
+            p.open ? (
+              <ListLinkRow key={p.id} leading={<StateDot color={p.color} />} label={p.label} value={<StateValue {...p} />} onOpen={p.open} />
+            ) : (
+              <ListRow key={p.id} leading={<StateDot color={p.color} />} label={p.label} value={<StateValue {...p} />} />
+            ),
+          )}
+        </GroupedSection>
+      )}
       <OptimizeQueue refreshKey={queueTick} onChanged={() => void load()} />
+      {tasks.problem && <Notice tone="destructive" className={styles.notice}>{tasks.problem}</Notice>}
+      <GroupedSection className={styles.links} footer={said ? <span role="status">{said}</span> : undefined}>
+        <ListLinkRow
+          icon="updates"
+          tint="orange"
+          label={t('optimize.history')}
+          value={today ? (today.saved + today.kept > 0 ? t('optimize.history.today', { size: formatSize(today.saved + today.kept) }) : t('optimize.history.todayNone')) : undefined}
+          to={HISTORY_PATH}
+        />
+        <ListLinkRow icon="cpu" tint="gray" label={t('optimize.suggest.settings')} value={data ? settingsValue(data, t) : undefined} to="/manage/settings/processing/compression" />
+        {next && <ListRow label={t('optimize.next')} value={next} />}
+        {action && <ListSelectRow tone="accent" label={t(`tasks.${action}`)} disabled={tasks.busy !== ''} onSelect={() => void tasks.press('optimize', action)} />}
+        <ListSelectRow tone="accent" label={t('optimize.recheck')} disabled={checking || busy} onSelect={() => void recheck()} />
+      </GroupedSection>
       {data?.preview && (
         <Notice tone="accent" className={styles.notice}>
           {t('optimize.suggest.preview')}
         </Notice>
-      )}
-      {data && files.length === 0 && (
-        <EmptyState as="h3" icon={<Icon name="collapse" size={40} strokeWidth={1.4} />} title={t('optimize.suggest.empty')} />
       )}
       {data && files.length > 0 && (
         <>
@@ -237,22 +285,10 @@ export function OptimizeSuggestions() {
           )}
         </>
       )}
-      {data && groups.length > 0 && (
-        <GroupedSection title={t('optimize.suggest.left')} className={styles.sectionGap}>
-          {groups.map((g) => (
-            <ListLinkRow
-              key={g.id}
-              label={t(`optimize.suggest.group.${g.id}` as Key)}
-              value={<span data-testid={`optimize-suggest-left-${g.id}`}>{g.count.toLocaleString(locale())}</span>}
-              onOpen={() => setOpen(g)}
-            />
-          ))}
-        </GroupedSection>
-      )}
       {open && (
         <OptimizeSkipped
           group={open}
-          hint={groupHint(open, data?.minSavingPct ?? 0, t)}
+          hint={groupHint(open, t)}
           onClose={() => setOpen(null)}
           onChanged={() => {
             setQueueTick((n) => n + 1)

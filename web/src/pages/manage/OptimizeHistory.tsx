@@ -11,7 +11,8 @@
 // cancelled one «Повторить»; the failed ones together «Повторить все». At the
 // top «Удалить сохранённые оригиналы сейчас» (it gives up every undo at once,
 // so it asks). The jobs still queued or running are the compression page's
-// queue, not the history. Read again while the page is open.
+// queue, not the history. Over it all, what compression saved day by day and on
+// each disk (SavingsCard). Read again while the page is open.
 // Its own endpoints (/api/admin/optimize/*), not the settings object.
 import { useCallback, useEffect, useState } from 'react'
 import { APP_NAME } from '../../brand'
@@ -25,6 +26,7 @@ import {
   type OptimizeJobs,
 } from '../../api/optimize'
 import { Icon } from '../../components/Icon'
+import { SavingsCard } from '../../components/optimize/SavingsCard'
 import { actionError, qualityLine, reasonText } from '../../components/optimize/format'
 import { locale, useT, type Key } from '../../i18n'
 import { ago, formatSize } from '../../state/format'
@@ -224,6 +226,7 @@ export function OptimizeHistory() {
           {t('optimize.history.title')}
         </h2>
       </header>
+      <SavingsCard />
       {/* the page's action is a row of a group, as iOS Settings has it: the destructive action in red */}
       <GroupedSection>
         <ListSelectRow tone="destructive" label={t('optimize.history.deleteOriginals')} disabled={!data || busy !== 0} onSelect={() => setConfirm(true)} />

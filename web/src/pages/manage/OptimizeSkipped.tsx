@@ -34,8 +34,15 @@ import styles from './OptimizeSuggestions.module.css'
 /** How many rows show before «Показать ещё». */
 export const SKIPPED_PAGE = 100
 
-/** How many of the files that were not let go are named. */
-const REFUSED_NAMED = 5
+/** The files that were not let go by why, the reason with the most files first: a hundred files are held by a few downloads. */
+export function refusedByReason(refused: OptimizeReleaseRefused[], why: (r: OptimizeReleaseRefused) => string): { why: string; files: OptimizeReleaseRefused[] }[] {
+  const by = new Map<string, OptimizeReleaseRefused[]>()
+  for (const r of refused) {
+    const w = why(r)
+    by.set(w, [...(by.get(w) ?? []), r])
+  }
+  return [...by].map(([w, files]) => ({ why: w, files })).sort((a, b) => b.files.length - a.files.length)
+}
 
 type Action = 'release' | 'force'
 
@@ -192,11 +199,10 @@ export function OptimizeSkipped({ group, hint, onClose, onChanged, videoParams }
         {refused.length > 0 && (
           <Notice tone="warning" className={styles.notice} title={t('optimize.release.refused', { count: refused.length })}>
             <ul className={styles.refused}>
-              {refused.slice(0, REFUSED_NAMED).map((r) => {
-                const f = byId.get(r.fileId)
-                return <li key={r.fileId}>{f ? t('optimize.release.refusedLine', { title: fileTitle(f), why: why(r) }) : why(r)}</li>
+              {refusedByReason(refused, why).map((g) => {
+                const only = g.files.length === 1 ? byId.get(g.files[0]!.fileId) : undefined
+                return <li key={g.why}>{only ? t('optimize.release.refusedLine', { title: fileTitle(only), why: g.why }) : t('optimize.release.refusedCount', { count: g.files.length, why: g.why })}</li>
               })}
-              {refused.length > REFUSED_NAMED && <li>{t('optimize.release.more', { count: refused.length - REFUSED_NAMED })}</li>}
             </ul>
           </Notice>
         )}

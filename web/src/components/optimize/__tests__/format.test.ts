@@ -5,15 +5,25 @@ import type { OptimizeDiskSavings, OptimizeJobQuality } from '../../../api/optim
 import { setLanguagePref, t, translate } from '../../../i18n'
 import { ru } from '../../../i18n/ru'
 import { en } from '../../../i18n/en'
-import { bitrateText, codecName, diskFigures, qualityLine, sizesShort, skipGroups } from '../format'
+import { bitrateText, codecName, diskFigures, nextRunText, qualityLine, sizesShort, skipGroups } from '../format'
 
 const GB = 2 ** 30
 describe('skipGroups', () => {
-  it('puts the codes in the groups a person can act on, others last, empty ones out', () => {
-    const groups = skipGroups({ addon: 2, hardlink: 5, conforms: 9, dolby_vision: 1, interlaced: 2, missing: 1, zzz: 3, not_worth: 0 })
-    expect(groups.map((g) => [g.id, g.count])).toEqual([['held', 7], ['efficient', 9], ['unsupported', 3], ['other', 4]])
-    expect(groups[0]?.codes).toEqual([['addon', 2], ['hardlink', 5]])
-    expect(groups[3]?.codes).toEqual([['missing', 1], ['zzz', 3]])
+  it('puts the codes in the groups, done first, others last, empty ones out, each with its size', () => {
+    const groups = skipGroups({ addon: 2, hardlink: 5, conforms: 9, dolby_vision: 1, interlaced: 2, missing: 1, zzz: 3, not_worth: 0, compressed: 4 }, { addon: 10, hardlink: 1, compressed: 7, tried: 5 })
+    expect(groups.map((g) => [g.id, g.count, g.bytes])).toEqual([['compressed', 4, 7], ['efficient', 9, 0], ['held', 7, 11], ['unsupported', 3, 0], ['other', 4, 0]])
+    expect(groups[2]?.codes).toEqual([['addon', 2], ['hardlink', 5]])
+    expect(groups[4]?.codes).toEqual([['missing', 1], ['zzz', 3]])
+    // every state has a colour of its own
+    expect(new Set(groups.map((g) => g.color)).size).toBe(groups.length)
+  })
+
+  it('the next run: tonight, a time of the day, a weekday', () => {
+    const tr = ((k: string, p?: object) => translate('en', k as never, p as never)) as never
+    expect(nextRunText({ at: '01:00' }, tr)).toBe('Tonight at\u00a001:00')
+    expect(nextRunText({ at: '22:30' }, tr)).toBe('Tonight at\u00a022:30')
+    expect(nextRunText({ at: '14:00' }, tr)).toBe('At\u00a014:00')
+    expect(nextRunText({ at: '01:00', day: 0 }, tr)).toMatch(/^Sun.*01:00$/)
   })
 
   it('has no groups for nothing left out', () => {

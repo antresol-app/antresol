@@ -1,5 +1,6 @@
 // «Сжатие сэкономило 412 ГБ»: what compression gave back, as the card at the
-// top of the compression pages. One bar per disk of the library, over
+// top of the compression's history (the compression page itself shows what the
+// library is made of: LibraryCard). One bar per disk of the library, over
 // the whole disk: what is used now, what compression saved (the space the data
 // would also hold without it) and the rest. The saving is part of the free
 // space, so the legend gives the disk's real free space and says how much of
@@ -201,7 +202,7 @@ export function SavingsView({ savings }: { savings: OptimizeSavings }) {
 }
 
 /** What stands where the card will be: as tall as a card of one disk (each block is a line of the type it stands for), so the page below does not jump. */
-function SavingsPlaceholder() {
+export function SavingsPlaceholder() {
   return (
     <Card className={styles.card} aria-busy="true" data-testid="optimize-savings-loading">
       <Skeleton className={styles.skHeadline} />
@@ -217,12 +218,8 @@ function SavingsPlaceholder() {
   )
 }
 
-/**
- * The card with its own numbers: asked at once, again while the page is open, and again when `refreshKey` changes. A failure shows
- * only when there is nothing older to show.
- */
-export function SavingsCard({ refreshKey }: { refreshKey?: string | number }) {
-  const t = useT()
+/** What compression saved, from the server: asked at once, again while the page is open, and again when `refreshKey` changes. */
+export function useSavings(refreshKey?: string | number): { data: OptimizeSavings | null; failed: boolean } {
   const [data, setData] = useState<OptimizeSavings | null>(null)
   const [failed, setFailed] = useState(false)
   usePolling(
@@ -240,6 +237,13 @@ export function SavingsCard({ refreshKey }: { refreshKey?: string | number }) {
     SAVINGS_POLL_MS,
     { key: refreshKey },
   )
+  return { data, failed }
+}
+
+/** The card with its own numbers. A failure shows only when there is nothing older to show. */
+export function SavingsCard({ refreshKey }: { refreshKey?: string | number }) {
+  const t = useT()
+  const { data, failed } = useSavings(refreshKey)
   if (data) return <SavingsView savings={data} />
   return failed ? <Notice tone="destructive">{t('optimize.savings.loadFailed')}</Notice> : <SavingsPlaceholder />
 }

@@ -219,8 +219,12 @@ export interface OptimizeSuggestions {
   files: OptimizeSuggestion[]
   /** the files left out by reason code (optimize.skip.<code>) */
   skipped: Record<string, number>
+  /** the size of the files each code counts; absent from an older server */
+  skippedBytes?: Record<string, number>
   bytes: number
   estBytes: number
+  /** when the library may be compressed next, in the server's time ("HH:MM", the weekday when it is over a day away); absent while it may now, or when nothing would be done by itself */
+  next?: { at: string; day?: number }
   videoRule: boolean
   musicRule: boolean
   /** the video rule is off: the list is what re-encoding to HEVC would give, queued by hand with `videoParams` */
