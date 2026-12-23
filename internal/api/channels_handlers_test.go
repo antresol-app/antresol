@@ -550,6 +550,17 @@ func channelsWriteNoHistory(t *testing.T, stream bool) {
 		if s := e.do("GET", base+seg, "", e.admin); s.Code != 200 || s.Body.Len() == 0 {
 			t.Fatalf("480 segment %s: %d", seg, s.Code)
 		}
+		// «Оригинал» chosen away from home stays the original: its URIs say
+		// so, else each is read as «Авто» and capped, in a second run
+		out := []string{"X-Forwarded-For", "8.8.8.8"}
+		ow := e.do("GET", base+"index.m3u8?q=original", "", e.admin, out...)
+		if ow.Header().Get("X-Antresol-Quality") != "original" || !strings.Contains(ow.Body.String(), "\nvideo.m3u8?q=original") ||
+			!strings.Contains(ow.Body.String(), `URI="audio-0.m3u8?q=original"`) {
+			t.Fatalf("original away: %v\n%s", ow.Header(), ow.Body)
+		}
+		if vw := e.do("GET", base+"video.m3u8?q=original", "", e.admin, out...); vw.Header().Get("X-Antresol-Quality") != "original" {
+			t.Fatalf("original video: %d %v", vw.Code, vw.Header())
+		}
 		// «Авто» at home is the channel's own stream: no quality in its URIs
 		if mw := e.do("GET", base+"index.m3u8?q=auto", "", e.admin); mw.Header().Get("X-Antresol-Quality") != "original" || strings.Contains(mw.Body.String(), "q=") {
 			t.Fatalf("auto: %v\n%s", mw.Header(), mw.Body)

@@ -1085,7 +1085,9 @@ func (a *channelsAPI) servePlaylist(ctx context.Context, w http.ResponseWriter, 
 		a.liveErr(w, r, err)
 		return
 	}
-	if quality.Applied != qualityOriginal {
+	// an original that was chosen is said too: without ?q= a remote viewer's
+	// next request is «Авто», which is capped and runs a second encoder
+	if quality.Applied != qualityOriginal || quality.Selected == qualityOriginal {
 		b = withSegmentQuery(b, "q="+quality.Applied)
 	}
 	if key, keyed := auth.ViaMediaKey(ctx); keyed {
