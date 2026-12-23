@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Debian trixie has ffmpeg 7.1.
-    container: golang:1.27.1-trixie
+    container: golang:1.27.5-trixie
     steps:
       - name: Install ffmpeg and procps
         run: |
@@ -73,7 +73,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache-dependency-path: go.sum
       - run: npm ci
         working-directory: web
@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
-    container: golang:1.27.1-trixie
+    container: golang:1.27.5-trixie
     steps:
       # zip: the e2e seed packs its test books with it.
       - name: Install ffmpeg, procps and zip
@@ -138,7 +138,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version: '1.27.1'
+          go-version: '1.27.5'
           cache: false
       # The tool itself, not its action: the action wants a licence for an org.
       - name: Scan the history

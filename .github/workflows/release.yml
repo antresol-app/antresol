@@ -21,7 +21,7 @@ env:
   # A GHCR package belongs to the first repository that pushes it, so only the
   # real repository may use the real name.
   IMAGE: ${{ github.repository == 'antresol-app/antresol' && 'ghcr.io/antresol-app/antresol-server' || 'ghcr.io/antresol-app/antresol-ci-test-server' }}
-  GO_VERSION: '1.27.1'
+  GO_VERSION: '1.27.5'
 
 defaults:
   run:

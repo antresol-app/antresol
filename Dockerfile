@@ -16,7 +16,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2. Бэкенд (статический бинарь, без CGO)
-FROM --platform=$BUILDPLATFORM golang:1.27 AS go-src
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS go-src
 WORKDIR /src
 # third_party/ and addonkit/ hold modules wired in by go.mod `replace` (sevenzip,
 # the addon contract types): go needs their go.mod to resolve the module graph,
@@ -52,7 +52,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags "-s -w" -o /out/antresol-audioml ./cmd/antresol-audioml
 
 # ONNX Runtime's official CPU library, pinned by version and checksum.
-FROM --platform=$BUILDPLATFORM golang:1.27 AS onnxruntime
+FROM --platform=$BUILDPLATFORM golang:1.27.5 AS onnxruntime
 ARG TARGETARCH
 COPY scripts/onnxruntime.sh /usr/local/bin/
 RUN onnxruntime.sh linux-${TARGETARCH} /out
