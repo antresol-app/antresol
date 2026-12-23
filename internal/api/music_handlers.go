@@ -968,23 +968,21 @@ func (h *lib) playlistEntries(ctx context.Context, u auth.User, ids []int64) ([]
 	if err != nil {
 		return nil, nil, err
 	}
-	by := map[int64]library.Track{}
-	for _, t := range tracks {
-		by[t.ID] = t
+	// rendered in one pass: per track it is a query or two each, on a
+	// reorder under the write lock
+	ds, err := v.dtos(ctx, tracks)
+	if err != nil {
+		return nil, nil, err
+	}
+	by := map[int64]TrackDTO{}
+	for _, d := range ds {
+		by[d.ID] = d
 	}
 	out := []PlaylistTrack{}
 	visible := map[int]bool{}
 	for i, id := range ids {
-		t, ok := by[id]
-		if !ok {
-			continue
-		}
-		d, err := v.dtos(ctx, []library.Track{t})
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(d) == 1 {
-			out = append(out, PlaylistTrack{TrackDTO: d[0], Idx: i})
+		if d, ok := by[id]; ok {
+			out = append(out, PlaylistTrack{TrackDTO: d, Idx: i})
 			visible[i] = true
 		}
 	}
