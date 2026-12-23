@@ -64,9 +64,11 @@ func subMKV(t *testing.T, names ...string) []byte {
 // its test reads no variable the next test writes.
 var held atomic.Pointer[chan struct{}]
 
-// nearPasses counts the quick (seeking) passes that ran; failNear makes them fail.
+// nearPasses counts the quick (seeking) passes that ran, fullPasses the
+// whole-file ones that started; failNear makes the quick ones fail.
 var (
 	nearPasses atomic.Int32
+	fullPasses atomic.Int32
 	failNear   atomic.Bool
 )
 
@@ -81,8 +83,11 @@ func init() {
 			if failNear.Load() {
 				return errors.New("quick pass failed (test)")
 			}
-		} else if g := held.Load(); g != nil {
-			<-*g
+		} else {
+			fullPasses.Add(1)
+			if g := held.Load(); g != nil {
+				<-*g
+			}
 		}
 		return media.RunYielding(cmd, busy, every)
 	}
@@ -96,6 +101,7 @@ func holdFullPass(t *testing.T) (release func()) {
 	gate := make(chan struct{})
 	held.Store(&gate)
 	nearPasses.Store(0)
+	fullPasses.Store(0)
 	failNear.Store(false)
 	var once sync.Once
 	release = func() { once.Do(func() { close(gate) }) }
@@ -261,6 +267,103 @@ func waitNearPasses(t *testing.T, n int32) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%d quick passes, want %d", nearPasses.Load(), n)
 		}
+	}
+}
+
+// A film opened while another one's subtitles are being extracted: its own
+// whole-file pass waits, its cues come from quick passes meanwhile, from the
+// very start too.
+func TestOneWholeFilePassAtATime(t *testing.T) {
+	e, _, first, _, release := followEnvHeld(t, 0)
+	for deadline := time.Now().Add(10 * time.Second); fullPasses.Load() < 1; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first film's pass did not start")
+		}
+	}
+	fl, err := e.repo.FileByID(context.Background(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(fl.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const probe = `{"Container":"matroska","DurationMs":1500000,"Video":{"Codec":"h264","Height":720,"BitDepth":8},
+ "Audio":[{"Index":1,"Codec":"aac","Default":true}],"Subs":[{"Index":2,"Codec":"subrip","Lang":"rus"}]}`
+	item, f := e.movie("Второй", "16+", string(b))
+	e.probeJSON(f, probe)
+	e.do("POST", "/api/play/"+itoa(f), `{"caps":{"videoCodecs":["h264"],"audioCodecs":["aac"],"containers":["matroska"]},"startSec":900}`, e.admin)
+	e.waitPartial(t, f, 2, "rus cue at 905")
+	e.do("POST", "/api/play/"+itoa(f), `{"caps":{"videoCodecs":["h264"],"audioCodecs":["aac"],"containers":["matroska"]}}`, e.admin)
+	e.waitPartial(t, f, 2, "rus cue at 5\n")
+	e.reportAt(t, item, 700)
+	e.waitPartial(t, f, 2, "rus cue at 705")
+	if n := fullPasses.Load(); n != 1 {
+		t.Fatalf("%d whole-file passes at a time", n)
+	}
+	// a track asked for without a play is such a pass too
+	_, third := e.movie("Третий", "16+", string(b))
+	e.probeJSON(third, probe)
+	if w := e.do("GET", "/api/subs/"+itoa(third)+"/2.vtt", "", e.admin); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("it did not wait for its turn: %d", w.Code)
+	}
+	release()
+	for _, id := range []int64{f, third} {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+			w := e.do("GET", "/api/subs/"+itoa(id)+"/2.vtt", "", e.admin)
+			if w.Code == 200 && w.Header().Get("X-Vault-Partial") == "" {
+				if !strings.Contains(w.Body.String(), "rus cue at 1495") {
+					t.Fatalf("the whole track: %q", w.Body)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("film %d's track is never whole: %d", id, w.Code)
+			}
+		}
+	}
+}
+
+// The extraction asked for last goes next; one asked for again moves up; one
+// that gave up does not take a turn.
+func TestSubQueueNewestFirst(t *testing.T) {
+	t.Parallel()
+	var q subQueue
+	on := func(x *subTurn) bool {
+		select {
+		case <-x.start:
+			return true
+		default:
+			return false
+		}
+	}
+	running := q.ask("running")
+	a, b, c, d := q.ask("a"), q.ask("b"), q.ask("c"), q.ask("d")
+	if !on(running) || q.waits("running") || on(a) || on(b) || on(c) || on(d) || !q.waits("a") {
+		t.Fatal("one at a time")
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := d.wait(gone); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	q.done(d)
+	if on(c) {
+		t.Fatal("one that gave up waiting ended the running one's turn")
+	}
+	q.again("a")
+	q.again("running") // not waiting: nothing to move
+	last := running
+	for i, x := range []*subTurn{a, c, b} {
+		q.done(last)
+		if !on(x) || q.waits(x.key) {
+			t.Fatalf("turn %d is not %s's", i, x.key)
+		}
+		last = x
+	}
+	q.done(last)
+	if x := q.ask("x"); !on(x) {
+		t.Fatal("the queue is empty: a turn at once")
 	}
 }
 

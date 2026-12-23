@@ -133,6 +133,7 @@ type lib struct {
 	guard      *auth.Guard        // the router's one session check
 	subJobs    detached[struct{}] // subtitle extractions
 	subFollow  subFollowers       // the files being extracted, where their viewers are
+	subQueue   subQueue           // the extractions that read a whole film, one at a time
 	sessions   hlsOwners
 	comics     *comicArchives     // open comic volumes of the page API
 	langs      langsCache         // «Мои языки» for the badges

@@ -961,7 +961,16 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 				return
 			}
 		}
-		body, err := h.waitSubs(r.Context(), out, out, 30*time.Minute, nil, early, func(ctx context.Context) (struct{}, error) {
+		body, err := h.waitSubs(r.Context(), out, out, subQueueWait+30*time.Minute, nil, early, func(ctx context.Context) (struct{}, error) {
+			if idx < externalSubBase { // it reads the whole film
+				turn := h.subQueue.ask(out)
+				defer h.subQueue.done(turn)
+				if err := turn.wait(ctx); err != nil {
+					return struct{}{}, err
+				}
+			}
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+			defer cancel()
 			if _, err := os.Stat(out); err == nil {
 				return struct{}{}, nil
 			}
@@ -1064,7 +1073,9 @@ func prefetchKey(fileID int64) string { return "all:" + strconv.FormatInt(fileID
 // there: a short pass from just before startSec goes first (<out>.from),
 // and the partial answer takes its cues past where the full pass is. While
 // the pass runs, the player's progress reports bring such a short pass to
-// wherever the viewer goes next (subsNear).
+// wherever the viewer goes next (subsNear). One full pass runs at a time
+// (subQueue): while this one waits for its turn, short passes alone bring the
+// cues, from the start too.
 func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item, p media.ProbeResult, startSec float64) {
 	st, err := os.Stat(f.Path)
 	if err != nil {
@@ -1084,13 +1095,16 @@ func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item,
 		return
 	}
 	if h.subJobs.running(prefetchKey(f.ID)) {
-		// the viewer started again (a seek made through a new session) while the pass runs
+		// the viewer started again (a seek made through a new session) while the pass runs or waits
+		h.subQueue.again(prefetchKey(f.ID))
 		h.subsNear(f.ID, startSec)
 		return
 	}
 	files, err := h.Library.FilesOf(ctx, it.ID)
 	h.subFollow.add(&followedSubs{file: f, item: it.ID, single: err == nil && len(files) == 1, tracks: todo})
-	h.subJobs.do(context.Background(), prefetchKey(f.ID), 0, 45*time.Minute, func(ctx context.Context) (struct{}, error) {
+	h.subJobs.do(context.Background(), prefetchKey(f.ID), 0, subQueueWait+45*time.Minute, func(ctx context.Context) (struct{}, error) {
+		turn := h.subQueue.ask(prefetchKey(f.ID))
+		defer h.subQueue.done(turn)
 		defer func() {
 			h.subFollow.drop(f.ID)
 			removeQuickSubs(todo)
@@ -1098,10 +1112,15 @@ func (h *lib) prefetchSubs(ctx context.Context, f library.File, it library.Item,
 		if err := os.MkdirAll(filepath.Join(h.DataDir, "subs"), 0o755); err != nil {
 			return struct{}{}, err
 		}
-		if startSec > 2*subLeadIn {
+		if startSec > 2*subLeadIn || h.subQueue.waits(prefetchKey(f.ID)) {
 			// only the next stretch: the full pass brings the rest
 			h.subsNearPass(ctx, f, startSec, 15*time.Minute)
 		}
+		if err := turn.wait(ctx); err != nil {
+			return struct{}{}, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 45*time.Minute)
+		defer cancel()
 		return struct{}{}, h.subsPass(ctx, f, todo, nil, "")
 	})
 }
@@ -1184,13 +1203,14 @@ func (h *lib) subsNearPass(ctx context.Context, f library.File, at float64, wait
 
 // subsNear brings the cues around second at of file fileID while the full
 // pass over it runs: unless the full pass has read there, or a quick pass
-// already covers it, a quick pass of its own starts. The viewer jumped
+// already covers it, a quick pass of its own starts (near the start only
+// when the full pass still waits for its turn). The viewer jumped
 // (a seek, a resume from another device) and the full pass reads from the
 // start, so without it the track is empty where they are for as long as the
 // pass takes.
 func (h *lib) subsNear(fileID int64, at float64) {
 	fl, ok := h.subFollow.get(fileID)
-	if !ok || at <= 2*subLeadIn || time.Now().Before(fl.retryAt) || fl.covers(at) || fl.reached(at) {
+	if !ok || at <= 2*subLeadIn && !h.subQueue.waits(prefetchKey(fileID)) || time.Now().Before(fl.retryAt) || fl.covers(at) || fl.reached(at) {
 		return
 	}
 	h.subsNearPass(context.Background(), fl.file, at, 0)
