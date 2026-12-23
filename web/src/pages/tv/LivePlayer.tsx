@@ -335,9 +335,13 @@ export function LivePlayer() {
         })
         hls = h
         hlsRef.current = h
+        let recoveries = 0
         h.on(H.Events.ERROR, (_e, data) => {
           if (!data.fatal || g !== gen) return
-          if (data.type === H.ErrorTypes.MEDIA_ERROR) {
+          // recovering only attaches the media again: no help for codecs this
+          // browser lacks (no level is left), and not for an error that keeps coming
+          if (data.type === H.ErrorTypes.MEDIA_ERROR && data.details !== 'manifestIncompatibleCodecsError' && recoveries < 2) {
+            recoveries++
             h.recoverMediaError()
             return
           }

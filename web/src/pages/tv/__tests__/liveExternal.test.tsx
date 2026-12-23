@@ -145,6 +145,29 @@ describe('an external channel in the web player', () => {
     expect(writes.every((w) => w.url === '/api/channels/last')).toBe(true)
   })
 
+  it('gives up a stream whose codecs the browser lacks at once', async () => {
+    open(100)
+    await waitFor(() => expect(hlsLog.instances).toHaveLength(1))
+    const recover = vi.spyOn(hlsLog.instances[0] as unknown as { recoverMediaError: () => void }, 'recoverMediaError')
+    await act(async () => hlsLog.instances[0]!.fire('hlsError', { fatal: true, type: 'mediaError', details: 'manifestIncompatibleCodecsError' }))
+    await waitFor(() => expect(hlsLog.loaded).toEqual(['https://a.example.test/live.m3u8', 'https://b.example.test/live.m3u8']))
+    expect(recover).not.toHaveBeenCalled()
+  })
+
+  it('recovers a media error twice per engine, then tries the next stream', async () => {
+    open(100)
+    await waitFor(() => expect(hlsLog.instances).toHaveLength(1))
+    const recover = vi.spyOn(hlsLog.instances[0] as unknown as { recoverMediaError: () => void }, 'recoverMediaError')
+    const fire = () => act(async () => hlsLog.instances[0]!.fire('hlsError', { fatal: true, type: 'mediaError', details: 'bufferAppendError' }))
+    await fire()
+    await fire()
+    expect(recover).toHaveBeenCalledTimes(2)
+    expect(hlsLog.loaded).toHaveLength(1)
+    await fire()
+    await waitFor(() => expect(hlsLog.loaded).toEqual(['https://a.example.test/live.m3u8', 'https://b.example.test/live.m3u8']))
+    expect(recover).toHaveBeenCalledTimes(2)
+  })
+
   it('does not even try a stream the web cannot play', async () => {
     open(101)
     expect(await screen.findByText('Этот канал открывается в приложении Antresol или в IPTV-плеере')).toBeInTheDocument()
