@@ -58,6 +58,7 @@ import { effectiveQuality, isDataSaverOn, withDataSaver } from './dataSaver'
 import { withoutCodecs } from './useCaps'
 import { forgetMediaKey, hasMediaKey, mediaKey, withMediaKey } from './airplay'
 import { t } from '../i18n'
+import { reloadForNewBuild } from '../app/staleBuild'
 
 const START_TIMEOUT_MS = 30_000
 /** An HLS stream that waits this long gets checked: a session that went away is restarted. */
@@ -79,7 +80,11 @@ const sessionOf = (url: string) => /\/api\/hls\/([^/]+)\//.exec(url)?.[1]
 // hls.js (about 175 KB gz) is fetched only by a browser without native HLS,
 // as soon as such a browser starts playing (in parallel with the server's answer).
 let hlsModule: Promise<typeof import('hls.js')> | null = null
-const loadHls = () => (hlsModule ??= import('hls.js'))
+const loadHls = () =>
+  (hlsModule ??= import('hls.js').catch((e: unknown) => {
+    hlsModule = null // the next play asks for it again
+    throw e
+  }))
 
 /** The codecs a failed attempt may have tripped on: everything but H.264/AAC. */
 const retryCaps = (c: ClientCaps) =>
@@ -398,7 +403,11 @@ export function usePlayback({
           hls.loadSource(r.url)
           hls.attachMedia(video)
           playNow(video)
-        }, () => fail.current('media', token))
+        }, () => {
+          if (session.current.token !== token) return
+          // needed now: a browser may keep a failed import for good, so the page is loaded again
+          if (!reloadForNewBuild()) fail.current('media', token)
+        })
         return
       }
       playNow(video)
