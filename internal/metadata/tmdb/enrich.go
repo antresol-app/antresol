@@ -22,6 +22,9 @@ const (
 
 	imageRetry    = 24 * time.Hour // retry failed images after this long
 	maxImageTries = 5
+
+	errRetry     = 24 * time.Hour // ask again about a title TMDB answered badly
+	maxItemFails = 3              // bad answers in a row that end a run
 )
 
 // Image sizes: posters/logos w500, backdrops w1280, episode stills w500.
@@ -57,6 +60,10 @@ func (e *Enricher) log() *slog.Logger {
 
 // errOffline marks failures that should stop the whole run quietly.
 var errOffline = errors.New("tmdb unreachable")
+
+// errItem marks a bad answer about one title (a 5xx, an unexpected status,
+// an unreadable body): it is stamped tmdb_err and left for errRetry.
+var errItem = errors.New("tmdb bad answer")
 
 // errLocal marks local storage failures (disk, permissions): the run stops,
 // but this is not a network condition.
@@ -108,8 +115,10 @@ func (e *Enricher) classifyImage(ctx context.Context, err error) imgVerdict {
 }
 
 // EnrichPending enriches movies and series that have no TMDB metadata yet
-// and fills episode titles of known series. Network failures are logged and
-// leave items untouched; only context cancellation is returned.
+// and fills episode titles of known series. No connection, a refused key or
+// a rate limit is logged and ends the run with the items left pending; a bad
+// answer about one title puts off that title alone, maxItemFails of them in a
+// row end the run. Only context and local storage errors are returned.
 func (e *Enricher) EnrichPending(ctx context.Context) error {
 	e.mu.Lock()
 	e.probed = false
@@ -118,6 +127,7 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	fails := 0
 	for _, it := range items {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -134,6 +144,10 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 		var err error
 		if pending(meta, it) {
 			err = e.enrichItem(ctx, it, meta)
+			// only a title TMDB was asked about ends a row of failures
+			if !errors.Is(err, errItem) {
+				fails = 0
+			}
 		}
 		// the cast's photos, so the page shows them with no network
 		if err == nil && e.Images != nil && photosPending(meta) {
@@ -149,6 +163,19 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 		case errors.Is(err, errOffline):
 			e.log().Warn("tmdb: unreachable, run aborted (items not yet processed stay pending)", "err", err)
 			return nil
+		case errors.Is(err, errItem):
+			fails++
+			e.log().Warn("tmdb: bad answer, title retried in 24 h", "item", it.ID, "title", it.Title, "err", err)
+			if err := e.Repo.UpdateMetadata(ctx, it.ID, func(_ library.Item, m map[string]any) library.Metadata {
+				m["tmdb_err"] = time.Now().UTC().Format(time.RFC3339)
+				return library.Metadata{}
+			}); err != nil && ctx.Err() == nil {
+				e.log().Warn("tmdb: save", "item", it.ID, "err", err)
+			}
+			if fails >= maxItemFails {
+				e.log().Warn("tmdb: repeated bad answers, run aborted")
+				return nil
+			}
 		default:
 			e.log().Warn("tmdb: enrich failed", "item", it.ID, "title", it.Title, "err", err)
 		}
@@ -174,6 +201,9 @@ func metaTime(m map[string]any, k string) time.Time {
 }
 
 func pending(meta map[string]any, it library.Item) bool {
+	if t := metaTime(meta, "tmdb_err"); !t.IsZero() && time.Since(t) < errRetry {
+		return false
+	}
 	at := metaTime(meta, "tmdb_at")
 	if at.IsZero() {
 		return true
@@ -265,10 +295,24 @@ func (e *Enricher) resolve(ctx context.Context, it library.Item, meta map[string
 	return 0, ErrNotFound
 }
 
-// wrapNet turns anything that is not a definite TMDB answer into errOffline.
+// wrapNet sorts a client error that is not ErrNotFound: errItem when TMDB
+// answered badly about what was asked, errOffline when no other request would
+// fare better (no connection, a refused key, a rate limit).
 func wrapNet(err error) error {
 	if errors.Is(err, ErrNotFound) {
 		return err
+	}
+	var se *StatusError
+	var de *metadata.DecodeError
+	switch {
+	case errors.As(err, &se):
+		switch se.Code {
+		case http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests:
+		default:
+			return fmt.Errorf("%w: %v", errItem, err)
+		}
+	case errors.As(err, &de):
+		return fmt.Errorf("%w: %v", errItem, err)
 	}
 	return fmt.Errorf("%w: %v", errOffline, err)
 }
@@ -395,6 +439,7 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 		return imgAbort
 	}
 	delete(meta, "tmdb_miss")
+	delete(meta, "tmdb_err")
 	meta["tmdb_at"] = time.Now().UTC().Format(time.RFC3339)
 	if imgFailed {
 		tries, _ := meta["images_tries"].(float64)
@@ -407,7 +452,7 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 	var netErr error
 	if it.Kind == library.KindSeries {
 		if err := e.enrichEpisodes(ctx, it.ID, d.ID); err != nil {
-			if errors.Is(err, errOffline) || errors.Is(err, errLocal) || ctx.Err() != nil {
+			if errors.Is(err, errOffline) || errors.Is(err, errItem) || errors.Is(err, errLocal) || ctx.Err() != nil {
 				netErr = err // logged once by EnrichPending
 			} else {
 				e.log().Warn("tmdb: episodes failed", "series", it.ID, "err", err)
@@ -429,6 +474,7 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 
 func (e *Enricher) markMiss(ctx context.Context, it library.Item, meta map[string]any) error {
 	meta["tmdb_miss"] = true
+	delete(meta, "tmdb_err")
 	meta["tmdb_at"] = time.Now().UTC().Format(time.RFC3339)
 	b, _ := json.Marshal(meta)
 	_, err := e.save(ctx, it.ID, library.Metadata{MetaJSON: string(b)}, meta)
@@ -458,6 +504,8 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, seriesID int64, tvID int)
 	if err != nil {
 		return err
 	}
+	var bad error // the first season TMDB answered badly about
+	badRow := 0
 	for _, s := range seasons {
 		if s.Kind != library.KindSeason {
 			continue
@@ -481,8 +529,20 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, seriesID int64, tvID int)
 			continue
 		}
 		if err != nil {
-			return wrapNet(err)
+			err = wrapNet(err)
+			if !errors.Is(err, errItem) {
+				return err
+			}
+			// the other seasons are still asked, unless they all fail
+			if bad == nil {
+				bad = err
+			}
+			if badRow++; badRow >= maxItemFails {
+				break
+			}
+			continue
 		}
+		badRow = 0
 		byNo := map[int]Episode{}
 		for _, x := range sd.Episodes {
 			byNo[x.Number] = x
@@ -524,7 +584,7 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, seriesID int64, tvID int)
 			}
 		}
 	}
-	return nil
+	return bad
 }
 
 // pickResult prefers the first result whose year is within one of want.

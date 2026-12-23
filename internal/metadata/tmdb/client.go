@@ -218,7 +218,10 @@ func (c *Client) getWith(ctx context.Context, sem chan struct{}, p string, q url
 	case status != http.StatusOK:
 		return fmt.Errorf("tmdb %s: %w", p, &StatusError{Code: status})
 	}
-	return json.Unmarshal(body, out)
+	if err := json.Unmarshal(body, out); err != nil {
+		return &metadata.DecodeError{Service: "tmdb", Path: p, Err: err}
+	}
+	return nil
 }
 
 // maxBody: the largest answer read (Raw refuses a longer one).
