@@ -36,6 +36,7 @@ import { IconButton } from '../ui/IconButton'
 import { SheetContainer } from '../ui/Sheet'
 import { useSession } from '../state/session'
 import { useScreenGuard } from '../state/screenTime'
+import { ScreenStop } from './ScreenStop'
 import { useCaps } from './useCaps'
 import { usePlayback, type PlaybackTransport } from './usePlayback'
 import { usePlayerKeys } from './usePlayerKeys'
@@ -1043,25 +1044,7 @@ export function VideoPlayer({
         </button>
       )}
 
-      {screenGuard.warnMinutes !== null && !screenGuard.over && (
-        <div className={`${styles.screenToast} glass-strong`} role="status">
-          <Icon name="clock" size={18} />
-          <span>{t('player.screen.warn', { count: screenGuard.warnMinutes })}</span>
-        </div>
-      )}
-
-      {screenGuard.over && (
-        <div className={styles.errorWrap}>
-          <div className={`${styles.error} ${styles.screenOver} glass-strong`} role="alert">
-            <Icon name="moon" size={36} strokeWidth={1.6} />
-            <h2>{t('player.screen.overTitle')}</h2>
-            <p>{screenGuard.over}</p>
-            <div className={styles.errorActions}>
-              <Button onClick={() => void close()}>{t('common.close')}</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ScreenStop guard={screenGuard} onClose={() => void close()} />
 
       {p.error && !screenGuard.over && (
         <div className={styles.errorWrap}>

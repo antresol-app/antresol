@@ -1065,11 +1065,15 @@ func (a *channelsAPI) servePlaylist(ctx context.Context, w http.ResponseWriter, 
 				log.Printf("channels: playback prefs of profile %d: %v", u.ID, err)
 			}
 		}
-		if ref := a.screen.Allow(ctx, u, screentime.Video); ref != nil {
-			w.Header().Set("X-Vault-Error", "screen-time")
-			writeErr(w, r, http.StatusForbidden, ref.Message)
-			return
-		}
+	}
+	// every playlist, not the master alone: a player reloads the media
+	// playlists for as long as it plays, past the limit or the hours
+	if ref := a.screen.Allow(ctx, u, screentime.Video); ref != nil {
+		w.Header().Set("X-Vault-Error", "screen-time")
+		writeErr(w, r, http.StatusForbidden, ref.Message)
+		return
+	}
+	if name == "index.m3u8" {
 		a.screen.Opened(ctx, u, screentime.Video, liveScreenKey(c), 0)
 	}
 	b, err := a.svc.Live.Playlist(ctx, c.ID, name)

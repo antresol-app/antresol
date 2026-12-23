@@ -65,11 +65,14 @@ import { audio as audioEngine } from '../../player/audio/engine'
 import { effectiveQuality, useDataSaver } from '../../player/dataSaver'
 import { nativeHls } from '../../player/hlsSupport'
 import { QualityMenu, saveQuality, savedQuality, StreamQualityMenu } from '../../player/QualityMenu'
+import { ScreenStop } from '../../player/ScreenStop'
 import { useVolume } from '../../player/useVolume'
 import { VolumeControl } from '../../player/VolumeControl'
 import { Button } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
 import { Spinner } from '../../ui/Spinner'
+import { useScreenGuard } from '../../state/screenTime'
+import { useSession } from '../../state/session'
 import { useMediaQuery } from '../../state/useMediaQuery'
 import { usePolling } from '../../state/usePolling'
 import { VirtualList } from '../../ui/VirtualList'
@@ -156,10 +159,14 @@ export function LivePlayer() {
   const narrow = useMediaQuery('(max-width: 699px)')
 
   const channel = channels.find((c) => c.id === channelId)
+  // «Экранное время» of a kid, as in the film player: at the end the stream is
+  // let go (the server refuses its playlists there anyway)
+  const kid = Boolean(useSession().user?.isKid)
+  const screenGuard = useScreenGuard(kid, t('player.screen.overFallback'))
   // what to play: the server's live stream, or an external channel's own
   // streams (known once the list is in; the key changes only when they do)
   const external = channel?.external ? externalStreams(channel) : null
-  const source = !listed ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${liveQuality}`
+  const source = !listed || screenGuard.over ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${liveQuality}`
   // the list ↑/↓ zap through: the one it was opened from
   const zapList = useMemo(() => {
     const l = applyFilter(channels, filter, favFirst)
@@ -507,6 +514,11 @@ export function LivePlayer() {
   // why it failed, in the server's words (screen time over, nothing to show…)
   const failed = typeof phase === 'object' && 'error' in phase
   const isExternal = Boolean(channel?.external)
+  // a refused stream: was it the time?
+  const refreshScreen = screenGuard.refresh
+  useEffect(() => {
+    if (failed) refreshScreen()
+  }, [failed, refreshScreen])
   useEffect(() => {
     if (!failed || isExternal) return
     fetch(liveUrl(channelId, effectiveQuality('auto', saver)), { credentials: 'same-origin', headers: { 'Accept-Language': getLanguage() } })
@@ -996,7 +1008,7 @@ export function LivePlayer() {
             </button>
           </div>
         )}
-        {phase === 'starting' && (
+        {phase === 'starting' && !screenGuard.over && (
           <div className={styles.center}>
             <span className={styles.starting} role="status" aria-label={t('tv.starting')}>
               <Spinner track className={styles.spinner} />
@@ -1017,7 +1029,7 @@ export function LivePlayer() {
             </div>
           </div>
         )}
-        {typeof phase === 'object' && 'error' in phase && (
+        {typeof phase === 'object' && 'error' in phase && !screenGuard.over && (
           <div className={styles.center}>
             <div className={`${styles.error} glass-strong`} role="alert">
               <h2>{t('tv.failed')}</h2>
@@ -1084,6 +1096,8 @@ export function LivePlayer() {
           {channelList}
         </aside>
       )}
+
+      <ScreenStop guard={screenGuard} onClose={close} />
     </div>
   )
 }
