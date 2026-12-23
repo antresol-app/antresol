@@ -759,3 +759,57 @@ func TestWorkerMissingFilesFewQueues(t *testing.T) {
 		t.Fatalf("%d queue reads for 20 missing files", fx.w.queues)
 	}
 }
+
+// A server stopped while a file is cleaned keeps the tracks already finished;
+// with none finished it asks nothing more of the file and warns of nothing.
+func TestWorkerStoppedKeepsFinishedTracks(t *testing.T) {
+	t.Parallel()
+	fx := newWFix(t)
+	logs := &strings.Builder{}
+	fx.w.Log = slog.New(slog.NewTextHandler(logs, nil))
+	fx.file("m", fx.item("movie", 0, "M", 1, 0, 0), probeOf(lfEng, "eng:", "rus:AlexFilm"))
+	asked := 0
+	fx.w.StartOf = func(ctx context.Context, _ string) (float64, error) {
+		asked++
+		return 21, ctx.Err()
+	}
+	clean := fx.w.Clean
+	stopAfter := func(finished int) {
+		t.Helper()
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+			errs := clean(ctx, in, jobs[:finished])
+			stop()
+			for range jobs[finished:] {
+				errs = append(errs, ctx.Err())
+			}
+			return errs
+		}
+		if err := fx.w.Pass(ctx); !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	}
+	stopAfter(0)
+	if st, fails, _ := fx.state("m", 1); st != "queued" || fails != 0 || asked != 0 || strings.Contains(logs.String(), "WARN") {
+		t.Fatalf("nothing finished: %q %d, start asked %d times\n%s", st, fails, asked, logs)
+	}
+	stopAfter(1)
+	var path string
+	var start float64
+	if err := fx.d.QueryRow(`SELECT path, start_ms FROM cleaned_audio WHERE file_id=? AND vo_index=1 AND state='done'`, fx.files["m"]).Scan(&path, &start); err != nil || start != 21 {
+		t.Fatalf("the finished track: %v, start %v\n%s", err, start, logs)
+	}
+	if st, fails, _ := fx.state("m", 3); st != "queued" || fails != 0 {
+		t.Fatalf("the other track: %q %d", st, fails)
+	}
+	fx.takeCalls()
+	fx.w.Clean = clean
+	fx.pass()
+	if c := fx.takeCalls(); !reflect.DeepEqual(c, []string{"measure m/3", "clean m/3"}) {
+		t.Fatalf("calls %v", c)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}

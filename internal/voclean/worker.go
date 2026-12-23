@@ -47,6 +47,9 @@ const (
 	startDelay = 5 * time.Minute
 	// rebid: a file that waits for its turn reads the queue again this often
 	rebid = 10 * time.Minute
+	// recordLimit: the time to record a file's cleaned tracks, which goes on
+	// when the turn ends.
+	recordLimit = time.Minute
 	// maxKills: a track whose model was killed this many times (the kernel's
 	// OOM killer) is given up on.
 	maxKills = 2
@@ -643,9 +646,15 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 			failCause = err
 		}
 	}
-	offset, err := w.startOf(ctx, j.path)
-	if err != nil {
-		w.log().Warn("voclean: start of the file's timeline", "file", j.path, "err", err)
+	// what is finished is recorded even when the turn has just ended (the
+	// server stops, the file is set aside): else its file is thrown away
+	var offset float64
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+	defer cancel()
+	if slices.Contains(errs, nil) {
+		if offset, err = w.startOf(record, j.path); err != nil {
+			w.log().Warn("voclean: start of the file's timeline", "file", j.path, "err", err)
+		}
 	}
 	made := 0
 	for i, t := range cleanTracks {
@@ -655,7 +664,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		made++
 		w.log().Info("voclean: cleaned", "file", j.path, "track", t.Vo.Index, "studio", t.studio,
 			"lag_ms", cleanMs[i].LagMs, "took", time.Since(start).Round(time.Second))
-		if _, err := w.DB.ExecContext(ctx, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=json_set(?, '$.tailOK', 1), start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
+		if _, err := w.DB.ExecContext(record, `UPDATE cleaned_audio SET state='done', path=?, method=?, measure_json=json_set(?, '$.tailOK', 1), start_ms=?, fails=0, retry_at=NULL, error='', updated_at=?
 			WHERE file_id=? AND vo_index=? AND orig_index=?`, jobs[i].Out, methodOf(t.Pair), measureJSON(cleanMs[i]), offset, w.stamp(),
 			j.fileID, t.Vo.Index, t.Orig.Index); err != nil {
 			return made, err
