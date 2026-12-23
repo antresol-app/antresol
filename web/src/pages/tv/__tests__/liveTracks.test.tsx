@@ -68,7 +68,6 @@ vi.mock('hls.js', () => {
 })
 
 import { LivePlayer } from '../LivePlayer'
-import { resetTrackSession } from '../liveTracks'
 
 const iso = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
 const label = (r: R) => (r.lang === 'ru' && r.name !== 'Комментарий режиссёра' ? `Русский — ${r.name}` : r.name)
@@ -103,7 +102,6 @@ const channel = (id: number) => {
 
 let langs = ['ru-RU']
 beforeEach(() => {
-  resetTrackSession()
   localStorage.clear()
   langs = ['ru-RU']
   vi.spyOn(navigator, 'languages', 'get').mockImplementation(() => langs)

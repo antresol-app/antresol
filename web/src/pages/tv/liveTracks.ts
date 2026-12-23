@@ -2,47 +2,9 @@
 // with up to 8 audio and 6 subtitle renditions, each found by its HLS NAME
 // (any names, any order); the programme's `audio` / `subtitles` entries say
 // which of them it really has and how to label them.
-// The viewer's pick lives in this tab for the session (sessionStorage, here
-// only as a convenience): it sticks across programmes and zaps, and it is
-// never sent to the server — a channel remembers nothing (TV is TV).
 import type Hls from 'hls.js'
 import type { ChannelTrack } from '../../api/channels'
-import { cleanSession, renditionIndex, type Rendition, type TrackSession } from './model'
-
-const KEY = 'antresol.tv.tracks'
-
-let session: TrackSession = read()
-
-function read(): TrackSession {
-  try {
-    return cleanSession(JSON.parse(sessionStorage.getItem(KEY) ?? '{}'))
-  } catch {
-    return {}
-  }
-}
-
-export function trackSession(): TrackSession {
-  return session
-}
-
-export function setTrackSession(next: TrackSession) {
-  session = next
-  try {
-    sessionStorage.setItem(KEY, JSON.stringify(next))
-  } catch {
-    /* a private window: the choice lasts while the page does */
-  }
-}
-
-/** Tests: forget the session's choice. */
-export function resetTrackSession() {
-  session = {}
-  try {
-    sessionStorage.removeItem(KEY)
-  } catch {
-    /* nothing kept */
-  }
-}
+import { renditionIndex, type Rendition } from './model'
 
 type NativeAudioTrack = { label: string; enabled: boolean; language?: string }
 type NativeAudioList = { length: number; [i: number]: NativeAudioTrack; addEventListener?: (t: string, f: () => void) => void; removeEventListener?: (t: string, f: () => void) => void }

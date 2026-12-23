@@ -422,14 +422,6 @@ export const liveUrl = (id: number, quality: Quality = "auto") =>
 export const getLiveQuality = (quality: Quality, signal?: AbortSignal) =>
   request<QualityInfo>("GET", `/api/channels/live/quality${qs({ q: quality })}`, undefined, signal);
 
-/** How far a programme is (0…1) at `now`. */
-export function programProgress(p: ChannelProgram, now = Date.now()): number {
-  const s = Date.parse(p.start);
-  const e = Date.parse(p.end);
-  if (!(e > s)) return 0;
-  return Math.min(1, Math.max(0, (now - s) / (e - s)));
-}
-
 /** A title of a franchise («Франшизы»), in its order; hidden: the admin left it out. */
 export interface FranchiseItem {
   id: number;

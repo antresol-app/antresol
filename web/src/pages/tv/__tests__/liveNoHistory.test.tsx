@@ -27,7 +27,6 @@ vi.mock('hls.js', () => {
 })
 
 import { LivePlayer } from '../LivePlayer'
-import { resetTrackSession } from '../liveTracks'
 
 const iso = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
 const prog = (ch: number, seq: number, from: number, to: number, title: string) => ({
@@ -52,7 +51,6 @@ function json(body: unknown, status = 200) {
 
 beforeEach(() => {
   calls = []
-  resetTrackSession()
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('')

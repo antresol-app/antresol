@@ -78,22 +78,10 @@
 .dotFree {
   background: var(--fill-2);
 }
-.note {
-  margin: 0;
-  font: var(--t-footnote);
-  color: var(--label-2);
-  text-wrap: pretty;
-}
 .pending {
   margin: 0;
   font: var(--t-subhead);
   color: var(--label);
-  font-variant-numeric: tabular-nums;
-}
-.facts {
-  margin: 0;
-  font: var(--t-footnote);
-  color: var(--label-3);
   font-variant-numeric: tabular-nums;
 }
 .empty {
@@ -196,18 +184,8 @@
   height: 1lh;
   font: var(--t-footnote);
 }
-.skNote {
-  width: 70%;
-  height: 1lh;
-  font: var(--t-footnote);
-}
 .skPending {
   width: 35%;
   height: 1lh;
   font: var(--t-subhead);
-}
-.skFacts {
-  width: 40%;
-  height: 1lh;
-  font: var(--t-footnote);
 }

@@ -236,7 +236,6 @@ export const createLink = (body: { userId: number; setId: number; name: string }
 /** Revokes an IPTV link: the TV's playlist and guide stop working. */
 export const deleteLink = (linkId: string) => request<void>('DELETE', `/api/tv/links/${encodeURIComponent(linkId)}`)
 
-export const getTvSettings = (signal?: AbortSignal) => request<{ xtreamEnabled: boolean }>('GET', '/api/tv/settings', undefined, signal)
 export const putTvSettings = (body: { xtreamEnabled: boolean }) => request<{ xtreamEnabled: boolean }>('PUT', '/api/tv/settings', body)
 
 /** «ТВ» opened: the server refreshes the sources marked «при открытии» (any profile). */

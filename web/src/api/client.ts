@@ -393,7 +393,6 @@ export const getTogetherSession = (id: number, signal?: AbortSignal) => request<
 /** Comes in (or back): the session's place and where and with what to join the voice room. */
 export const joinTogether = (id: number, signal?: AbortSignal) => request<TogetherJoin>('POST', `/api/me/together/${id}/join`, undefined, signal)
 export const leaveTogether = (id: number, keepalive = false) => request<void>('POST', `/api/me/together/${id}/leave`, undefined, undefined, keepalive)
-export const declineTogether = (id: number) => request<void>('POST', `/api/me/together/${id}/decline`)
 export const inviteTogether = (id: number, users: number[]) => request<void>('POST', `/api/me/together/${id}/invite`, { users })
 /** The server's clock (ms), for the estimate of this device's offset from it. */
 /** The voice's diagnostics (together/voiceDiag.ts): the server logs one line per report, at most one every few seconds. */

@@ -73,7 +73,6 @@
     "web/src/pages/manage/Migrate.module.css": {"type":1,"space":2},
     "web/src/pages/manage/Stats.module.css": {"type":1},
     "web/src/pages/manage/import/DeviceSignIn.module.css": {"type":1},
-    "web/src/pages/manage/import/ServiceTiles.module.css": {"space":1},
     "web/src/pages/music/Album.module.css": {"space":1,"type":2},
     "web/src/pages/music/Artist.module.css": {"space":1},
     "web/src/pages/music/Playlist.module.css": {"space":1},
