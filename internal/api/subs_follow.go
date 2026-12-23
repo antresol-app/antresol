@@ -3,6 +3,7 @@ package api
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -121,6 +122,12 @@ func (s *subFollowers) get(fileID int64) (followedSubs, bool) {
 	c := *f
 	c.windows = append([]subWindow(nil), f.windows...)
 	return c, true
+}
+
+// extracts: the full pass over the file is to write the track out.
+func (s *subFollowers) extracts(fileID int64, out string) bool {
+	f, ok := s.get(fileID)
+	return ok && slices.ContainsFunc(f.tracks, func(t subTrack) bool { return t.out == out })
 }
 
 // single is the file of item, when it has exactly one and is followed.

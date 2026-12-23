@@ -226,6 +226,18 @@ func TestSubtitlesOfAResumeComeFirst(t *testing.T) {
 	e.waitPartial(t, f, 3, "eng cue at 725")
 }
 
+// A subtitle file next to the video does not wait for the extraction of the
+// embedded tracks, which never makes it.
+func TestExternalSubtitlesDoNotWaitForTheEmbedded(t *testing.T) {
+	e, _, f, _ := followEnv(t, 0)
+	e.writeNextTo(f, "Фильм.ru.srt", []byte("1\n00:00:01,000 --> 00:00:02,000\nПривет\n"))
+	subtitleWait = 10 * time.Second // the conversion's own time
+	w := e.do("GET", "/api/subs/"+itoa(f)+"/1000.vtt", "", e.admin)
+	if w.Code != 200 || w.Header().Get("X-Vault-Partial") != "" || !strings.Contains(w.Body.String(), "Привет") {
+		t.Fatalf("%d %v %q", w.Code, w.Header(), w.Body)
+	}
+}
+
 // A seek made through a new session (the player asks to play from there)
 // while the extraction runs.
 func TestSubtitlesFollowANewSession(t *testing.T) {

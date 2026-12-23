@@ -933,9 +933,10 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 		// Extracting an embedded track reads the whole file (minutes for a
 		// remux on the USB disk). It runs detached: a player reload or a
 		// proxy timeout does not throw the work away; the client asks again.
-		// a prefetch of the file's tracks may be reading it already: join it
+		// a prefetch of the file's tracks may be reading it already: join it,
+		// when this track is one of them (an external file is not)
 		early := subsPartialClient(r.Context())
-		if h.subJobs.running(prefetchKey(f.ID)) {
+		if h.subJobs.running(prefetchKey(f.ID)) && h.subFollow.extracts(f.ID, out) {
 			// a quick pass that ends meanwhile ends the wait too (for a client that re-asks): its cues are news to it
 			wake := h.subFollow.wake(f.ID)
 			if !early {
