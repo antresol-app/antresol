@@ -186,3 +186,30 @@ describe('search scope', () => {
     await waitFor(() => expect(scopes.at(-1)).toBe('audiobooks'))
   })
 })
+
+describe('the browse tiles', () => {
+  it('asks for the home screen once, not on every visit', async () => {
+    session.reset()
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/login')) return json({ id: 1, name: 'Саша', avatar: 'grad-1', hasPassword: true, isAdmin: false, isKid: false })
+      if (url.startsWith('/api/home')) return json({ hero: [], shelves: [{ id: 'recent-movies', title: '', cards: [{ ...card(1, 'movie', 'Дюна'), poster: '/p.jpg' }] }] })
+      return json([])
+    })
+    vi.stubGlobal('fetch', fetch)
+    await session.login(1)
+    const homes = () => fetch.mock.calls.filter(([u]) => String(u).startsWith('/api/home')).length
+    const show = () =>
+      render(
+        <MemoryRouter>
+          <Search />
+        </MemoryRouter>,
+      )
+    const first = show()
+    await waitFor(() => expect(first.container.querySelector('img')).not.toBeNull())
+    first.unmount()
+    const second = show()
+    expect(second.container.querySelector('img')).not.toBeNull()
+    expect(homes()).toBe(1)
+  })
+})

@@ -14,7 +14,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { getAlbum, getArtist, getHome, imageUrl, search, errorText } from '../api/client'
 import { SEARCH_SCOPES, type SearchScope } from '../app/sections'
-import type { Card, SearchResult, Song } from '../api/types'
+import type { Card, Home as HomeData, SearchResult, Song } from '../api/types'
 import { Button, ButtonLink } from '../ui/Button'
 import { Card as Surface } from '../ui/Card'
 import { Card as MediaCard, cardHref, isBookKind, isSquareKind } from '../components/Card'
@@ -24,6 +24,8 @@ import { Shelf } from '../components/Shelf'
 import { audio } from '../player/audio/engine'
 import { songItems } from '../player/audio/queue'
 import { useSession } from '../state/session'
+import { answerSlot, lastAnswer, rememberAnswer } from '../state/lastAnswer'
+import { useLibraryScope } from '../state/libraryScope'
 import { AddonBoundary, useAddonSlot, useCanAddState } from '../addons/slots'
 import { RequestSearch } from './RequestSearch'
 import { TrackList } from './music/TrackList'
@@ -142,24 +144,42 @@ const TILES: Tile[] = [
   { key: 'comics', title: 'common.mangaComics', scope: 'comics', grad: 'var(--grad-7)', icon: 'book', kinds: ['comic'] },
 ]
 
-/** Artwork for the browse tiles: the first poster of each kind the home screen shows. */
+/** The first poster of each kind the home screen shows. */
+function tileArt(h: HomeData): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const c of [...(h.hero ?? []), ...(h.shelves ?? []).flatMap((s) => s.cards ?? [])]) {
+    const p = c.poster || c.backdrop
+    for (const tile of TILES) if (!out[tile.key] && p && tile.kinds.includes(c.kind)) out[tile.key] = p
+  }
+  return out
+}
+
+const TILE_ART = 'search tiles'
+
+/** Artwork for the browse tiles, from Главная's kept answer when there is one; kept for the next visit (state/lastAnswer). */
 function useTileArt(): Record<string, string> {
-  const [art, setArt] = useState<Record<string, string>>({})
+  const { scope } = useLibraryScope()
+  const [art, setArt] = useState<Record<string, string>>(() => {
+    const kept = lastAnswer<Record<string, string>>(TILE_ART)
+    if (kept) return kept
+    const home = lastAnswer<HomeData>(`home ${scope}`)
+    return home ? tileArt(home) : {}
+  })
+  const have = useRef(Object.keys(art).length > 0).current
   useEffect(() => {
+    if (have) return
     const ac = new AbortController()
+    const slot = answerSlot(TILE_ART)
     getHome(ac.signal).then(
       (h) => {
-        const out: Record<string, string> = {}
-        for (const c of [...(h.hero ?? []), ...(h.shelves ?? []).flatMap((s) => s.cards ?? [])]) {
-          const p = c.poster || c.backdrop
-          for (const tile of TILES) if (!out[tile.key] && p && tile.kinds.includes(c.kind)) out[tile.key] = p
-        }
+        const out = tileArt(h)
+        rememberAnswer(slot, out)
         setArt(out)
       },
       () => {},
     )
     return () => ac.abort()
-  }, [])
+  }, [have])
   return art
 }
 
