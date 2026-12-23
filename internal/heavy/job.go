@@ -51,11 +51,16 @@ const (
 	Fresh
 	// Backlog: the old library. Only in the window, nobody watching.
 	Backlog
+	// Rested: a Long job while the queue owes the others time. Any time nobody
+	// watches, when no other job may run.
+	Rested
 )
 
 const (
 	// FreshFor: a file added this long ago or less is new.
 	FreshFor = 48 * time.Hour
+	// LongRest is the longest time a Long job's end puts the next ones last.
+	LongRest = 2 * time.Hour
 	// PlayingFor: a title is playing this long after its player's last report.
 	PlayingFor = 2 * time.Minute
 )
@@ -107,6 +112,12 @@ type Job struct {
 	// or Hurried, and goes on from there after (the one video encoder:
 	// compression; the speech model of voclean).
 	Yields bool
+	// Long: the job takes hours (the speech model of voclean). When one ends,
+	// the task's Long jobs go last for as long as it ran (LongRest at most):
+	// asked for with the whole library they are all new work, and one after
+	// another would keep the backlog's short reads out of every window. As
+	// class Viewer or Hurried it goes as any other.
+	Long bool
 	// Need: a backlog job starts only if this much of the window is left
 	// (0: any).
 	Need time.Duration

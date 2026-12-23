@@ -300,7 +300,7 @@ type job struct {
 // beside a viewer: with one thread it would not be ready before the title
 // ends, so it stands still and goes on, with all threads, when nobody watches.
 func (j job) job() heavy.Job {
-	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked, Yields: j.ml}
+	return heavy.Job{Task: heavy.Voclean, Item: j.itemID, Added: j.added, Asked: j.asked, Yields: j.ml, Long: j.ml}
 }
 
 // key names the work, so a pass does it once: the file and its tracks due

@@ -30,6 +30,9 @@ import (
 //     does an earlier pressed «Run Now» from a later one.
 //   - A released slot stays Settle with its task, for the task's next job,
 //     unless a job that ranks before the released one wants it.
+//   - After a job of hours (Job.Long) the others have as much time: until then
+//     the next such job goes last, behind the old work too, and runs only when
+//     nothing else may.
 //   - A GPU job's work on the CPU (Turn.CPU) wants the CPU's slot as a job
 //     under way: it takes it by these rules, and gives it back, Settle with
 //     its task, when that work ends.
@@ -68,6 +71,8 @@ type Scheduler struct {
 	// or to be read again) keeps its place in that slot's line
 	left map[claim]time.Time
 	seq  uint64 // the order of the bids, between jobs that rank the same
+	// rest is until when Long jobs go last
+	rest time.Time
 }
 
 // claim is a task's on a slot.
@@ -288,6 +293,8 @@ func (s *Scheduler) classLocked(j Job, v view, asOf time.Time) Class {
 		return Viewer
 	case slices.Contains(s.line, j.Task):
 		return Hurried
+	case j.Long && v.now.Before(s.rest):
+		return Rested
 	}
 	return j.ownClass(asOf)
 }
@@ -452,7 +459,11 @@ func (s *Scheduler) mayTakeLocked(t *turn, r Resource, v view) bool {
 		}
 	}
 	for _, b := range s.bids {
-		if b.job.uses() == r && s.classLocked(b.job, v, v.now) < c {
+		bc := s.classLocked(b.job, v, v.now)
+		if bc == Backlog && !fits(s.windowOf(b.job), v.now, b.job.Need) {
+			continue // it waits for the window, not for this one
+		}
+		if b.job.uses() == r && bc < c {
 			return false
 		}
 	}
@@ -717,10 +728,14 @@ func (t *turn) Wait(ctx context.Context) error {
 // Release implements Turn; more than once is allowed.
 func (t *turn) Release() {
 	s := t.s
+	v := s.look()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if t.released {
 		return
+	}
+	if t.job.Long && s.classOf(t, v) > Hurried {
+		s.rest = v.now.Add(min(v.now.Sub(t.granted), LongRest))
 	}
 	t.released = true
 	s.turns = slices.DeleteFunc(s.turns, func(o *turn) bool { return o == t })
