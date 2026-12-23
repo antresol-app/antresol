@@ -17,6 +17,7 @@ import { songItems } from '../../player/audio/queue'
 import { humanMinutes } from '../../player/timeline'
 import { useIsCompact } from '../../state/useMediaQuery'
 import { useSession } from '../../state/session'
+import { useScreenLimits } from '../../state/screenTime'
 import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
 import { TrackList } from './TrackList'
 import { useLoad } from '../../state/useLoad'
@@ -48,6 +49,8 @@ export function Album() {
   const albumId = Number(id)
   const compact = useIsCompact()
   const { user } = useSession()
+  // a kid whose music is limited does not download («Экранное время»)
+  const noDownload = useScreenLimits(Boolean(user?.isKid)).audio
   const leave = useLeaveDeleted()
   const [deleting, setDeleting] = useState(false)
 
@@ -90,8 +93,12 @@ export function Album() {
   const toDevice = (close: (focus?: boolean) => void) => (
     <>
       {!empty && <OfflineMenuItems target={{ kind: 'album', id: a.card.id }} close={close} />}
-      {!empty && <MenuSeparator />}
-      <MenuItem label={t('music.album.downloadZip')} href={albumZipUrl(a.card.id)} download onSelect={() => close(false)} />
+      {!noDownload && (
+        <>
+          {!empty && <MenuSeparator />}
+          <MenuItem label={t('music.album.downloadZip')} href={albumZipUrl(a.card.id)} download onSelect={() => close(false)} />
+        </>
+      )}
     </>
   )
 

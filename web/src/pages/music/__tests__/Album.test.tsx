@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { AlbumDetail, Song } from '../../../api/types'
 import { audio, resetAudioForTests } from '../../../player/audio/engine'
@@ -120,6 +120,29 @@ describe('Album', () => {
     } finally {
       session.reset()
       setViewport(1440)
+    }
+  })
+
+  it('a kid whose music is limited is not offered the ZIP', async () => {
+    const kid = { id: 2, name: 'Петя', avatar: 'grad-1', hasPassword: false, isAdmin: false, isKid: true, maxRating: null }
+    const base = globalThis.fetch as unknown as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/api/login')) return new Response(JSON.stringify(kid), { status: 200 })
+        if (url === '/api/me/screen-time') return new Response('{"videoLimited":false,"audioLimited":true}', { status: 200 })
+        return base(input, init)
+      }),
+    )
+    await session.login(kid.id)
+    try {
+      renderAlbum()
+      fireEvent.click(await screen.findByRole('button', { name: 'На это устройство' }))
+      await waitFor(() => expect(screen.queryByRole('menuitem', { name: /Скачать альбом/ })).toBeNull())
+      expect(screen.getByRole('menuitem', { name: /Сохранить офлайн/ })).toBeInTheDocument()
+    } finally {
+      session.reset()
     }
   })
 

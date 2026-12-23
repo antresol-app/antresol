@@ -279,7 +279,8 @@ func TestScreenTimeDownloadOff(t *testing.T) {
 	t.Parallel()
 	e, _, kid, kc := newScreenEnv(t)
 	id, f := e.movie("Смешарики", "0+", "0123456789")
-	_, tracks := e.simpleAlbum("Кино", "Звезда", 1)
+	album, tracks := e.simpleAlbum("Кино", "Звезда", 1)
+	zip := "/api/music/albums/" + itoa(album) + "/zip"
 	tr, _ := e.repo.TrackByID(t.Context(), tracks[0])
 	toDevice := func() bool {
 		var d struct{ Actions Actions }
@@ -294,6 +295,10 @@ func TestScreenTimeDownloadOff(t *testing.T) {
 		t.Fatalf("audio limited, a film: %d", w.Code)
 	}
 	refusedScreen(t, e.do("GET", "/api/download/"+itoa(tr.FileID), "", kc), "download")
+	refusedScreen(t, e.do("GET", zip, "", kc), "download")
+	if w := e.do("GET", zip, "", e.admin); w.Code != 200 {
+		t.Fatalf("admin zip %d %s", w.Code, w.Body)
+	}
 	e.limits(kid, `{"videoMin":120}`)
 	if toDevice() {
 		t.Fatal("toDevice with video limited")

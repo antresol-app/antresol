@@ -536,6 +536,9 @@ func (h *lib) albumZip(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !h.screenDownloadAllowed(w, r, library.KindTrack) { // the songs' category: an album has none
+		return
+	}
 	ctx := r.Context()
 	a, err := h.Library.AlbumByID(ctx, it.ID)
 	if err != nil {
