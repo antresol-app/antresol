@@ -156,7 +156,7 @@ func TestRestartKeepsTheWaitingNeighbour(t *testing.T) {
 	// a far request whose client has gone moves nothing
 	gone, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := m.Segment(gone, id, "vseg00040.m4s"); !errors.Is(err, context.Canceled) {
+	if _, err := m.Segment(gone, id, "vseg00040.m4s", true); !errors.Is(err, context.Canceled) {
 		t.Errorf("abandoned: %v", err)
 	}
 	m.mu.Lock()

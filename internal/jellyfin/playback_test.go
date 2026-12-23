@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -228,8 +229,23 @@ func TestSwiftfinHLSMKV(t *testing.T) {
 	}
 }
 
+// uriPlayer notes whether a segment request says its playlist was rewritten.
+type uriPlayer struct {
+	Player
+	segURI bool
+}
+
+func (p *uriPlayer) ServeHLS(w http.ResponseWriter, r *http.Request, sid, name string, uri func(string) string) error {
+	if name != "index.m3u8" {
+		p.segURI = uri != nil
+	}
+	return p.Player.ServeHLS(w, r, sid, name, uri)
+}
+
 func testSwiftfinHLS(t *testing.T, copyVideo bool) {
 	e := newPlayEnv(t)
+	pl := &uriPlayer{Player: e.s.Player}
+	e.s.Player = pl
 	res, w := e.playbackInfo(e.anyaTok, e.mkv, e.avProfile, map[string]any{"AudioStreamIndex": 2, "AllowVideoStreamCopy": copyVideo})
 	if p, _ := e.s.plays.get(res.PlaySessionId, e.anya.ID); p.d.VideoCopy != copyVideo {
 		t.Fatalf("decision %+v", p.d)
@@ -290,6 +306,9 @@ func testSwiftfinHLS(t *testing.T, copyVideo bool) {
 	seg := e.getOK(resolve(mainURI, segs[0]))
 	if ct := seg.Header().Get("Content-Type"); ct != "video/mp2t" && ct != "video/mp4" || seg.Body.Len() < 1000 {
 		t.Fatalf("segment: %q %d", ct, seg.Body.Len())
+	}
+	if !pl.segURI {
+		t.Fatal("the segment request does not say it comes from the complete playlist")
 	}
 	// the session copies the video and plays the AAC track (index 2)
 	pr := ffprobeStreams(t, seg.Body.Bytes())

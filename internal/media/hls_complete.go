@@ -166,11 +166,19 @@ func listedDuration(dir, name string) (float64, bool) {
 	return 0, false
 }
 
-// listed: the running ffmpeg lists the segment, or an earlier run did.
+// listed: the running ffmpeg lists the segment, or an earlier run did, and
+// the sweep has not deleted it since.
 func (m *HLSManager) listed(s *session, name string) bool {
+	idx, _ := segIndex(name)
 	m.mu.Lock()
-	earlier := s.earlier[name]
+	earlier, deleted := s.earlier[name], idx < s.trimmed
 	m.mu.Unlock()
+	if deleted {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, name)); err != nil {
+		return false
+	}
 	if earlier {
 		return true
 	}
@@ -223,8 +231,9 @@ func (s *session) onItsWay(idx int, burst float64) bool {
 
 // restartIfFar moves ffmpeg to segment idx (or to one shortly before it that
 // is waited for too: restartAt) when the request lies before the running
-// ffmpeg's first segment or more than farAhead past the last one written (or
-// about to be: a run that has written nothing yet is at its first segment).
+// ffmpeg's first segment, among those the sweep deleted, or more than
+// farAhead past the last one written (or about to be: a run that has written
+// nothing yet is at its first segment).
 // Segments earlier runs listed are kept; later ones are dropped. A request
 // whose client has gone (ctx) moves nothing.
 //
@@ -250,7 +259,7 @@ func (m *HLSManager) restartIfFar(ctx context.Context, s *session, idx int, name
 	if !isDone(s.done) {
 		next = max(next, s.firstSeg)
 	}
-	far := idx < s.firstSeg || idx > next+farAhead && !s.onItsWay(idx, m.ReadBurst)
+	far := idx < s.firstSeg || idx < s.trimmed || idx > next+farAhead && !s.onItsWay(idx, m.ReadBurst)
 	if !far {
 		m.mu.Unlock()
 		return false, nil

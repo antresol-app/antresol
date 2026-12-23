@@ -24,7 +24,8 @@ type Player interface {
 	Caps(r *http.Request, c media.ClientCaps) media.ClientCaps
 	// StartHLS starts a session of the profile from the start of f.
 	StartHLS(r *http.Request, f library.File, d media.Decision, durationMs int64, replace string) (string, error)
-	// ServeHLS serves "index.m3u8" (URIs through uri) or a segment;
+	// ServeHLS serves "index.m3u8" (URIs through uri) or a segment (uri: of
+	// such a playlist, the complete one when the session has it);
 	// media.ErrNoSession (nothing written): not the profile's, or gone.
 	ServeHLS(w http.ResponseWriter, r *http.Request, sid, name string, uri func(string) string) error
 	TouchHLS(r *http.Request, sid string) bool

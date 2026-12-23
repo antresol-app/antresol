@@ -27,7 +27,9 @@ type fakeHLS struct {
 	stopped []string
 	plErr   error // returned by Playlist when set
 	segErr  error // returned by Segment when set
-	dir     string
+	// segComplete: the last Segment was for a player of the complete playlist
+	segComplete bool
+	dir         string
 	// complete: the complete VOD playlist CompletePlaylist hands out ("" = none)
 	complete string
 }
@@ -56,7 +58,8 @@ func (f *fakeHLS) CompletePlaylist(id string) (string, bool) {
 	}
 	return f.complete, true
 }
-func (f *fakeHLS) Segment(_ context.Context, id, name string) (string, error) {
+func (f *fakeHLS) Segment(_ context.Context, id, name string, complete bool) (string, error) {
+	f.segComplete = complete
 	if f.segErr != nil {
 		return "", f.segErr
 	}

@@ -667,8 +667,11 @@ func segIndex(name string) (int, bool) {
 // Segment returns the path of a segment (or init.mp4) of the session. A
 // request moves the player's position: ffmpeg resumes when it is no longer
 // far ahead. ctx is the request's: once its client has gone it waits no
-// longer and does not move ffmpeg.
-func (m *HLSManager) Segment(ctx context.Context, id, name string) (string, error) {
+// longer and does not move ffmpeg. complete: the player was given the
+// session's complete playlist (CompletePlaylist), so a segment deleted far
+// behind it is made again; a player of ffmpeg's own playlist gets
+// ErrSegmentGone (a restart would rewrite that playlist under it).
+func (m *HLSManager) Segment(ctx context.Context, id, name string, complete bool) (string, error) {
 	s, err := m.get(id, true)
 	if err != nil {
 		return "", err
@@ -691,22 +694,22 @@ func (m *HLSManager) Segment(ctx context.Context, id, name string) (string, erro
 	}
 	if idx, ok := segIndex(name); ok {
 		m.mu.Lock()
-		if idx < s.trimmed {
+		if idx < s.trimmed && !(complete && s.complete > 0) {
 			m.mu.Unlock()
 			return "", ErrSegmentGone
 		}
 		if s.paused && s.segs-1-idx <= m.AheadSegments/2 {
 			m.resumeLocked(s)
 		}
-		complete := s.complete > 0
-		if complete {
+		waits := s.complete > 0
+		if waits {
 			if s.waitingFor == nil {
 				s.waitingFor = map[int]int{}
 			}
 			s.waitingFor[idx]++
 		}
 		m.mu.Unlock()
-		if complete {
+		if waits {
 			defer func() {
 				m.mu.Lock()
 				if s.waitingFor[idx]--; s.waitingFor[idx] == 0 {

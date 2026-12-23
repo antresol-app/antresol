@@ -174,8 +174,12 @@ func (s *Server) mainPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	uri := func(u string) string { return "hls1/" + psid + "/" + u }
-	s.serveHLS(w, r, psid, p, "index.m3u8", uri)
+	s.serveHLS(w, r, psid, p, "index.m3u8", playURI(psid))
+}
+
+// playURI points a playlist's URI at the play session's hls1/ path.
+func playURI(psid string) func(string) string {
+	return func(u string) string { return "hls1/" + psid + "/" + u }
 }
 
 // hlsSegment serves a segment (or init.mp4) of a play session's HLS session.
@@ -186,7 +190,7 @@ func (s *Server) hlsSegment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.mediaRead()()
-	s.serveHLS(w, r, psid, p, chi.URLParam(r, "name"), nil)
+	s.serveHLS(w, r, psid, p, chi.URLParam(r, "name"), playURI(psid))
 }
 
 // serveHLS serves name of the play's HLS session, starting the session

@@ -40,7 +40,8 @@ type HLS interface {
 	// CompletePlaylist is a transcoded session's VOD playlist of the whole
 	// film (false: the session keeps ffmpeg's growing EVENT playlist).
 	CompletePlaylist(id string) (string, bool)
-	Segment(ctx context.Context, id, name string) (string, error)
+	// Segment: complete = the player was given the complete playlist.
+	Segment(ctx context.Context, id, name string, complete bool) (string, error)
 	Touch(id string) (media.SessionStatus, error)
 	Stop(id string)
 	// IOBusy: a session's ffmpeg has just started (a play or a seek);
@@ -519,12 +520,13 @@ func (h *lib) serveHLS(w http.ResponseWriter, r *http.Request, id, name string, 
 			h.screenSignal(r, library.Item{ID: item, Kind: library.KindMovie}, false)
 		}
 	}
+	whole := uri != nil || appleMediaStack(r) // gets the complete playlist
 	var p string
 	var err error
 	if name == "index.m3u8" {
 		p, err = h.HLS.Playlist(id)
 	} else {
-		p, err = h.HLS.Segment(r.Context(), id, name)
+		p, err = h.HLS.Segment(r.Context(), id, name, whole)
 	}
 	switch {
 	case errors.Is(err, media.ErrNoSession):
@@ -551,7 +553,7 @@ func (h *lib) serveHLS(w http.ResponseWriter, r *http.Request, id, name string, 
 	}
 	var playlist string
 	complete := false
-	if name == "index.m3u8" && (uri != nil || appleMediaStack(r)) {
+	if name == "index.m3u8" && whole {
 		playlist, complete = h.HLS.CompletePlaylist(id)
 	}
 	// a keyed playlist, or the complete one for Apple's player; else (hls.js,

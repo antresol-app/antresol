@@ -318,6 +318,17 @@ func TestHLSKeyedTranscodeIsComplete(t *testing.T) {
 	if w := e.do("GET", "/api/hls/sess1/index.m3u8", "", nil, bearer(tok)...); w.Code != 200 || w.Body.String() != fmp4Playlist {
 		t.Fatalf("plain playlist %d:\n%s", w.Code, w.Body)
 	}
+	// so a segment deleted far behind the player is made again for the
+	// players of the complete playlist, not for hls.js (it plays anew)
+	for _, c := range []struct {
+		query  string
+		header []string
+		want   bool
+	}{{"?" + mk(key), nil, true}, {"", avf, true}, {"", bearer(tok), false}} {
+		if e.do("GET", "/api/hls/sess1/seg00000.m4s"+c.query, "", nil, c.header...); ph.segComplete != c.want {
+			t.Errorf("segment (query %q, %d headers): complete %v, want %v", c.query, len(c.header), ph.segComplete, c.want)
+		}
+	}
 	// a remux keeps the EVENT playlist and says so
 	ph.complete = ""
 	if w := e.do("GET", "/api/hls/sess1/index.m3u8", "", nil, bearer(tok)...); w.Code != 200 || w.Body.String() != fmp4Playlist {

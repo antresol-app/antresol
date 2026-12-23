@@ -65,9 +65,9 @@ func (m *HLSManager) state(id string) (cmd *exec.Cmd, done chan struct{}, firstS
 	return s.cmd, s.done, s.firstSeg, s.restarting
 }
 
-// segment is Segment for a client that stays.
+// segment is Segment for a client that stays and has the complete playlist.
 func (m *HLSManager) segment(id, name string) (string, error) {
-	return m.Segment(context.Background(), id, name)
+	return m.Segment(context.Background(), id, name, true)
 }
 
 // list writes the segment and an ffmpeg playlist listing it (the test
@@ -280,6 +280,48 @@ func TestSweepKeepsWhatARestartBehindWrites(t *testing.T) {
 	}
 }
 
+// A rewind to a segment the sweep deleted far behind the player: the complete
+// playlist lists it, so ffmpeg makes it again. A player of ffmpeg's own
+// playlist, which a restart would rewrite, is told it is gone.
+func TestRewindPastWhatIsKept(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second, SweepInterval: time.Hour, KeepBehind: 5}
+	defer m.Close()
+	id, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: "in", AudioIndex: -1, DurationSec: 600, Decision: tdec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(m.WorkDir, id)
+	listUpTo(dir, 0, 30)
+	if _, err := m.segment(id, "seg00030.ts"); err != nil {
+		t.Fatal(err)
+	}
+	m.throttle(time.Now())
+	if _, err := os.Stat(filepath.Join(dir, "seg00010.ts")); err == nil {
+		t.Fatal("nothing was trimmed: the test checks nothing")
+	}
+	if _, err := m.Segment(context.Background(), id, "seg00010.ts", false); !errors.Is(err, ErrSegmentGone) {
+		t.Fatalf("a player of ffmpeg's playlist: %v, want ErrSegmentGone", err)
+	}
+	if _, _, f, _ := m.state(id); f != 0 {
+		t.Fatalf("it moved ffmpeg to %d", f)
+	}
+	// 10 first, then further back: neither is on disk, whatever was listed
+	for _, idx := range []int{10, 4} {
+		served := askSegment(m, id, idx)
+		waitFor(t, 10*time.Second, "the restart", func() bool { _, _, f, r := m.state(id); return f == idx && !r })
+		listUpTo(dir, idx, idx+2)
+		m.throttle(time.Now())
+		if err := <-served; err != nil {
+			t.Fatalf("segment %d: %v", idx, err)
+		}
+	}
+	// kept behind the new position
+	if _, err := m.segment(id, "seg00005.ts"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A request whose client has gone (the viewer seeked on) while another one
 // moves ffmpeg does not move it after that.
 func TestAbandonedRequestDoesNotRestart(t *testing.T) {
@@ -291,7 +333,7 @@ func TestAbandonedRequestDoesNotRestart(t *testing.T) {
 	waitFor(t, 10*time.Second, "the restart", func() bool { _, _, _, r := m.state(id); return r })
 	ctx, cancel := context.WithCancel(context.Background())
 	gone := make(chan error, 1)
-	go func() { _, err := m.Segment(ctx, id, "seg00050.ts"); gone <- err }()
+	go func() { _, err := m.Segment(ctx, id, "seg00050.ts", true); gone <- err }()
 	waitFor(t, 5*time.Second, "the request for 50", func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -308,7 +350,7 @@ func TestAbandonedRequestDoesNotRestart(t *testing.T) {
 	}
 	waitFor(t, 15*time.Second, "the restart at 10", func() bool { _, _, f, r := m.state(id); return f == 10 && !r })
 	// nor does one that comes with its client already gone
-	if _, err := m.Segment(ctx, id, "seg00050.ts"); !errors.Is(err, context.Canceled) {
+	if _, err := m.Segment(ctx, id, "seg00050.ts", true); !errors.Is(err, context.Canceled) {
 		t.Fatalf("abandoned: %v", err)
 	}
 	if _, _, f, r := m.state(id); f != 10 || r {

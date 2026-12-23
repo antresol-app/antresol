@@ -51,7 +51,8 @@ func (p *Player) StartHLS(r *http.Request, f library.File, d media.Decision, dur
 
 // ServeHLS serves "index.m3u8" or a segment of the profile's session sid,
 // the playlist's URIs passed through uri (the complete VOD playlist when
-// the session has one). media.ErrNoSession (nothing written): not the
+// the session has one; give uri for its segments too, or one deleted far
+// behind the player is 410). media.ErrNoSession (nothing written): not the
 // profile's session, or gone.
 func (p *Player) ServeHLS(w http.ResponseWriter, r *http.Request, sid, name string, uri func(string) string) error {
 	return p.h.serveHLS(w, r, sid, name, uri)
