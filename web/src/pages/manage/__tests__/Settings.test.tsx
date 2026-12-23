@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Settings as Values } from '../../../api/types'
 import { renderSettings } from './settingsHarness'
@@ -204,6 +204,28 @@ describe('Настройки: /manage/settings/library#rescan', () => {
     // a passive effect: it may run just after the row is in the document
     await waitFor(() => expect(scroll).toHaveBeenCalledOnce())
     expect(scroll.mock.contexts[0]).toHaveTextContent('Пересканировать медиатеку')
+  })
+})
+
+describe('Настройки: пересканирование, уже идущее', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('is followed until it ends, though the page did not start it', async () => {
+    stub(base)
+    const plain = vi.mocked(fetch).getMockImplementation()!
+    let asked = 0
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      String(input).endsWith('/api/library/status') ? new Response(JSON.stringify({ running: asked++ === 0, queued: false })) : plain(input, init),
+    )
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    renderSettings('library')
+    const row = await screen.findByRole('button', { name: /Пересканировать медиатеку/ })
+    await waitFor(() => expect(row).toBeDisabled())
+    await act(() => vi.advanceTimersByTimeAsync(1600))
+    await waitFor(() => expect(row).toBeEnabled())
   })
 })
 

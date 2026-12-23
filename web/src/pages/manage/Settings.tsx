@@ -494,14 +494,21 @@ function MailFields({ mail, passwordSet, onChange, error }: { mail?: MailSetting
 function Rescan() {
   const [status, setStatus] = useState<LibraryStatus | null>(null)
   const [error, setError] = useState('')
-  // Polls only from «Начать» until the scan has finished.
+  // Polls while a scan is running or queued: one found on opening, or «Начать».
   const [polling, setPolling] = useState(false)
   const running = Boolean(status && (status.running || status.queued))
   const t = useT()
 
   useEffect(() => {
     let live = true
-    getLibraryStatus().then((s) => live && setStatus(s), () => {})
+    getLibraryStatus().then(
+      (s) => {
+        if (!live) return
+        setStatus(s)
+        if (s.running || s.queued) setPolling(true)
+      },
+      () => {},
+    )
     return () => void (live = false)
   }, [])
   // the empty pages of the core build link here (RescanLink): the row is last on a long page
