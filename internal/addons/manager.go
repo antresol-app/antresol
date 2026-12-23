@@ -563,7 +563,8 @@ func (m *Manager) removeFiles(id string, deleteData bool) error {
 // StartAll starts the enabled addons in the background and returns at
 // once: the server never waits for an addon. It leaves the pinned ones
 // alone: EnsurePinned, run before it, started those whose pin it applied,
-// and one whose pin failed is never started.
+// and one whose pin failed is never started. It clears what interrupted
+// installs left (prune).
 func (m *Manager) StartAll(ctx context.Context) {
 	list, err := m.Store.List(ctx)
 	if err != nil {
@@ -582,6 +583,46 @@ func (m *Manager) StartAll(ctx context.Context) {
 				m.Sup.logger().Printf("addon %s: start: %v", in.ID, err)
 			}
 		}()
+	}
+	// every addon directory, also one whose first install left no row
+	ents, err := os.ReadDir(m.Sup.Dir)
+	if err != nil && !os.IsNotExist(err) {
+		m.Sup.logger().Printf("addons: %v", err)
+	}
+	for _, e := range ents {
+		if e.IsDir() && idRe.MatchString(e.Name()) {
+			m.prune(ctx, e.Name())
+		}
+	}
+}
+
+// prune deletes what an install or update that was cut short (the server
+// stopped) left in the addon's directory: downloads, half unpacked trees and
+// versions that were never recorded. The data, the recorded version and
+// PrevVersion stay, as does anything the manager does not make.
+func (m *Manager) prune(ctx context.Context, id string) {
+	defer m.lock(id)()
+	in, err := m.Store.Get(ctx, id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		m.Sup.logger().Printf("addon %s: %v", id, err)
+		return
+	}
+	dir := filepath.Join(m.Sup.Dir, id)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		m.Sup.logger().Printf("addon %s: %v", id, err)
+		return
+	}
+	for _, e := range ents {
+		name := e.Name()
+		version := strings.TrimSuffix(name, ".tmp")
+		switch {
+		case name == in.Version || name == in.PrevVersion:
+		case strings.HasPrefix(name, ".dl-") || semverRe.MatchString(version):
+			if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+				m.Sup.logger().Printf("addon %s: remove %s: %v", id, name, err)
+			}
+		}
 	}
 }
 
