@@ -324,7 +324,9 @@ func (m *HLSManager) launchLocked(s *session, hw string) error {
 	}
 	if s.remux != nil {
 		ss := s.remux.remuxStart()
-		args = remuxArgs(BuildArgsThrottled(hw, s.input, s.d, ss, s.dir, m.throttleArgs()), s.d, s.remux.run, ss-s.remux.streamAbs+s.remux.margin)
+		th := m.throttleArgs()
+		th.Burst = s.remux.burst(th.Burst)
+		args = remuxArgs(BuildArgsThrottled(hw, s.input, s.d, ss, s.dir, th), s.d, s.remux.run, ss-s.remux.streamAbs+s.remux.margin)
 	}
 	cmd := exec.CommandContext(sctx, m.FFmpeg, args...)
 	cmd.WaitDelay = 2 * time.Second

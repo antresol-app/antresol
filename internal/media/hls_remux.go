@@ -160,7 +160,8 @@ type remuxState struct {
 	// without assembling it does not match any GOP; retrying it must not
 	// restart ffmpeg again and again.
 	restartedFor int
-	waiting      int // requests waiting for GOPs (ffmpeg is not paused meanwhile)
+	waiting      int         // requests waiting for GOPs (ffmpeg is not paused meanwhile)
+	waitingFor   map[int]int // the listed segments they wait for
 	drifted      bool
 	keyframes    []float64 // absolute, for the restart's -ss
 	// margin lifts every run's timestamps: our margin plus how far before
@@ -640,6 +641,10 @@ func (m *HLSManager) remuxSegment(s *session, k int, name string) (string, error
 		return "", ErrNoSegment
 	}
 	rs.waiting++
+	if rs.waitingFor == nil {
+		rs.waitingFor = map[int]int{}
+	}
+	rs.waitingFor[k]++
 	if s.paused {
 		m.resumeLocked(s)
 	}
@@ -647,6 +652,9 @@ func (m *HLSManager) remuxSegment(s *session, k int, name string) (string, error
 	defer func() {
 		m.mu.Lock()
 		rs.waiting--
+		if rs.waitingFor[k]--; rs.waitingFor[k] == 0 {
+			delete(rs.waitingFor, k)
+		}
 		m.mu.Unlock()
 	}()
 	out := filepath.Join(s.dir, name)
@@ -686,7 +694,11 @@ func (m *HLSManager) remuxSegment(s *session, k int, name string) (string, error
 		}
 		if done && !restarting {
 			// ffmpeg ended without this segment's GOPs: once, a run made for it
-			if forced {
+			// (one made for it that read to the film's end would end the same)
+			m.mu.Lock()
+			hopeless := rs.restartedFor == k
+			m.mu.Unlock()
+			if forced || hopeless && currentRun(s.dir).ended {
 				return "", ErrNoSegment
 			}
 			forced = true
@@ -729,6 +741,40 @@ func (rs *remuxState) gops(segments int) int {
 	return max(1, int(math.Ceil(float64(segments)*rs.gopsPerStep)))
 }
 
+// burstGOPs: how many GOPs a remux run reads at full speed at least. A segment
+// is served once two GOPs after it are written (gopStart), and players ask for
+// several segments before they start: with a keyframe every 10 s (common in
+// HEVC files) a burst of 30 s ends in the second one, and each of the next
+// waited seconds for the read at ReadRate.
+const burstGOPs = 10
+
+// burst is how many seconds the running ffmpeg reads at full speed: twice
+// least (copying costs only the read, and a player starts once it has several
+// segments), or burstGOPs from where it starts when that is longer.
+func (rs *remuxState) burst(least float64) float64 {
+	least *= 2
+	start := rs.streamAbs + rs.runStart
+	i := sort.SearchFloat64s(rs.keyframes, start-1e-3)
+	if i >= len(rs.keyframes) {
+		return least
+	}
+	return max(least, rs.keyframes[min(i+burstGOPs, len(rs.keyframes)-1)]-start)
+}
+
+// burstReach is where the last segment ends that the running ffmpeg's burst
+// alone finishes: two GOPs before the burst's end (gopStart), or the film's end.
+func (rs *remuxState) burstReach(least float64) float64 {
+	end := rs.runStart + rs.burst(least)
+	if end >= rs.grid.end {
+		return rs.grid.end
+	}
+	i := sort.SearchFloat64s(rs.keyframes, rs.streamAbs+end+1e-3) - 1 // the last one read
+	if i < 2 {
+		return rs.runStart
+	}
+	return max(rs.runStart, rs.keyframes[i-2]-rs.streamAbs)
+}
+
 // nearWaitSeconds: the longest a request waits for a throttled remux
 // before a restart is the quicker way (see remuxRestartIfFar).
 const nearWaitSeconds = 1.0
@@ -743,18 +789,18 @@ func (m *HLSManager) remuxRestartIfFar(s *session, k int) (bool, error) {
 	m.mu.Lock()
 	rs := s.remux
 	from, to := rs.grid.bounds[k], rs.grid.segEnd(k)
-	runStart, restartedFor := rs.runStart, rs.restartedFor
+	runStart, restartedFor, reach := rs.runStart, rs.restartedFor, rs.burstReach(m.ReadBurst)
 	m.mu.Unlock()
 	covered := m.coveredEnd(s)
-	// past its burst ffmpeg reads at ReadRate× real time: a segment that
-	// would take it more than ~1 s to finish (a 6 s one: 3 s at 2×) is
-	// quicker from a restart, which brings a fresh burst (~0.4 s)
-	throttled := m.ReadRate > 0 && covered-runStart >= m.ReadBurst
-	slow := throttled && to > covered+m.ReadRate*nearWaitSeconds
 	// within its burst ffmpeg reads at full speed: a segment the burst
-	// reaches comes in a moment (hls.js asks for the first segments back
-	// to back before anything is listed; restarting for each thrashed)
-	inBurst := m.ReadRate > 0 && !throttled && to <= runStart+m.ReadBurst
+	// reaches comes in a moment (players ask for the first segments back
+	// to back before anything is listed; restarting for each thrashed).
+	// Past it ffmpeg reads at ReadRate× real time: a segment that would take
+	// it more than ~1 s to finish (a 6 s one: 3 s at 2×) is quicker from a
+	// restart, which brings a fresh burst (~0.4 s)
+	limited := m.ReadRate > 0
+	inBurst := limited && to <= reach
+	slow := limited && to > max(covered, reach)+m.ReadRate*nearWaitSeconds
 	ahead := from > covered+float64(farAhead*segmentSeconds) && !inBurst
 	far := from < runStart-gopTolerance || ahead || slow ||
 		to < covered-gopTolerance && restartedFor != k // passed, yet not assemblable: its files are gone
@@ -764,7 +810,23 @@ func (m *HLSManager) remuxRestartIfFar(s *session, k int) (bool, error) {
 	return m.forceRemuxRestart(s, k)
 }
 
-// forceRemuxRestart restarts ffmpeg at listed segment k's keyframe.
+// restartAt is the segment a restart for segment k begins at: the earliest
+// one shortly before it that another request waits for and whose burst reaches
+// k's end, else k. Players ask for two segments at once: a restart at the
+// second killed the run the first was waiting for, and the first then waited
+// out SegmentWait. m.mu must be held.
+func (rs *remuxState) restartAt(k int, burst float64) int {
+	first := k
+	for j := range rs.waitingFor {
+		if j < first && (j == k-1 || rs.grid.segEnd(k) <= rs.grid.bounds[j]+burst) {
+			first = j
+		}
+	}
+	return first
+}
+
+// forceRemuxRestart restarts ffmpeg at listed segment k's keyframe, or at
+// that of a segment shortly before it that is waited for too (restartAt).
 func (m *HLSManager) forceRemuxRestart(s *session, k int) (bool, error) {
 	m.mu.Lock()
 	if m.sessions[s.id] != s {
@@ -795,6 +857,7 @@ func (m *HLSManager) forceRemuxRestart(s *session, k int) (bool, error) {
 	}
 	rs := s.remux
 	finished.ended = true
+	k = rs.restartAt(k, m.ReadBurst)
 	rs.runs = append(rs.runs, finished)
 	os.Remove(filepath.Join(s.dir, "index.m3u8"))
 	rs.run++
