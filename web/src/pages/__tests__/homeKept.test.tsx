@@ -109,4 +109,28 @@ describe('Главная from a kept answer', () => {
     session.updateUser({ id: 1, hideProgress: true })
     expect(lastAnswer('home all')).toBeUndefined()
   })
+
+  it('«Сейчас в эфире» and «Скоро выйдет» ask once, though «Продолжить» comes in above them', async () => {
+    const library = {
+      hero: [],
+      shelves: [
+        { id: 'continue', title: 'Продолжить просмотр', cards: [card(3, 'Начатый фильм', { progress: 0.3 })] },
+        { id: 'recent-movies', title: 'Недавно добавленные фильмы', cards: [card(1, 'Дюна')] },
+      ],
+    }
+    const first = show()
+    answers[0]!(library)
+    await screen.findByText('Продолжить просмотр')
+    first.unmount()
+
+    const fetched = vi.mocked(fetch)
+    fetched.mockClear()
+    const asked = (path: string) => fetched.mock.calls.filter(([u]) => String(u).startsWith(path)).length
+    show()
+    await vi.waitFor(() => expect(answers).toHaveLength(2))
+    answers[1]!(library)
+    await screen.findByText('Продолжить просмотр')
+    expect(asked('/api/channels')).toBe(1)
+    expect(asked('/api/tracking/calendar')).toBe(1)
+  })
 })

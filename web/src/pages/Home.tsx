@@ -6,7 +6,7 @@
 // added» shelves keep the profile's own titles (the others are its own
 // anyway); the picker is in the profile menu and on the section pages.
 import { APP_NAME } from '../brand'
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getHome, errorText } from '../api/client'
 import type { CardKind, Home as HomeData, Shelf as ShelfData } from '../api/types'
 import { isSquareKind } from '../components/Card'
@@ -153,6 +153,24 @@ export function Home() {
 
   // «Скоро выйдет» after «Вышло новое», else after the first shelf
   const upcomingAt = Math.max(0, filled.findIndex((s) => s.id === 'tracked-new'))
+  // one flat list, each row keyed by what it is: «Сейчас в эфире» and «Скоро
+  // выйдет» keep their state (and ask nothing again) when a shelf comes or goes
+  // above them
+  const rows: ReactNode[] = filled.flatMap((s, i) => [
+    <Shelf
+      key={s.id}
+      title={s.title}
+      cards={s.cards}
+      variant={shelfVariant(s)}
+      onChanged={s.id === 'continue' ? () => load(true) : undefined}
+      seeAllTo={SEE_ALL[s.id]}
+      priority={i === 0}
+    />,
+    // the channels on air after the first shelf («Продолжить» when there is one)
+    ...(i === 0 ? [<OnAirShelf key="on-air" />] : []),
+    ...(i === upcomingAt ? [<UpcomingShelf key="upcoming" />] : []),
+  ])
+  if (filled.length === 0) rows.push(<UpcomingShelf key="upcoming" />)
 
   return (
     <div className={styles.home}>
@@ -162,22 +180,7 @@ export function Home() {
           first paint: never held back); a revisit draws them as they were */}
       <div className={[styles.shelves, hero.length > 0 ? styles.overlap : '', revisit ? '' : 'enter-fade'].join(' ')}>
         <ScreenTimeChip />
-        {filled.map((s, i) => (
-          <Fragment key={s.id}>
-            <Shelf
-              title={s.title}
-              cards={s.cards}
-              variant={shelfVariant(s)}
-              onChanged={s.id === 'continue' ? () => load(true) : undefined}
-              seeAllTo={SEE_ALL[s.id]}
-              priority={i === 0}
-            />
-            {/* the channels on air after the first shelf («Продолжить» when there is one) */}
-            {i === 0 && <OnAirShelf />}
-            {i === upcomingAt && <UpcomingShelf />}
-          </Fragment>
-        ))}
-        {filled.length === 0 && <UpcomingShelf />}
+        {rows}
       </div>
     </div>
   )
