@@ -148,7 +148,9 @@ const RELOAD_DELAY_MS = 300
 
 function follow() {
   if (unlisten) return
-  unlisten = onEvents(() => {
+  unlisten = onEvents((e) => {
+    // the stream's first connection is the page loading: the list was just asked
+    if (e.type === 'open' && !(e.data as { again?: boolean }).again) return
     clearTimeout(soon)
     soon = setTimeout(() => void reloadAddons(), RELOAD_DELAY_MS)
   }, ['addons.changed', 'open'])

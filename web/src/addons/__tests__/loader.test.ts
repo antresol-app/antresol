@@ -223,12 +223,13 @@ describe('addon loader', () => {
   it('an addon that starts after the tab loaded joins on addons.changed (and on the stream coming back)', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const listeners = new Map<string, (m: { data: string }) => void>()
-    let instance: { onopen: (() => void) | null } | null = null
+    let instance: { onopen: (() => void) | null; onerror: (() => void) | null } | null = null
     vi.stubGlobal(
       'EventSource',
       class {
         onmessage: unknown = null
         onopen: (() => void) | null = null
+        onerror: (() => void) | null = null
         constructor() {
           // eslint-disable-next-line @typescript-eslint/no-this-alias
           instance = this
@@ -248,6 +249,11 @@ describe('addon loader', () => {
     serve([{ id: 'online', entry: '/addons/online/ui/index.js' }])
     await initAddons(admin)
     expect(contributionsOf('fetcher')).toBeUndefined()
+    // the stream's first connection is not a reconnection: the list is not asked twice on a page load
+    const early = serve([{ id: 'online', entry: '/addons/online/ui/index.js' }])
+    instance!.onopen!()
+    await vi.advanceTimersByTimeAsync(400)
+    expect(early).not.toHaveBeenCalled()
     // fetcher is up: the event makes the tab ask again
     serve([
       { id: 'online', entry: '/addons/online/ui/index.js' },
@@ -259,6 +265,7 @@ describe('addon loader', () => {
     expect(contributionsOf('fetcher')).toBeDefined()
     // the stream reconnects (the server was away): asked again too
     const fetchMock = serve([{ id: 'online', entry: '/addons/online/ui/index.js' }])
+    instance!.onerror!()
     instance!.onopen!()
     await vi.advanceTimersByTimeAsync(400)
     await reloadAddons()

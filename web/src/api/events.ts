@@ -37,6 +37,8 @@ const RETRY_FIRST = 5_000
 const RETRY_MAX = 60_000
 let retryTimer: ReturnType<typeof setTimeout> | undefined
 let retryDelay = RETRY_FIRST
+// events may have been missed: the stream dropped, or was closed to be opened again
+let lost = false
 
 function connect() {
   if (source || typeof EventSource === 'undefined') return
@@ -46,14 +48,18 @@ function connect() {
   const s = new EventSource(`/api/events?lang=${getLanguage()}`)
   source = s
   s.onmessage = (m) => dispatch('message', m.data as string)
-  // (re)connected: what was sent while it was away is lost, so «open» is said too
+  // (re)connected: what was sent while it was away is lost, so «open» is said too; `again` tells a
+  // reconnection from the first connection
   s.onopen = () => {
     retryDelay = RETRY_FIRST
-    for (const h of openers) h({ type: 'open', data: '' })
+    const again = lost
+    lost = false
+    for (const h of openers) h({ type: 'open', data: { again } })
   }
   // A dropped connection the browser retries by itself. A refused one (a proxy's 502/503/504 during a restart,
   // a 401) it gives up on for good: the source stays CLOSED, so a new one is opened here, later each time.
   s.onerror = () => {
+    lost = true
     if (s === source && s.readyState === CLOSED) reconnectLater()
   }
   for (const t of KNOWN) listen(s, t)
@@ -77,6 +83,7 @@ function disconnect() {
   clearTimeout(retryTimer)
   retryTimer = undefined
   retryDelay = RETRY_FIRST
+  lost = false
 }
 
 // A tab that comes back to the front, or a network that comes back, does not wait out the delay.
@@ -96,12 +103,13 @@ if (typeof document !== 'undefined') {
 subscribeLanguage(() => {
   if (!source) return
   disconnect()
+  lost = true
   connect()
 })
 
 /**
  * useEvents outside React (the addon loader): `handler` hears the events of
- * `types` (and 'open', each time the stream connects again, when asked for)
+ * `types` (and 'open', each time the stream connects, when asked for)
  * until the returned function is called.
  */
 export function onEvents(handler: Handler, types: readonly string[]): () => void {
