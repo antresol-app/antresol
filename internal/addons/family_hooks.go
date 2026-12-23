@@ -60,7 +60,8 @@ type FamilyCard struct {
 // FamilyRecentCards runs family.recent (viewer who in the user header) on
 // every addon that declares it, is on and running, and that who has access to
 // (Manifest.OpenTo, as for home.continue), in parallel under the hook's hard
-// 500 ms; a down, late or failing addon is left out. Only the cards of the
+// 500 ms; a down or failing addon is left out, a late one gives its last
+// answer (EachShelf). Only the cards of the
 // profiles req.UIDs stay (a card of another profile, or of none, is dropped);
 // they come newest first. With nobody asked no addon is called.
 func (h *Hooks) FamilyRecentCards(ctx context.Context, who addonkit.User, req addonkit.FamilyRecentRequest) []FamilyCard {
@@ -68,7 +69,7 @@ func (h *Hooks) FamilyRecentCards(ctx context.Context, who addonkit.User, req ad
 		return nil
 	}
 	var out []FamilyCard
-	h.EachFor(ctx, "family.recent", &who, func(in Installed) bool { return in.Manifest.OpenTo(who.IsAdmin) }, req,
+	h.EachShelf(ctx, "family.recent", who, func(in Installed) bool { return in.Manifest.OpenTo(who.IsAdmin) }, req,
 		func(id string, raw json.RawMessage) {
 			var ans addonkit.ContinueAnswer
 			if err := json.Unmarshal(raw, &ans); err != nil {

@@ -53,6 +53,9 @@ type Hooks struct {
 	ownersMu sync.Mutex
 	lastSvcs map[string][]string // addon id → the services its last import.services answer listed
 
+	goodMu sync.Mutex
+	good   map[lastGoodKey]lastGoodEntry // the shelf hooks' last answers (EachShelf)
+
 	leftMu sync.Mutex
 	left   map[string]leftoversEntry // language → the last full migrate.leftovers answer
 }
@@ -126,8 +129,13 @@ func (h *Hooks) markDown(id, name string) {
 
 // StatusChanged ends every down period of addon id: a restarted (or
 // stopped, crashed, started) process is not the one that ran out of time.
-// It is a Supervisor.OnStatus listener: it only takes the down lock.
-func (h *Hooks) StatusChanged(id string, _ Status) {
+// A stopped addon (disabled, removed, being updated) has its kept shelf
+// answers forgotten too. It is a Supervisor.OnStatus listener: it takes
+// only the hooks' own locks.
+func (h *Hooks) StatusChanged(id string, st Status) {
+	if st == StatusStopped {
+		h.dropGood(id)
+	}
 	prefix := id + " "
 	h.downMu.Lock()
 	defer h.downMu.Unlock()

@@ -61,12 +61,13 @@ func takesAddonCard(c addonkit.ContinueCard) bool {
 // addonContinue is the addons' part of «Продолжить»: home.continue (body
 // {}, the profile in the user header) on every addon the profile has
 // access to (Manifest.OpenTo, as for the bundles), in parallel under the
-// hook's hard 500 ms; a down, late or failing addon is left out. The core
+// hook's hard 500 ms; a down or failing addon is left out, a late one gives
+// its last answer (addons.Hooks.EachShelf). The core
 // does not trust an addon's card: see gateAddonCards.
 func (h *lib) addonContinue(ctx context.Context, u auth.User, maxHeight int) []datedCard {
 	who := continueViewer(ctx, u, maxHeight)
 	var cards []addonSent
-	h.AddonHooks.EachFor(ctx, "home.continue", &who, func(in addons.Installed) bool { return in.Manifest.OpenTo(u.IsAdmin) }, nil,
+	h.AddonHooks.EachShelf(ctx, "home.continue", who, func(in addons.Installed) bool { return in.Manifest.OpenTo(u.IsAdmin) }, nil,
 		func(id string, raw json.RawMessage) {
 			var ans addonkit.ContinueAnswer
 			if err := json.Unmarshal(raw, &ans); err != nil {
