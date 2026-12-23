@@ -186,12 +186,3 @@ func variantCandidate(m Member) bool {
 // maxIDShare: a tvg-id or guide id shared by more than this many
 // different base names is a playlist's placeholder, not one channel.
 const maxIDShare = 3
-
-// VariantGroups groups a source's present entries into variants of one
-// channel by the rules alone: the same base name (VariantName), or the same
-// tvg-id or guide channel. Each group of two or more is returned best
-// first (rank, then playlist position); entries of no group are left out.
-// The AI helper's answers and the admin's word come on top (planVariants).
-func VariantGroups(ms []Member) [][]Member {
-	return planVariants(ms, nil).groups
-}

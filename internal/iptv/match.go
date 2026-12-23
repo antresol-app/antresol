@@ -127,36 +127,6 @@ func (m *Matcher) direct(mb Member) (MatchResult, bool) {
 	return MatchResult{}, false
 }
 
-// Match finds a member's guide channel. siblings: the names of the other
-// entries of the playlist (an entry whose name normalises to the member's
-// but differs from it blocks the normalised match).
-func (m *Matcher) Match(mb Member, siblings []string) (xmlID string, how string) {
-	if r, ok := m.direct(mb); ok {
-		return r.XMLID, r.How
-	}
-	for _, n := range []string{mb.TvgName, mb.Name} {
-		nn := NormName(n)
-		if nn == "" {
-			continue
-		}
-		id, ok := m.norm[nn]
-		if !ok {
-			continue
-		}
-		f, collides := fold(n), false
-		for _, s := range siblings {
-			if fold(s) != f && NormName(s) == nn {
-				collides = true
-				break
-			}
-		}
-		if !collides {
-			return id, "norm-name"
-		}
-	}
-	return "", ""
-}
-
 // MatchAll matches a whole playlist (each member's siblings are the
 // others), in one pass over the names.
 func (m *Matcher) MatchAll(ms []Member) []MatchResult {

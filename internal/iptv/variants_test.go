@@ -38,6 +38,9 @@ func TestVariantNameBaseAndRank(t *testing.T) {
 	}
 }
 
+// VariantGroups: the groups the rules alone make of a source's entries.
+func VariantGroups(ms []Member) [][]Member { return planVariants(ms, nil).groups }
+
 func TestVariantGroups(t *testing.T) {
 	var ms []Member
 	add := func(name, tvg string) {

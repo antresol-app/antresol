@@ -33,13 +33,13 @@ var testGuide = []XMLChannel{
 
 func TestMatchTvgID(t *testing.T) {
 	m := NewMatcher(testGuide)
-	if id, how := m.Match(Member{TvgID: "stadium.1", Name: "Whatever"}, nil); id != "stadium.1" || how != "tvg-id" {
+	if id, how := matchOne(m, Member{TvgID: "stadium.1", Name: "Whatever"}, nil); id != "stadium.1" || how != "tvg-id" {
 		t.Fatalf("exact id: %q %q", id, how)
 	}
-	if id, how := m.Match(Member{TvgID: "demo.three", Name: "x"}, nil); id != "Demo.Three" || how != "tvg-id" {
+	if id, how := matchOne(m, Member{TvgID: "demo.three", Name: "x"}, nil); id != "Demo.Three" || how != "tvg-id" {
 		t.Fatalf("id ignoring case: %q %q", id, how)
 	}
-	if id, how := m.Match(Member{TvgID: "nope", Name: "Unknown"}, nil); id != "" || how != "" {
+	if id, how := matchOne(m, Member{TvgID: "nope", Name: "Unknown"}, nil); id != "" || how != "" {
 		t.Fatalf("no match: %q %q", id, how)
 	}
 }
@@ -47,16 +47,16 @@ func TestMatchTvgID(t *testing.T) {
 func TestMatchDisplayNameVariants(t *testing.T) {
 	m := NewMatcher(testGuide)
 	for _, name := range []string{"Stadium Sport 1 FHD XX", "Stadium Sport 1 HD XX", "stadium sport 1 xx"} {
-		if id, how := m.Match(Member{Name: name}, nil); id != "stadium.1" || how != "name" {
+		if id, how := matchOne(m, Member{Name: name}, nil); id != "stadium.1" || how != "name" {
 			t.Errorf("%q: %q %q", name, id, how)
 		}
 	}
 	// tvg-name before the entry's name.
-	if id, how := m.Match(Member{TvgName: "Test One", Name: "Земля"}, nil); id != "ch.one" || how != "name" {
+	if id, how := matchOne(m, Member{TvgName: "Test One", Name: "Земля"}, nil); id != "ch.one" || how != "name" {
 		t.Fatalf("tvg-name first: %q %q", id, how)
 	}
 	// Normalised when there is no exact name.
-	if id, how := m.Match(Member{Name: "Тестовый Один FHD"}, nil); id != "ch.one" || how != "norm-name" {
+	if id, how := matchOne(m, Member{Name: "Тестовый Один FHD"}, nil); id != "ch.one" || how != "norm-name" {
 		t.Fatalf("normalised: %q %q", id, how)
 	}
 }
@@ -64,19 +64,19 @@ func TestMatchDisplayNameVariants(t *testing.T) {
 func TestMatchNormalisedOnlyWithoutCollision(t *testing.T) {
 	m := NewMatcher(testGuide)
 	// Exact names always match, collision or not.
-	if id, how := m.Match(Member{Name: "Земля 4K"}, []string{"Земля HD"}); id != "land.4k" || how != "name" {
+	if id, how := matchOne(m, Member{Name: "Земля 4K"}, []string{"Земля HD"}); id != "land.4k" || how != "name" {
 		t.Fatalf("exact 4K: %q %q", id, how)
 	}
 	// «Земля HD» alone in the playlist: normalised to the plain channel.
-	if id, how := m.Match(Member{Name: "Земля HD"}, []string{"Другое"}); id != "land" || how != "norm-name" {
+	if id, how := matchOne(m, Member{Name: "Земля HD"}, []string{"Другое"}); id != "land" || how != "norm-name" {
 		t.Fatalf("alone: %q %q", id, how)
 	}
 	// «Земля HD» and «Земля UHD» both in the playlist: neither is normalised.
-	if id, how := m.Match(Member{Name: "Земля HD"}, []string{"Земля UHD"}); id != "" || how != "" {
+	if id, how := matchOne(m, Member{Name: "Земля HD"}, []string{"Земля UHD"}); id != "" || how != "" {
 		t.Fatalf("collision: %q %q", id, how)
 	}
 	// The same name twice is not a collision.
-	if id, _ := m.Match(Member{Name: "Земля HD"}, []string{"Земля HD"}); id != "land" {
+	if id, _ := matchOne(m, Member{Name: "Земля HD"}, []string{"Земля HD"}); id != "land" {
 		t.Fatalf("duplicate entry: %q", id)
 	}
 	// MatchAll agrees with Match over a playlist.
@@ -88,4 +88,14 @@ func TestMatchNormalisedOnlyWithoutCollision(t *testing.T) {
 			t.Errorf("MatchAll[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
+}
+
+// matchOne is MatchAll's answer for mb in a playlist with siblings' names.
+func matchOne(m *Matcher, mb Member, siblings []string) (xmlID, how string) {
+	ms := []Member{mb}
+	for _, s := range siblings {
+		ms = append(ms, Member{Name: s})
+	}
+	r := m.MatchAll(ms)[0]
+	return r.XMLID, r.How
 }

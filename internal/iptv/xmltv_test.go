@@ -1,7 +1,10 @@
 package iptv
 
 import (
+	"bufio"
+	"compress/gzip"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -133,4 +136,36 @@ func TestParseXMLTVRealSample(t *testing.T) {
 	if chans == 0 || progs == 0 || kept == 0 {
 		t.Fatal("nothing parsed")
 	}
+}
+
+// parseFileForBench parses a guide file (.xml or gzip) as a refresh would,
+// keeping the programmes of the first keepN channels in a window around
+// now; for the local load test.
+func parseFileForBench(path string, keepN int) (channels, programmes, kept int, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(f, 64*1024)
+	var r io.Reader = br
+	if m, _ := br.Peek(2); len(m) == 2 && m[0] == 0x1f && m[1] == 0x8b {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		r = zr
+	}
+	want := map[string]bool{}
+	now := time.Now()
+	err = ParseXMLTV(r, func(id string) bool { programmes++; return want[id] },
+		now.Add(-24*time.Hour), now.Add(7*24*time.Hour),
+		func(c XMLChannel) {
+			channels++
+			if len(want) < keepN {
+				want[c.ID] = true
+			}
+		},
+		func(XMLProgramme) { kept++ })
+	return channels, programmes, kept, err
 }
