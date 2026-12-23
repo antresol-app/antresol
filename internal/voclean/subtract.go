@@ -382,13 +382,3 @@ func (s *Subtractor) synthesise(k int, out []float32) []float32 {
 	s.synthesised++
 	return out
 }
-
-// bufferedCap: the values the Subtractor keeps between calls (tests: it
-// must not grow with the stream).
-func (s *Subtractor) bufferedCap() int {
-	c := cap(s.bufVo) + cap(s.bufOr) + cap(s.acc) + 2*cap(s.z) + cap(s.ring) + cap(s.bufOr2) + 2*cap(s.z2)
-	for _, f := range s.ring {
-		c += 2*cap(f.x) + 2*cap(f.y) + cap(f.num) + cap(f.den) + 2*cap(f.y2) + cap(f.num2) + cap(f.den2) + cap(f.y12)
-	}
-	return c
-}

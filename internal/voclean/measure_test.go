@@ -128,6 +128,9 @@ func muxTracks(t *testing.T, ff string, tracks ...[][]float32) string {
 	return muxFile(t, ff, "in.mkv", nil, tracks...)
 }
 
+// pcmCodec: lossless float output (the tests compare samples).
+func pcmCodec(int) []string { return []string{"-c:a", "pcm_f32le"} }
+
 // muxFile is muxTracks into name (its extension picks the container) with
 // each track k starting delays[k] seconds late on the file's timeline
 // (-itsoffset: the samples meant for time d+x play at d+x).

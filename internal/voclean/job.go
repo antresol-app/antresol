@@ -33,9 +33,6 @@ func encodeCodec(ch int) []string {
 	return []string{"-c:a", "eac3", "-b:a", "448k"}
 }
 
-// pcmCodec: lossless float output (tests compare samples).
-func pcmCodec(int) []string { return []string{"-c:a", "pcm_f32le"} }
-
 // Job is a voice-over to clean: the pair, the measured lag
 // (Measure.LagMs) and the output file.
 type Job struct {

@@ -48,9 +48,8 @@ type Progress struct {
 // Tracker holds a worker's Progress; the zero value is ready. Safe for
 // concurrent use.
 type Tracker struct {
-	mu  sync.Mutex
-	p   Progress
-	now func() time.Time
+	mu sync.Mutex
+	p  Progress
 }
 
 // Begin starts a pass: done of total so far.

@@ -43,7 +43,6 @@ type stereoJob struct {
 	Job
 	vk   int // the voice-over's position in the read
 	sub  *Subtractor
-	lead int // zeros still to put before the original (a late voice-over)
 	drop int // samples of the original still to skip (an early one)
 	// queued, aligned: the voice-over's mid and side, the original's mid and
 	// its speech
