@@ -321,16 +321,15 @@ export function VideoPlayer({
   }, [onClose, p, save])
 
   finishRef.current = () => {
-    void save({ finished: true }).then(() => {
-      if (next && !upNextDismissed) void playNextEpisode()
-      else void close()
-    })
+    if (next && !upNextDismissed) void playNextEpisode(true)
+    else void save({ finished: true }).then(() => close())
   }
   /**
    * The next episode. In a session the server is asked first: it may refuse (one of those watching may not watch
-   * it), and then nobody moves: this player stays and says why.
+   * it), and then nobody moves: this player stays and says why (false). `finished` marks this title watched, only
+   * once it is left: the mark ends the saving of its position.
    */
-  async function playNextEpisode() {
+  async function playNextEpisode(finished: boolean) {
     if (!next || advancing.current) return
     advancing.current = true
     try {
@@ -341,9 +340,12 @@ export function VideoPlayer({
           leavingRef.current = false
           setUpNextDismissed(true)
           say(r.reason)
-          return
+          void save()
+          return false
         }
       }
+      // not awaited: the room is on the next title already and would pull this player back to its start
+      if (finished) void save({ finished: true })
       next.play()
     } finally {
       advancing.current = false
@@ -677,7 +679,7 @@ export function VideoPlayer({
     if (!next) return
     leavingRef.current = true
     videoRef.current?.pause()
-    void save({ finished: true }).then(() => playNextEpisode())
+    return playNextEpisode(true)
   }
 
   usePlayerKeys({
@@ -1023,7 +1025,7 @@ export function VideoPlayer({
             <span className={styles.upNextEyebrow}>{t('player.video.upNextCode', { code: next.code })}</span>
             <span className={styles.upNextTitle}>{next.title}</span>
             <div className={styles.upNextActions}>
-              <Button size="small" icon="play" onClick={() => void playNextEpisode()}>
+              <Button size="small" icon="play" onClick={() => void playNextEpisode(false)}>
                 {t('common.watch')}
               </Button>
               <Button size="small" variant="secondary" onClick={() => setUpNextDismissed(true)}>

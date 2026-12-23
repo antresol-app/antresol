@@ -41,8 +41,8 @@ export interface SkipControlsProps {
   autoSkip: AutoSkip
   /** Seeks to t seconds into the part. */
   onSeek: (t: number) => void
-  /** «Следующая серия». */
-  onNext: () => void
+  /** «Следующая серия»; false: refused, this episode plays on and it may be asked again. */
+  onNext: () => void | Promise<boolean | void>
   /** The credits run to the end and are skipped: as if the file ended. */
   onEnd: () => void
   /** Set to the action of the pill on screen (Enter/S); null when none shows. */
@@ -119,7 +119,9 @@ export function SkipControls({
   const goNext = () => {
     if (nexted.current) return
     nexted.current = true
-    onNext()
+    void Promise.resolve(onNext()).then((went) => {
+      if (went === false) nexted.current = false
+    })
   }
   useEffect(() => {
     if (autoplay && fill >= 1) goNext()
