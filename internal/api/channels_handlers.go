@@ -270,7 +270,7 @@ func (a *channelsAPI) programsOf(ctx context.Context, u auth.User, es []channels
 	for i := 0; i < len(es) && (limit <= 0 || len(out) < limit); i++ {
 		e := es[i]
 		end := e.End
-		for i+1 < len(es) && channels.SameProgramme(e, es[i], es[i+1]) {
+		for i+1 < len(es) && channels.SameProgramme(es[i], es[i+1]) {
 			i++
 			end = es[i].End
 		}

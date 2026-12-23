@@ -106,7 +106,7 @@ func TestBuildSkipsEpisodeSegments(t *testing.T) {
 	// the guide: one programme each, the cut episode's real length
 	ps := 0
 	for i := 0; i < len(es); i++ {
-		for i+1 < len(es) && SameProgramme(es[i], es[i], es[i+1]) {
+		for i+1 < len(es) && SameProgramme(es[i], es[i+1]) {
 			i++
 		}
 		ps++
@@ -166,13 +166,13 @@ func TestCutProgrammePlayoutOffset(t *testing.T) {
 	if len(es) != 3 || es[0].OffsetMs != 0 || es[0].End.Sub(es[0].Start) != time.Minute || es[1].OffsetMs != 90_000 || es[1].ItemID != eps[0] {
 		t.Fatalf("pieces %+v", es)
 	}
-	if !SameProgramme(es[0], es[0], es[1]) || SameProgramme(es[0], es[1], es[2]) {
+	if !SameProgramme(es[0], es[1]) || SameProgramme(es[1], es[2]) {
 		t.Fatal("pieces of one programme")
 	}
 	// a repeat of the same episode right after is a new programme
 	rep := es[0]
 	rep.Start, rep.End = es[1].End, es[1].End.Add(time.Minute)
-	if SameProgramme(es[0], es[1], rep) {
+	if SameProgramme(es[1], rep) {
 		t.Fatal("a repeat merged")
 	}
 	// 2 minutes in: the second piece, 60 s into it, 150 s into the file
@@ -277,7 +277,7 @@ func TestBuildSkipsMultiFileEpisode(t *testing.T) {
 			t.Fatalf("piece %d %+v, want %+v", i, e, w)
 		}
 	}
-	if !SameProgramme(es[0], es[0], es[1]) || !SameProgramme(es[0], es[1], es[2]) || SameProgramme(es[0], es[2], es[3]) {
+	if !SameProgramme(es[0], es[1]) || !SameProgramme(es[1], es[2]) || SameProgramme(es[2], es[3]) {
 		t.Fatalf("one programme of three pieces: %+v", es[:4])
 	}
 	if es[3].ItemID != eps[1] || es[3].OffsetMs != 0 {

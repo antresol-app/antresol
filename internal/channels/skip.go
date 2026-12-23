@@ -146,19 +146,23 @@ func fileSegments(ctx context.Context, tx *sql.Tx, fileID int64) ([]segments.Seg
 	return stored, rows.Err()
 }
 
-// SameProgramme: entry next continues the programme that began with entry
-// first and has reached entry prev (the next file of a movie in parts, the
-// next piece of an episode with its intro cut), not a new programme of the
-// same item (a repeat starts with its first file again, at its first
-// offset).
-func SameProgramme(first, prev, next Entry) bool {
-	if next.ItemID != first.ItemID || !next.Start.Equal(prev.End) {
+// SameProgramme: entry next continues the programme that has reached
+// entry prev (the next file of a movie in parts, the next piece of an
+// episode with its intro cut), not a new programme of the same item (a
+// repeat goes back to an earlier part or offset). It needs the two rows
+// only, so a guide whose window starts inside a programme splits as one
+// that starts before it.
+func SameProgramme(prev, next Entry) bool {
+	if next.ItemID != prev.ItemID || !next.Start.Equal(prev.End) {
 		return false
 	}
-	if first.FileID == 0 || next.FileID != first.FileID {
+	if prev.FileID == 0 {
 		return true
 	}
-	return next.FileID == prev.FileID && next.OffsetMs > prev.OffsetMs
+	if next.FileID == prev.FileID {
+		return next.OffsetMs > prev.OffsetMs
+	}
+	return next.Part > prev.Part
 }
 
 // Recut makes channel c's schedule again from its first programme not on
@@ -225,7 +229,7 @@ func recutFrom(ctx context.Context, tx *sql.Tx, id int64, changed map[int64]bool
 		}
 		if n := len(progs); n > 0 {
 			p := progs[n-1]
-			if SameProgramme(p[0], p[len(p)-1], e) {
+			if SameProgramme(p[len(p)-1], e) {
 				progs[n-1] = append(p, e)
 				continue
 			}

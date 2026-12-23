@@ -606,14 +606,14 @@ func cutAfterCurrent(ctx context.Context, q dbtx, now time.Time, id int64) error
 		if err != nil {
 			return err
 		}
-		first, prev := cur, cur
+		prev := cur
 		for rows.Next() {
 			e, err := scanEntry(rows)
 			if err != nil {
 				rows.Close()
 				return err
 			}
-			if !SameProgramme(first, prev, e) {
+			if !SameProgramme(prev, e) {
 				break
 			}
 			prev = e

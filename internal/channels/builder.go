@@ -35,6 +35,9 @@ type Entry struct {
 	// FetchID: a programme not on disk yet (channel_fetch, fetch.go); 0
 	// otherwise. Such an entry never plays: it is cut before it airs.
 	FetchID int64
+	// Part: the place of the entry's file among its item's files, in the
+	// order a programme plays them (0: the first, or no file).
+	Part int
 }
 
 // Builder makes and extends channel schedules.
@@ -438,12 +441,13 @@ func (s *Store) CutMissing(ctx context.Context, id int64) (bool, error) {
 // ErrNothing: the channel has nothing scheduled at that time.
 var ErrNothing = errors.New("channels: nothing scheduled")
 
-const entryCols = `seq, start_ms, end_ms, item_id, file_id, unit_id, channel_id, COALESCE(extra_id, 0), offset_ms, COALESCE(fetch_id, 0)`
+const entryCols = `seq, start_ms, end_ms, item_id, file_id, unit_id, channel_id, COALESCE(extra_id, 0), offset_ms, COALESCE(fetch_id, 0),
+  (SELECT count(*) FROM files f JOIN files o ON o.item_id=f.item_id AND o.path<f.path WHERE f.id=channel_playout.file_id)`
 
 func scanEntry(r rowScanner) (Entry, error) {
 	var e Entry
 	var st, en int64
-	err := r.Scan(&e.Seq, &st, &en, &e.ItemID, &e.FileID, &e.UnitID, &e.Channel, &e.ExtraID, &e.OffsetMs, &e.FetchID)
+	err := r.Scan(&e.Seq, &st, &en, &e.ItemID, &e.FileID, &e.UnitID, &e.Channel, &e.ExtraID, &e.OffsetMs, &e.FetchID, &e.Part)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNothing
 	}

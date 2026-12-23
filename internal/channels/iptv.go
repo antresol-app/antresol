@@ -203,7 +203,7 @@ func WriteXMLTV(w io.Writer, g Guide) error {
 			// the parts of one programme (cd1, cd2; an episode's pieces around its
 			// cut intro) are one guide entry
 			end := e.End
-			for i+1 < len(es) && SameProgramme(e, es[i], es[i+1]) {
+			for i+1 < len(es) && SameProgramme(es[i], es[i+1]) {
 				i++
 				end = es[i].End
 			}
