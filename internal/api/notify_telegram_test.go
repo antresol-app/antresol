@@ -225,6 +225,10 @@ func TestTelegramLinkingFromTheProfile(t *testing.T) {
 	if got.TelegramName != "@mama_tg" || !got.TelegramOn {
 		t.Fatalf("linked: %+v", got)
 	}
+	// sent after the chat is stored
+	for len(bot.messages()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if m := bot.messages(); len(m) != 1 || !strings.Contains(m[0], "Мама") {
 		t.Fatalf("confirmation: %v", m)
 	}
