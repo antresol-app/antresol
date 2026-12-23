@@ -38,7 +38,7 @@ type iptvAdmin struct {
 func mountIPTVAdmin(r chi.Router, a *iptvAdmin) {
 	r.Post("/api/channels/opened", a.opened) // any profile: «ТВ» opened
 	r.Group(func(r chi.Router) {
-		r.Use(auth.RequireAdmin)
+		r.Use(auth.RequireAdmin, a.ca.changesView)
 		r.Get("/api/tv/sources", a.sources)
 		r.Post("/api/tv/sources", a.createSource)
 		r.Put("/api/tv/sources/{id}", a.updateSource)

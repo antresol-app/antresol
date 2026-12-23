@@ -89,6 +89,7 @@ func viewerOf(u auth.User) channels.Viewer {
 
 // mountChannels: the web app's routes (inside the session guard).
 func mountChannels(r chi.Router, a *channelsAPI) {
+	r = r.With(a.changesView)
 	r.Get("/api/channels", a.list)
 	r.Get("/api/channels/epg", a.epgGrid)
 	r.Put("/api/channels/last", a.setLast)

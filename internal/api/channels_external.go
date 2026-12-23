@@ -68,6 +68,18 @@ type fallbackJSON struct {
 	Unsupported []string `json:"unsupported"`
 }
 
+// changesView drops the kept views of the external channels after a request
+// that writes: its handler may have changed a channel (name, number, logo,
+// sources, sets).
+func (a *channelsAPI) changesView(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.ext != nil && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			defer a.ext.Store.Changed()
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // extFor: the external channels u sees in the request's set (token: an
 // IPTV link's; "": the session's device).
 func (a *channelsAPI) extFor(r *http.Request, u auth.User, token string) map[int64]iptv.ExtChannel {

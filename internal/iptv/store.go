@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/antresol-app/antresol/internal/db"
@@ -27,6 +28,8 @@ const (
 type Store struct {
 	DB  *sql.DB
 	Now func() time.Time
+	// gen counts the changes (Changed, view.go).
+	gen atomic.Uint64
 }
 
 func (s *Store) now() time.Time {
@@ -208,6 +211,7 @@ func (s *Store) Source(ctx context.Context, id int64) (Source, error) {
 
 // SaveSource inserts (ID 0) or updates a source and returns it with its ID.
 func (s *Store) SaveSource(ctx context.Context, src Source) (Source, error) {
+	defer s.Changed()
 	if src.Kind == "" {
 		src.Kind = KindM3U
 	}
@@ -251,6 +255,7 @@ func (s *Store) SaveSource(ctx context.Context, src Source) (Source, error) {
 // DeleteSource removes a source with its guide URLs, programmes and
 // members (the logical channel rows are the caller's).
 func (s *Store) DeleteSource(ctx context.Context, id int64) error {
+	defer s.Changed()
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM iptv_sources WHERE id=?`, id); err != nil {
 		return err
 	}
@@ -287,6 +292,7 @@ func (s *Store) EPGURLs(ctx context.Context, sourceID int64) ([]EPGURL, error) {
 
 // SaveEPGURL inserts (ID 0) or updates a guide URL.
 func (s *Store) SaveEPGURL(ctx context.Context, e EPGURL) (EPGURL, error) {
+	defer s.Changed()
 	if e.SourceID == 0 {
 		return e, errors.New("iptv: epg url without a source")
 	}
@@ -313,6 +319,7 @@ func (s *Store) SaveEPGURL(ctx context.Context, e EPGURL) (EPGURL, error) {
 
 // DeleteEPGURL removes a guide URL with its programmes and channels.
 func (s *Store) DeleteEPGURL(ctx context.Context, id int64) error {
+	defer s.Changed()
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM iptv_epg_urls WHERE id=?`, id)
 	return err
 }
@@ -371,6 +378,7 @@ func (s *Store) members(ctx context.Context, where string, args ...any) ([]Membe
 // ChannelID is written only when set; the guide binding and the manual
 // decision only through SetMemberEPG and SetManual.
 func (s *Store) ReplaceMembers(ctx context.Context, sourceID int64, ms []Member) error {
+	defer s.Changed()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -412,6 +420,7 @@ func (s *Store) ReplaceMembers(ctx context.Context, sourceID int64, ms []Member)
 
 // SetMemberChannel points a member at its logical channel row.
 func (s *Store) SetMemberChannel(ctx context.Context, memberID, channelID int64) error {
+	defer s.Changed()
 	var ch any
 	if channelID != 0 {
 		ch = channelID
@@ -425,6 +434,7 @@ func (s *Store) SetMemberChannel(ctx context.Context, memberID, channelID int64)
 // xmlID "" clears it). A manual binding is replaced only by another manual
 // call: an automatic one (manual=false) leaves it.
 func (s *Store) SetMemberEPG(ctx context.Context, memberID, epgURLID int64, xmlID, how string, manual bool) error {
+	defer s.Changed()
 	return setMemberEPG(ctx, s.DB, memberID, epgURLID, xmlID, how, manual)
 }
 
@@ -447,6 +457,7 @@ type execer interface {
 // SetDecided stores the decision in effect of members (shown, why), in one
 // transaction.
 func (s *Store) SetDecided(ctx context.Context, ds map[int64]Decision) error {
+	defer s.Changed()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -467,6 +478,7 @@ func (s *Store) SetDecided(ctx context.Context, ds map[int64]Decision) error {
 
 // SetManual stores (nil: clears) a member's manual decision.
 func (s *Store) SetManual(ctx context.Context, memberID int64, d *Decision) error {
+	defer s.Changed()
 	v := ""
 	if d != nil {
 		b, err := json.Marshal(d)
@@ -512,6 +524,7 @@ func (s *Store) adultGroups(ctx context.Context) (map[string]map[string]bool, er
 // SetAdultGroup records the admin's word on a source's group: adult, not
 // adult, or (nil) back to its title's.
 func (s *Store) SetAdultGroup(ctx context.Context, sourceID int64, group string, adult *bool) error {
+	defer s.Changed()
 	all, err := s.adultGroups(ctx)
 	if err != nil {
 		return err

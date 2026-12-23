@@ -110,6 +110,7 @@ type Service struct {
 	srcMu sync.Mutex // one playlist refresh at a time
 	epgMu sync.Mutex // one guide refresh at a time
 
+	views    viewCache
 	ai       aiCache
 	variants variantCache
 
@@ -391,6 +392,7 @@ func (s *Service) autoEPG(ctx context.Context, sourceID int64, urls []string) er
 // category of its first shown entry (by source position); a row whose
 // entries all went is disabled, keeping its number.
 func (s *Service) Sync(ctx context.Context) error {
+	defer s.Store.Changed()
 	srcs, err := s.Store.Sources(ctx)
 	if err != nil {
 		return err
@@ -797,6 +799,7 @@ func nameOr(a, b string) string {
 // and the channel rows no other source feeds (their favourites go with
 // them).
 func (s *Service) DeleteSource(ctx context.Context, id int64) error {
+	defer s.Store.Changed()
 	s.srcMu.Lock()
 	defer s.srcMu.Unlock()
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
@@ -966,6 +969,7 @@ func fillStops(ps []XMLProgramme) {
 const progBatch = 200
 
 func (s *Service) storeGuide(ctx context.Context, e EPGURL, chans []XMLChannel, progs []XMLProgramme, own []Member, matched []MatchResult, prio map[int64]guideRank) error {
+	defer s.Store.Changed()
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err

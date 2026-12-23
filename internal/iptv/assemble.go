@@ -123,20 +123,18 @@ func (s *Service) Limited(ctx context.Context, v channels.Viewer) bool {
 	return s.ScreenLimited != nil && s.ScreenLimited(ctx, v.ID)
 }
 
-// Visible returns the external channels viewer v sees in set setID (0:
-// every source the profile may see), by channel id.
-func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (map[int64]ExtChannel, error) {
+// assemble builds Visible's view from the database: the channels without
+// their stream URLs, and those sealed, in the order of the Streams.
+func (s *Service) assemble(ctx context.Context, v channels.Viewer, setID int64) (map[int64]ExtChannel, map[int64][][]byte, error) {
 	out := map[int64]ExtChannel{}
-	if s.Limited(ctx, v) {
-		return out, nil
-	}
+	sealed := map[int64][][]byte{}
 	set, err := s.setOrAll(ctx, setID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	srcs, err := s.Store.Sources(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	allowed := map[int64]Source{}
 	for _, src := range srcs {
@@ -149,13 +147,13 @@ func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (
 		allowed[src.ID] = src
 	}
 	if len(allowed) == 0 {
-		return out, nil
+		return out, sealed, nil
 	}
 	guides := map[int64][]int64{}
 	for id := range allowed {
 		es, err := s.Store.EPGURLs(ctx, id)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, e := range es {
 			guides[id] = append(guides[id], e.ID)
@@ -163,11 +161,11 @@ func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (
 	}
 	rows, err := s.externalRows(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ms, err := s.Store.AllMembers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// a source's variants of one channel (variants.go) stand together at
 	// the place of the channel's first entry: the shown lead first, then
@@ -211,7 +209,7 @@ func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (
 	}
 	ai, err := s.aiInfo(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, m := range ms {
 		src, ok := allowed[m.SourceID]
@@ -251,7 +249,8 @@ func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (
 		if !slices.Contains(x.SourceIDs, src.ID) {
 			x.SourceIDs = append(x.SourceIDs, src.ID)
 		}
-		x.Streams = append(x.Streams, Stream{URL: u, UserAgent: m.UserAgent, Referrer: m.Referrer, SourceID: src.ID, HideURL: src.HideURLs})
+		sealed[c.ID] = append(sealed[c.ID], m.URLEnc)
+		x.Streams = append(x.Streams, Stream{UserAgent: m.UserAgent, Referrer: m.Referrer, SourceID: src.ID, HideURL: src.HideURLs})
 		if x.TvgID == "" {
 			x.TvgID = m.TvgID
 		}
@@ -275,9 +274,9 @@ func (s *Service) Visible(ctx context.Context, v channels.Viewer, setID int64) (
 		out[c.ID] = x
 	}
 	if err := s.guideLogos(ctx, out); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return out, nil
+	return out, sealed, nil
 }
 
 // guideLogos gives every channel with a guide its guide channel's <icon>
@@ -450,6 +449,7 @@ func (s *Store) Set(ctx context.Context, id int64) (Set, error) {
 
 // SaveSet inserts (ID 0) or updates a set.
 func (s *Store) SaveSet(ctx context.Context, x Set) (Set, error) {
+	defer s.Changed()
 	x.Name = strings.TrimSpace(x.Name)
 	x.norm()
 	args := []any{x.Name, jsonText(x.Sources), jsonText(x.HiddenGroups), jsonText(x.HiddenChannels)}
@@ -474,6 +474,7 @@ func (s *Store) SaveSet(ctx context.Context, x Set) (Set, error) {
 // DeleteSet removes a set; its devices and links go back to «all my
 // channels».
 func (s *Store) DeleteSet(ctx context.Context, id int64) error {
+	defer s.Changed()
 	_, err := s.DB.ExecContext(ctx, `DELETE FROM iptv_sets WHERE id=?`, id)
 	return err
 }

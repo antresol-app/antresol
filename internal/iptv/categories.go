@@ -253,6 +253,7 @@ func (s *Service) aiTodo(ctx context.Context, known map[string]AIInfo) ([]aiItem
 }
 
 func (s *Service) storeAI(ctx context.Context, got map[string]AIInfo) error {
+	defer s.Store.Changed()
 	tx, err := s.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
