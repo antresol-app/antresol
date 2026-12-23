@@ -66,6 +66,8 @@ const STALL_TIMEOUT_MS = 20_000
 export const HEARTBEAT_MS = 20_000
 /** Safari may stop the heartbeat in the background: a native HLS paused this long is reloaded on play. */
 const NATIVE_PAUSE_LIMIT_MS = 100_000
+/** Seeks that need a new session and follow one this closely (a held key) are asked once, after the last. */
+export const SEEK_QUIET_MS = 300
 
 export const finalError = () => t('player.video.finalError')
 export const stalledError = () => t('player.slowSourceStalled')
@@ -191,6 +193,9 @@ export function usePlayback({
   const stallTimer = useRef<number | undefined>(undefined)
   const beat = useRef<number | undefined>(undefined)
   const pendingSeek = useRef<number | null>(null)
+  /** A seek's reload waiting for the keys to go quiet. */
+  const queuedSeek = useRef<{ part: number; local: number; at: number } | null>(null)
+  const seekQuiet = useRef<number | undefined>(undefined)
   const audioForRef = useRef(audioFor)
   audioForRef.current = audioFor
   /** The audio stream of the part `audioPart` (a stream index means nothing in another file). */
@@ -278,6 +283,9 @@ export function usePlayback({
     window.clearTimeout(startTimer.current)
     window.clearTimeout(stallTimer.current)
     window.clearInterval(beat.current)
+    window.clearTimeout(seekQuiet.current)
+    seekQuiet.current = undefined
+    queuedSeek.current = null
     hlsRef.current?.destroy()
     hlsRef.current = null
     health.current = undefined
@@ -396,7 +404,13 @@ export function usePlayback({
     [checkWait, heartbeat, slowSource, playNow, videoRef],
   )
 
-  load.current = async (wantPart: number, wantStart: number, opts: { audioIndex?: number; at?: number } = {}) => {
+  load.current = async (askedPart: number, askedStart: number, asked: { audioIndex?: number; at?: number } = {}) => {
+    // a seek still waiting is where the viewer is: any load goes there
+    const queued = queuedSeek.current
+    queuedSeek.current = null
+    const wantPart = queued?.part ?? askedPart
+    const wantStart = queued?.local ?? askedStart
+    const opts = queued ? { ...asked, at: queued.at } : asked
     // A part before the wanted one with no length (the server's probe has not reached it) makes the place
     // a guess: the first such part is asked first, and its answer's length places the position again.
     const blank = opts.at === undefined ? -1 : durRef.current.findIndex((d, i) => i < wantPart && !(d > 0))
@@ -596,6 +610,26 @@ export function usePlayback({
     [reload, partTime],
   )
 
+  /**
+   * A seek that needs a new session (a new ffmpeg on the server): the first is asked at once, those that follow
+   * closely wait until none came for SEEK_QUIET_MS, and only the last of them is asked.
+   */
+  const seekReload = useCallback(
+    (part: number, local: number, at: number) => {
+      const wait = seekQuiet.current !== undefined
+      window.clearTimeout(seekQuiet.current)
+      // (a load ends the quiet time of the seek before it: the timer is set after)
+      if (wait) queuedSeek.current = { part, local, at }
+      else void reload(part, local, { at })
+      seekQuiet.current = window.setTimeout(() => {
+        seekQuiet.current = undefined
+        const q = queuedSeek.current
+        if (q) void reload(q.part, q.local, { at: q.at })
+      }, SEEK_QUIET_MS)
+    },
+    [reload],
+  )
+
   const seek = useCallback(
     (target: number, opts?: { quiet?: boolean }) => {
       const dur = durRef.current.reduce((a, b) => a + b, 0)
@@ -610,17 +644,19 @@ export function usePlayback({
       if (!opts?.quiet) transportRef.current?.({ kind: 'seek', to: t })
       setAbs(t)
       // Still waiting for the server or for the first frame: move the start instead.
-      if (loc.part === s.part && s.mode === '') return void reload(s.part, loc.offset, { at: t })
+      if (loc.part === s.part && s.mode === '') return seekReload(s.part, loc.offset, t)
       if (loc.part === s.part && (s.mode === 'direct' || s.mode === 'stream') && pendingSeek.current !== null) {
         pendingSeek.current = loc.offset
+        queuedSeek.current = null
         return
       }
       const end = v && v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0
       const plan = planSeek({ part: s.part, mode: s.mode, offset: s.offset, seekableEnd: end }, loc.part, loc.offset)
-      if (plan.kind === 'local' && v) v.currentTime = plan.time
-      else if (plan.kind === 'reload') void reload(plan.part, plan.at, { at: t })
+      if (plan.kind === 'reload') return seekReload(plan.part, plan.at, t)
+      queuedSeek.current = null // this session holds the place after all
+      if (v) v.currentTime = plan.time
     },
-    [reload, setAbs, videoRef],
+    [seekReload, setAbs, videoRef],
   )
 
   const skip = useCallback((d: number) => seek(absRef.current + d), [seek])
@@ -643,7 +679,7 @@ export function usePlayback({
   const position = useCallback(() => {
     const v = videoRef.current
     const s = session.current
-    if (!v || s.mode === '' || pendingSeek.current !== null) return absRef.current
+    if (!v || s.mode === '' || pendingSeek.current !== null || queuedSeek.current) return absRef.current
     return (startsRef.current[s.part] ?? 0) + s.offset + v.currentTime
   }, [videoRef])
 
@@ -723,7 +759,8 @@ export function usePlayback({
   const update = () => {
     const v = videoRef.current
     const s = session.current
-    if (!v || s.mode === '' || pendingSeek.current !== null) return
+    // (a queued seek: the old session still plays, but the viewer has moved on)
+    if (!v || s.mode === '' || pendingSeek.current !== null || queuedSeek.current) return
     const st = startsRef.current[s.part] ?? 0
     const local = s.offset + v.currentTime
     setAbs(st + local)

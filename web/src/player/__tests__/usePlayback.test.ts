@@ -328,3 +328,75 @@ describe('usePlayback: «Экономия трафика»', () => {
     expect(start.mock.calls[1]).toMatchObject([{}, { quality: '480', caps: { maxHeight: 480, maxBitrate: 2_000_000 } }])
   })
 })
+
+describe('usePlayback: seeks that need a new session', () => {
+  async function mount() {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const start = vi.fn(async (_f: unknown, body: { startSec: number }) => ({
+      mode: 'transcode', url: '/api/hls/s/index.m3u8', startSec: body.startSec, durationMs: 3_600_000, audioIndex: -1, audio: [], subtitles: [],
+    }))
+    const video = document.createElement('video')
+    Object.defineProperty(video, 'canPlayType', { value: () => 'maybe' })
+    const hook = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, durationMs: 3_600_000 } as MediaFile],
+        startSec: 1000,
+        caps: { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: ['mp4'] } as never,
+        onFinished: () => {},
+        start: start as never,
+      }),
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    return { ...hook, start, video }
+  }
+  const starts = (start: { mock: { calls: unknown[][] } }) => start.mock.calls.map((c) => (c[1] as { startSec: number }).startSec)
+  afterEach(() => vi.useRealTimers())
+
+  it('the first is asked at once, a held key’s repeats once, where they ended', async () => {
+    vi.useFakeTimers()
+    const { result, start } = await mount()
+    act(() => result.current.skip(-10))
+    expect(starts(start)).toEqual([1000, 990])
+    for (let n = 0; n < 10; n++) {
+      await act(() => vi.advanceTimersByTimeAsync(33))
+      act(() => result.current.skip(-10))
+      // the shown place moves with every press
+      expect(result.current.time).toBe(980 - n * 10)
+    }
+    expect(start).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(starts(start)).toEqual([1000, 990, 890])
+    // quiet again: the next press is at once
+    act(() => result.current.skip(-10))
+    expect(starts(start)).toEqual([1000, 990, 890, 880])
+  })
+
+  it('the old session playing on does not move the place back while a seek waits', async () => {
+    vi.useFakeTimers()
+    const { result, start, video } = await mount()
+    act(() => result.current.skip(-10))
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    act(() => result.current.skip(-10))
+    act(() => result.current.mediaProps.onTimeUpdate())
+    expect(video.getAttribute('src')).toBeTruthy()
+    expect(result.current.time).toBe(980)
+    expect(result.current.position()).toBe(980)
+    // another load meanwhile (a quality change) goes to the queued place, and the queue is done
+    act(() => result.current.chooseQuality('720p' as never))
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(starts(start)).toEqual([1000, 990, 980])
+  })
+
+  it('a waiting seek is dropped when the player goes away', async () => {
+    vi.useFakeTimers()
+    const { result, start, unmount } = await mount()
+    act(() => result.current.skip(-10))
+    act(() => result.current.skip(-10))
+    unmount()
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(start).toHaveBeenCalledTimes(2)
+  })
+})
