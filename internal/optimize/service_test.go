@@ -1012,3 +1012,37 @@ func TestRuleChangeMigrationOffersSkippedFilesAgain(t *testing.T) {
 		t.Fatalf("the pass after the update queued %v, want [%d]", got, id)
 	}
 }
+
+// A file whose result would take the name of another file of the library (an
+// album kept both lossless and as MP3) is left out with that reason, never
+// queued to fail; it is not remembered as judged, so it is offered as soon as
+// the name is free.
+func TestResultNameTakenIsLeftOut(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	x := newSvcFx(t)
+	x.settings(nil)
+	id, path := x.video("a.avi", 8*gib, 2*time.Hour)
+	beside := strings.TrimSuffix(path, ".avi") + ".mkv"
+	if err := os.WriteFile(beside, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range []string{"pass", "manual"} {
+		if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{id}}, nil, source, false); err != nil || n != 0 {
+			t.Fatalf("%s: queued %d %v", source, n, err)
+		}
+	}
+	s, err := x.svc.Suggest(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Files) != 0 || s.Skipped[reasonExists] != 1 {
+		t.Fatalf("offered %+v, left out %v", s.Files, s.Skipped)
+	}
+	if err := os.Remove(beside); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := x.svc.Enqueue(ctx, Scope{FileIDs: []int64{id}}, nil, "pass", false); err != nil || n != 1 {
+		t.Fatalf("the name is free: queued %d %v", n, err)
+	}
+}

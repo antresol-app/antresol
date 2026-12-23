@@ -1586,3 +1586,21 @@ func TestVerifySteps(t *testing.T) {
 		t.Errorf("reused choice: %d", s.total)
 	}
 }
+
+// A name taken since the job was queued: the job fails and says by what.
+func TestResultNameTakenMeanwhile(t *testing.T) {
+	t.Parallel()
+	x := newWfx(t)
+	x.settings(nil)
+	_, src, j := x.film("pass")
+	if err := os.WriteFile(strings.TrimSuffix(src, ".mp4")+".mkv", []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x.cycle()
+	if got := x.job(j.ID); got.State != StateFailed || got.Reason != reasonExists || got.Error != "Film.mkv already exists" {
+		t.Fatalf("%s %s %q", got.State, got.Reason, got.Error)
+	}
+	if x.encodes() != 0 {
+		t.Error("encoded for nothing")
+	}
+}

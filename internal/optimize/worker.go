@@ -907,6 +907,20 @@ func (w *Worker) removeTemp(p string) {
 	}
 }
 
+// outPath is the name of src's result, of extension ext, beside it.
+func outPath(src, ext string) string { return strings.TrimSuffix(src, filepath.Ext(src)) + ext }
+
+// taken says that a result of extension ext would find its name in use by
+// another file: the library has the track or the film both ways.
+func taken(src, ext string) bool {
+	out := outPath(src, ext)
+	if out == src {
+		return false
+	}
+	has, err := present(out)
+	return err == nil && has
+}
+
 // present reports whether a name exists (a dangling link counts).
 func present(p string) (bool, error) {
 	_, err := os.Lstat(p)
@@ -1059,7 +1073,7 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 
 	id := strconv.FormatInt(j.ID, 10)
 	dir := filepath.Dir(src)
-	out := strings.TrimSuffix(src, filepath.Ext(src)) + d.OutExt
+	out := outPath(src, d.OutExt)
 	tmp := filepath.Join(dir, "."+filepath.Base(out)+tempMarker+id+".part")
 	orig := filepath.Join(dir, "."+filepath.Base(src)+originalMarker+id)
 	for _, p := range []string{orig, out} {
@@ -1067,7 +1081,11 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 			continue
 		}
 		if has, err := present(p); err != nil || has {
-			w.fail(ctx, j, reasonExists, fmt.Sprintf("%s already exists (%v)", filepath.Base(p), err))
+			detail := filepath.Base(p) + " already exists"
+			if err != nil {
+				detail = err.Error() // not known: taken as a yes
+			}
+			w.fail(ctx, j, reasonExists, detail)
 			return jobEnded
 		}
 	}

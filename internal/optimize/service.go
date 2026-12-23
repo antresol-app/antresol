@@ -201,6 +201,9 @@ func (s *Service) planLeft(ctx context.Context, sc Scope, p *Params, manual, rec
 		in := c.input(studios)
 		in.Shares = shares
 		d := Decide(in, params, st.MinSavingPct, manual)
+		if d.Do && taken(c.Path, d.OutExt) {
+			d = Decision{Skip: reasonExists}
+		}
 		out = append(out, planned{Candidate: c, params: params, stamp: Stamp(c.Size, c.MTime, params), dec: d})
 	}
 	return out, left, nil
@@ -276,8 +279,9 @@ func (s *Service) Enqueue(ctx context.Context, sc Scope, p *Params, source strin
 			// Remember the judgement, so the next scan does not look at the
 			// file again until it or the rule changes. A file nobody probed
 			// yet is not judged: its stamp stays the same when the probe
-			// arrives, and it would stay skipped.
-			if pl.dec.Skip != "no_probe" {
+			// arrives, and it would stay skipped. Nor is one whose result's
+			// name is taken, when the name is free again.
+			if pl.dec.Skip != "no_probe" && pl.dec.Skip != reasonExists {
 				if err := s.Store.Skip(ctx, pl.FileID, pl.stamp, pl.dec.Skip); err != nil {
 					return 0, err
 				}
@@ -551,12 +555,8 @@ func takenName(j Job) string {
 	if j.Params.Kind == "audio" {
 		ext = ".mp3"
 	}
-	out := strings.TrimSuffix(j.SrcPath, filepath.Ext(j.SrcPath)) + ext
-	if out == j.SrcPath {
-		return ""
-	}
-	if has, err := present(out); err == nil && has {
-		return filepath.Base(out)
+	if taken(j.SrcPath, ext) {
+		return filepath.Base(outPath(j.SrcPath, ext))
 	}
 	return ""
 }
