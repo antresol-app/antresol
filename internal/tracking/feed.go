@@ -99,13 +99,17 @@ func IsNews(kind, airDate string, first, since time.Time) bool {
 // series that aired more than mailMaxAge before since is old news (its source is a scanner's baseline) and is left out.
 // The rule is IsNews: the query narrows by first_seen, IsNews decides.
 func (s *Store) Feed(ctx context.Context, userID int64, since time.Time, watched WatchedFunc) ([]FeedItem, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT `+prefixedTitleCols+`, src.season, src.episode,
+	// m keeps the aggregate to the profile's titles: episode_sources holds
+	// the sources of everything ever scanned
+	rows, err := s.DB.QueryContext(ctx, `WITH m AS (SELECT title_id, state, origin FROM `+interest+` WHERE user_id=?)
+		SELECT `+prefixedTitleCols+`, src.season, src.episode,
 		  COALESCE(e.name,''), COALESCE(e.air_date,''), COALESCE(e.still,''), src.first, src.kinds, m.state, m.origin
-		FROM `+interest+` m JOIN tracked_titles t ON t.id=m.title_id
+		FROM m JOIN tracked_titles t ON t.id=m.title_id
 		JOIN (SELECT title_id, season, episode, MIN(first_seen) AS first, GROUP_CONCAT(DISTINCT kind) AS kinds
-		      FROM episode_sources GROUP BY title_id, season, episode) src ON src.title_id=t.id
+		      FROM episode_sources WHERE title_id IN (SELECT title_id FROM m)
+		      GROUP BY title_id, season, episode) src ON src.title_id=t.id
 		LEFT JOIN title_episodes e ON e.title_id=t.id AND e.season=src.season AND e.number=src.episode
-		WHERE m.user_id=? AND src.first >= ?
+		WHERE src.first >= ?
 		ORDER BY src.first DESC, t.id, src.season DESC, src.episode DESC`,
 		userID, since.UTC().Format(time.RFC3339))
 	if err != nil {
