@@ -165,6 +165,9 @@ type session struct {
 	earlier map[string]bool
 	// restarting: a far request is moving ffmpeg (others just wait)
 	restarting bool
+	// waitingFor: the segments of a transcode's complete playlist that
+	// requests wait for, and how many (a remux keeps its own: remuxState)
+	waitingFor map[int]int
 	// drifted: the once-per-session log of a segment off the listed length
 	drifted bool
 	// remux: a copied video's complete playlist from its keyframe index
@@ -662,8 +665,9 @@ func segIndex(name string) (int, bool) {
 
 // Segment returns the path of a segment (or init.mp4) of the session. A
 // request moves the player's position: ffmpeg resumes when it is no longer
-// far ahead.
-func (m *HLSManager) Segment(id, name string) (string, error) {
+// far ahead. ctx is the request's: once its client has gone it waits no
+// longer and does not move ffmpeg.
+func (m *HLSManager) Segment(ctx context.Context, id, name string) (string, error) {
 	s, err := m.get(id, true)
 	if err != nil {
 		return "", err
@@ -679,7 +683,7 @@ func (m *HLSManager) Segment(id, name string) (string, error) {
 			return "", ErrNoSegment
 		}
 		k, _ := strconv.Atoi(mm[1])
-		return m.remuxSegment(s, k, name)
+		return m.remuxSegment(ctx, s, k, name)
 	}
 	if !segmentName.MatchString(name) {
 		return "", ErrNoSegment
@@ -694,15 +698,28 @@ func (m *HLSManager) Segment(id, name string) (string, error) {
 			m.resumeLocked(s)
 		}
 		complete := s.complete > 0
+		if complete {
+			if s.waitingFor == nil {
+				s.waitingFor = map[int]int{}
+			}
+			s.waitingFor[idx]++
+		}
 		m.mu.Unlock()
 		if complete {
+			defer func() {
+				m.mu.Lock()
+				if s.waitingFor[idx]--; s.waitingFor[idx] == 0 {
+					delete(s.waitingFor, idx)
+				}
+				m.mu.Unlock()
+			}()
 			// the complete playlist lists segments ffmpeg has not written yet:
 			// far away, ffmpeg moves there; near, the request waits for it
-			again, err := m.restartIfFar(s, idx, name)
+			again, err := m.restartIfFar(ctx, s, idx, name)
 			if err != nil {
 				return "", err
 			}
-			if err := m.awaitListed(s, idx, name, again); err != nil {
+			if err := m.awaitListed(ctx, s, idx, name, again); err != nil {
 				return "", err
 			}
 			m.checkDrift(s, idx, name)

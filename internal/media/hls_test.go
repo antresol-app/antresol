@@ -104,14 +104,14 @@ func TestHLSEndToEnd(t *testing.T) {
 	if seg == "" {
 		t.Fatalf("no segment in playlist:\n%s", b)
 	}
-	sp, err := m.Segment(id, seg)
+	sp, err := m.segment(id, seg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Stat(sp); err != nil || st.Size() == 0 {
 		t.Fatalf("segment: %v", err)
 	}
-	if _, err := m.Segment(id, "../../etc/passwd"); err == nil {
+	if _, err := m.segment(id, "../../etc/passwd"); err == nil {
 		t.Fatal("path traversal accepted")
 	}
 	m.Stop(id)
@@ -332,7 +332,7 @@ func TestHLSFlacRemuxUsesFMP4(t *testing.T) {
 	if _, err := m.Playlist(id); err != nil {
 		t.Fatal(err)
 	}
-	init, err := m.Segment(id, "init.mp4")
+	init, err := m.segment(id, "init.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}

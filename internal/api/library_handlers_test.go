@@ -56,7 +56,7 @@ func (f *fakeHLS) CompletePlaylist(id string) (string, bool) {
 	}
 	return f.complete, true
 }
-func (f *fakeHLS) Segment(id, name string) (string, error) {
+func (f *fakeHLS) Segment(_ context.Context, id, name string) (string, error) {
 	if f.segErr != nil {
 		return "", f.segErr
 	}

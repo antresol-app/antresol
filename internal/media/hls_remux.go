@@ -3,6 +3,7 @@ package media
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -632,8 +633,9 @@ func fragmentBoxes(b []byte, first bool) ([]byte, error) {
 }
 
 // remuxSegment serves listed segment k of a remux: assembled once from its
-// GOP files; a request far from what ffmpeg writes restarts it there.
-func (m *HLSManager) remuxSegment(s *session, k int, name string) (string, error) {
+// GOP files; a request far from what ffmpeg writes restarts it there, unless
+// its client has gone (ctx).
+func (m *HLSManager) remuxSegment(ctx context.Context, s *session, k int, name string) (string, error) {
 	m.mu.Lock()
 	rs := s.remux
 	if k >= len(rs.grid.bounds) {
@@ -665,6 +667,9 @@ func (m *HLSManager) remuxSegment(s *session, k int, name string) (string, error
 	deadline := time.Now().Add(m.SegmentWait)
 	checkedFar, forced := false, false
 	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		m.mu.Lock()
 		gone, restarting, done := m.sessions[s.id] != s, s.restarting, isDone(s.done)
 		m.mu.Unlock()

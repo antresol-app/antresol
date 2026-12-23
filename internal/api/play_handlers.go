@@ -40,7 +40,7 @@ type HLS interface {
 	// CompletePlaylist is a transcoded session's VOD playlist of the whole
 	// film (false: the session keeps ffmpeg's growing EVENT playlist).
 	CompletePlaylist(id string) (string, bool)
-	Segment(id, name string) (string, error)
+	Segment(ctx context.Context, id, name string) (string, error)
 	Touch(id string) (media.SessionStatus, error)
 	Stop(id string)
 	// IOBusy: a session's ffmpeg has just started (a play or a seek);
@@ -524,7 +524,7 @@ func (h *lib) serveHLS(w http.ResponseWriter, r *http.Request, id, name string, 
 	if name == "index.m3u8" {
 		p, err = h.HLS.Playlist(id)
 	} else {
-		p, err = h.HLS.Segment(id, name)
+		p, err = h.HLS.Segment(r.Context(), id, name)
 	}
 	switch {
 	case errors.Is(err, media.ErrNoSession):
@@ -543,6 +543,8 @@ func (h *lib) serveHLS(w http.ResponseWriter, r *http.Request, id, name string, 
 		// Far behind the player: deleted to save disk; the player restarts there.
 		writeErr(w, r, http.StatusGone, "Этот фрагмент уже удалён")
 		return nil
+	case r.Context().Err() != nil:
+		return nil // the player asks for another segment by now
 	case err != nil:
 		internalErr(w, r, "hls", err)
 		return nil

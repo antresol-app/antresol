@@ -2,6 +2,7 @@ package media
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +62,7 @@ func TestSparseKeyframesStartWithoutRestarts(t *testing.T) {
 		var wg sync.WaitGroup
 		for _, n := range []int{k, k + 1} {
 			wg.Go(func() {
-				if _, err := m.Segment(id, fmt.Sprintf("vseg%05d.m4s", n)); err != nil {
+				if _, err := m.segment(id, fmt.Sprintf("vseg%05d.m4s", n)); err != nil {
 					t.Errorf("segment %d: %v", n, err)
 				}
 			})
@@ -138,7 +139,7 @@ func TestRestartKeepsTheWaitingNeighbour(t *testing.T) {
 	if _, ok := m.CompletePlaylist(id); !ok {
 		t.Fatal("no complete playlist")
 	}
-	if _, err := m.Segment(id, "vseg00000.m4s"); err != nil {
+	if _, err := m.segment(id, "vseg00000.m4s"); err != nil {
 		t.Fatal(err)
 	}
 	// Another request waits for segment 5 when the one for segment 6, past
@@ -148,9 +149,15 @@ func TestRestartKeepsTheWaitingNeighbour(t *testing.T) {
 	rs.waitingFor[5]++
 	m.mu.Unlock()
 	for _, k := range []int{6, 5} {
-		if _, err := m.Segment(id, fmt.Sprintf("vseg%05d.m4s", k)); err != nil {
+		if _, err := m.segment(id, fmt.Sprintf("vseg%05d.m4s", k)); err != nil {
 			t.Errorf("segment %d: %v", k, err)
 		}
+	}
+	// a far request whose client has gone moves nothing
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := m.Segment(gone, id, "vseg00040.m4s"); !errors.Is(err, context.Canceled) {
+		t.Errorf("abandoned: %v", err)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()

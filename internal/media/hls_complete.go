@@ -3,6 +3,7 @@ package media
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"log"
 	"os"
@@ -185,18 +186,59 @@ func fromSegment(args []string, n int) []string {
 	return append(out, args[len(args)-1])
 }
 
-// restartIfFar moves ffmpeg to segment idx when the request lies before the
-// running ffmpeg's first segment or more than farAhead past the last one
-// written. Segments earlier runs listed are kept; later ones are dropped.
+// restartAt is the segment a restart for segment idx begins at, as for a
+// remux (remuxState.restartAt): the earliest one shortly before it that
+// another request waits for and whose burst reaches idx's end, else idx.
+// One an earlier run listed is not waited for. m.mu must be held.
+func (s *session) restartAt(idx int, ext string, burst float64) int {
+	first := idx
+	for j := range s.waitingFor {
+		if j < first && !s.earlier[fmt.Sprintf("seg%05d%s", j, ext)] && (j == idx-1 || burstReaches(j, idx, burst)) {
+			first = j
+		}
+	}
+	return first
+}
+
+// burstReaches: a run from segment from reads all of segment idx within its burst.
+func burstReaches(from, idx int, burst float64) bool {
+	return float64((idx+1-from)*segmentSeconds) <= burst
+}
+
+// onItsWay: the running ffmpeg is making a segment before idx that another
+// request waits for, and its burst reaches idx: idx comes from the same run
+// (a restart would throw away what the other request waits for).
+// m.mu must be held.
+func (s *session) onItsWay(idx int, burst float64) bool {
+	if isDone(s.done) || !burstReaches(s.firstSeg, idx, burst) {
+		return false
+	}
+	for j := range s.waitingFor {
+		if j >= s.firstSeg && j < idx {
+			return true
+		}
+	}
+	return false
+}
+
+// restartIfFar moves ffmpeg to segment idx (or to one shortly before it that
+// is waited for too: restartAt) when the request lies before the running
+// ffmpeg's first segment or more than farAhead past the last one written (or
+// about to be: a run that has written nothing yet is at its first segment).
+// Segments earlier runs listed are kept; later ones are dropped. A request
+// whose client has gone (ctx) moves nothing.
 //
 // again = the check could not be made now: another request is restarting
 // ffmpeg, the old run had not exited by restartExitWait, or another run
 // replaced it meanwhile (Playlist's hw→software fallback). The caller asks
 // again once no restart is in progress (awaitListed), so the request is
 // judged against the ffmpeg that is really running.
-func (m *HLSManager) restartIfFar(s *session, idx int, name string) (again bool, err error) {
+func (m *HLSManager) restartIfFar(ctx context.Context, s *session, idx int, name string) (again bool, err error) {
 	if m.listed(s, name) {
 		return false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 	m.mu.Lock()
 	if m.sessions[s.id] != s {
@@ -204,7 +246,11 @@ func (m *HLSManager) restartIfFar(s *session, idx int, name string) (again bool,
 		return false, ErrNoSession
 	}
 	written := max(lastWritten(s.dir), s.firstSeg-1)
-	far := idx < s.firstSeg || idx > written+farAhead
+	next := written
+	if !isDone(s.done) {
+		next = max(next, s.firstSeg)
+	}
+	far := idx < s.firstSeg || idx > next+farAhead && !s.onItsWay(idx, m.ReadBurst)
 	if !far {
 		m.mu.Unlock()
 		return false, nil
@@ -245,8 +291,9 @@ func (m *HLSManager) restartIfFar(s *session, idx int, name string) (again bool,
 			}
 		}
 	}
+	at := s.restartAt(idx, filepath.Ext(name), m.ReadBurst)
 	for n := range s.earlier {
-		if i, _ := segIndex(n); i >= idx {
+		if i, _ := segIndex(n); i >= at {
 			delete(s.earlier, n)
 		}
 	}
@@ -257,15 +304,15 @@ func (m *HLSManager) restartIfFar(s *session, idx int, name string) (again bool,
 	for _, e := range es {
 		i, ok := segIndex(e.Name())
 		switch {
-		case ok && (i >= idx || !s.earlier[e.Name()]):
+		case ok && (i >= at || !s.earlier[e.Name()]):
 			os.Remove(filepath.Join(s.dir, e.Name())) // regenerated, or half-written
 		case ok:
 		case e.Name() == "index.m3u8":
 			os.Remove(filepath.Join(s.dir, e.Name()))
 		}
 	}
-	log.Printf("media: hls %s: request for segment %d, ffmpeg at %d: restarting there", s.id, idx, written)
-	s.firstSeg = idx
+	log.Printf("media: hls %s: request for segment %d, ffmpeg at %d: restarting there", s.id, at, written)
+	s.firstSeg = at
 	return false, m.launchLocked(s, s.hw)
 }
 
@@ -296,12 +343,16 @@ func (m *HLSManager) checkDrift(s *session, idx int, name string) {
 
 // awaitListed waits up to SegmentWait for ffmpeg to list a segment idx of
 // a complete-playlist session. ffmpeg ended without it → ErrNoSegment; still
-// working at the deadline → ErrNotReady (the player asks again). again (from
-// restartIfFar): once no restart is in progress, the request's own restart
-// check runs, and a restart it makes gets a fresh SegmentWait.
-func (m *HLSManager) awaitListed(s *session, idx int, name string, again bool) error {
+// working at the deadline → ErrNotReady (the player asks again); the client
+// gone → ctx's error. again (from restartIfFar): once no restart is in
+// progress, the request's own restart check runs, and a restart it makes
+// gets a fresh SegmentWait.
+func (m *HLSManager) awaitListed(ctx context.Context, s *session, idx int, name string, again bool) error {
 	deadline := time.Now().Add(m.SegmentWait)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		m.mu.Lock()
 		gone := m.sessions[s.id] != s
 		done, restarting := s.done, s.restarting
@@ -317,7 +368,7 @@ func (m *HLSManager) awaitListed(s *session, idx int, name string, again bool) e
 			before := s.done
 			m.mu.Unlock()
 			var err error
-			if again, err = m.restartIfFar(s, idx, name); err != nil {
+			if again, err = m.restartIfFar(ctx, s, idx, name); err != nil {
 				return err
 			}
 			m.mu.Lock()

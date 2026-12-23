@@ -117,7 +117,7 @@ func TestRemuxCompletePlaylistMatchesSegments(t *testing.T) {
 				var total float64
 				var base float64
 				for i, n := range names {
-					p, err := m.Segment(id, n)
+					p, err := m.segment(id, n)
 					if err != nil {
 						t.Fatalf("%s: %s: %v", name, n, err)
 					}
@@ -172,14 +172,14 @@ func TestRemuxFarRequestRestarts(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(m.WorkDir, id)
-	p0, err := m.Segment(id, names[0])
+	p0, err := m.segment(id, names[0])
 	if err != nil {
 		t.Fatal(err)
 	}
 	base, _ := segmentTiming(t, dir, p0, true)
 	far := len(names) - 3
 	began := time.Now()
-	pf, err := m.Segment(id, names[far])
+	pf, err := m.segment(id, names[far])
 	if err != nil {
 		t.Fatalf("far: %v", err)
 	}
@@ -194,10 +194,10 @@ func TestRemuxFarRequestRestarts(t *testing.T) {
 	if math.Abs(start-base-want) > 0.05 || math.Abs(dur-durs[far]) > 0.05 {
 		t.Fatalf("far segment at %.3f (%.3f s), listed at %.3f (%.3f s)", start-base, dur, want, durs[far])
 	}
-	if _, err := m.Segment(id, names[far+1]); err != nil {
+	if _, err := m.segment(id, names[far+1]); err != nil {
 		t.Fatalf("next: %v", err)
 	}
-	if _, err := m.Segment(id, names[0]); err != nil {
+	if _, err := m.segment(id, names[0]); err != nil {
 		t.Fatalf("earlier (assembled before the restart): %v", err)
 	}
 }
@@ -305,7 +305,7 @@ func TestRemuxWithoutIndexKeepsEventPlaylist(t *testing.T) {
 		if _, ok := m.CompletePlaylist(id); ok {
 			t.Fatalf("%s: a complete playlist without an index", in)
 		}
-		if _, err := m.Segment(id, "vseg00000.ts"); !errors.Is(err, ErrNoSegment) {
+		if _, err := m.segment(id, "vseg00000.ts"); !errors.Is(err, ErrNoSegment) {
 			t.Fatalf("%s: vseg of an EVENT session: %v", in, err)
 		}
 		m.Stop(id)
@@ -412,7 +412,7 @@ func TestRemuxRealFile(t *testing.T) {
 	dir := filepath.Join(m.WorkDir, id)
 	var base, dev float64
 	check := func(i int) {
-		p, err := m.Segment(id, names[i])
+		p, err := m.segment(id, names[i])
 		if err != nil {
 			m.mu.Lock()
 			rs := m.sessions[id].remux
@@ -486,7 +486,7 @@ func TestRemuxRewindPastTheSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, n := range names[:4] {
-		if _, err := m.Segment(id, n); err != nil {
+		if _, err := m.segment(id, n); err != nil {
 			t.Fatalf("%s: %v", n, err)
 		}
 	}
@@ -502,7 +502,7 @@ func TestRemuxRewindPastTheSweep(t *testing.T) {
 		t.Skip("ffmpeg finished before the rewind (a fast machine)")
 	}
 	began := time.Now()
-	if _, err := m.Segment(id, names[0]); err != nil {
+	if _, err := m.segment(id, names[0]); err != nil {
 		t.Fatalf("rewind: %v after %v", err, time.Since(began))
 	}
 	if time.Since(began) > 4*time.Second {
@@ -594,7 +594,7 @@ func TestRemuxSparseCues(t *testing.T) {
 	names, durs := playlistSegments(pl)
 	var base, at float64
 	for i, n := range names {
-		p, err := m.Segment(id, n)
+		p, err := m.segment(id, n)
 		if err != nil {
 			t.Fatalf("%s: %v", n, err)
 		}
@@ -764,7 +764,7 @@ func TestRemuxUnmatchedSegmentRestartsOnce(t *testing.T) {
 	if _, err := m.Playlist(id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Segment(id, names[0]); err != nil {
+	if _, err := m.segment(id, names[0]); err != nil {
 		t.Fatal(err)
 	}
 	// the segment at 22.3 s (the third after the short first one)
@@ -782,7 +782,7 @@ func TestRemuxUnmatchedSegmentRestartsOnce(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	for range 4 {
-		if _, err := m.Segment(id, names[k]); err == nil {
+		if _, err := m.segment(id, names[k]); err == nil {
 			parts, _ := m.remuxParts(s, k)
 			cur := currentRun(s.dir)
 			var placed []string
@@ -803,7 +803,7 @@ func TestRemuxUnmatchedSegmentRestartsOnce(t *testing.T) {
 		t.Fatalf("4 retries of an unmatched segment started %d runs", runs)
 	}
 	// playback goes on past it
-	if _, err := m.Segment(id, names[k+1]); err != nil {
+	if _, err := m.segment(id, names[k+1]); err != nil {
 		t.Fatalf("next segment: %v", err)
 	}
 }
@@ -875,7 +875,7 @@ func TestRemuxBackToBackStartDoesNotRestart(t *testing.T) {
 	}
 	errs := make(chan error, 3)
 	for _, n := range names[:3] {
-		go func() { _, err := m.Segment(id, n); errs <- err }()
+		go func() { _, err := m.segment(id, n); errs <- err }()
 	}
 	for range 3 {
 		if err := <-errs; err != nil {
@@ -916,7 +916,7 @@ func TestRemuxEventPlaylistStartsAtStreamStart(t *testing.T) {
 			t.Fatal("no complete playlist")
 		}
 		vnames, _ := playlistSegments(pl)
-		vp, err := m.Segment(id, vnames[0])
+		vp, err := m.segment(id, vnames[0])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -941,7 +941,7 @@ func TestRemuxEventPlaylistStartsAtStreamStart(t *testing.T) {
 		if len(names) == 0 {
 			t.Fatalf("fmp4=%v: no segments:\n%s", fmp4, b)
 		}
-		first, err := m.Segment(id, names[0])
+		first, err := m.segment(id, names[0])
 		if err != nil {
 			t.Fatal(err)
 		}

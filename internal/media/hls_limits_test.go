@@ -173,7 +173,7 @@ func TestHLSPausesFFmpegFarAheadAndResumes(t *testing.T) {
 		t.Fatalf("status %+v, want paused and running", st)
 	}
 	// The player catches up: ffmpeg continues.
-	if _, err := m.Segment(id, fmt.Sprintf("seg%05d.ts", n-1)); err != nil {
+	if _, err := m.segment(id, fmt.Sprintf("seg%05d.ts", n-1)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "ffmpeg resumed", func() bool { return segCount(filepath.Join(m.WorkDir, id)) > n })
@@ -193,7 +193,7 @@ func TestHLSTrimsSegmentsFarBehind(t *testing.T) {
 	id := start(t, m, 1)
 	dir := filepath.Join(m.WorkDir, id)
 	waitFor(t, 5*time.Second, "segments", func() bool { return segCount(dir) > 12 })
-	if _, err := m.Segment(id, "seg00010.ts"); err != nil {
+	if _, err := m.segment(id, "seg00010.ts"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, 5*time.Second, "trim", func() bool {
@@ -203,7 +203,7 @@ func TestHLSTrimsSegmentsFarBehind(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "seg00007.ts")); err != nil {
 		t.Fatalf("kept window trimmed: %v", err)
 	}
-	if _, err := m.Segment(id, "seg00002.ts"); !errors.Is(err, ErrSegmentGone) {
+	if _, err := m.segment(id, "seg00002.ts"); !errors.Is(err, ErrSegmentGone) {
 		t.Fatalf("trimmed segment: %v, want ErrSegmentGone", err)
 	}
 }

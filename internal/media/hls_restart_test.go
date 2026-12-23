@@ -2,6 +2,8 @@ package media
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"github.com/antresol-app/antresol/internal/testexec"
 	"math"
 	"os"
@@ -63,6 +65,11 @@ func (m *HLSManager) state(id string) (cmd *exec.Cmd, done chan struct{}, firstS
 	return s.cmd, s.done, s.firstSeg, s.restarting
 }
 
+// segment is Segment for a client that stays.
+func (m *HLSManager) segment(id, name string) (string, error) {
+	return m.Segment(context.Background(), id, name)
+}
+
 // list writes the segment and an ffmpeg playlist listing it (the test
 // plays ffmpeg).
 func list(t *testing.T, dir, name string) {
@@ -85,10 +92,10 @@ func TestConcurrentFarRequestRestartsAgain(t *testing.T) {
 	defer m.Close()
 	id := startSlow(t, m)
 	dir := filepath.Join(m.WorkDir, id)
-	go m.Segment(id, "seg00010.ts") // A: restarts at 10, waits ~2 s for the old run
+	go m.segment(id, "seg00010.ts") // A: restarts at 10, waits ~2 s for the old run
 	waitFor(t, 10*time.Second, "A's restart", func() bool { _, _, _, r := m.state(id); return r })
 	got := make(chan error, 1)
-	go func() { _, err := m.Segment(id, "seg00050.ts"); got <- err }() // B, during A's restart
+	go func() { _, err := m.segment(id, "seg00050.ts"); got <- err }() // B, during A's restart
 	waitFor(t, 15*time.Second, "B's own restart", func() bool { _, _, f, r := m.state(id); return f == 50 && !r })
 	list(t, dir, "seg00050.ts")
 	select {
@@ -98,6 +105,122 @@ func TestConcurrentFarRequestRestartsAgain(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("B was not served")
+	}
+}
+
+// startFar starts a 10-minute transcode session whose ffmpeg writes nothing,
+// and a request for segment idx, which moves ffmpeg there and waits. The
+// request's answer comes on the channel.
+func startFar(t *testing.T, m *HLSManager, idx int) (s *session, served chan error) {
+	t.Helper()
+	id, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: "in", AudioIndex: -1, DurationSec: 600, Decision: tdec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served = askSegment(m, id, idx)
+	waitFor(t, 10*time.Second, "the restart", func() bool { _, _, f, r := m.state(id); return f == idx && !r })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id], served
+}
+
+func askSegment(m *HLSManager, id string, idx int) chan error {
+	served := make(chan error, 1)
+	go func() { _, err := m.segment(id, fmt.Sprintf("seg%05d.ts", idx)); served <- err }()
+	return served
+}
+
+// Players ask for the next segments right after the one they seek to, before
+// ffmpeg has written anything there: they come from the same run. (Each took
+// the run away from the one before it, which then got nothing.)
+func TestSegmentsAfterASeekShareOneRun(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second}
+	defer m.Close()
+	s, first := startFar(t, m, 50)
+	run, _, _, _ := m.state(s.id)
+	for _, idx := range []int{51, 52, 54} { // 54: the last one of the burst
+		if again, err := m.restartIfFar(context.Background(), s, idx, fmt.Sprintf("seg%05d.ts", idx)); again || err != nil {
+			t.Fatalf("segment %d: again %v, %v", idx, again, err)
+		}
+		if cur, _, f, _ := m.state(s.id); cur != run || f != 50 {
+			t.Fatalf("the request for segment %d moved ffmpeg to %d", idx, f)
+		}
+	}
+	list(t, s.dir, "seg00050.ts")
+	select {
+	case err := <-first:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("segment 50 was not served")
+	}
+}
+
+// Past the burst a far request does restart ffmpeg, at the segment shortly
+// before it that another request waits for.
+func TestTranscodeRestartKeepsTheWaitingNeighbour(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second}
+	defer m.Close()
+	s, _ := startFar(t, m, 40)
+	for i := 40; i < 49; i++ {
+		list(t, s.dir, fmt.Sprintf("seg%05d.ts", i))
+	}
+	near := askSegment(m, s.id, 49) // the next one ffmpeg writes: it waits
+	waitFor(t, 5*time.Second, "the request for 49", func() bool { m.mu.Lock(); defer m.mu.Unlock(); return s.waitingFor[49] == 1 })
+	far := askSegment(m, s.id, 51)
+	waitFor(t, 10*time.Second, "the restart at 49", func() bool { _, _, f, r := m.state(s.id); return f == 49 && !r })
+	os.WriteFile(filepath.Join(s.dir, "seg00049.ts"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(s.dir, "seg00050.ts"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(s.dir, "seg00051.ts"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(s.dir, "index.m3u8"), []byte("#EXTM3U\n#EXTINF:6.0,\nseg00049.ts\n#EXTINF:6.0,\nseg00050.ts\n#EXTINF:6.0,\nseg00051.ts\n"), 0o644)
+	for _, c := range []chan error{near, far} {
+		select {
+		case err := <-c:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("not served")
+		}
+	}
+}
+
+// A request whose client has gone (the viewer seeked on) while another one
+// moves ffmpeg does not move it after that.
+func TestAbandonedRequestDoesNotRestart(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: slowExitFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second}
+	defer m.Close()
+	id := startSlow(t, m)
+	go m.segment(id, "seg00010.ts") // waits ~2 s for the old run
+	waitFor(t, 10*time.Second, "the restart", func() bool { _, _, _, r := m.state(id); return r })
+	ctx, cancel := context.WithCancel(context.Background())
+	gone := make(chan error, 1)
+	go func() { _, err := m.Segment(ctx, id, "seg00050.ts"); gone <- err }()
+	waitFor(t, 5*time.Second, "the request for 50", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.sessions[id].waitingFor[50] == 1
+	})
+	cancel()
+	select {
+	case err := <-gone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("abandoned: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the abandoned request still waits")
+	}
+	waitFor(t, 15*time.Second, "the restart at 10", func() bool { _, _, f, r := m.state(id); return f == 10 && !r })
+	// nor does one that comes with its client already gone
+	if _, err := m.Segment(ctx, id, "seg00050.ts"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned: %v", err)
+	}
+	if _, _, f, r := m.state(id); f != 10 || r {
+		t.Fatalf("ffmpeg at %d, restarting %v", f, r)
 	}
 }
 
@@ -111,7 +234,7 @@ func TestRestartDoesNotOrphanAReplacedRun(t *testing.T) {
 	id := startSlow(t, m)
 	dir := filepath.Join(m.WorkDir, id)
 	got := make(chan error, 1)
-	go func() { _, err := m.Segment(id, "seg00010.ts"); got <- err }()
+	go func() { _, err := m.segment(id, "seg00010.ts"); got <- err }()
 	waitFor(t, 5*time.Second, "the restart", func() bool { _, _, _, r := m.state(id); return r })
 	// the fallback relaunches while the restart waits for the old run
 	m.mu.Lock()
@@ -152,7 +275,7 @@ func TestRestartWaitsForTheOldRunToExit(t *testing.T) {
 	// a segment the old run is still writing (unlisted)
 	os.WriteFile(filepath.Join(dir, "seg00000.ts"), []byte("half"), 0o644)
 	got := make(chan error, 1)
-	go func() { _, err := m.Segment(id, "seg00010.ts"); got <- err }()
+	go func() { _, err := m.segment(id, "seg00010.ts"); got <- err }()
 	deadline := time.Now().Add(6 * time.Second)
 	for {
 		cmd, _, _, _ := m.state(id)
@@ -210,16 +333,16 @@ func TestCompleteFarRequestRestartsFMP4(t *testing.T) {
 	if _, err := m.Playlist(id); err != nil {
 		t.Fatal(err)
 	}
-	first, err := m.Segment(id, "seg00000.m4s")
+	first, err := m.segment(id, "seg00000.m4s")
 	if err != nil {
 		t.Fatal(err)
 	}
 	firstBytes, _ := os.ReadFile(first)
-	far, err := m.Segment(id, "seg00010.m4s")
+	far, err := m.segment(id, "seg00010.m4s")
 	if err != nil {
 		t.Fatalf("far segment: %v", err)
 	}
-	init, err := m.Segment(id, "init.mp4")
+	init, err := m.segment(id, "init.mp4")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,10 +369,10 @@ func TestCompleteFarRequestRestartsFMP4(t *testing.T) {
 	if got, ok := listedDuration(dir, "seg00010.m4s"); !ok || math.Abs(got-6) > 0.1 {
 		t.Fatalf("segment 10 lasts %v (%v)", got, ok)
 	}
-	if _, err := m.Segment(id, "seg00011.m4s"); err != nil {
+	if _, err := m.segment(id, "seg00011.m4s"); err != nil {
 		t.Fatalf("next segment: %v", err)
 	}
-	if _, err := m.Segment(id, "seg00000.m4s"); err != nil {
+	if _, err := m.segment(id, "seg00000.m4s"); err != nil {
 		t.Fatalf("earlier segment: %v", err)
 	}
 }

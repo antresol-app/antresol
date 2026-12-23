@@ -100,7 +100,7 @@ func TestCompleteSegmentWaitsUntilFFmpegListsIt(t *testing.T) {
 	got := make(chan error, 1)
 	var path string
 	go func() {
-		p, err := m.Segment(id, "seg00001.m4s")
+		p, err := m.segment(id, "seg00001.m4s")
 		path = p
 		got <- err
 	}()
@@ -127,7 +127,7 @@ func TestCompleteSegmentWaitIsBounded(t *testing.T) {
 	defer m.Close()
 	id, _ := startComplete(t, m, Decision{Mode: "transcode", VideoCodec: "h264", AudioIndex: -1})
 	start := time.Now()
-	if _, err := m.Segment(id, "seg00005.ts"); !errors.Is(err, ErrNotReady) {
+	if _, err := m.segment(id, "seg00005.ts"); !errors.Is(err, ErrNotReady) {
 		t.Fatalf("far segment: %v", err)
 	}
 	if d := time.Since(start); d < 250*time.Millisecond || d > 2*time.Second {
@@ -136,7 +136,7 @@ func TestCompleteSegmentWaitIsBounded(t *testing.T) {
 	// a session stopped while a request waits
 	m.SegmentWait = 5 * time.Second
 	got := make(chan error, 1)
-	go func() { _, err := m.Segment(id, "seg00006.ts"); got <- err }()
+	go func() { _, err := m.segment(id, "seg00006.ts"); got <- err }()
 	time.Sleep(200 * time.Millisecond)
 	m.Stop(id)
 	select {
@@ -157,7 +157,7 @@ func TestCopySessionKeepsEventPlaylist(t *testing.T) {
 		t.Fatal("a remux has no complete playlist")
 	}
 	start := time.Now()
-	if _, err := m.Segment(id, "seg00003.ts"); !errors.Is(err, ErrNoSegment) || time.Since(start) > time.Second {
+	if _, err := m.segment(id, "seg00003.ts"); !errors.Is(err, ErrNoSegment) || time.Since(start) > time.Second {
 		t.Fatalf("remux segment must not wait: %v after %v", err, time.Since(start))
 	}
 	if _, ok := m.CompletePlaylist("nope"); ok {
@@ -220,7 +220,7 @@ func TestCompletePlaylistMatchesFFmpeg(t *testing.T) {
 			pl, _ := m.CompletePlaylist(id)
 			for i := range want {
 				name := filepath.Base(strings.Split(strings.Split(pl, "#EXTINF:")[i+1], "\n")[1])
-				if _, err := m.Segment(id, name); err != nil {
+				if _, err := m.segment(id, name); err != nil {
 					t.Fatalf("fmp4=%v: %s: %v", fmp4, name, err)
 				}
 			}
@@ -256,12 +256,12 @@ func TestCompleteFarRequestRestartsOnTheGrid(t *testing.T) {
 	if _, err := m.Playlist(id); err != nil {
 		t.Fatal(err)
 	}
-	first, err := m.Segment(id, "seg00000.ts")
+	first, err := m.segment(id, "seg00000.ts")
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	far, err := m.Segment(id, "seg00010.ts")
+	far, err := m.segment(id, "seg00010.ts")
 	if err != nil {
 		t.Fatalf("far segment: %v", err)
 	}
@@ -283,10 +283,10 @@ func TestCompleteFarRequestRestartsOnTheGrid(t *testing.T) {
 		t.Fatalf("segment 10 lasts %v (%v)", got, ok)
 	}
 	// the restarted ffmpeg goes on from there, and the earlier run's segment stays
-	if _, err := m.Segment(id, "seg00011.ts"); err != nil {
+	if _, err := m.segment(id, "seg00011.ts"); err != nil {
 		t.Fatalf("next segment: %v", err)
 	}
-	if _, err := m.Segment(id, "seg00000.ts"); err != nil {
+	if _, err := m.segment(id, "seg00000.ts"); err != nil {
 		t.Fatalf("earlier segment: %v", err)
 	}
 }
@@ -307,10 +307,10 @@ func TestUnservedRequestDoesNotTrimThePlayhead(t *testing.T) {
 		fmt.Fprintf(&pl, "#EXTINF:6.0,\n%s\n", name)
 	}
 	os.WriteFile(filepath.Join(dir, "index.m3u8"), []byte(pl.String()), 0o644)
-	if _, err := m.Segment(id, "seg00005.ts"); err != nil { // the playhead
+	if _, err := m.segment(id, "seg00005.ts"); err != nil { // the playhead
 		t.Fatal(err)
 	}
-	if _, err := m.Segment(id, "seg00090.ts"); !errors.Is(err, ErrNotReady) { // AVPlayer's own far seek, not ready in time
+	if _, err := m.segment(id, "seg00090.ts"); !errors.Is(err, ErrNotReady) { // AVPlayer's own far seek, not ready in time
 		t.Fatalf("far: %v", err)
 	}
 	m.throttle(time.Now())
@@ -320,7 +320,7 @@ func TestUnservedRequestDoesNotTrimThePlayhead(t *testing.T) {
 		}
 	}
 	// the playhead's segments are still served (listed by the earlier run)
-	if _, err := m.Segment(id, "seg00005.ts"); err != nil {
+	if _, err := m.segment(id, "seg00005.ts"); err != nil {
 		t.Fatalf("playhead after the restart: %v", err)
 	}
 }
@@ -337,7 +337,7 @@ func TestDriftLoggedOnce(t *testing.T) {
 	log.SetOutput(&buf)
 	defer log.SetOutput(os.Stderr)
 	for _, n := range []string{"seg00000.ts", "seg00001.ts", "seg00002.ts"} {
-		if _, err := m.Segment(id, n); err != nil {
+		if _, err := m.segment(id, n); err != nil {
 			t.Fatal(n, err)
 		}
 	}
