@@ -115,6 +115,8 @@ export default {
   'tasks.voclean.loading': 'Загрузка очереди',
   'tasks.voclean.loadFailed': 'Не удалось загрузить очередь',
   'tasks.voclean.settings': 'Настройки очистки',
+  'tasks.voclean.check': 'Проверить сейчас',
+  'tasks.voclean.checking': 'Ищем новые озвучки…',
   // «Управление → Состояние» (Health.tsx): is everything working
   'health.versions': 'Версии и обновления',
   'health.networkFailed': 'Не удалось проверить сеть',

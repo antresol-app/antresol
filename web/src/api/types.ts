@@ -1051,6 +1051,8 @@ export interface VocleanLine {
   queue: RunningJob[]
   /** how many more wait than the queue names */
   more?: number
+  /** when the library was last looked through for new voice-overs (Unix ms); absent since the server's start, or from an older one */
+  checkedAt?: number
 }
 
 /** GET /api/admin/voclean/tracks: a track of «Неподходящие дорожки» (voclean.NotCleaned). */

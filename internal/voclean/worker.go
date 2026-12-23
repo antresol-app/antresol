@@ -184,6 +184,8 @@ type Worker struct {
 	due atomic.Int64
 	// dueKnown: due was read at least once
 	dueKnown atomic.Bool
+	// checked: when the last pass had read the library (Unix ms; 0: none yet)
+	checked atomic.Int64
 
 	// the line as Line shows it
 	lineMu sync.Mutex
@@ -375,6 +377,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 			if jobs, err = w.queue(ctx, q); err != nil {
 				return err
 			}
+			w.checked.Store(w.now().UnixMilli())
 			pos, stale = 0, false
 		}
 		var next *job

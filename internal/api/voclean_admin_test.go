@@ -23,6 +23,7 @@ type fakeVoclean struct {
 	next     []voclean.Queued
 	st       voclean.Status
 	kicks    int
+	checked  time.Time
 	rechecks int
 	list     []voclean.NotCleaned
 	retried  [][2]int64
@@ -259,6 +260,29 @@ func TestFirstProbeHasStatedLanguages(t *testing.T) {
 }
 
 func (f *fakeVoclean) Line() (*voclean.Working, []voclean.Queued) { return f.cur, f.next }
+func (f *fakeVoclean) Checked() time.Time                         { return f.checked }
+
+// «Проверить сейчас» asks for a pass; the queue says when the library was
+// last looked through, so the page knows its press was answered.
+func TestVocleanCheckNow(t *testing.T) {
+	t.Parallel()
+	f := &fakeVoclean{}
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) { d.DB = db; d.Voclean = f })
+	before := time.Now().UnixMilli()
+	w := e.do("POST", "/api/admin/voclean/check", "", e.admin)
+	var got struct{ After int64 }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 202 || f.kicks != 1 || got.After < before {
+		t.Fatalf("%d %s, %d kicks: %v", w.Code, w.Body, f.kicks, err)
+	}
+	line := func() string { return e.do("GET", "/api/admin/voclean/queue", "", e.admin).Body.String() }
+	if s := line(); strings.Contains(s, "checkedAt") {
+		t.Fatalf("never checked: %s", s)
+	}
+	f.checked = time.UnixMilli(1766522040000)
+	if s := line(); !strings.Contains(s, `"checkedAt":1766522040000`) {
+		t.Fatalf("checked: %s", s)
+	}
+}
 
 // The queue names the file being cleaned with how far it is and what waits in
 // order; a turn held for a viewer says so, and «Сейчас» has the same percent.

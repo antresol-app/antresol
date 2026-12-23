@@ -18,6 +18,9 @@ type vocleanLineView struct {
 	Now   *RunningJob  `json:"now,omitempty"`
 	Queue []RunningJob `json:"queue"`
 	More  int          `json:"more,omitempty"`
+	// CheckedAt: when the library was last looked through (Unix ms; 0: not
+	// since the start)
+	CheckedAt int64 `json:"checkedAt,omitempty"`
 }
 
 // vocleanProgress fills how far the cleaning of item is and what is left.
@@ -35,6 +38,9 @@ func vocleanQueue(w http.ResponseWriter, r *http.Request, deps Deps) {
 	s := runningSourcesOf(r.Context(), deps, userOf(r))
 	cur, next := deps.Voclean.Line()
 	out := vocleanLineView{Queue: []RunningJob{}, More: max(len(next)-vocleanQueueMax, 0)}
+	if at := deps.Voclean.Checked(); !at.IsZero() {
+		out.CheckedAt = at.UnixMilli()
+	}
 	row := func(q voclean.Queued) RunningJob {
 		j := RunningJob{ID: vocleanRowID(q), Kind: heavy.Voclean, Mode: q.Work}
 		s.named(r.Context(), &j, q.ItemID)

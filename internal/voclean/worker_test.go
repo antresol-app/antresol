@@ -216,7 +216,13 @@ func TestWorkerOrder(t *testing.T) {
 	fx.file("dub", fx.item("movie", 0, "Russian only", 8, 0, 0), probeOf("rus:Дубляж")) // no original
 	// user 1 finished E1: «Продолжить» shows E2
 	fx.progress(1, e1, true, fx.now.Add(-time.Hour))
+	if at := fx.w.Checked(); !at.IsZero() {
+		t.Fatalf("checked at %v before the first pass", at)
+	}
 	fx.pass()
+	if at := fx.w.Checked(); !at.Equal(fx.now.Truncate(time.Millisecond)) {
+		t.Fatalf("checked at %v, want %v", at, fx.now)
+	}
 	got := fx.takeCalls()
 	// E2 («Продолжить») and the episode after it, then the newest first
 	want := []string{"measure e2/1", "clean e2/1", "measure e3/1", "clean e3/1", "measure newest/1", "clean newest/1",

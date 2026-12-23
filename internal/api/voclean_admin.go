@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -32,6 +33,7 @@ type VocleanAdmin interface {
 	SetLanguages(ctx context.Context, fileID int64, layout string, langs map[int]string, season bool) (int, error)
 	Kick()
 	Line() (*voclean.Working, []voclean.Queued)
+	Checked() time.Time
 }
 
 // AudioModelsAdmin is the part of *localmodels.Service the admin uses.
@@ -79,6 +81,9 @@ type vocleanView struct {
 //     eligible and given-up tracks measured again). Answers vocleanView;
 //   - GET /api/admin/voclean/queue: vocleanLineView, the file being worked on
 //     and those after it;
+//   - POST /api/admin/voclean/check: «Проверить сейчас», the library looked
+//     through for new voice-overs now (202 {after}: done once the queue's
+//     checkedAt is not before it, both in Unix ms);
 //   - GET /api/admin/voclean/tracks: «Неподходящие дорожки», the tracks not
 //     eligible or failed, each with its reason ({tracks: [voclean.NotCleaned],
 //     stated: the files with a language stated, the same shape, left out
@@ -108,6 +113,7 @@ func mountVoclean(r chi.Router, deps Deps) {
 			r.Delete("/api/admin/voclean/models", v.deleteModels)
 		}
 		r.Get("/api/admin/voclean/queue", func(w http.ResponseWriter, r *http.Request) { vocleanQueue(w, r, deps) })
+		r.Post("/api/admin/voclean/check", v.check)
 		r.Get("/api/admin/voclean/tracks", v.tracks)
 		r.Post("/api/admin/voclean/tracks/{fileId}/{voIndex}/retry", v.retry)
 		r.Post("/api/admin/voclean/retry-failed", v.retryFailed)
@@ -189,6 +195,12 @@ func (v *vocleanAPI) backfill(w http.ResponseWriter, r *http.Request) {
 	}
 	v.w.Kick() // the queue read again with the new setting
 	v.get(w, r)
+}
+
+func (v *vocleanAPI) check(w http.ResponseWriter, _ *http.Request) {
+	after := time.Now().UnixMilli()
+	v.w.Kick()
+	writeJSON(w, http.StatusAccepted, map[string]int64{"after": after})
 }
 
 // vocleanMaxLimit bounds ?limit= of the tracks.

@@ -115,6 +115,8 @@ export default {
   'tasks.voclean.loading': 'Loading the queue',
   'tasks.voclean.loadFailed': 'Couldn’t load the queue',
   'tasks.voclean.settings': 'Cleaning Settings',
+  'tasks.voclean.check': 'Check Now',
+  'tasks.voclean.checking': 'Looking for new voice-overs…',
   'health.versions': 'Versions and Updates',
   'health.networkFailed': 'Could not check the network',
   'health.libraryFailed': 'Could not read the library status',

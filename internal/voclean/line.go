@@ -72,6 +72,16 @@ func (w *Worker) Line() (*Working, []Queued) {
 	return c, next
 }
 
+// Checked is when the queue was last read from the library (zero: not since
+// the start): a Kick is answered once it is past the Kick.
+func (w *Worker) Checked() time.Time {
+	ms := w.checked.Load()
+	if ms == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(ms)
+}
+
 // setLine keeps the files still waiting.
 func (w *Worker) setLine(jobs []job, tried map[string]bool) {
 	var next []Queued

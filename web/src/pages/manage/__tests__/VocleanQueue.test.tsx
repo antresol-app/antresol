@@ -64,4 +64,36 @@ describe('the cleaning’s queue', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Запустить сейчас' }))
     expect(calls).toContain('POST /api/admin/tasks/voclean/run')
   })
+
+  it('«Проверить сейчас» asks the server to look for new voice-overs and says when it has', async () => {
+    const calls: string[] = []
+    let looked = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const call = `${init?.method ?? 'GET'} ${String(input)}`
+        calls.push(call)
+        if (call === 'POST /api/admin/voclean/check') {
+          looked = true
+          return new Response(JSON.stringify({ after: 1000 }), { status: 202, headers: { 'Content-Type': 'application/json' } })
+        }
+        const body = String(input).endsWith('/tasks') ? { workers: [] } : { queue: [], ...(looked ? { checkedAt: 2000 } : {}) }
+        return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }),
+    )
+    render(
+      <MemoryRouter>
+        <VocleanQueue />
+      </MemoryRouter>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: 'Проверить сейчас' }))
+    expect(calls).toContain('POST /api/admin/voclean/check')
+    expect(await screen.findByText(/^Проверено в \d\d:\d\d$/, {}, { timeout: 4000 })).toBeInTheDocument()
+  })
+
+  it('has no «Проверить сейчас» while a file is being cleaned', async () => {
+    show({ now: job(3, { percent: 10 }), queue: [] })
+    await screen.findByText('Тьма · С1, Э3')
+    expect(screen.queryByRole('button', { name: 'Проверить сейчас' })).toBeNull()
+  })
 })
