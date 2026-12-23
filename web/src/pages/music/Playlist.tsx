@@ -11,7 +11,8 @@
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ApiError, deletePlaylist, getPlaylist, getPlaylistPending, updatePlaylist, useEvents, errorText } from '../../api/client'
+import { ApiError, deletePlaylist, getPlaylist, getPlaylistPending, updatePlaylist, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { PendingEntry, PlaylistDetail, PlaylistPatch, PlaylistTrack } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
@@ -91,7 +92,7 @@ export function Playlist() {
     load()
     return () => abortRef.current?.abort()
   }, [load])
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
 
   const title = state.status === 'ready' ? state.data.playlist.name : ''
   useEffect(() => {

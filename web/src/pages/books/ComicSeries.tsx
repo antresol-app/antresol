@@ -6,7 +6,8 @@ import { Artwork } from '../../ui/Artwork'
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { addToWatchlist, ApiError, getBook, imageUrl, removeFromWatchlist, useEvents, errorText } from '../../api/client'
+import { addToWatchlist, ApiError, getBook, imageUrl, removeFromWatchlist, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { BookDetail, VolumeCard } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
@@ -117,7 +118,7 @@ export function ComicSeries() {
     return () => abortRef.current?.abort()
   }, [load])
 
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
 
   const title = state.status === 'ready' ? state.book.card.title : ''
   useEffect(() => {

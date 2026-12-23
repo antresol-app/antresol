@@ -7,7 +7,8 @@ import { Artwork } from '../../ui/Artwork'
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router'
-import { addToWatchlist, ApiError, downloadUrl, getBook, removeFromWatchlist, setWatched, useEvents, errorText } from '../../api/client'
+import { addToWatchlist, ApiError, downloadUrl, getBook, removeFromWatchlist, setWatched, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { BookDetail as BookDetailData } from '../../api/types'
 import { formatSize } from '../../components/ActionBar'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -93,7 +94,7 @@ export function BookDetail() {
     return () => abortRef.current?.abort()
   }, [load])
 
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
 
   const title = state.status === 'ready' ? state.book.card.title : ''
   useEffect(() => {

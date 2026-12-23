@@ -4,7 +4,8 @@
 // changes.
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getBooksHome, useEvents, errorText } from '../../api/client'
+import { getBooksHome, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { BooksHome as BooksHomeData } from '../../api/types'
 import { ButtonLink } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
@@ -78,7 +79,7 @@ export function BooksHome() {
     return () => abortRef.current?.abort()
   }, [load, answerKey])
 
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
   const canUpload = !user?.isKid
   const { upload, progress, result } = useBookUpload(() => load(true))
 

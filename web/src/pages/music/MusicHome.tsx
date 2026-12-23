@@ -3,7 +3,8 @@
 // playlists). Refreshes when the library changes.
 import { APP_NAME } from '../../brand'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getGenres, getMusicHome, useEvents, errorText } from '../../api/client'
+import { getGenres, getMusicHome, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { Genre, MusicHome as MusicHomeData } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { EmptyState } from '../../ui/EmptyState'
@@ -101,7 +102,7 @@ export function MusicHome() {
     return () => abortRef.current?.abort()
   }, [load, answerKey])
 
-  useEvents(() => load(true), ['library.updated'])
+  useEventReload(() => load(true), ['library.updated'])
 
   useEffect(() => {
     document.title = `${t('common.music')} — ${APP_NAME}`

@@ -9,7 +9,8 @@
 // means, and the kid sees «Уже в медиатеке» once the library has it. «Отказать» takes an
 // optional reason the kid sees. Updates live (request.changed, library.updated).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { approveRequest, declineRequest, getRequests, getSettings, setKidRequests, useEvents, errorText } from '../../api/client'
+import { approveRequest, declineRequest, getRequests, getSettings, setKidRequests, errorText } from '../../api/client'
+import { useEventReload } from '../../state/useEventReload'
 import type { KidRequest } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { Icon } from '../../components/Icon'
@@ -113,7 +114,7 @@ export function Requests() {
     load()
     return () => abort.current?.abort()
   }, [load])
-  useEvents(() => load(true), ['request.changed', 'library.updated'])
+  useEventReload(() => load(true), ['request.changed', 'library.updated'])
 
   const list = state.status === 'ready' ? state.list : []
   const waiting = list.filter((r) => r.status === 'pending')
