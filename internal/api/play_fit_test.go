@@ -100,7 +100,7 @@ func TestPlayAppliesFit(t *testing.T) {
 	if d.AudioInput != x.ext || d.AudioInputOffsetMs != 1200 || d.AudioInputTempo != 0.959 || d.AudioCopy {
 		t.Fatalf("%+v", d)
 	}
-	args := strings.Join(media.BuildArgs("none", "/m/v.mp4", d, 100, "/w"), " ")
+	args := strings.Join(media.BuildArgsThrottled("none", "/m/v.mp4", d, 100, "/w", media.Throttle{}), " ")
 	if !strings.Contains(args, "-itsoffset 1.2 -ss 95.9") || !strings.Contains(args, "-af atempo=0.959") {
 		t.Fatal(args)
 	}

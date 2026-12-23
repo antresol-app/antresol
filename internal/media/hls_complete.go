@@ -21,7 +21,7 @@ import (
 // without ENDLIST until the transcode ends.
 //
 // Only a re-encoded video has segments of a known length: the encoder is
-// forced to a keyframe every segmentSeconds (BuildArgs), and the HLS muxer
+// forced to a keyframe every segmentSeconds (BuildArgsThrottled), and the HLS muxer
 // cuts at the first keyframe at or after each 6 s mark, so segment n covers
 // [6n, 6n+6). A copied video is cut at the source's keyframes: its complete
 // playlist comes from the container's keyframe index (hls_remux.go), and

@@ -115,7 +115,7 @@ func TestDeviceCopyArgs(t *testing.T) {
 	}
 	tr := DeviceCopyPlan{VideoCodec: "h264", SourcePixFmt: "yuv420p", SourceHeight: 1080, TargetHeight: 720, MaxBitrate: 4_000_000, AudioIndex: 1}
 	j = strings.Join(DeviceCopyArgs("qsv", "/m/a.mkv", tr, "/d/abc.part.mp4"), " ")
-	enc := strings.Join(videoEncodeArgs("qsv", tr.VideoCodec, tr.SourcePixFmt, tr.TargetHeight, tr.SourceHeight, tr.MaxBitrate), " ")
+	enc := strings.Join(encodeArgs("qsv", encOpts{codec: tr.VideoCodec, pixFmt: tr.SourcePixFmt, h: tr.TargetHeight, sourceH: tr.SourceHeight, maxBitrate: tr.MaxBitrate}), " ")
 	if !strings.Contains(j, enc) || !strings.Contains(j, "-hwaccel qsv -hwaccel_output_format qsv -protocol_whitelist file -i file:/m/a.mkv") ||
 		strings.Contains(j, "-force_key_frames") {
 		t.Fatalf("%s\nenc %s", j, enc)
@@ -213,7 +213,7 @@ func TestCopyStatusJSON(t *testing.T) {
 }
 
 // TestBuildArgsUnchanged pins the HLS command lines (written from
-// BuildArgsThrottled before videoEncodeArgs was extracted from it).
+// BuildArgsThrottled before encodeArgs was extracted from it).
 func TestBuildArgsUnchanged(t *testing.T) {
 	t.Parallel()
 	th := Throttle{Rate: 2, Burst: 30}

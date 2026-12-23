@@ -792,25 +792,6 @@ func (m *HLSManager) Close() {
 	reap(list, 3*time.Second)
 }
 
-// pid and sessionHW are for tests.
-func (m *HLSManager) pid(id string) int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s := m.sessions[id]; s != nil && s.cmd.Process != nil {
-		return s.cmd.Process.Pid
-	}
-	return 0
-}
-
-func (m *HLSManager) sessionHW(id string) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if s := m.sessions[id]; s != nil {
-		return s.hw
-	}
-	return ""
-}
-
 func isHTTP(in string) bool {
 	return strings.HasPrefix(in, "http://") || strings.HasPrefix(in, "https://")
 }
@@ -819,14 +800,10 @@ func isHTTP(in string) bool {
 // Burst seconds read at full speed. The zero value reads at full speed.
 type Throttle struct{ Rate, Burst float64 }
 
-// BuildArgs assembles the ffmpeg command line (without the binary name).
-// The audio track is d.AudioIndex (-1 = no audio), or the external file
-// d.AudioInput (a second input seeked like the first).
-func BuildArgs(hw, input string, d Decision, startSec float64, outDir string) []string {
-	return BuildArgsThrottled(hw, input, d, startSec, outDir, Throttle{})
-}
-
-// BuildArgsThrottled is BuildArgs with a read rate limit (see Throttle).
+// BuildArgsThrottled assembles the ffmpeg command line (without the binary
+// name), its input read at th's rate. The audio track is d.AudioIndex (-1 =
+// no audio), or the external file d.AudioInput (a second input seeked like
+// the first).
 func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir string, th Throttle) []string {
 	a := []string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}
 	transcode := !d.VideoCopy
@@ -1014,13 +991,6 @@ func vaapiDecodable(codec, pixFmt string) bool {
 	return normCodec(codec) != "av1" && qsvDecodable(codec, pixFmt)
 }
 
-// videoEncodeArgs are the output options re-encoding the video to H.264
-// (filter, encoder, rate control) at targetHeight (0 = the source's),
-// capped by maxBitrate (0 = none). HLS and device copies share them.
-func videoEncodeArgs(hw, codec, pixFmt string, targetHeight, sourceHeight int, maxBitrate int64) []string {
-	return encodeArgs(hw, encOpts{codec: codec, pixFmt: pixFmt, h: targetHeight, sourceH: sourceHeight, maxBitrate: maxBitrate})
-}
-
 // encOpts describe a video re-encode: the source (codec, pixFmt, sourceH,
 // transfer: its HDR transfer), the output (h, maxBitrate, hevc), swFrames:
 // the frames reach the filter in system memory even when the GPU could
@@ -1040,8 +1010,10 @@ func encodeOpts(d Decision, swFrames bool) encOpts {
 		maxBitrate: d.MaxBitrate, tonemap: d.Tonemap, transfer: d.HDRTransfer, hevc: d.OutHEVC}
 }
 
-// encodeArgs are videoEncodeArgs for o: HEVC instead of H.264 (hvc1-tagged,
-// for fMP4 segments) and HDR tone-mapped to SDR on the GPU or the CPU.
+// encodeArgs are the output options re-encoding the video as o says (filter,
+// encoder, rate control): to H.264, or HEVC (hvc1-tagged, for fMP4 segments),
+// HDR tone-mapped to SDR on the GPU or the CPU. HLS and device copies share
+// them.
 func encodeArgs(hw string, o encOpts) []string {
 	cpuTM := o.tonemap == "cpu"
 	gpuTM := o.tonemap == "gpu"
@@ -1163,8 +1135,6 @@ func encodeArgs(hw string, o encOpts) []string {
 	// passthrough (encTimeBase)
 	return append(a, rate...)
 }
-
-func swFilter(h int) string { return scaleFilter(h, "yuv420p") }
 
 func scaleFilter(h int, pixFmt string) string {
 	if h > 0 {

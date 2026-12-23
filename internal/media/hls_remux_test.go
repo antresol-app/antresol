@@ -265,9 +265,6 @@ func TestRemuxGridOnKeyframes(t *testing.T) {
 	if !same(g.bounds, []float64{0, 7.2, 14.9, 23, 36.4}) {
 		t.Fatalf("from 8: %v", g.bounds)
 	}
-	if g.segmentAt(15) != 2 || g.segmentAt(0) != 0 || g.segmentAt(41) != 4 {
-		t.Fatal("segmentAt")
-	}
 	// a sliver at the end joins the last segment
 	g, _ = newRemuxGrid(KeyIndex{Keyframes: []float64{0, 6, 12, 17.8}, Duration: 18}, 0, 18)
 	if !same(g.bounds, []float64{0, 6, 12}) {

@@ -618,13 +618,6 @@ const playlistStart = "#EXT-X-START:TIME-OFFSET=0,PRECISE=YES"
 // uriAttr is a URI="…" attribute of an HLS tag (EXT-X-MAP's init.mp4).
 var uriAttr = regexp.MustCompile(`URI="([^"]*)"`)
 
-// rewritePlaylist adds the media key to every URI of an HLS playlist
-// (rewritePlaylistURIs).
-func rewritePlaylist(playlist, key string) string {
-	q := "mk=" + url.QueryEscape(key)
-	return rewritePlaylistURIs(playlist, func(u string) string { return withQuery(u, q) })
-}
-
 // rewritePlaylistURIs passes every URI of an HLS playlist (the segment
 // lines and URI="…" attributes of tags) through withKey and adds an
 // EXT-X-START after #EXTM3U unless the playlist has one. Comments and line

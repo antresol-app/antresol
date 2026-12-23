@@ -129,11 +129,6 @@ func (g *remuxGrid) playlist(fmp4 bool) string {
 	return b.String()
 }
 
-// segmentAt is the listed segment containing rel.
-func (g *remuxGrid) segmentAt(rel float64) int {
-	return max(sort.Search(len(g.bounds), func(i int) bool { return g.bounds[i] > rel+1e-6 })-1, 0)
-}
-
 // runList is what one ffmpeg run listed, in order.
 type runList struct {
 	names []string

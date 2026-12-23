@@ -342,6 +342,13 @@ func TestHLSKeyedTranscodeIsComplete(t *testing.T) {
 	}
 }
 
+// rewritePlaylist adds the media key to every URI of an HLS playlist
+// (rewritePlaylistURIs).
+func rewritePlaylist(playlist, key string) string {
+	q := "mk=" + url.QueryEscape(key)
+	return rewritePlaylistURIs(playlist, func(u string) string { return withQuery(u, q) })
+}
+
 func TestRewritePlaylistKeepsComments(t *testing.T) {
 	t.Parallel()
 	in := "#EXTM3U\r\n#EXT-X-START:TIME-OFFSET=0\r\n#EXT-X-MAP:URI=\"init.mp4\"\r\n# a comment with URI=\"x\" stays as is\r\n\r\n#EXTINF:6.0,\r\nseg00000.ts?x=1\r\nseg00001.ts\r\n#EXT-X-ENDLIST\r\n"

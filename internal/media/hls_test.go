@@ -386,3 +386,23 @@ func TestIOBusyAfterStart(t *testing.T) {
 		t.Fatal("still busy after the window")
 	}
 }
+
+// pid is the running ffmpeg's (0: no such session).
+func (m *HLSManager) pid(id string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sessions[id]; s != nil && s.cmd.Process != nil {
+		return s.cmd.Process.Pid
+	}
+	return 0
+}
+
+// sessionHW is the hardware mode the session runs in now.
+func (m *HLSManager) sessionHW(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s := m.sessions[id]; s != nil {
+		return s.hw
+	}
+	return ""
+}

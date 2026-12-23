@@ -18,7 +18,7 @@ import (
 // whose timeline starts at 1.5 s (a format start_time, as MPEG-TS and some
 // Matroska files have), its voice-over cleaned by Clean, the offset the
 // play API computes from cleaned_audio.start_ms and the probe, and the
-// HLS session media.BuildArgs starts with the cleaned file as its second
+// HLS session media.BuildArgsThrottled starts with the cleaned file as its second
 // input: the clicks on the front left (copied from the voice-over) come
 // out where the voice-over's own clicks do, from the start and after a
 // seek. Shifting the input by start_ms itself (-itsoffset 1.5) puts them
@@ -103,7 +103,7 @@ func runFF(t *testing.T, ff string, args ...string) {
 func hlsClicks(t *testing.T, ff, input string, d media.Decision, ss float64) []float64 {
 	t.Helper()
 	dir := t.TempDir()
-	args := media.BuildArgs("none", input, d, ss, dir)
+	args := media.BuildArgsThrottled("none", input, d, ss, dir, media.Throttle{})
 	if out, err := exec.Command(ff, args...).CombinedOutput(); err != nil {
 		t.Fatalf("hls %v: %v %s", args, err, out)
 	}

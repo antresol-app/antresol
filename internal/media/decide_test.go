@@ -509,3 +509,8 @@ func TestParseProbeFieldOrder(t *testing.T) {
 		}
 	}
 }
+
+// BuildArgs is BuildArgsThrottled at full speed.
+func BuildArgs(hw, input string, d Decision, startSec float64, outDir string) []string {
+	return BuildArgsThrottled(hw, input, d, startSec, outDir, Throttle{})
+}

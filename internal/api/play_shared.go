@@ -41,16 +41,8 @@ type keyTimes struct {
 	boundedCache[string, time.Time]
 }
 
-func (f *keyTimes) put(k string) { f.putAt(k, time.Now()) }
-
 // putAt remembers that something happened to k at t (a caller's clock).
 func (f *keyTimes) putAt(k string, t time.Time) { f.boundedCache.put(k, t, probeCacheMax) }
-
-// recent says whether k was put within the last d.
-func (f *keyTimes) recent(k string, d time.Duration) bool {
-	t, ok := f.get(k)
-	return ok && time.Since(t) < d
-}
 
 // errTrackIncomplete: the track's probe found no audio or no duration
 // (its head is not readable yet).
