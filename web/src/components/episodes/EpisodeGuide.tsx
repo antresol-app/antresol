@@ -35,6 +35,8 @@ export interface EpisodeGuideProps {
   title: string
   poster?: string
   initialSeason?: number
+  /** Changes when the page read the title again: the guide asks again, what it shows staying meanwhile. */
+  stamp?: unknown
   onPlayLibrary?: (itemId: number, fileId: number) => void
   /** «На устройство» of a library source (fileId 0: the item's file); no row without it. */
   onDownloadLibrary?: (itemId: number, fileId: number) => void
@@ -132,7 +134,7 @@ function EpisodeRow({ ep, no, tmdbNo, paired, canOther, kindLabel, onTap, onShee
   )
 }
 
-export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
+export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
   const t = useT()
   const lang = useLang()
   const navigate = useNavigate()
@@ -145,25 +147,37 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
   const loadedRef = useRef(onLoaded)
   loadedRef.current = onLoaded
 
+  // the title the guide on screen is of, and its shown season's id
+  const loadedKey = useRef('')
+  const shown = useRef<string | null>(null)
   useEffect(() => {
     const ctl = new AbortController()
-    setData(null)
-    setView(readEpisodeView(kind, tmdbId))
-    setSeason(null)
-    Promise.all([getTitleEpisodes(kind, tmdbId, ctl.signal), getSourceChoice(kind, tmdbId, ctl.signal).catch(() => null)]).then(
+    const key = `${kind}-${tmdbId}`
+    // the same title again: a quiet refresh that changes neither the view nor the season, and keeps what it has when it fails
+    const again = loadedKey.current === key
+    if (!again) {
+      setData(null)
+      setView(readEpisodeView(kind, tmdbId))
+      setSeason(null)
+    }
+    Promise.all([getTitleEpisodes(kind, tmdbId, ctl.signal), getSourceChoice(kind, tmdbId, ctl.signal).catch(() => undefined)]).then(
       ([d, c]) => {
-        if (ctl.signal.aborted) return
+        // (a refresh that finds no guide keeps the one on screen)
+        if (ctl.signal.aborted || (again && !d)) return
+        loadedKey.current = key
+        // what was watched must not move the reader to another season
+        if (again) setSeason((s) => s ?? shown.current)
         setData(d)
-        setChoice(c)
+        if (c !== undefined || !again) setChoice(c ?? null)
         // told in the same batch as the guide's own state, not from an effect
         // after it: the page swaps its tile rail for the guide in one commit,
         // never a frame with both
-        loadedRef.current?.(d && Array.isArray(d.episodes) && d.episodes.length > 0 ? { episodes: d.episodes, choice: c } : null)
+        loadedRef.current?.(d && Array.isArray(d.episodes) && d.episodes.length > 0 ? { episodes: d.episodes, choice: c ?? null } : null)
       },
-      () => !ctl.signal.aborted && loadedRef.current?.(null),
+      () => !ctl.signal.aborted && !again && loadedRef.current?.(null),
     )
     return () => ctl.abort()
-  }, [kind, tmdbId])
+  }, [kind, tmdbId, stamp])
 
   const episodes = data?.episodes ?? NO_EPISODES
   // the guide's context, stable while nothing in it changes (each addon's Host re-runs on a new one)
@@ -192,6 +206,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, onPla
   const firstOpenSeason = asReleased ? seasons.find((g) => g.rows.some((r) => !r.ep.watched && !isUpcoming(r.ep)))?.id : initialSeason === undefined ? seasonOf(firstOpen) : `t${initialSeason}`
   const wanted = season ?? firstOpenSeason ?? seasons[0]!.id
   const current = seasons.find((g) => g.id === wanted) ?? seasons[0]!
+  shown.current = current.id
   // «Вид»: the place stays on the same episode in the other grouping
   const chooseView = (v: GuideView) => {
     const here = current.rows[0]?.ep

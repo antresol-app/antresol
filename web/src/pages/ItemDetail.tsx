@@ -474,7 +474,7 @@ export function ItemDetail() {
           <InlineError className={styles.acquireError}>{problem}</InlineError>
         )}
         {guideTmdb > 0 && (
-          <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} onLoaded={setGuide}
+          <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} stamp={it} onLoaded={setGuide}
             // a kid whose video is limited does not download («Экранное время»)
             onDownloadLibrary={
               limits.video

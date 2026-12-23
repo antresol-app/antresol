@@ -79,6 +79,33 @@ describe('EpisodeGuide', () => {
     expect(rule('components/episodes/episodes.module.css', '.guide')).toContain('padding: 0 var(--gutter)')
   })
 
+  it('asks again when the page read the title again, and keeps the season on screen', async () => {
+    const two = (watched: boolean) => guide([ep(1, { watched, sources: [lib()] }), ep(1, { season: 2, name: 'Second', sources: [lib()] })])
+    serve(two(false))
+    const view = (stamp: number) => (
+      <MemoryRouter>
+        <EpisodeGuide kind="series" tmdbId={5} title="Show" stamp={stamp} />
+      </MemoryRouter>
+    )
+    const r = render(view(1))
+    expect(await screen.findByText('Name 1')).toBeInTheDocument()
+    expect(screen.queryByText('просмотрено')).toBeNull()
+
+    serve(two(true))
+    r.rerender(view(2))
+    // the old rows stay while it asks
+    expect(screen.getByText('Name 1')).toBeInTheDocument()
+    // season 1 is watched now: the reader is not moved on to season 2
+    expect(await screen.findByText('просмотрено')).toBeInTheDocument()
+    expect(screen.getByText('Name 1')).toBeInTheDocument()
+
+    // a refresh that fails keeps the guide
+    serve(null)
+    r.rerender(view(3))
+    await act(() => new Promise((done) => setTimeout(done, 0)))
+    expect(screen.getByText('Name 1')).toBeInTheDocument()
+  })
+
   it('shows at most four tags then +N', async () => {
     serve(guide([ep(1, { sources: [lib(), online('a', 'x'), online('b', 'x'), online('c', 'x'), online('d', 'x'), online('e', 'x')] })]))
     mount()
