@@ -68,7 +68,7 @@ type Jobs struct {
 	AfterProbe func(context.Context)
 	// OnChanged (optional) is called when a run of the scan or of the slow
 	// enrichers changed what the library holds: during a long run at most
-	// once per ChangeEvery (default 5 s), and at its end for the rest. It
+	// once per ChangeEvery (default 10 s), and at its end for the rest. It
 	// must not block.
 	OnChanged   func()
 	ChangeEvery time.Duration

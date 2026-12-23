@@ -14,7 +14,11 @@ import (
 )
 
 // changeEvery is the default of Jobs.ChangeEvery.
-const changeEvery = 5 * time.Second
+const changeEvery = 10 * time.Second
+
+// changeShare: during a run the library is read for changes at most this
+// part of the time (reading a very large one takes a while).
+const changeShare = 20
 
 // changes is what Jobs remembers to tell a change once. The scan's run and
 // the slow enrichers' pass may look at the same time.
@@ -23,6 +27,7 @@ type changes struct {
 	known bool
 	stamp uint64    // of the library as last told
 	told  time.Time // when OnChanged was last called
+	next  time.Time // not read again before this while a run goes on
 }
 
 // watchChanges calls OnChanged while a run changes the library, at most once
@@ -67,10 +72,12 @@ func (j *Jobs) tellChanges(ctx context.Context, apart time.Duration) {
 	c := &j.changes
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ctx.Err() != nil || time.Since(c.told) < apart {
+	start := time.Now()
+	if ctx.Err() != nil || start.Sub(c.told) < apart || apart > 0 && start.Before(c.next) {
 		return
 	}
 	stamp, err := j.Scanner.Repo.contentStamp(ctx)
+	c.next = time.Now().Add(changeShare * time.Since(start))
 	if err != nil {
 		if ctx.Err() == nil {
 			j.Log.Warn("library: changes", "err", err)
