@@ -2107,14 +2107,19 @@ func (w *Worker) verifyDecodedSize(ctx context.Context, hold func() bool, tmp st
 // sign the parameter starves the encoder there, and stays a skip. The probe
 // windows are held to the same room (windowFits): a value whose probe grows
 // past it would be thrown away here after its full encode.
+//
+// sceneFree: a stretch that grew by less than this is within the tolerance
+// whatever the percent. End titles of 100 kbit/s that came out 65 KB bigger
+// (+18.8 %) threw away an encode that saved 1.4 GB.
 const (
 	sceneSpan         = 3
 	sceneTolerancePct = 15
+	sceneFree         = 1 << 20
 	quietWindow       = 64 << 10
 )
 
 // sceneCheck is what scenesOver found: over, the stretches bigger than the
-// source's beyond what is spared (sizeSlack and sceneTolerancePct); grew,
+// source's beyond what is spared (sizeSlack, sceneTolerancePct, sceneFree); grew,
 // those bigger than the source's by more than sizeSlack, within the
 // tolerance or not. worst is the index of the stretch that grew the most
 // against the source's, of the ones over the tolerance when there are any
@@ -2148,7 +2153,7 @@ func scenesOver(src, got []media.QWindow) sceneCheck {
 			continue
 		}
 		c.grew++
-		isOver := b > a+sizeSlack+a*sceneTolerancePct/100
+		isOver := b > a+max(sizeSlack+a*sceneTolerancePct/100, sceneFree)
 		// a > 0: b grew past the slack, so a window that counts is in it
 		f := float64(b-a) / float64(a)
 		// once a stretch is over the tolerance, worst is one of those: a

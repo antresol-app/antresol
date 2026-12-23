@@ -158,7 +158,7 @@ func TestVerifySceneOverSource(t *testing.T) {
 // quiet windows left out; a file shorter than three windows is one stretch.
 // A stretch that grew past 4096 bytes is counted and measured within the
 // tolerance too; the one that grew the most is named, of the ones over the
-// tolerance when there are any.
+// tolerance when there are any. A growth under sceneFree is never over.
 func TestScenesOver(t *testing.T) {
 	t.Parallel()
 	ws := func(b ...int64) []media.QWindow {
@@ -168,7 +168,7 @@ func TestScenesOver(t *testing.T) {
 		}
 		return out
 	}
-	const m = 1_000_000
+	const m = 10_000_000
 	for _, c := range []struct {
 		name       string
 		src, got   []media.QWindow
@@ -186,7 +186,11 @@ func TestScenesOver(t *testing.T) {
 		// a small stretch grew 16.5 % and is within (the slack is 2 % of
 		// it), a big one grew 15.5 % and is over: the one over is named
 		{"the largest over named", ws(70_000, 70_000, 70_000, 1000, 1000, m, m, m),
-			ws(81_550, 81_550, 81_550, 500, 500, 1_155_000, 1_155_000, 1_155_000), 3, 6, 3, .155},
+			ws(81_550, 81_550, 81_550, 500, 500, 11_550_000, 11_550_000, 11_550_000), 3, 6, 3, .155},
+		// end titles: a third more of next to nothing is within
+		{"grew by next to nothing", ws(178_000, 178_000, 178_000), ws(242_000, 242_000, 242_000), 0, 1, 0, 64.0 / 178},
+		{"at the free growth", ws(m/10, m/10, m/10), ws(m/10, m/10, m/10+sceneFree), 0, 1, 0, float64(sceneFree) / (3 * m / 10)},
+		{"a byte past the free growth", ws(m/10, m/10, m/10), ws(m/10, m/10, m/10+sceneFree+1), 1, 1, 0, float64(sceneFree+1) / (3 * m / 10)},
 	} {
 		got := scenesOver(c.src, c.got)
 		if got.over != c.over || got.grew != c.grew || got.worst != c.worst || math.Abs(got.maxOver-c.maxOver) > 1e-9 {
