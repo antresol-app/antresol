@@ -313,6 +313,9 @@ func (m *HLSManager) restartIfFar(ctx context.Context, s *session, idx int, name
 	}
 	log.Printf("media: hls %s: request for segment %d, ffmpeg at %d: restarting there", s.id, at, written)
 	s.firstSeg = at
+	// The player's position is not after a run made for it, or the sweep would
+	// delete what the run writes; ahead of it, it moves once this is served.
+	s.reqSeg = min(s.reqSeg, at-1)
 	return false, m.launchLocked(s, s.hw)
 }
 

@@ -151,7 +151,7 @@ type session struct {
 	last     time.Time // any request, heartbeats included (idle timeout)
 	lastData time.Time // last playlist/segment request (byte budget)
 	lastSeg  time.Time // last segment served (Reading)
-	reqSeg   int       // last requested segment index, -1 = none yet
+	reqSeg   int       // last served segment index (a restart before it moves it back), -1 = none yet
 	paused   bool
 	segs     int   // highest segment index written + 1
 	bytes    int64 // size of the dir at the last sweep
@@ -166,7 +166,8 @@ type session struct {
 	// restarting: a far request is moving ffmpeg (others just wait)
 	restarting bool
 	// waitingFor: the segments of a transcode's complete playlist that
-	// requests wait for, and how many (a remux keeps its own: remuxState)
+	// requests wait for, and how many (ffmpeg is not paused meanwhile, a
+	// restart serves them too; a remux keeps its own: remuxState)
 	waitingFor map[int]int
 	// drifted: the once-per-session log of a segment off the listed length
 	drifted bool

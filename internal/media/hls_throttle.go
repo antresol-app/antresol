@@ -80,7 +80,9 @@ func (m *HLSManager) throttle(now time.Time) {
 			continue
 		}
 		s.segs = u.maxSeg + 1
-		pos := max(s.reqSeg, 0)
+		// ffmpeg is ahead of the last segment served, or of the one it was
+		// moved to by a request that is not served yet
+		pos := max(s.reqSeg, s.firstSeg-1, 0)
 		// the limits count ~6 s segments; a remux's files are GOPs
 		keep, aheadMax := m.KeepBehind, m.AheadSegments
 		if s.remux != nil {
@@ -98,7 +100,7 @@ func (m *HLSManager) throttle(now time.Time) {
 		if aheadMax > 0 {
 			ahead := u.maxSeg - pos
 			switch {
-			case !s.paused && ahead > aheadMax && (s.remux == nil || s.remux.waiting == 0):
+			case !s.paused && ahead > aheadMax && len(s.waitingFor) == 0 && (s.remux == nil || s.remux.waiting == 0):
 				m.pauseLocked(s)
 			case s.paused && ahead <= aheadMax/2:
 				m.resumeLocked(s)

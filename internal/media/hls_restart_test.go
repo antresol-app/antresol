@@ -188,6 +188,98 @@ func TestTranscodeRestartKeepsTheWaitingNeighbour(t *testing.T) {
 	}
 }
 
+func (m *HLSManager) isPaused(s *session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.paused
+}
+
+// listUpTo writes segments from..to and an ffmpeg playlist listing them.
+func listUpTo(dir string, from, to int) {
+	pl := "#EXTM3U\n"
+	for i := from; i <= to; i++ {
+		name := fmt.Sprintf("seg%05d.ts", i)
+		os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644)
+		pl += "#EXTINF:6.0,\n" + name + "\n"
+	}
+	os.WriteFile(filepath.Join(dir, "index.m3u8"), []byte(pl), 0o644)
+}
+
+// A seek further ahead than the sweep lets ffmpeg run: the segment being
+// written there is not "far ahead of the player", whether the request still
+// waits for it or has given up (the player asks again).
+func TestSweepLetsAFarRestartRun(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 2 * time.Second, SweepInterval: time.Hour}
+	defer m.Close()
+	s, served := startFar(t, m, 90)
+	os.WriteFile(filepath.Join(s.dir, "seg00090.ts"), []byte("half"), 0o644)
+	m.throttle(time.Now())
+	if m.isPaused(s) {
+		t.Fatal("ffmpeg was stopped while it wrote the segment asked for")
+	}
+	if err := <-served; !errors.Is(err, ErrNotReady) {
+		t.Fatal(err)
+	}
+	m.throttle(time.Now())
+	if m.isPaused(s) {
+		t.Fatal("ffmpeg was stopped before the player asked again")
+	}
+}
+
+// A request that waits for the next segment keeps ffmpeg running, however
+// far ahead of the last one served it is.
+func TestSweepDoesNotPauseWhileARequestWaits(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second, SweepInterval: time.Hour, AheadSegments: 10}
+	defer m.Close()
+	id, err := m.Start(context.Background(), StartOptions{FileID: 1, Input: "in", AudioIndex: -1, DurationSec: 600, Decision: tdec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	s := m.sessions[id]
+	m.mu.Unlock()
+	listUpTo(s.dir, 0, 30)
+	m.throttle(time.Now())
+	if !m.isPaused(s) {
+		t.Fatal("30 segments ahead with nothing asked for: ffmpeg must be paused")
+	}
+	served := askSegment(m, id, 31)
+	waitFor(t, 5*time.Second, "ffmpeg to go on", func() bool { return !m.isPaused(s) })
+	m.throttle(time.Now())
+	if m.isPaused(s) {
+		t.Fatal("ffmpeg was stopped while a request waited for it")
+	}
+	listUpTo(s.dir, 0, 31)
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A seek back past what is kept behind the player: the sweep leaves the
+// segment the restarted ffmpeg writes there.
+func TestSweepKeepsWhatARestartBehindWrites(t *testing.T) {
+	t.Parallel()
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", SegmentWait: 20 * time.Second, SweepInterval: time.Hour, KeepBehind: 2}
+	defer m.Close()
+	s, served := startFar(t, m, 90)
+	list(t, s.dir, "seg00090.ts")
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	served = askSegment(m, s.id, 20)
+	waitFor(t, 10*time.Second, "the restart at 20", func() bool { _, _, f, r := m.state(s.id); return f == 20 && !r })
+	list(t, s.dir, "seg00020.ts")
+	m.throttle(time.Now())
+	if err := <-served; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.dir, "seg00020.ts")); err != nil {
+		t.Fatal("the sweep deleted the segment asked for")
+	}
+}
+
 // A request whose client has gone (the viewer seeked on) while another one
 // moves ffmpeg does not move it after that.
 func TestAbandonedRequestDoesNotRestart(t *testing.T) {
