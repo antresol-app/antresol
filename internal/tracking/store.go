@@ -426,6 +426,12 @@ func (s *Store) SetChecked(ctx context.Context, titleID int64, status string, ne
 	return err
 }
 
+// SetNextCheck puts off a title's next refresh to next.
+func (s *Store) SetNextCheck(ctx context.Context, titleID int64, next time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE tracked_titles SET next_check=? WHERE id=?`, tstr(next), titleID)
+	return err
+}
+
 // SetRefreshed records that a title's episode list was refreshed at now and
 // its airing status ("" keeps the stored one), leaving next_check as it is:
 // the refresh is not over until SetChecked says when to look again.

@@ -50,6 +50,10 @@ const (
 	// mailMaxAge: an episode aired longer ago is never mailed (a safety net
 	// beside the per-kind baseline).
 	mailMaxAge = 30 * 24 * time.Hour
+	// a title whose refresh fails is looked at again after retryFirst,
+	// twice as long after each further failure, retryMax at most
+	retryFirst = time.Hour
+	retryMax   = 24 * time.Hour
 )
 
 var errNoSkeleton = errors.New("tracking: no episode source (TMDB key unset)")
@@ -110,6 +114,8 @@ type Service struct {
 	libSignal  chan struct{} // KickLibrary's, coalescing
 	kickMu     sync.Mutex
 	kicked     map[int64]bool
+
+	failed map[int64]int // failures in a row by title; Run's goroutine only
 }
 
 // SetScanners adds scanners that come and go (the addons' scan kinds): f
@@ -237,9 +243,27 @@ func (s *Service) refreshDue(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.Refresh(ctx, t.ID); err != nil && ctx.Err() == nil {
+		err := s.Refresh(ctx, t.ID)
+		switch {
+		case err == nil:
+			delete(s.failed, t.ID)
+		case ctx.Err() == nil:
 			s.log().Warn("tracking: refresh", "title", t.ID, "err", err)
+			s.putOff(ctx, t.ID)
 		}
+	}
+}
+
+// putOff moves the next check of a title whose refresh failed, so that it
+// is neither retried every round nor ahead of the others.
+func (s *Service) putOff(ctx context.Context, titleID int64) {
+	if s.failed == nil {
+		s.failed = map[int64]int{}
+	}
+	wait := min(retryFirst<<min(s.failed[titleID], 10), retryMax)
+	s.failed[titleID]++
+	if err := s.Store.SetNextCheck(ctx, titleID, s.now().Add(wait)); err != nil && ctx.Err() == nil {
+		s.log().Warn("tracking: put off", "title", titleID, "err", err)
 	}
 }
 
