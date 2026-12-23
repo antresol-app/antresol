@@ -400,3 +400,51 @@ describe('usePlayback: seeks that need a new session', () => {
     expect(start).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('usePlayback: playback that resumes while a wait is checked', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    ['start', 30_000],
+    ['stall', 20_000],
+  ])('the %s check does nothing', async (phase, after) => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    let answer: (v: { running: boolean; segments: number }) => void = () => {}
+    vi.mocked(touchHls).mockImplementation(() => new Promise((r) => (answer = r as typeof answer)))
+    const start = vi.fn(async () => ({ mode: 'transcode', url: '/api/hls/s/index.m3u8', startSec: 0, durationMs: 60_000, audioIndex: -1, audio: [], subtitles: [] }))
+    const video = document.createElement('video')
+    Object.defineProperty(video, 'canPlayType', { value: () => 'maybe' })
+    const { result } = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, durationMs: 60_000 } as MediaFile],
+        startSec: 0,
+        caps: { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: ['mp4'] } as never,
+        onFinished: () => {},
+        start: start as never,
+      }),
+    )
+    await act(() => vi.advanceTimersByTimeAsync(0))
+    if (phase === 'stall') {
+      act(() => result.current.mediaProps.onCanPlay())
+      act(() => result.current.mediaProps.onWaiting())
+    }
+    await act(() => vi.advanceTimersByTimeAsync(after))
+    // the picture comes while the heartbeat is out
+    act(() => {
+      result.current.mediaProps.onCanPlay()
+      result.current.mediaProps.onPlaying()
+    })
+    await act(async () => answer({ running: false, segments: 0 }))
+    // nothing re-armed: no later check, no restart
+    vi.mocked(touchHls).mockClear()
+    vi.mocked(touchHls).mockImplementation(() => Promise.resolve({ running: false, segments: 0 }) as never)
+    await act(() => vi.advanceTimersByTimeAsync(after + 1000))
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(result.current.error).toBeNull()
+    expect(result.current.waiting).toBe(false)
+  })
+})

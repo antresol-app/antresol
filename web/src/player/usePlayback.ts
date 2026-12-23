@@ -328,6 +328,8 @@ export function usePlayback({
       if (s.token !== token || stopped.current) return
       const h = s.mode !== '' && s.mode !== 'direct' && s.mode !== 'stream' ? await heartbeat(token) : undefined
       if (session.current.token !== token) return
+      // it went on while the server was asked: nothing is waited for any more
+      if (phase === 'start' ? session.current.started : !waitingRef.current) return
       const bytes = progressRef.current?.() ?? -1
       const seen = lastSeen.current
       const progressed = (bytes >= 0 && bytes > seen.bytes) || (h !== undefined && h.segments > seen.segments && seen.segments >= 0)
