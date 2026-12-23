@@ -82,17 +82,20 @@ const saveFailed = () => tr('offline.saveFailed')
 
 const emptyIndex = (): Index => ({ v: 1, owner: null, locked: false, entries: [] })
 
-function readIndex(): Index {
+/** The index as kept, or null: none, unreadable or another version's. */
+function storedIndex(): Index | null {
   try {
     const raw = localStorage.getItem(INDEX_KEY)
-    if (!raw) return emptyIndex()
+    if (!raw) return null
     const v = JSON.parse(raw) as Partial<Index>
-    if (v?.v !== 1 || !Array.isArray(v.entries)) return emptyIndex()
+    if (v?.v !== 1 || !Array.isArray(v.entries)) return null
     return { v: 1, owner: typeof v.owner === 'number' ? v.owner : null, locked: !!v.locked, entries: v.entries }
   } catch {
-    return emptyIndex()
+    return null
   }
 }
+
+const readIndex = (): Index => storedIndex() ?? emptyIndex()
 
 /** False when the index could not be kept (private mode, full storage: the pages work as without offline). */
 function writeIndex(ix: Index): boolean {
@@ -252,6 +255,29 @@ async function planOf(t: OfflineTarget, cache: Cache, stored: string[], signal?:
   }
 }
 
+/** Held shared by every save, in any tab: the files it has not listed yet are not to be pruned. */
+const SAVE_LOCK = 'vault:offline-save'
+
+/**
+ * Deletes the files no saved item lists: what a save left when its tab was
+ * closed or killed. Not while a save runs, and not at all without Web Locks
+ * (another tab's save could not be seen) or a readable index.
+ */
+export async function pruneOffline(): Promise<void> {
+  if (!offlineSupported() || !navigator.locks) return
+  await navigator.locks.request(SAVE_LOCK, { ifAvailable: true }, async (lock) => {
+    const ix = lock && storedIndex()
+    if (!ix) return
+    const href = (u: string) => new URL(u, location.origin).pathname + new URL(u, location.origin).search
+    const keep = new Set([LOCK_PATH, ...ix.entries.flatMap(urlsOf)].map(href))
+    const cache = await caches.open(OFFLINE_CACHE)
+    const orphans = (await cache.keys()).filter((r) => !keep.has(href(r.url)))
+    if (orphans.length === 0) return
+    await Promise.all(orphans.map((r) => cache.delete(r)))
+    notifySW()
+  })
+}
+
 /**
  * Saves an item on this device. `onProgress` gets the files done of all;
  * `signal` cancels (what was saved is removed). Throws OfflineError with a
@@ -259,6 +285,11 @@ async function planOf(t: OfflineTarget, cache: Cache, stored: string[], signal?:
  */
 export async function saveOffline(t: OfflineTarget, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
   if (!offlineSupported()) throw new OfflineError(noStorage())
+  if (!navigator.locks) return save(t, onProgress, signal)
+  await navigator.locks.request(SAVE_LOCK, { mode: 'shared' }, () => save(t, onProgress, signal))
+}
+
+async function save(t: OfflineTarget, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
   const user = session.get().user
   const ix = readIndex()
   if (user && ix.owner !== null && ix.owner !== user.id) await wipeOffline(user.id)
@@ -686,6 +717,7 @@ export function bindOfflineToSession() {
   }
   session.subscribe(onChange)
   onChange()
+  void pruneOffline().catch((e: unknown) => console.warn('vault: unlisted offline files not removed', e))
   window.addEventListener('online', () => {
     if (session.get().status === 'offline') void session.bootstrap()
     else {

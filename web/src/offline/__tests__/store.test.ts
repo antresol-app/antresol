@@ -9,6 +9,7 @@ import {
   listOffline,
   noSpace,
   offlineAvailable,
+  pruneOffline,
   rememberProgress,
   removeOffline,
   saveOffline,
@@ -343,5 +344,72 @@ describe('offline store', () => {
     await session.login(1)
     await vi.waitFor(async () => expect(await c.match(LOCK_PATH)).toBeUndefined())
     expect(listOffline()).toHaveLength(1)
+  })
+})
+
+/** Web Locks as far as the store needs them: shared holders, and an exclusive one only when nobody holds it. */
+function fakeLocks() {
+  let shared = 0
+  return {
+    async request(_name: string, o: { mode?: 'shared'; ifAvailable?: boolean }, fn: (lock: object | null) => unknown) {
+      if (o.mode !== 'shared') return fn(shared > 0 ? null : {})
+      shared++
+      try {
+        return await fn({})
+      } finally {
+        shared--
+      }
+    },
+  }
+}
+
+describe('files a killed save left', () => {
+  const locks = (v: unknown) => Object.defineProperty(navigator, 'locks', { configurable: true, value: v })
+  beforeEach(() => locks(fakeLocks()))
+  afterEach(() => locks(undefined))
+
+  const keys = async () => [...(await caches.open(OFFLINE_CACHE)).entries.keys()].sort()
+  /** What an interrupted save leaves: files and no entry. */
+  const orphan = async () => (await caches.open(OFFLINE_CACHE)).put('/api/audio/55', new Response('half'))
+
+  it('are deleted; saved items and the lock marker stay, locked or not', async () => {
+    await session.login(1)
+    await saveOffline({ kind: 'album', id: 7 })
+    await saveOffline({ kind: 'comic', id: 20 })
+    await (await caches.open(OFFLINE_CACHE)).put(LOCK_PATH, new Response('locked'))
+    const saved = await keys()
+    await orphan()
+    // another profile's saved items (signed out, or not yet known): kept too
+    session.reset()
+    await pruneOffline()
+    expect(await keys()).toEqual(saved)
+  })
+
+  it('stay while a save runs (in this tab or another)', async () => {
+    await session.login(1)
+    await saveOffline({ kind: 'album', id: 7 })
+    await orphan()
+    let during: string[] = []
+    await saveOffline({ kind: 'book', id: 9 }, async (done) => {
+      if (done !== 1) return
+      await pruneOffline()
+      during = await keys()
+    })
+    expect(during).toContain('/api/audio/55')
+    expect(during).toContain('/api/books/9')
+  })
+
+  it('stay without Web Locks, or with an index this build cannot read', async () => {
+    await session.login(1)
+    await saveOffline({ kind: 'album', id: 7 })
+    await orphan()
+    locks(undefined)
+    await pruneOffline()
+    expect(await keys()).toContain('/api/audio/55')
+    locks(fakeLocks())
+    localStorage.setItem('vault.offline.v1', '{"v":2}')
+    await pruneOffline()
+    expect(await keys()).toContain('/api/tracks/1/stream')
+    expect(await keys()).toContain('/api/audio/55')
   })
 })
