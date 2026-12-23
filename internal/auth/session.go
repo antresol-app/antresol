@@ -231,6 +231,14 @@ func (s *Sessions) LookupSession(ctx context.Context, token string) (User, Sessi
 	return u, ss, nil
 }
 
+// Purge deletes the sessions unused for sessionTTL. LookupSession ends one
+// only when its token comes back, which a lost phone or a cleared browser
+// never does.
+func (s *Sessions) Purge(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE last_seen < ?`, time.Now().Add(-sessionTTL).UTC().Format(time.RFC3339))
+	return err
+}
+
 // Devices lists the profile's sessions, the native apps' and the
 // browsers', most recently used first.
 func (s *Sessions) Devices(ctx context.Context, userID int64) ([]Session, error) {

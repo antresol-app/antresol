@@ -605,6 +605,10 @@ func run() error {
 		return err
 	}
 	jobs.AfterScan = func(ctx context.Context) {
+		// at startup and then as often as the scans: sessions nobody came back to
+		if err := sessions.Purge(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("auth: purge sessions: %v", err)
+		}
 		// the addons that declare library.afterScan are told in the
 		// background: a scan never waits for one (holds.Hooks is set below,
 		// before the jobs run; no addons: nil)

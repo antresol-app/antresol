@@ -141,6 +141,30 @@ func TestExpiredSession(t *testing.T) {
 	}
 }
 
+func TestPurgeExpiredSessions(t *testing.T) {
+	ctx := context.Background()
+	s, ss, d := newStoresDB(t)
+	u, _ := s.CreateFirstAdmin(ctx, "Papa", "secret-pass")
+	seen := func(tok string, ago time.Duration) {
+		d.Exec(`UPDATE sessions SET last_seen=? WHERE token=?`, time.Now().Add(-ago).UTC().Format(time.RFC3339), TokenHash(tok))
+	}
+	web, _ := ss.Create(ctx, u.ID)
+	app, _ := ss.CreateDevice(ctx, u.ID, DeviceInfo{ID: "phone", Name: "iPhone"})
+	kept, _ := ss.Create(ctx, u.ID)
+	seen(web, sessionTTL+time.Hour)
+	seen(app, sessionTTL+time.Hour)
+	seen(kept, sessionTTL-time.Hour)
+	if err := ss.Purge(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ss.Devices(ctx, u.ID); err != nil || len(got) != 1 {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if _, err := ss.Lookup(ctx, kept); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLastSeenThrottle(t *testing.T) {
 	ctx := context.Background()
 	s, ss, d := newStoresDB(t)
