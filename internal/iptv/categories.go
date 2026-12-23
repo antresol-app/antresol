@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -69,7 +70,9 @@ func aiKey(name string) string {
 	return base
 }
 
-// aiCache: iptv_channel_ai in memory (loaded once, written through).
+// aiCache: iptv_channel_ai in memory (loaded once, written through). The
+// map aiInfo hands out is read without the lock, so it is never changed:
+// a write makes a new one.
 type aiCache struct {
 	mu     sync.Mutex
 	loaded bool
@@ -268,8 +271,10 @@ func (s *Service) storeAI(ctx context.Context, got map[string]AIInfo) error {
 	}
 	c := &s.ai
 	c.mu.Lock()
-	for k, x := range got {
-		c.m[k] = x
+	if c.loaded { // else the next aiInfo reads them
+		m := maps.Clone(c.m)
+		maps.Copy(m, got)
+		c.m = m
 	}
 	c.mu.Unlock()
 	return nil

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -503,6 +504,8 @@ func validVerdicts(ms []Member, vs []variantVerdict) bool {
 // ---- the AI helper ----
 
 // variantCache: iptv_variant_ai in memory (loaded once, written through).
+// The map variantAnswers hands out is read without the lock, so it is
+// never changed: a write makes a new one.
 type variantCache struct {
 	mu       sync.Mutex
 	loaded   bool
@@ -728,8 +731,10 @@ func (s *Service) storeVariants(ctx context.Context, got map[string][]variantVer
 	}
 	c := &s.variants
 	c.mu.Lock()
-	for k, vs := range got {
-		c.m[k] = vs
+	if c.loaded { // else the next variantAnswers reads them
+		m := maps.Clone(c.m)
+		maps.Copy(m, got)
+		c.m = m
 	}
 	c.mu.Unlock()
 	return nil
@@ -751,7 +756,9 @@ func (s *Service) pruneVariants(ctx context.Context, used map[string]bool) error
 			return err
 		}
 		c.mu.Lock()
-		delete(c.m, k)
+		m := maps.Clone(c.m)
+		delete(m, k)
+		c.m = m
 		c.mu.Unlock()
 	}
 	return nil
