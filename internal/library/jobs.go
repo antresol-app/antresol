@@ -66,7 +66,14 @@ type Jobs struct {
 	// the library (as for AfterChange) or probed a file: the new files'
 	// durations are known by then, for what needs them.
 	AfterProbe func(context.Context)
+	// OnChanged (optional) is called when a run of the scan or of the slow
+	// enrichers changed what the library holds: during a long run at most
+	// once per ChangeEvery (default 5 s), and at its end for the rest. It
+	// must not block.
+	OnChanged   func()
+	ChangeEvery time.Duration
 
+	changes   changes
 	once      sync.Once
 	trigger   chan struct{}
 	enrich    chan struct{} // wakes the slow-enricher worker (coalesced)
@@ -152,6 +159,8 @@ func (j *Jobs) RunOnce(ctx context.Context) {
 	j.status.Running, j.status.Queued = true, false
 	j.status.StartedAt = time.Now().UTC()
 	j.mu.Unlock()
+	// deferred: told once the status above says the run is over
+	defer j.watchChanges(ctx)()
 
 	var errMsg string
 	st, err := j.Scanner.ScanAll(ctx)
@@ -215,7 +224,9 @@ func (j *Jobs) slowLoop(ctx context.Context) {
 		case <-j.enrich:
 		case <-t.C:
 		}
+		stop := j.watchChanges(ctx)
 		j.runEnrichers(ctx, j.SlowEnrichers)
+		stop()
 	}
 }
 

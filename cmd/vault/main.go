@@ -250,6 +250,10 @@ func run() error {
 	defer deviceCopies.Close()
 
 	bus := &events.Bus{}
+	// open pages reload when a scan or an enrichment changed the library
+	jobs.OnChanged = func() {
+		bus.Publish(events.Event{Type: events.LibraryUpdated, Data: map[string]any{}})
+	}
 	progStore := progress.New(database)
 	// the media disk's fill level (disk.warning, GET /api/disk); a
 	// library-only server shows nobody its disk
