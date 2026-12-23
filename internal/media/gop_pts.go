@@ -90,12 +90,16 @@ func readFMP4Video(path string) (fmp4Video, error) {
 // fmp4FirstPTS is the presentation time of the video track's first sample
 // in an fMP4 fragment file: tfdt + the first sample's composition offset.
 func fmp4FirstPTS(path string, v fmp4Video) (float64, error) {
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return 0, err
 	}
-	r := bytesReaderAt(b)
-	top, err := boxes(r, 0, int64(len(b)))
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	top, err := boxes(f, 0, st.Size())
 	if err != nil {
 		return 0, err
 	}
@@ -103,7 +107,14 @@ func fmp4FirstPTS(path string, v fmp4Video) (float64, error) {
 		if moof.typ != "moof" {
 			continue
 		}
-		trafs, err := boxes(r, moof.start, moof.end)
+		// only the tables are read: the frames after them are tens of
+		// megabytes in a 4K film
+		b, err := readFull(f, moof.start, moof.end-moof.start)
+		if err != nil {
+			return 0, err
+		}
+		r := bytesReaderAt(b)
+		trafs, err := boxes(r, 0, int64(len(b)))
 		if err != nil {
 			return 0, err
 		}

@@ -4,9 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"os"
@@ -576,21 +576,9 @@ func assemble(dir, name string, parts []string, fmp4 bool) error {
 	defer os.Remove(tmp.Name())
 	w := bufio.NewWriterSize(tmp, 1<<20)
 	for i, p := range parts {
-		b, err := os.ReadFile(filepath.Join(dir, p))
-		if err != nil {
+		if err := appendPart(w, filepath.Join(dir, p), fmp4, i == 0); err != nil {
 			tmp.Close()
-			return err
-		}
-		if fmp4 {
-			b, err = fragmentBoxes(b, i == 0)
-			if err != nil {
-				tmp.Close()
-				return fmt.Errorf("%s: %w", p, err)
-			}
-		}
-		if _, err := w.Write(b); err != nil {
-			tmp.Close()
-			return err
+			return fmt.Errorf("%s: %w", p, err)
 		}
 	}
 	if err := w.Flush(); err != nil {
@@ -603,33 +591,44 @@ func assemble(dir, name string, parts []string, fmp4 bool) error {
 	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }
 
-// fragmentBoxes keeps a GOP file's moof/mdat pairs (and the first part's
-// styp): its sidx describes the GOP alone, a second styp would sit mid-segment.
-func fragmentBoxes(b []byte, first bool) ([]byte, error) {
-	var out []byte
-	for off := 0; off < len(b); {
-		if off+8 > len(b) {
-			return nil, fmt.Errorf("truncated box at %d", off)
-		}
-		size := int(binary.BigEndian.Uint32(b[off:]))
-		typ := string(b[off+4 : off+8])
-		if size == 1 {
-			if off+16 > len(b) {
-				return nil, fmt.Errorf("truncated box at %d", off)
-			}
-			size = int(binary.BigEndian.Uint64(b[off+8:]))
-		} else if size == 0 {
-			size = len(b) - off
-		}
-		if size < 8 || off+size > len(b) {
-			return nil, fmt.Errorf("bad box %q at %d", typ, off)
-		}
-		if typ != "sidx" && (typ != "styp" || first) {
-			out = append(out, b[off:off+size]...)
-		}
-		off += size
+// appendPart copies a GOP file to w (never held in memory: at 4K it is tens of
+// megabytes): an MPEG-TS file as it is, of an fMP4 one the moof/mdat pairs (and
+// the first part's styp): its sidx describes the GOP alone, a second styp would
+// sit mid-segment.
+func appendPart(w io.Writer, path string, fmp4, first bool) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
 	}
-	return out, nil
+	defer f.Close()
+	if !fmp4 {
+		_, err := io.Copy(w, f)
+		return err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	bs, err := boxes(f, 0, st.Size())
+	if err != nil {
+		return err
+	}
+	off := int64(0) // where the box starts, its header included
+	for _, b := range bs {
+		if b.typ != "sidx" && (b.typ != "styp" || first) {
+			if _, err := f.Seek(off, io.SeekStart); err != nil {
+				return err
+			}
+			if _, err := io.CopyN(w, f, b.end-off); err != nil {
+				return err
+			}
+		}
+		off = b.end
+	}
+	if off != st.Size() {
+		return fmt.Errorf("truncated box at %d", off)
+	}
+	return nil
 }
 
 // remuxSegment serves listed segment k of a remux: assembled once from its
