@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,6 +55,46 @@ func TestDecodeCheckIgnoresNullMuxerDTS(t *testing.T) {
 				t.Errorf("%s at %v s: %v", filepath.Base(p), at, err)
 			}
 		}
+	}
+}
+
+// Frames so close together that several fall on one tick of the declared
+// rate (24 fps declared, a part at 120) give the same dts line several times
+// over. ffmpeg folds such a run into "Last message repeated N times", which
+// names no muxer and once stood alone as the error of a sound file.
+func TestDecodeCheckIgnoresRepeatedNullMuxerDTS(t *testing.T) {
+	t.Parallel()
+	ff, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command(ff, append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("ffmpeg %v: %v: %s", args, err, out)
+		}
+	}
+	slow, fast := filepath.Join(dir, "slow.mkv"), filepath.Join(dir, "fast.mkv")
+	for p, rate := range map[string]string{slow: "24", fast: "120"} {
+		run("-f", "lavfi", "-i", "testsrc2=size=160x90:rate="+rate+":duration=3", "-c:v", "mpeg4", p)
+	}
+	list := filepath.Join(dir, "list.txt")
+	if err := os.WriteFile(list, []byte("file '"+slow+"'\nfile '"+fast+"'\nfile '"+slow+"'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "src.mkv")
+	run("-f", "concat", "-safe", "0", "-i", list, "-c", "copy", src)
+	// the file is what it is meant to be: ffmpeg folds the lines by default
+	out, err := exec.Command(ff, "-hide_banner", "-v", "error", "-nostdin", "-ss", "3.5", "-t", "2", "-i", src, "-f", "null", "-").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "Last message repeated") {
+		t.Fatalf("no repeated lines to test with: %v: %s", err, out)
+	}
+
+	w := &Worker{FFmpeg: ff}
+	w.init()
+	if err := w.decodeCheck(context.Background(), func() bool { return false }, src, 3.5); err != nil {
+		t.Error(err)
 	}
 }
 

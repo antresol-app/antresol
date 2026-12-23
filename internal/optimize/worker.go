@@ -2548,7 +2548,10 @@ func (w *Worker) decodeCheck(ctx context.Context, hold func() bool, path string,
 	if err != nil {
 		return err
 	}
-	args := append([]string{"-hide_banner", "-v", "error", "-nostdin", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-t", "2"}, opts...)
+	// repeat: every line as it is. Without it a run of the same dts line comes
+	// as "Last message repeated N times", which the filter cannot tell from a
+	// repeated decode error
+	args := append([]string{"-hide_banner", "-v", "repeat+error", "-nostdin", "-ss", strconv.FormatFloat(at, 'f', 3, 64), "-t", "2"}, opts...)
 	args = append(args, "-i", in, "-f", "null", "-")
 	cmd := w.Command(ctx, w.FFmpeg, args...)
 	media.LowPriority(cmd)
