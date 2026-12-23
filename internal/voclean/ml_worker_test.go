@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"slices"
 	"strings"
@@ -475,8 +476,13 @@ func TestWorkerModelNotUrgent(t *testing.T) {
 		t.Fatal("the model's work is urgent")
 	}
 	players.Touch(cheap)
+	logs := &strings.Builder{}
+	fx.w.Log = slog.New(slog.NewTextHandler(logs, nil))
 	if !urgent(context.Background()) {
 		t.Fatal("the playing title's cheap work is not urgent")
+	}
+	if !strings.Contains(logs.String(), "surround.mkv") {
+		t.Fatalf("the log does not say for what: %q", logs)
 	}
 }
 
@@ -549,5 +555,35 @@ func TestWorkerLine(t *testing.T) {
 	fx.pass()
 	if cur, next := fx.w.Line(); runs != 3 || cur != nil || len(next) != 0 {
 		t.Fatalf("after %d runs: %+v, %v", runs, cur, next)
+	}
+}
+
+// What an earlier run had done is not of this one's pace.
+func TestWorkerLineResumed(t *testing.T) {
+	t.Parallel()
+	fx := stereoFix(t, newFakeModels(true))
+	fx.file("film", fx.item("movie", 0, "Film", 1, 0, 0), probeOf(stereoVo, stereoOrig))
+	fx.exec(`UPDATE files SET duration_ms=1000000`)
+	clean := fx.w.Clean
+	fx.w.Clean = func(ctx context.Context, in Input, jobs []Job) []error {
+		in.Progress(0)
+		fx.now = fx.now.Add(10 * time.Second)
+		in.Progress(500)
+		in.Resumed()
+		if cur, _ := fx.w.Line(); !cur.Known || cur.Percent != 50 || cur.Left != 0 {
+			t.Errorf("caught up: %+v", cur)
+		}
+		fx.now = fx.now.Add(50 * time.Second)
+		in.Progress(550)
+		fx.now = fx.now.Add(50 * time.Second)
+		in.Progress(600)
+		if cur, _ := fx.w.Line(); cur.Percent != 60 || cur.Left.Round(time.Second) != 400*time.Second {
+			t.Errorf("a tenth in 100 s, four to go: %+v", cur)
+		}
+		return clean(ctx, in, jobs)
+	}
+	fx.pass()
+	if s, _, _ := fx.state("film", 1); s != "done" {
+		t.Fatal(s)
 	}
 }

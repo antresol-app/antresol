@@ -112,6 +112,13 @@ type Input struct {
 	// Progress (nil: nobody asks) is told how far a cleaning is, in seconds
 	// of the file cleaned; from any goroutine, one call at a time.
 	Progress func(sec float64)
+	// SpeechKept is where the speech model's output is kept until the tracks
+	// are cleaned, so that a run cut short goes on from there (resume.go): the
+	// start of a path, one per state of the file. "": nowhere.
+	SpeechKept string
+	// Resumed (nil: nobody asks) is called when such a run has caught up with
+	// what was kept and the model goes on.
+	Resumed func()
 }
 
 // Measure is what Eligible found: the voice-over's lag behind the

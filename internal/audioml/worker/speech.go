@@ -7,13 +7,15 @@ import (
 	"fmt"
 	"io"
 	"math"
+
+	"github.com/antresol-app/antresol/internal/audioml"
 )
 
 // The speech model hears chunks of 8 s every 7 s. A hop of 4 s gave the
 // same result in the reference (49 dB apart) at twice the time.
 const (
-	chunkSamples = 8 * 48000
-	hopSamples   = 7 * 48000
+	chunkSamples = 8 * audioml.SpeechRate
+	hopSamples   = audioml.SpeechHop
 )
 
 // ErrInput: stdin is not whole float32 samples.

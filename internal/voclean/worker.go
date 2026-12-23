@@ -421,8 +421,8 @@ func (w *Worker) Pass(ctx context.Context) error {
 			return ctx.Err()
 		}
 		if err != nil && setAside {
-			// no failure: what it half made goes, and the file is a
-			// candidate again
+			// no failure: what it half made goes (but the model's speech),
+			// and the file is a candidate again
 			if err := w.collect(ctx); err != nil {
 				return err
 			}
@@ -511,8 +511,11 @@ func (w *Worker) urgent(q heavy.Gate, current int64, tried map[string]bool) func
 			if j.fileID == current || j.ml || tried[j.key()] {
 				return false
 			}
-			_, err := os.Stat(j.path)
-			return err == nil
+			if _, err := os.Stat(j.path); err != nil {
+				return false
+			}
+			w.log().Info("voclean: set aside for a title that plays", "file_id", current, "for", j.path)
+			return true
 		})
 	}
 }
@@ -607,6 +610,9 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	}
 	start := time.Now()
 	in.OneThread, in.Progress = turn.OneThread(), w.cleaned(j.durationMs)
+	in.SpeechKept, in.Resumed = filepath.Join(w.dir(), keptPrefix(j.fileID, j.size, j.mtime)), func() {
+		w.log().Info("voclean: the speech model goes on where it was", "file", j.path, "percent", w.resumed())
+	}
 	errs := w.cleanJobs(turn, in, jobs)
 	for i := range errs {
 		if errs[i] == nil { // done means the file is there
@@ -938,7 +944,7 @@ func (w *Worker) ffmpeg() string {
 // collect removes the rows and cleaned tracks of files missing for a week
 // or replaced (size or mtime changed: measured again), and every file in
 // DataDir/audio no done row names (deleted files' tracks, temp files of an
-// interrupted job).
+// interrupted job) but the speech kept for the next run (speechStale).
 func (w *Worker) collect(ctx context.Context) error {
 	cutoff := w.now().Add(-missingKeep).UTC().Format(time.RFC3339)
 	rows, err := w.DB.QueryContext(ctx, `SELECT c.file_id, c.vo_index, c.path FROM cleaned_audio c
@@ -998,14 +1004,21 @@ func (w *Worker) collect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var remove, speech []string
 	for _, e := range entries {
-		if e.IsDir() || !fileName.MatchString(e.Name()) {
-			continue // not ours
+		switch {
+		case e.IsDir(): // not ours
+		case keptName.MatchString(e.Name()):
+			speech = append(speech, e.Name())
+		case fileName.MatchString(e.Name()) && !keep[filepath.Join(w.dir(), e.Name())]:
+			remove = append(remove, e.Name())
 		}
-		p := filepath.Join(w.dir(), e.Name())
-		if keep[filepath.Clean(p)] {
-			continue
-		}
+	}
+	if speech, err = w.speechStale(ctx, speech); err != nil {
+		return err
+	}
+	for _, name := range append(remove, speech...) {
+		p := filepath.Join(w.dir(), name)
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			w.log().Warn("voclean: remove", "path", p, "err", err)
 		}

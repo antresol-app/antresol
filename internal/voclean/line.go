@@ -39,6 +39,7 @@ type working struct {
 	Queued
 	since, start, last time.Time // of the turn, of the cleaning, of the last report
 	frac               float64
+	from               float64 // of frac: an earlier run's, not of this one's pace
 }
 
 func (j job) queued() Queued {
@@ -64,8 +65,8 @@ func (w *Worker) Line() (*Working, []Queued) {
 	c := &Working{Queued: w.cur.Queued, Since: w.cur.since}
 	if !w.cur.start.IsZero() {
 		c.Known, c.Percent = true, 100*w.cur.frac
-		if ran := w.cur.last.Sub(w.cur.start); w.cur.frac >= 0.02 && ran > 0 {
-			c.Left = time.Duration(float64(ran) * (1 - w.cur.frac) / w.cur.frac)
+		if ran := w.cur.last.Sub(w.cur.start); w.cur.frac-w.cur.from >= 0.02 && ran > 0 {
+			c.Left = time.Duration(float64(ran) * (1 - w.cur.frac) / (w.cur.frac - w.cur.from))
 		}
 	}
 	return c, next
@@ -116,10 +117,22 @@ func (w *Worker) cleaned(durationMs int64) func(sec float64) {
 		now, frac := w.now(), min(max(sec*1000/float64(durationMs), 0), 1)
 		switch gap := now.Sub(w.cur.last); {
 		case w.cur.start.IsZero() || frac < w.cur.frac:
-			w.cur.start = now
+			w.cur.start, w.cur.from = now, 0
 		case gap > heldGap:
 			w.cur.start = w.cur.start.Add(gap)
 		}
 		w.cur.last, w.cur.frac = now, frac
 	}
+}
+
+// resumed is Input.Resumed: what was cleaned so far, in percent, was mostly an
+// earlier run's work, and the pace counts from here.
+func (w *Worker) resumed() int {
+	w.lineMu.Lock()
+	defer w.lineMu.Unlock()
+	if w.cur == nil || w.cur.start.IsZero() {
+		return 0
+	}
+	w.cur.start, w.cur.last, w.cur.from = w.now(), w.now(), w.cur.frac
+	return int(100 * w.cur.frac)
 }

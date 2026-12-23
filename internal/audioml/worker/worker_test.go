@@ -117,6 +117,42 @@ func TestStreamAlignedAndCrossFaded(t *testing.T) {
 	}
 }
 
+// What audioml.SpeechHop promises: a run from a multiple of the hop on gives,
+// from its second hop on, the bytes a run from the start gives there.
+func TestStreamFromAHop(t *testing.T) {
+	const n, h = 80, 70
+	model := func(c []float32) ([]float64, error) {
+		var mean float64
+		for _, v := range c {
+			mean += float64(v) / float64(len(c))
+		}
+		out := make([]float64, len(c))
+		for i, v := range c {
+			out[i] = float64(v)*(1+float64(i)/float64(len(c))) + mean
+		}
+		return out, nil
+	}
+	for _, l := range []int{3 * h, 3*h + 1, 4*h - 11, 1000} {
+		x := noise(l)
+		var whole bytes.Buffer
+		if err := stream(bytes.NewReader(pcm(x)), &whole, n, h, model); err != nil {
+			t.Fatal(err)
+		}
+		for from := 0; from+h <= l; from += h {
+			var part bytes.Buffer
+			if err := stream(bytes.NewReader(pcm(x[from:])), &part, n, h, model); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(part.Bytes()[4*h:], whole.Bytes()[4*(from+h):]) {
+				t.Errorf("length %d: a run from %d differs after its first hop", l, from)
+			}
+			if from > 0 && bytes.Equal(part.Bytes()[:4*h], whole.Bytes()[4*from:4*(from+h)]) {
+				t.Errorf("length %d: the first hop of a run from %d is the same: the model hears no context here", l, from)
+			}
+		}
+	}
+}
+
 func TestStreamBadInput(t *testing.T) {
 	if err := stream(bytes.NewReader([]byte{1, 2, 3}), io.Discard, 80, 70, identity); !errors.Is(err, ErrInput) {
 		t.Fatal(err)

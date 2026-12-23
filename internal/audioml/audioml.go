@@ -32,6 +32,12 @@ const HelperName = "antresol-audioml"
 const (
 	// SpeechRate is the sample rate of Speech's input and output.
 	SpeechRate = 48000
+	// SpeechHop: Speech hears the audio in overlapping pieces that begin
+	// every SpeechHop samples and carries nothing from one to the next but
+	// their cross-fade. So a run over the audio from a multiple of it on
+	// gives, from its second hop on, the very samples a run from the start
+	// gives there.
+	SpeechHop = 7 * SpeechRate
 	// LanguageRate is the sample rate of Languages' excerpts.
 	LanguageRate = 16000
 	// MaxExcerpt is the longest excerpt the language model hears; the rest

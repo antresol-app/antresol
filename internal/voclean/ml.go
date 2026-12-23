@@ -20,6 +20,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -341,7 +342,11 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 		dec.stop()
 	})
 	defer stop()
-	err = in.Speech(ctx, feed, feed, audioml.Options{OneThread: in.OneThread, Busy: in.Busy, Limit: in.Limit})
+	speech, kept := in.Speech, in.keptPath(jobs[0].Orig.Index)
+	if kept != "" {
+		speech = resumable(speech, kept, in.Resumed)
+	}
+	err = speech(ctx, feed, feed, audioml.Options{OneThread: in.OneThread, Busy: in.Busy, Limit: in.Limit})
 	if err != nil {
 		cancel() // before the lock: a Write blocked on an encoder ends with it
 	}
@@ -390,6 +395,10 @@ func cleanOverOriginal(ctx context.Context, ffmpeg string, in Input, jobs []Job,
 		if err := os.Rename(c.tmp, c.Out); err != nil {
 			c.fail(err)
 		}
+	}
+	// (a track that failed on its own is tried again with the speech kept)
+	if kept != "" && !slices.ContainsFunc(cjs, func(c *stereoJob) bool { return c.err != nil }) {
+		_ = os.Remove(kept)
 	}
 	return errs
 }
