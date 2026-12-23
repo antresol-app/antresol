@@ -78,6 +78,13 @@ const wantedSQL = `(t.liked = 1 AND j.favorites = 1 OR EXISTS (
 	SELECT 1 FROM import_playlist_entries e JOIN import_playlists p ON p.id = e.import_playlist_id
 	WHERE e.track_id = t.id AND p.job_id = t.job_id AND p.selected = 1))`
 
+// wantedOfJobSQL is wantedSQL for a query over all the songs of the job ?1:
+// the ticked playlists' songs are listed once, not looked up song by song
+// (the «Импорт» page reads every job's counts).
+const wantedOfJobSQL = `(t.liked = 1 AND j.favorites = 1 OR t.id IN (
+	SELECT e.track_id FROM import_playlist_entries e JOIN import_playlists p ON p.id = e.import_playlist_id
+	WHERE p.job_id = ?1 AND p.selected = 1))`
+
 func (s *Store) now() string {
 	n := time.Now
 	if s.Now != nil {

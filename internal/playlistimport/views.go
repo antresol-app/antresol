@@ -40,7 +40,7 @@ type Progress struct {
 // Progress counts a job's selected songs by state.
 func (s *Store) Progress(ctx context.Context, jobID int64) (Progress, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT t.state, COUNT(*) FROM import_tracks t JOIN import_jobs j ON j.id = t.job_id
-		WHERE t.job_id = ? AND `+wantedSQL+` GROUP BY t.state`, jobID)
+		WHERE t.job_id = ?1 AND `+wantedOfJobSQL+` GROUP BY t.state`, jobID)
 	if err != nil {
 		return Progress{}, err
 	}
@@ -87,7 +87,7 @@ func (s *Store) Counts(ctx context.Context, jobID int64) (Counts, error) {
 		return c, err
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT t.artist, t.album_artist, t.album FROM import_tracks t JOIN import_jobs j ON j.id = t.job_id
-		WHERE t.job_id = ? AND `+wantedSQL, jobID)
+		WHERE t.job_id = ?1 AND `+wantedOfJobSQL, jobID)
 	if err != nil {
 		return c, err
 	}
