@@ -609,11 +609,26 @@ func TestHeldReadStopsWithTheContext(t *testing.T) {
 	var asked atomic.Int32
 	out := filepath.Join(t.TempDir(), "o.mka")
 	got := make(chan error, 1)
-	go func() {
+	clean := func() {
+		asked.Store(0)
 		got <- Clean(ctx, ff, Input{Path: path, DurationMs: 5000, Busy: func() bool { asked.Add(1); return true }},
 			[]Job{{Pair: pair(6, 6), Out: out}})[0]
-	}()
-	waitFor(t, "the held read", func() bool { return asked.Load() > 1 })
+	}
+	go clean()
+	waitFor(t, "the held read", func() bool {
+		select {
+		case err := <-got: // on a loaded machine this short read may end before it is held: again
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(out); err != nil {
+				t.Fatal(err)
+			}
+			go clean()
+		default:
+		}
+		return asked.Load() > 1
+	})
 	cancel()
 	select {
 	case err := <-got:
