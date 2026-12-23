@@ -93,7 +93,7 @@ func TestFrameImage(t *testing.T) {
 
 // Every slot busy: a quick 503, nothing queued for long.
 func TestFrameImageBusy(t *testing.T) {
-	t.Parallel()
+	// not parallel: it takes the slots every frame test shares
 	ff := &fakeFrames{}
 	e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FrameRunner = ff.run })
 	id, _ := e.movie("Занято", "", "0123456789abcdef")
