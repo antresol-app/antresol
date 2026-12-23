@@ -22,6 +22,7 @@ type lastGoodKey struct {
 	addon, hook     string
 	user, history   string
 	maxRating, lang string
+	kid             bool
 }
 
 type lastGoodEntry struct {
@@ -44,7 +45,7 @@ func (h *Hooks) EachShelf(ctx context.Context, name string, user addonkit.User, 
 		return admit == nil || admit(a)
 	}, in)
 	for _, r := range res {
-		k := lastGoodKey{addon: r.id, hook: name, user: user.UID, maxRating: user.MaxRating, lang: user.Lang}
+		k := lastGoodKey{addon: r.id, hook: name, user: user.UID, maxRating: user.MaxRating, lang: user.Lang, kid: user.IsKid}
 		if user.History != nil {
 			k.history = user.History.UID
 		}
