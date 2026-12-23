@@ -54,6 +54,10 @@ const (
 	// twice as long after each further failure, retryMax at most
 	retryFirst = time.Hour
 	retryMax   = 24 * time.Hour
+	// the sources of a title nobody follows are kept pruneAge after its
+	// last refresh, and looked for once in pruneEvery
+	pruneAge   = 14 * 24 * time.Hour
+	pruneEvery = 24 * time.Hour
 )
 
 var errNoSkeleton = errors.New("tracking: no episode source (TMDB key unset)")
@@ -116,6 +120,7 @@ type Service struct {
 	kicked     map[int64]bool
 
 	failed map[int64]int // failures in a row by title; Run's goroutine only
+	pruned time.Time     // the last prune; Run's goroutine only
 }
 
 // SetScanners adds scanners that come and go (the addons' scan kinds): f
@@ -220,8 +225,28 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		case <-t.C:
 			s.refreshDue(ctx)
+			s.prune(ctx)
 			t.Reset(interval)
 		}
+	}
+}
+
+// prune drops the sources of the titles nobody needs them of (Prunable), a
+// title per transaction so that writers are not held up, once a day.
+func (s *Service) prune(ctx context.Context) {
+	now := s.now()
+	if now.Sub(s.pruned) < pruneEvery {
+		return
+	}
+	s.pruned = now
+	ids, err := s.Store.Prunable(ctx, now.Add(-pruneAge))
+	for _, id := range ids {
+		if err = s.Store.PruneSources(ctx, id); err != nil {
+			break
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		s.log().Warn("tracking: prune sources", "err", err)
 	}
 }
 

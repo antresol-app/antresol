@@ -403,6 +403,59 @@ func (s *Store) LibraryTitles(ctx context.Context) ([]Title, error) {
 		ORDER BY id`)
 }
 
+// Prunable lists the titles whose stored sources nobody needs: they hold
+// some, are not tracked (trackedFilter), have no movie or series in the
+// library and were last refreshed before cutoff.
+func (s *Store) Prunable(ctx context.Context, cutoff time.Time) ([]int64, error) {
+	w, args, err := s.trackedFilter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	args = append(args, cutoff.UTC().Format(time.RFC3339))
+	rows, err := s.DB.QueryContext(ctx,
+		`SELECT id FROM tracked_titles
+		 WHERE NOT `+w+` AND refreshed_at < ?
+		   AND EXISTS (SELECT 1 FROM episode_sources e WHERE e.title_id=tracked_titles.id)
+		   AND NOT EXISTS (SELECT 1 FROM items i WHERE i.kind=tracked_titles.kind
+		     AND i.tmdb_id=tracked_titles.tmdb_id AND i.parent_id IS NULL)
+		 ORDER BY id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// PruneSources drops a title's sources together with the record of the
+// kinds that scanned it, so that the next refresh is a baseline again and
+// mails nothing, and marks the title as never refreshed, so that its page
+// waits for that refresh.
+func (s *Store) PruneSources(ctx context.Context, titleID int64) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`DELETE FROM episode_sources WHERE title_id=?`,
+		`DELETE FROM tracked_scans WHERE title_id=?`,
+		`UPDATE tracked_titles SET refreshed_at=NULL WHERE id=?`,
+	} {
+		if _, err := tx.ExecContext(ctx, q, titleID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Due lists tracked titles whose next_check has passed (or is unset), oldest
 // first.
 func (s *Store) Due(ctx context.Context, now time.Time, limit int) ([]Title, error) {
