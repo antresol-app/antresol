@@ -255,7 +255,18 @@ export function FamilyProgress({ members, kind, chapters, onOpen }: FamilyProgre
     >
       {compact ? (
         <>
-          {fold({ ref: foldRef, 'aria-expanded': open, 'aria-controls': `${id}-list`, onClick: () => setOpen((v) => !v) }, open)}
+          {fold(
+            {
+              ref: foldRef,
+              'aria-expanded': open,
+              'aria-controls': `${id}-list`,
+              onClick: () => {
+                foldRef.current?.focus({ preventScroll: true }) // Safari does not focus a clicked button: Escape would not reach the section
+                setOpen((v) => !v)
+              },
+            },
+            open,
+          )}
           {open && (
             <div id={`${id}-list`} className={[styles.panel, 'glass-strong'].join(' ')} data-family-panel>
               {panel(false)}
