@@ -301,25 +301,30 @@ func TestOneWholeFilePassAtATime(t *testing.T) {
 	if n := fullPasses.Load(); n != 1 {
 		t.Fatalf("%d whole-file passes at a time", n)
 	}
-	// a track asked for without a play is such a pass too
+	// a track asked for without a play (the Jellyfin API) has nothing else to
+	// bring its cues: it does not wait for the first film
 	_, third := e.movie("Третий", "16+", string(b))
 	e.probeJSON(third, probe)
-	if w := e.do("GET", "/api/subs/"+itoa(third)+"/2.vtt", "", e.admin); w.Code != http.StatusServiceUnavailable {
-		t.Fatalf("it did not wait for its turn: %d", w.Code)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		w := e.do("GET", "/api/subs/"+itoa(third)+"/2.vtt", "", e.admin)
+		if w.Code == 200 && strings.Contains(w.Body.String(), "rus cue at 1495") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a track asked for by itself waits for another film: %d", w.Code)
+		}
 	}
 	release()
-	for _, id := range []int64{f, third} {
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-			w := e.do("GET", "/api/subs/"+itoa(id)+"/2.vtt", "", e.admin)
-			if w.Code == 200 && w.Header().Get("X-Vault-Partial") == "" {
-				if !strings.Contains(w.Body.String(), "rus cue at 1495") {
-					t.Fatalf("the whole track: %q", w.Body)
-				}
-				break
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		w := e.do("GET", "/api/subs/"+itoa(f)+"/2.vtt", "", e.admin)
+		if w.Code == 200 && w.Header().Get("X-Vault-Partial") == "" {
+			if !strings.Contains(w.Body.String(), "rus cue at 1495") {
+				t.Fatalf("the whole track: %q", w.Body)
 			}
-			if time.Now().After(deadline) {
-				t.Fatalf("film %d's track is never whole: %d", id, w.Code)
-			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the track is never whole: %d", w.Code)
 		}
 	}
 }

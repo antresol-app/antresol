@@ -954,16 +954,9 @@ func (h *lib) serveSubtitle(w http.ResponseWriter, r *http.Request, f library.Fi
 				return
 			}
 		}
-		body, err := h.waitSubs(r.Context(), out, out, subQueueWait+30*time.Minute, nil, early, func(ctx context.Context) (struct{}, error) {
-			if idx < externalSubBase { // it reads the whole film
-				turn := h.subQueue.ask(out)
-				defer h.subQueue.done(turn)
-				if err := turn.wait(ctx); err != nil {
-					return struct{}{}, err
-				}
-			}
-			ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
-			defer cancel()
+		// not queued (subQueue): somebody waits for this very track, and no
+		// short pass brings its cues meanwhile
+		body, err := h.waitSubs(r.Context(), out, out, 30*time.Minute, nil, early, func(ctx context.Context) (struct{}, error) {
 			if _, err := os.Stat(out); err == nil {
 				return struct{}{}, nil
 			}

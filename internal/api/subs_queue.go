@@ -11,11 +11,12 @@ import (
 // the next play asks for it again.
 const subQueueWait = 6 * time.Hour
 
-// subQueue lets one subtitle extraction that reads a whole film run at a
-// time, on the server as a whole: each takes minutes of the media disk that
-// playback reads too, and stepping through a season started one per
-// episode. When it ends, the one asked for last goes next (what is being
-// watched now). A running one is not stopped.
+// subQueue lets one prefetch of a film's subtitles (prefetchSubs, which
+// reads the whole film) run at a time, on the server as a whole: each takes
+// minutes of the media disk that playback reads too, and stepping through a
+// season started one per episode. When it ends, the one asked for last goes
+// next (what is being watched now). A running one is not stopped. A track
+// that a client asks for by itself does not queue.
 type subQueue struct {
 	mu      sync.Mutex
 	busy    bool
