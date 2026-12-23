@@ -91,6 +91,14 @@ function retain(root: string, path: string, q = '') {
       if (r.data) recs.set(k, { ...r, loading: false, stale: true, ac: undefined })
       else recs.delete(k)
     }
+    // A folder nobody shows may change under us (a download, another device):
+    // the next view reads it again, the old listing on screen meanwhile. Only
+    // once the commit is over: a view that lets go and takes it back at once
+    // (a row expanded next to it) has not left.
+    queueMicrotask(() => {
+      const left = recs.get(k)
+      if (left && !left.loading && !users.has(k)) recs.set(k, { ...left, stale: true })
+    })
   }
 }
 
