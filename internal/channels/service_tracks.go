@@ -24,12 +24,15 @@ type tracksEntry struct {
 }
 
 // How long a file's plan, a channel's track set (when it is not running)
-// and the household's options are kept.
+// and the household's options are kept. A set older than setTTL is still
+// given out, while it is made again, up to setMaxStale: making one reads
+// the folders of every file of the next two days.
 const (
-	tracksTTL  = 10 * time.Minute
-	setTTL     = 5 * time.Minute
-	optionsTTL = time.Minute
-	maxTracks  = 2048
+	tracksTTL   = 10 * time.Minute
+	setTTL      = 5 * time.Minute
+	setMaxStale = time.Hour
+	optionsTTL  = time.Minute
+	maxTracks   = 2048
 )
 
 // setEntry is a channel's track set as it would be made now.
@@ -38,10 +41,17 @@ type setEntry struct {
 	at  time.Time
 }
 
+// folders reads each folder once while the files of one computation are
+// looked at (a season's episodes share one); for one goroutine.
+type folders struct {
+	audio extaudio.Lister
+	subs  subtitles.Lister
+}
+
 // plan lists the tracks of a file's programme. full (the encoder): the
 // external tracks as the players get them (ExternalAudio); else (the
 // guide) a plan kept from before, or one from the tracks' names.
-func (s *Service) plan(ctx context.Context, fileID int64, path string, probe media.ProbeResult, full bool) Tracks {
+func (s *Service) plan(ctx context.Context, fileID int64, path string, probe media.ProbeResult, full bool, dirs *folders) Tracks {
 	now := time.Now()
 	s.tmu.Lock()
 	e, ok := s.tracks[fileID]
@@ -53,9 +63,9 @@ func (s *Service) plan(ctx context.Context, fileID int64, path string, probe med
 	if full && s.ExternalAudio != nil {
 		ext = s.ExternalAudio(ctx, fileID, path, probe)
 	} else {
-		ext = s.namedAudio(ctx, fileID, path)
+		ext = s.namedAudio(ctx, fileID, path, dirs)
 	}
-	t := Plan(probe, ext, subtitles.FindExternal(path, s.DataDir, fileID), s.options(ctx))
+	t := Plan(probe, ext, dirs.subs.FindExternal(path, s.DataDir, fileID), s.options(ctx))
 	s.tmu.Lock()
 	if s.tracks == nil || len(s.tracks) >= maxTracks {
 		s.tracks = map[int64]tracksEntry{}
@@ -68,10 +78,10 @@ func (s *Service) plan(ctx context.Context, fileID int64, path string, probe med
 // namedAudio are a file's external tracks as their names describe them
 // (extaudio.Find, nothing probed) and its cleaned voice-overs, in the
 // order the API lists them.
-func (s *Service) namedAudio(ctx context.Context, fileID int64, path string) []media.ExternalAudio {
+func (s *Service) namedAudio(ctx context.Context, fileID int64, path string, dirs *folders) []media.ExternalAudio {
 	var out []media.ExternalAudio
 	var paths []string
-	for _, t := range extaudio.Find(path) {
+	for _, t := range dirs.audio.Find(path) {
 		out = append(out, media.ExternalAudio{Path: t.Path, Studio: t.Studio, Stream: media.AudioStream{Lang: t.Lang, Title: t.Title}})
 		paths = append(paths, t.Path)
 	}
@@ -114,26 +124,86 @@ func (s *Service) SetLanguage(lang string) {
 // TrackSet is the track set a run of channel ch starting at from would
 // have (Source.TrackSet): the keys of the programmes scheduled from then
 // to SetHorizon ahead, each file's tracks from their names (cheap: no
-// probing); kept setTTL.
+// probing). Run makes it when the schedule is built and again when it is
+// asked for after setTTL, meanwhile giving the one it has; without it (or
+// with none to give) it is made here.
 func (s *Service) TrackSet(ctx context.Context, ch int64, from time.Time) TrackSet {
 	s.tmu.Lock()
 	e, ok := s.sets[ch]
+	background := s.setsRunning
 	s.tmu.Unlock()
-	if ok && time.Since(e.at) < setTTL {
+	if age := time.Since(e.at); ok && age < setTTL {
+		return e.set
+	} else if ok && background && age < setMaxStale {
+		s.wantSet(ch)
 		return e.set
 	}
+	return s.makeSet(ctx, ch, from)
+}
+
+// wantSet asks Run to make channel ch's set (again); never blocks.
+func (s *Service) wantSet(ch int64) {
+	s.init()
+	s.tmu.Lock()
+	if s.setsWanted == nil {
+		s.setsWanted = map[int64]bool{}
+	}
+	s.setsWanted[ch] = true
+	s.tmu.Unlock()
+	select {
+	case s.setKick <- struct{}{}:
+	default:
+	}
+}
+
+// setsLoop makes the wanted sets, one at a time, until ctx ends.
+func (s *Service) setsLoop(ctx context.Context) {
+	running := func(on bool) {
+		s.tmu.Lock()
+		s.setsRunning = on
+		s.tmu.Unlock()
+	}
+	running(true)
+	defer running(false)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.setKick:
+		}
+		for ctx.Err() == nil {
+			s.tmu.Lock()
+			var ch int64
+			found := false
+			for ch = range s.setsWanted {
+				found = true
+				break
+			}
+			delete(s.setsWanted, ch)
+			s.tmu.Unlock()
+			if !found {
+				break
+			}
+			s.makeSet(ctx, ch, s.Store.now())
+		}
+	}
+}
+
+// makeSet computes channel ch's set from from and keeps it.
+func (s *Service) makeSet(ctx context.Context, ch int64, from time.Time) TrackSet {
 	es, err := s.Store.Range(ctx, ch, from, from.Add(SetHorizon))
 	if err != nil && ctx.Err() == nil {
 		log.Printf("channels: track set of channel %d: %v", ch, err)
 	}
 	var progs []Tracks
 	var last int64 = -1
+	var dirs folders
 	for _, en := range es {
 		if en.ExtraID != 0 || en.FileID == 0 || en.FileID == last {
 			continue // a title outside the library (nothing known), a programme in several entries
 		}
 		last = en.FileID
-		t, err := s.FileTracks(ctx, en.FileID)
+		t, err := s.fileTracks(ctx, en.FileID, &dirs)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("channels: tracks of file %d: %v", en.FileID, err)
 		}
@@ -252,6 +322,10 @@ func (s *Service) options(ctx context.Context) PlanOptions {
 // channel (from its stored probe and the tracks beside it; kept a few
 // minutes): nil when the file or its probe is not known.
 func (s *Service) FileTracks(ctx context.Context, fileID int64) (*Tracks, error) {
+	return s.fileTracks(ctx, fileID, &folders{})
+}
+
+func (s *Service) fileTracks(ctx context.Context, fileID int64, dirs *folders) (*Tracks, error) {
 	s.tmu.Lock()
 	e, ok := s.tracks[fileID]
 	s.tmu.Unlock()
@@ -265,7 +339,7 @@ func (s *Service) FileTracks(ctx context.Context, fileID int64) (*Tracks, error)
 	if err != nil {
 		return nil, err
 	}
-	t := s.plan(ctx, fileID, path, *probe, false)
+	t := s.plan(ctx, fileID, path, *probe, false, dirs)
 	return &t, nil
 }
 

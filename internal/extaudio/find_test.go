@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/antresol-app/antresol/internal/media"
@@ -302,5 +303,22 @@ func TestFindInIgnoresOtherFolders(t *testing.T) {
 	paths := []string{"Film/Film.mkv", "Film/Music/Film.mp3", "Film/Music/a.mp3", "Other/Film.ru.mka"}
 	if got := FindIn("Film/Film.mkv", paths); len(got) != 0 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// One computation reads a season's folder once, whatever its episodes.
+func TestListerReadsAFolderOnce(t *testing.T) {
+	t.Parallel()
+	dir := tree(t, "Show.S01E01.mkv", "Show.S01E02.mkv", "Dub/Show.S01E01.mka", "Dub/Show.S01E02.mka")
+	var l Lister
+	first := filepath.Join(dir, "Show.S01E01.mkv")
+	if got, want := rels(dir, l.Find(first)), rels(dir, Find(first)); len(want) != 1 || !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, "Dub")); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.Find(filepath.Join(dir, "Show.S01E02.mkv")); len(got) != 1 {
+		t.Errorf("the folder was read again: %v", got)
 	}
 }

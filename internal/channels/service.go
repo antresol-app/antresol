@@ -47,6 +47,10 @@ type Service struct {
 	opts   PlanOptions
 	optsAt time.Time
 	lang   string // the metadata language (SetLanguage)
+	// sets Run is to make (setsLoop), and whether it runs
+	setsWanted  map[int64]bool
+	setsRunning bool
+	setKick     chan struct{}
 
 	// Extras finds and plays titles outside the library (nil: none; set
 	// with SetExtras).
@@ -117,6 +121,7 @@ func (s *Service) ModelFor(ctx context.Context, f Feature, t Tier) *LLM {
 func (s *Service) init() {
 	s.once.Do(func() {
 		s.kick, s.warmKick, s.segKick, s.fetchKick = make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
+		s.setKick = make(chan struct{}, 1)
 	})
 }
 
@@ -172,6 +177,7 @@ func (s *Service) Run(ctx context.Context, interval time.Duration) {
 	if s.Franchises != nil && s.Franchises.TMDB != nil {
 		start(s.Franchises.Run)
 	}
+	start(s.setsLoop)
 	start(s.segmentsLoop)
 	start(s.fetchLoop)
 	t := time.NewTicker(interval)
@@ -247,6 +253,12 @@ func (s *Service) BuildChannel(ctx context.Context, c Channel) error {
 	}
 	if cut || added { // a no-op build changes nothing the guide shows
 		s.askWarm()
+	}
+	s.tmu.Lock()
+	_, made := s.sets[c.ID]
+	s.tmu.Unlock()
+	if cut || added || !made {
+		s.wantSet(c.ID)
 	}
 	return nil
 }
@@ -346,6 +358,7 @@ func (s *Service) RecutSegments(ctx context.Context, files []int64) error {
 		}
 		if ok {
 			cut++
+			s.wantSet(c.ID)
 		}
 	}
 	if cut > 0 {
@@ -420,7 +433,7 @@ func (s *Service) Program(ctx context.Context, ch int64, t time.Time) (Program, 
 			}
 		}
 		p.Probe = s.encoderProbe(ctx, e.FileID, path, p.Probe)
-		t := s.plan(ctx, e.FileID, path, p.Probe, true)
+		t := s.plan(ctx, e.FileID, path, p.Probe, true, &folders{})
 		p.Tracks = &t
 		return p, nil
 	}
