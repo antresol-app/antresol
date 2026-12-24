@@ -1321,3 +1321,38 @@ func TestYieldingViewerKeepsNobodyWaiting(t *testing.T) {
 		t.Fatal("does not go on after")
 	}
 }
+
+// A short read of the old library is not held for hours while newer work of
+// other tasks keeps the slot: its worker could start nothing else meanwhile.
+func TestHeldTooLongIsSetAside(t *testing.T) {
+	b := newBench(t)
+	at := local(2, 12, 0)
+	c := &clock{t: at}
+	b.s.Now = c.now
+	turn := b.take(Job{Task: Segments, Added: at.Add(-90 * 24 * time.Hour), HoldFor: 10 * time.Minute})
+	b.busy.set(true)
+	for _, m := range []int{0, 9} {
+		c.set(at.Add(time.Duration(m) * time.Minute))
+		if !turn.Hold() || turn.Context().Err() != nil {
+			t.Fatalf("after %d min: not held, or set aside already", m)
+		}
+	}
+	b.busy.set(false) // it goes on a moment: the time starts afresh
+	if turn.Hold() {
+		t.Fatal("held with nothing in its way")
+	}
+	b.busy.set(true)
+	for _, m := range []int{10, 19} {
+		c.set(at.Add(time.Duration(m) * time.Minute))
+		if !turn.Hold() || turn.Context().Err() != nil {
+			t.Fatalf("after %d min: not held, or set aside already", m)
+		}
+	}
+	c.set(at.Add(20 * time.Minute))
+	if turn.Hold() {
+		t.Fatal("a set-aside turn is held: its process must go on to die")
+	}
+	if cause := context.Cause(turn.Context()); cause != ErrPreempted {
+		t.Fatalf("cause %v", cause)
+	}
+}

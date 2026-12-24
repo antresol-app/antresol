@@ -123,6 +123,12 @@ type Job struct {
 	Need time.Duration
 	// Changed is polled while the job waits; true ends Acquire with ErrAgain.
 	Changed func() bool
+	// HoldFor: the job, once its turn has been held this long without a break,
+	// is set aside (ErrPreempted) to bid again (0: it stands however long). For
+	// short reads: a worker waiting on a held one starts nothing else, not
+	// even new work of a better class, and better work of other tasks can hold
+	// a backlog job for days.
+	HoldFor time.Duration
 	// Urgent is asked while the job's turn is held, and also while it runs as
 	// Hurried: the task has viewer's work other than this job. True sets this
 	// one aside (ErrPreempted). It reports only work the worker would really
@@ -135,7 +141,8 @@ var (
 	// them again and bids anew.
 	ErrAgain = errors.New("heavy: the work changed while it waited")
 	// ErrPreempted is the cause of a turn's context when the job is set aside:
-	// for the task's own viewer's work, or because it is the viewer's work or
+	// for the task's own viewer's work, for being held too long (Job.HoldFor),
+	// or because it is the viewer's work or
 	// under «Run Now», its ffmpeg may run with all threads and it would go on
 	// beside playback: it starts again with one. Not a failure: the job is a
 	// candidate again.

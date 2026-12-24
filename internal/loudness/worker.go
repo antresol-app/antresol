@@ -297,7 +297,7 @@ func (w *Worker) Pass(ctx context.Context) error {
 			continue
 		}
 		job := c.job()
-		job.Changed = changed
+		job.Changed, job.HoldFor = changed, rebid // a track is a minute; held longer, it only keeps new ones waiting
 		turn, err := q.Acquire(ctx, job)
 		if errors.Is(err, heavy.ErrAgain) {
 			again = true

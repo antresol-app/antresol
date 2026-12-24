@@ -110,6 +110,7 @@ type turn struct {
 	released bool
 	cpu      int       // the works of a GPU job on the CPU under way (CPU)
 	asked    time.Time // the last Urgent
+	heldFrom time.Time // since when it is held (zero: it goes on)
 	// allThreads: the turn was granted as new or old work, or has answered
 	// OneThread with false, so an ffmpeg it started may use all threads
 	allThreads bool
@@ -690,6 +691,16 @@ func (t *turn) hold(r Resource) bool {
 	}
 	if !held && c != Viewer {
 		s.slots[r] = t
+	}
+	switch {
+	case !held:
+		t.heldFrom = time.Time{}
+	case t.heldFrom.IsZero():
+		t.heldFrom = v.now
+	case t.job.HoldFor > 0 && v.now.Sub(t.heldFrom) >= t.job.HoldFor:
+		s.mu.Unlock()
+		t.cancel(ErrPreempted)
+		return false
 	}
 	ask := c != Viewer && (held || c == Hurried) && t.job.Urgent != nil &&
 		v.now.Sub(t.asked) >= orDefault(s.UrgentEvery, 10*time.Second)

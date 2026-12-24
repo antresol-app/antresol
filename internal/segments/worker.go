@@ -377,6 +377,7 @@ func (w *Worker) read(ctx context.Context, f file, do func(heavy.Turn) error) er
 		job := f.bid
 		job.Item = f.Item
 		job.Changed = w.changed(ctx)
+		job.HoldFor = rebid // a read is a minute; held longer, it only keeps new files waiting
 		turn, err := w.queue().Acquire(ctx, job)
 		if err != nil {
 			return err
