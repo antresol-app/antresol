@@ -40,6 +40,7 @@ type DeviceCopyPlan struct {
 	VideoCodec   string // source video codec
 	SourcePixFmt string
 	SourceHeight int
+	SourceWidth  int
 	TargetHeight int   // transcode: output height (0 = the source's)
 	MaxBitrate   int64 // transcode: video bitrate cap (0 = none)
 	AudioIndex   int   // ffprobe stream index; -1 = no audio
@@ -109,6 +110,7 @@ func PlanDeviceCopy(p ProbeResult, ext []ExternalSub, maxHeight int, maxBitrate 
 	var reasons []string
 	if v := p.Video; v != nil {
 		pl.VideoCodec, pl.SourcePixFmt, pl.SourceHeight = v.Codec, v.PixFmt, v.Height
+		pl.SourceWidth = v.Width
 		pl.HDRTransfer, pl.HDRNoMastering = v.HDRTransfer(), v.NoHDRMastering()
 		c := normCodec(v.Codec)
 		switch {

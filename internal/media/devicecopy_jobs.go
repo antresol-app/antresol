@@ -518,7 +518,8 @@ func (c *DeviceCopies) runJob(j *copyJob) {
 	}
 	j.plan.Tonemap = c.Accel.Tonemap(hw, j.plan.HDRTransfer, !j.plan.VideoCopy && !j.plan.HDRNoMastering &&
 		(hw == HWQSV && qsvDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt) || hw == HWVAAPI && vaapiDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt)))
-	j.plan.OutHEVC = j.plan.HEVC && !j.plan.VideoCopy && c.Accel.HEVC(hw)
+	j.plan.OutHEVC = j.plan.HEVC && !j.plan.VideoCopy && c.Accel.HEVC(hw) &&
+		c.Accel.hevcFits(hw, j.plan.SourceWidth, j.plan.SourceHeight, j.plan.TargetHeight)
 	c.setHW(j, hw)
 	err := c.ffmpeg(j, hw, part)
 	if err != nil && c.ctx.Err() == nil && !j.plan.VideoCopy && IsHW(hw) {

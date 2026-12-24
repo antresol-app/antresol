@@ -41,6 +41,7 @@ type Decision struct {
 	TargetHeight int    // 0 = keep source height
 	VideoCodec   string // source video codec
 	SourceHeight int    // source video height, 0 = unknown
+	SourceWidth  int    // source video width, 0 = unknown
 	SourcePixFmt string // source video pixel format ("" = unknown)
 	AudioCodec   string // codec of the selected audio track
 	AudioIndex   int    // resolved ffprobe stream index of the audio to use; -1 = no audio
@@ -175,6 +176,7 @@ func Decide(p ProbeResult, c ClientCaps, audioIndex int) Decision {
 	if p.Video != nil {
 		v := p.Video
 		d.VideoCodec, d.SourceHeight, d.SourcePixFmt = v.Codec, v.Height, v.PixFmt
+		d.SourceWidth = v.Width
 		d.HDRTransfer, d.HEVCClient = v.HDRTransfer(), inList(c.VideoCodecs, "hevc")
 		d.HDRNoMastering = v.NoHDRMastering()
 		if !inList(c.VideoCodecs, v.Codec) {

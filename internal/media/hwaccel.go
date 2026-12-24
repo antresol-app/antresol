@@ -109,6 +109,8 @@ type HWStatus struct {
 	Problem  *HWProblem `json:"problem,omitempty"`
 	ProbedAt time.Time  `json:"probedAt"`
 	lowPower map[string]bool
+	// hevcPads: the HEVC encoder is AMD's, which pads the picture (hevcFits)
+	hevcPads bool
 }
 
 // HWOptions configure ResolveHW.
@@ -234,6 +236,7 @@ func (o *HWOptions) resolve(ctx context.Context) HWStatus {
 			o.Mode, lastError(st.Probes))
 		st.Mode = o.Mode
 	}
+	st.hevcPads = st.Mode == HWVAAPI && o.read("/sys/class/drm/"+filepath.Base(dev)+"/device/vendor") == "0x1002"
 	if IsHW(st.Mode) {
 		st.HEVC = o.tryEncoder(ctx, &st, st.Mode, hevcEncoder[st.Mode], dev)
 		if st.HEVC {
@@ -597,6 +600,27 @@ func (a *Accel) HEVC(hw string) bool {
 	return cfg.HEVC && st.HEVC && IsHW(hw) && hw == st.Mode
 }
 
+// AMD's HEVC encoder codes whole blocks of this size.
+const amdHEVCBlockW, amdHEVCBlockH = 64, 16
+
+// hevcFits: hw's HEVC encoder codes a source of srcW×srcH scaled to height
+// targetH (0: not scaled) without padding it. AMD's (Mesa radeonsi) pads the
+// picture to whole blocks and writes that size into the stream with no
+// conformance window, so players show the padding: 1080 rows come out as 1088,
+// the last 8 green. Such a picture is encoded in H.264, whose headers crop it.
+// An unknown size does not fit.
+func (a *Accel) hevcFits(hw string, srcW, srcH, targetH int) bool {
+	if _, st := a.State(); hw != HWVAAPI || !st.hevcPads {
+		return true
+	}
+	w, h := srcW, srcH
+	if targetH &^= 1; targetH > 0 && srcH > 0 {
+		// as the scalers' -2: the nearest even width
+		w, h = (srcW*targetH+srcH)/(2*srcH)*2, targetH
+	}
+	return w > 0 && h > 0 && w%amdHEVCBlockW == 0 && h%amdHEVCBlockH == 0
+}
+
 // plan sets d's Tonemap and OutHEVC for a transcode in hw (a copy: none).
 func (a *Accel) plan(hw string, d Decision) Decision {
 	d.Tonemap, d.OutHEVC = "", false
@@ -606,7 +630,7 @@ func (a *Accel) plan(hw string, d Decision) Decision {
 	gpuFrames := d.BurnSub == 0 && (hw == HWQSV && qsvDecodable(d.VideoCodec, d.SourcePixFmt) ||
 		hw == HWVAAPI && vaapiDecodable(d.VideoCodec, d.SourcePixFmt))
 	d.Tonemap = a.Tonemap(hw, d.HDRTransfer, gpuFrames && !d.HDRNoMastering)
-	if d.HEVCClient && d.BurnSub == 0 && a.HEVC(hw) {
+	if d.HEVCClient && d.BurnSub == 0 && a.HEVC(hw) && a.hevcFits(hw, d.SourceWidth, d.SourceHeight, d.TargetHeight) {
 		d.OutHEVC, d.FMP4 = true, true // HEVC in HLS: fMP4 segments
 	}
 	return d
