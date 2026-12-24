@@ -22,9 +22,10 @@ services:
       VAULT_AUDIOBOOKS_DIR: ${AUDIOBOOKS_DIR:-books/audiobooks}
       VAULT_COMICS_DIR: ${COMICS_DIR:-books/manga}
       VAULT_TRANSCODE_DIR: /media/tmp/antresol-hls   # on the media disk, not in /config
+      VAULT_CLEANED_AUDIO_DIR: /media/antresol/cleaned-audio  # cleaned voice-overs, gigabytes: there too
       VAULT_ANNOUNCE_DIR: /announce  # shared with antresol-mdns
     volumes:
-      - antresol-config:/config
+      - ${CONFIG_DIR:-antresol-config}:/config  # the database and caches: an SSD (docs/library.md)
       - ${MEDIA_DIR:-./media}:/media # host media folder, read-write
       - antresol-announce:/announce
     # devices:

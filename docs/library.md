@@ -90,8 +90,34 @@ them, for example to a fast disk at `/scratch`:
 
 3. Run `docker compose up -d`.
 
+## The server on an SSD, the media on another disk
+
+Keep the database and caches (`/config`, a few GB) on an SSD, and films, downloads and other large
+files on the big disk. When both are on one hard drive, a download slows down every page.
+
+With the standard `compose.yml` this is already so if Docker itself is on the SSD: `/config` is a
+Docker volume, and `MEDIA_DIR` is your media disk. To choose the folder yourself:
+
+1. Stop the server: `docker compose down`.
+2. Make the folder and copy what is there now (skip the copy on a new install):
+
+   ```sh
+   sudo mkdir -p /opt/antresol/config
+   docker run --rm --entrypoint cp -v antresol_antresol-config:/from:ro -v /opt/antresol/config:/to \
+     ghcr.io/antresol-app/antresol-server:latest -a /from/. /to/
+   sudo chown 1000:1000 /opt/antresol/config
+   ```
+
+   `docker volume ls` shows the volume's exact name.
+3. Add `CONFIG_DIR=/opt/antresol/config` to `.env` and run `docker compose up -d`.
+
+The old volume stays as a copy: remove it once everything works.
+
+Cleaned voice-overs are large, so they belong on the media disk: `VAULT_CLEANED_AUDIO_DIR` in
+`compose.yml`. If yours is older and has no such line, add it; the server moves the tracks itself.
+
 ## Paths: host and container
 
-The server runs in a container and sees the media folder as `/media`. The only host path in `.env`
-is `MEDIA_DIR`. Every `VAULT_*_DIR` variable is a path inside the container: `/tank/media/...`
+The server runs in a container and sees the media folder as `/media`. The host paths in `.env`
+are `MEDIA_DIR` and `CONFIG_DIR`. Every `VAULT_*_DIR` variable is a path inside the container: `/tank/media/...`
 does not exist there.

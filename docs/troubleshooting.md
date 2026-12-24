@@ -8,7 +8,7 @@ docker compose logs --tail 100 antresol
 
 ## The server does not see the files
 
-- The only host path in `.env` is `MEDIA_DIR`. `VAULT_*_DIR` variables are paths inside the
+- The only host paths in `.env` are `MEDIA_DIR` and `CONFIG_DIR`. `VAULT_*_DIR` variables are paths inside the
   container and start with `/media`. `stat ...: no such file or directory` or
   `mkdir ...: permission denied` usually means a host path in a `VAULT_*` variable.
 - Check the folders: **Settings → Server → Library → Server folders**.

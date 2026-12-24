@@ -27,6 +27,7 @@ func (c Config) PathHints(exists func(path string) bool) []string {
 		{"VAULT_AUDIOBOOKS_DIR", c.Abs(c.AudiobooksDir)},
 		{"VAULT_COMICS_DIR", c.Abs(c.ComicsDir)},
 		{"VAULT_TRANSCODE_DIR", c.TranscodeDir},
+		{"VAULT_CLEANED_AUDIO_DIR", c.CleanedAudioDir},
 	}
 	byRoot := map[string][]string{}
 	for _, p := range paths {

@@ -498,10 +498,10 @@ func run() error {
 	// from all of an album's tracks
 	loudWorker := &loudness.Worker{DB: database, FFmpeg: cfg.FFmpeg, Log: slog.Default(), Busy: segWorker.Busy}
 	// «Очищено»: voice-overs with the original speech subtracted
-	// (DataDir/audio), a file at a time, what is being watched first; at
-	// the lowest priority; held while the media disk is away or DataDir's
-	// disk is short of room
-	vocWorker := &voclean.Worker{DB: database, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, DataDir: cfg.DataDir, Log: slog.Default(),
+	// (VAULT_CLEANED_AUDIO_DIR), a file at a time, what is being watched first; at
+	// the lowest priority; held while the media disk is away or the
+	// tracks' disk is short of room
+	vocWorker := &voclean.Worker{DB: database, FFmpeg: cfg.FFmpeg, FFprobe: cfg.FFprobe, DataDir: cfg.DataDir, Dir: cfg.CleanedAudioDir, Log: slog.Default(),
 		Studios: releaseprefs.Store{DB: database}.Studios, Busy: segWorker.Busy, MaxDecoderRSS: decoderMemory(cfg.VocleanDecoderMemoryPct),
 		// «Обработать всю медиатеку»: the old files whenever nobody watches,
 		// not only in the queue's window
@@ -510,7 +510,8 @@ func run() error {
 			if f := jobs.Scanner.StorageOffline; f != nil && f() != "" {
 				return false
 			}
-			return spaceFor(cfg.DataDir)
+			// the folder may not be there yet, and then says nothing of its disk
+			return os.MkdirAll(cfg.CleanedAudioDir, 0o755) == nil && spaceFor(cfg.CleanedAudioDir)
 		}}
 	// «Локальные аудиомодели»: off until the admin switches them on; the
 	// helper beside the server (the images ship it) runs them

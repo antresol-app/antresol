@@ -75,3 +75,18 @@ func TestDeviceCopyMaxAge(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanedAudioDir(t *testing.T) {
+	t.Setenv("VAULT_DATA_DIR", "/config")
+	t.Setenv("VAULT_MEDIA_ROOT", "/srv/media")
+	for v, want := range map[string]string{
+		"":             filepath.Join("/config", "audio"),
+		"antresol/cln": "/srv/media/antresol/cln",
+		"/srv/cln":     "/srv/cln",
+	} {
+		t.Setenv("VAULT_CLEANED_AUDIO_DIR", v)
+		if c, err := Load(); err != nil || c.CleanedAudioDir != want {
+			t.Errorf("%q: %q %v, want %q", v, c.CleanedAudioDir, err, want)
+		}
+	}
+}

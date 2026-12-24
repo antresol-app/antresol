@@ -138,6 +138,9 @@ type Worker struct {
 	FFmpeg  string
 	FFprobe string
 	DataDir string
+	// Dir holds the cleaned tracks ("": DataDir/audio). Tracks made before it
+	// was set elsewhere are brought over (move).
+	Dir string
 	// Studios: «Любимые озвучки», best first (nil: none — stream order).
 	Studios func(ctx context.Context) ([]string, error)
 	// Disk: false while the disk is full or the media disk is away (nil:
@@ -218,7 +221,15 @@ func (w *Worker) gate() heavy.Gate {
 	return heavy.Free(w.Busy)
 }
 
-func (w *Worker) dir() string { return filepath.Join(w.DataDir, "audio") }
+func (w *Worker) dir() string {
+	if w.Dir != "" {
+		return w.Dir
+	}
+	return w.oldDir()
+}
+
+// oldDir is where the tracks are when no other folder is set.
+func (w *Worker) oldDir() string { return filepath.Join(w.DataDir, "audio") }
 
 // Kick asks for a pass soon (a scan added files); never blocks.
 func (w *Worker) Kick() {
@@ -338,6 +349,9 @@ func (w *Worker) Pass(ctx context.Context) error {
 		return nil
 	}
 	if err := os.MkdirAll(w.dir(), 0o755); err != nil {
+		return err
+	}
+	if err := w.move(ctx); err != nil {
 		return err
 	}
 	if err := w.collect(ctx); err != nil {

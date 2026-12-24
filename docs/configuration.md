@@ -9,6 +9,7 @@ After editing `.env`, run `docker compose up -d`.
 | Variable | Example | What it does |
 | --- | --- | --- |
 | `MEDIA_DIR` | `/srv/media` | Media folder on the host; `compose.yml` mounts it at `/media` (read-write). |
+| `CONFIG_DIR` | the `antresol-config` volume | Folder on the host for the database and caches, best on an SSD: [the server on an SSD](library.html#the-server-on-an-ssd-the-media-on-another-disk). |
 | `VAULT_TMDB_KEY` | | TMDB API key for film and series metadata. |
 | `TZ` | `Europe/Berlin` | Time zone of the server (TV guide, schedules). |
 
@@ -40,6 +41,7 @@ reset.
 | `VAULT_DEVICE_COPY_DIR` | `<VAULT_TRANSCODE_DIR>/device` | The apps' offline copies of videos and comic page files. A relative path is under the media root. |
 | `VAULT_DEVICE_COPY_MAX_BYTES` | `53687091200` (50 GB) | Total size limit of the offline copies: above it the ones fetched longest ago are deleted. |
 | `VAULT_DEVICE_COPY_MAX_AGE` | `7` | Days a copy may sit on the server without an app fetching it; then it is deleted (what an app already downloaded is not affected, and asking again makes a new copy). `0` keeps copies until the size limit. A copy fetched in the last 48 hours stays whatever this says. |
+| `VAULT_CLEANED_AUDIO_DIR` | `/media/antresol/cleaned-audio` | The cleaned voice-overs: 100–500 MB for each track. Keep it off `/config`. Without the variable (a `compose.yml` from before it) they are in `/config/audio`; once it is set, the server moves them itself. A relative path is under the media root. |
 | `VAULT_REPACK_TS` | off | `on` repacks `.ts`/`.m2ts` films into `.mkv` after a scan, keeping the original for a week; originals kept from earlier repacks are removed after a week either way. |
 | `VAULT_VOCLEAN_DECODER_MEMORY` | `10` | Percent of the memory the server may use (its container's limit, else the machine's; at least 512 MB) that the decoder of voice-over cleaning may reach before it is stopped. A decoder needs about 70 MB; a track stopped this way is not retried. |
 

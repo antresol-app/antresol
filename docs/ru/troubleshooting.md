@@ -8,7 +8,7 @@ docker compose logs --tail 100 antresol
 
 ## Сервер не видит файлы
 
-- В `.env` путь хоста бывает только в `MEDIA_DIR`. Переменные `VAULT_*_DIR` — пути внутри
+- В `.env` пути хоста бывают только в `MEDIA_DIR` и `CONFIG_DIR`. Переменные `VAULT_*_DIR` — пути внутри
   контейнера, они начинаются с `/media`. Ошибки `stat ...: no such file or directory` и
   `mkdir ...: permission denied` обычно означают путь хоста в `VAULT_*`.
 - Проверьте папки: **Настройки → Сервер → Медиатека → Папки на сервере**.

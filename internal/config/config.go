@@ -90,6 +90,9 @@ type Config struct {
 	// TranscodeMaxBytes is the total size of all HLS sessions; above it the
 	// sessions nobody watches are stopped (VAULT_TRANSCODE_MAX_BYTES).
 	TranscodeMaxBytes int64
+	// CleanedAudioDir holds the cleaned voice-overs (VAULT_CLEANED_AUDIO_DIR; a
+	// relative path is under the media root), by default DataDir/audio.
+	CleanedAudioDir string
 	// DeviceCopyDir holds the native app's offline copies of videos and the
 	// comic page zips (VAULT_DEVICE_COPY_DIR; a relative path is under
 	// MediaRoot; default TranscodeDir/device); DeviceCopyMaxBytes is their
@@ -349,6 +352,10 @@ func Load() (Config, error) {
 	c.DeviceCopyDir = filepath.Join(c.TranscodeDir, "device")
 	if v := os.Getenv("VAULT_DEVICE_COPY_DIR"); v != "" {
 		c.DeviceCopyDir = c.Abs(v)
+	}
+	c.CleanedAudioDir = filepath.Join(c.DataDir, "audio")
+	if v := os.Getenv("VAULT_CLEANED_AUDIO_DIR"); v != "" {
+		c.CleanedAudioDir = c.Abs(v)
 	}
 	c.DeviceCopyMaxBytes = 50 << 30
 	if v := os.Getenv("VAULT_DEVICE_COPY_MAX_BYTES"); v != "" {
