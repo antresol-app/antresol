@@ -24,6 +24,16 @@ const (
 	// the centre carries the voices (above centreMin).
 	frontMax  = 0.35
 	centreMin = 0.5
+	// frontLoose: up to this front residual the pair passes when the original
+	// is heard in the voice-over's pauses: the direct proof of what is cleaned
+	// (voices bleeding into the fronts raise the residual)
+	frontLoose = 0.5
+	// the original is heard in the voice-over's pauses: at least this many
+	// frames of them (≈ 1 s), matching this well over all the windows and in
+	// minDialogueWindows of them. A dub's pauses hold the music and effects
+	// under the original's voice, never inverted
+	minPauseFrames = 48
+	minPauseMatch  = 0.5
 	// decimate: the coarse lag search runs at rate/decimate.
 	decimate = 12
 	// the original's dialogue must be in the voice-over's centre: in the
@@ -151,8 +161,18 @@ type Measure struct {
 	// mixed at, which bounds the centre's gain (GainCap)
 	FrontGain      float64 `json:"frontGain"`
 	DialogueFrames int     `json:"dialogueFrames"`
-	Eligible       bool    `json:"eligible"`
-	Why            string  `json:"why,omitempty"`
+	// Pauses: the frames where the original speaks and the voice-over's own
+	// voices are silent; the original's gain and match (correlation) there,
+	// negative when it is mixed in inverted; and the windows that match alone
+	Pauses       int     `json:"pauses,omitempty"`
+	PauseGain    float64 `json:"pauseGain,omitempty"`
+	PauseMatch   float64 `json:"pauseMatch,omitempty"`
+	PauseWindows int     `json:"pauseWindows,omitempty"`
+	// Inverted: the original's dialogue is in the voice-over's centre with
+	// its polarity inverted (Job.Inverted)
+	Inverted bool   `json:"inverted,omitempty"`
+	Eligible bool   `json:"eligible"`
+	Why      string `json:"why,omitempty"`
 	// Match and Side, of a stereo voice-over over a stereo original
 	// (measure_ml.go): how well the soundtracks correlate, and whether the
 	// side judged it. There FrontGain is the soundtrack's level,
@@ -170,6 +190,9 @@ type window struct {
 	measured bool       // residual is measured (not: silent, or another cut)
 	dlg      dialogue
 	why      string
+	// loose: why the fronts match the original too loosely to go by them
+	// alone (frontMax…frontLoose)
+	loose string
 }
 
 // hasCentre: the layouts cleaned by subtraction — 5.1 and 7.1, whose
@@ -253,6 +276,9 @@ func Eligible(ctx context.Context, ffmpeg string, in Input, pairs []Pair) ([]Mea
 				w.why = fmt.Sprintf("at %d%%: %s", int(at*100), w.why)
 				st[i].active = false
 			}
+			if w.loose != "" {
+				w.loose = fmt.Sprintf("at %d%%: %s", int(at*100), w.loose)
+			}
 			w.dlg = dl[k]
 			st[i].windows = append(st[i].windows, w)
 		}
@@ -285,7 +311,7 @@ func refineLags(ctx context.Context, ffmpeg string, in Input, pairs []Pair, ok [
 	srcs, pos := streamsOf(pairs, ok)
 	// the fronts only: the original scaled, where the centre carries the
 	// Russian voice too (the normalised correlation is the test)
-	mixes, err := downmixes(ctx, ffmpeg, in, srcs, 0, min(int64(refineMs), in.DurationMs), 2)
+	mixes, _, err := downmixes(ctx, ffmpeg, in, srcs, 0, min(int64(refineMs), in.DurationMs))
 	if err != nil {
 		return err
 	}
@@ -369,6 +395,21 @@ func combine(ch int, ws []window) Measure {
 		m.FrontGain /= float64(gn)
 	}
 	m.DialogueFrames = dlg.frames
+	m.Pauses = dlg.pauses
+	m.PauseGain, m.PauseMatch = dlg.pause()
+	for _, w := range ws {
+		if _, c := w.dlg.pause(); c*m.PauseGain > 0 && math.Abs(c) >= minPauseMatch {
+			m.PauseWindows++
+		}
+	}
+	// heard: the original speaks in the voice-over's pauses, either way up
+	heard := hasCentre(ch) && m.Pauses >= minPauseFrames && m.PauseWindows >= minDialogueWindows &&
+		math.Abs(m.PauseGain) >= minDialogueGain && math.Abs(m.PauseMatch) >= minPauseMatch
+	for _, w := range ws {
+		if w.loose != "" && !heard && m.Why == "" {
+			m.Why = w.loose
+		}
+	}
 	if dlg.gainDen > 0 {
 		m.DialogueGain = dlg.gainNum / dlg.gainDen
 	}
@@ -383,6 +424,10 @@ func combine(ch int, ws []window) Measure {
 	switch {
 	case hi-lo > lagSpreadMs:
 		m.Why = fmt.Sprintf("lag varies %.1f…%.1f ms: drifts (another cut or frame rate)", lo, hi)
+	case heard && m.PauseGain < 0:
+		// only the original's voice can be there inverted; the right way up,
+		// a dub's music and effects pass for it: the dialogue decides
+		m.Eligible, m.Inverted = true, true
 	case m.DialogueFrames < minDialogueFrames:
 		m.Why = "no dialogue of the original found to check the centre against"
 	case m.DialogueGain < minDialogueGain || m.DialogueWindows < minDialogueWindows || m.DialogueCoherenceMean < minDialogueMean:
@@ -422,13 +467,20 @@ func measureWindow(ctx context.Context, ffmpeg string, in Input, pairs []Pair, a
 	ws := make([]window, len(act))
 	dls := make([]dialogue, len(act))
 	srcs, pos := streamsOf(pairs, act)
-	mixes, err := downmixes(ctx, ffmpeg, in, srcs, startMs, durMs, 3)
+	fronts, all, err := downmixes(ctx, ffmpeg, in, srcs, startMs, durMs)
 	if err != nil {
 		return nil, nil, err
 	}
 	var next []int // positions in act going on to the second read
-	for k := range act {
-		a, b := mixes[pos[k][0]], mixes[pos[k][1]]
+	for k, i := range act {
+		// the fronts hold the same soundtrack in both; the centres hold other
+		// voices, which over quiet fronts decided the lag. Together only where
+		// the voice-over's two channels hold its centre too, or the fronts
+		// are silent.
+		a, b := fronts[pos[k][0]], fronts[pos[k][1]]
+		if stereoOver(pairs[i]) || energy(a) == 0 || energy(b) == 0 {
+			a, b = all[pos[k][0]], all[pos[k][1]]
+		}
 		if energy(a) == 0 || energy(b) == 0 {
 			ws[k].why = "silent"
 			continue
@@ -440,7 +492,7 @@ func measureWindow(ctx context.Context, ffmpeg string, in Input, pairs []Pair, a
 		}
 		next = append(next, k)
 	}
-	mixes = nil
+	fronts, all = nil, nil
 	if len(next) == 0 {
 		return ws, dls, nil
 	}
@@ -457,8 +509,10 @@ func measureWindow(ctx context.Context, ffmpeg string, in Input, pairs []Pair, a
 		r := res[j]
 		ws[k].residual, ws[k].gain, ws[k].measured = r, gains[j], true
 		dls[k] = dl[j]
-		switch {
-		case r[0] >= frontMax || r[1] >= frontMax:
+		switch f := max(r[0], r[1]); {
+		case f >= frontMax && f < frontLoose && !stereoOver(pairs[act[k]]) && r[2] > centreMin:
+			ws[k].loose = fmt.Sprintf("front residual %.2f/%.2f ≥ %.2f: not laid over the original", r[0], r[1], frontMax)
+		case f >= frontMax:
 			ws[k].why = fmt.Sprintf("front residual %.2f/%.2f ≥ %.2f: not laid over the original", r[0], r[1], frontMax)
 		case r[2] <= centreMin:
 			ws[k].why = fmt.Sprintf("centre residual %.2f ≤ %.2f: no voices over the original", r[2], centreMin)
@@ -468,17 +522,18 @@ func measureWindow(ctx context.Context, ffmpeg string, in Input, pairs []Pair, a
 }
 
 // downmixes decodes the window of the sources (one read) and returns the
-// sum of each one's first front channels (FL FR, or FL FR FC: one 60 s
-// mono buffer per stream: bounded).
-func downmixes(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64, front int) ([][]float32, error) {
+// sums of each one's front channels: FL FR, and FL FR FC (one 60 s mono
+// buffer per stream each: bounded).
+func downmixes(ctx context.Context, ffmpeg string, in Input, srcs []source, startMs, durMs int64) (fronts, all [][]float32, err error) {
 	d, err := startDecoder(ctx, ffmpeg, in, srcs, startMs, durMs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([][]float32, len(srcs))
+	fronts, all = make([][]float32, len(srcs)), make([][]float32, len(srcs))
 	bufs := make([][]float32, len(srcs))
 	for k, s := range srcs {
-		out[k] = make([]float32, 0, int(durMs)*rate/1000+rate)
+		fronts[k] = make([]float32, 0, int(durMs)*rate/1000+rate)
+		all[k] = make([]float32, 0, int(durMs)*rate/1000+rate)
 		bufs[k] = make([]float32, readFrames*s.ch)
 	}
 	for {
@@ -487,22 +542,26 @@ func downmixes(ctx context.Context, ffmpeg string, in Input, srcs []source, star
 			n, err := d.read(k, bufs[k])
 			if err != nil {
 				d.abort()
-				return nil, err
+				return nil, nil, err
 			}
 			any = any || n > 0
 			for i := range n {
 				var v float32
-				for c := range min(front, s.ch) {
+				for c := range min(2, s.ch) {
 					v += bufs[k][i*s.ch+c]
 				}
-				out[k] = append(out[k], v)
+				fronts[k] = append(fronts[k], v)
+				if s.ch > 2 {
+					v += bufs[k][i*s.ch+2]
+				}
+				all[k] = append(all[k], v)
 			}
 		}
 		if !any {
 			break
 		}
 	}
-	return out, d.wait()
+	return fronts, all, d.wait()
 }
 
 func energy(x []float32) float64 {
@@ -744,10 +803,14 @@ func residuals(ctx context.Context, ffmpeg string, in Input, pairs []Pair, act, 
 
 const (
 	// the dialogue check's STFT and speech band
-	dlgN, dlgHop  = 2048, 1024
-	dlgBlock      = 16 // frames per coherence estimate (≈ 0.34 s)
-	dlgLo, dlgHi  = 300, 3400
+	dlgN, dlgHop = 2048, 1024
+	dlgBlock     = 16 // frames per coherence estimate (≈ 0.34 s)
+	dlgLo, dlgHi = 300, 3400
+	// pauseShare: a frame whose voice-over holds less than this share of the
+	// original's energy (−8 dB) is a pause of its voices
+	pauseShare    = 0.16
 	dlgFloorShare = 1e-4 // per-bin amplitude below this (re full scale): silence
+	dlgFloor      = (dlgFloorShare * dlgN / 4) * (dlgFloorShare * dlgN / 4)
 )
 
 // dialogue: sums of the dialogue check over the original's dialogue
@@ -762,6 +825,11 @@ type dialogue struct {
 	// [0, 1]): a voice-over lets the original's voice through clearly in
 	// part of them (between and under its lines), a dub in none
 	hist [cohBins]int
+	// pauses: the frames where the original speaks and the voice-over's own
+	// voices are silent (much quieter than the original), and the centres'
+	// speech-band sums over them
+	pauses                    int
+	pauseXY, pauseXX, pauseYY float64
 }
 
 // cohBins: the resolution of the block coherence histogram.
@@ -773,9 +841,23 @@ func (d *dialogue) add(o dialogue) {
 	d.cohDen += o.cohDen
 	d.gainNum += o.gainNum
 	d.gainDen += o.gainDen
+	d.pauses += o.pauses
+	d.pauseXY += o.pauseXY
+	d.pauseXX += o.pauseXX
+	d.pauseYY += o.pauseYY
 	for i, n := range o.hist {
 		d.hist[i] += n
 	}
+}
+
+// pause is the original's gain in the voice-over's pauses and how well the two
+// match there (their correlation), both negative where the original is mixed
+// in with its polarity inverted.
+func (d *dialogue) pause() (gain, match float64) {
+	if d.pauseXX == 0 || d.pauseYY == 0 {
+		return 0, 0
+	}
+	return d.pauseXY / d.pauseYY, d.pauseXY / math.Sqrt(d.pauseXX*d.pauseYY)
 }
 
 // quantile is the block coherence below which the share q of the dialogue
@@ -865,6 +947,7 @@ func (a *dlgAcc) frame() {
 	}
 	a.f.Transform(a.z1, false)
 	a.f.Transform(a.z2, false)
+	var xx, yy, xy, ff float64
 	for k := a.lo; k <= a.hi; k++ {
 		x, y := unpack(a.z1, k)
 		l, r := unpack(a.z2, k)
@@ -873,8 +956,18 @@ func (a *dlgAcc) frame() {
 		a.sxx[j] += abs2(x)
 		a.syy[j] += abs2(y)
 		a.sff[j] += (abs2(l) + abs2(r)) / 2
-		a.ec += abs2(y)
-		a.ef += abs2(l) + abs2(r)
+		xx += abs2(x)
+		yy += abs2(y)
+		xy += real(x)*real(y) + imag(x)*imag(y)
+		ff += abs2(l) + abs2(r)
+	}
+	a.ec += yy
+	a.ef += ff
+	if yy > ff && yy/float64(a.hi-a.lo+1) > dlgFloor && xx < pauseShare*yy {
+		a.out.pauses++
+		a.out.pauseXY += xy
+		a.out.pauseXX += xx
+		a.out.pauseYY += yy
 	}
 	a.nf++
 	if a.nf == dlgBlock {
@@ -884,8 +977,7 @@ func (a *dlgAcc) frame() {
 
 func (a *dlgAcc) block() {
 	bins := float64(len(a.syy))
-	floor := math.Pow(dlgFloorShare*dlgN/4, 2)
-	if a.ec > a.ef && a.ec/(float64(a.nf)*bins) > floor {
+	if a.ec > a.ef && a.ec/(float64(a.nf)*bins) > dlgFloor {
 		a.out.frames += a.nf
 		var bn, bd float64
 		for j := range a.syy {

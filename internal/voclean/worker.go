@@ -623,7 +623,7 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 		}
 		cleanTracks = append(cleanTracks, t)
 		cleanMs = append(cleanMs, m)
-		jobs = append(jobs, Job{Pair: t.Pair, LagMs: m.LagMs, GainCap: GainCap(m.FrontGain), Out: filepath.Join(w.dir(), outName(j.fileID, t.Vo.Index))})
+		jobs = append(jobs, Job{Pair: t.Pair, LagMs: m.LagMs, GainCap: GainCap(m.FrontGain), Inverted: m.Inverted, Out: filepath.Join(w.dir(), outName(j.fileID, t.Vo.Index))})
 	}
 	if len(jobs) == 0 {
 		return 0, nil

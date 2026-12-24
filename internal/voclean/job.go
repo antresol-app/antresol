@@ -41,7 +41,11 @@ type Job struct {
 	// GainCap bounds the centre's fitted gain (GainCap of Measure.FrontGain;
 	// 0: gainMax)
 	GainCap float64
-	Out     string
+	// Inverted: the original is mixed in with its polarity inverted
+	// (Measure.Inverted): it is inverted back before the fit, which takes
+	// only what is that way up — the music and effects that are not stay
+	Inverted bool
+	Out      string
 }
 
 // Clean writes the cleaned version of each job's voice-over (Matroska
@@ -271,7 +275,11 @@ func (c *cleanJob) step(vb, ob []float32) error {
 	skip := min(c.dropOr, no)
 	c.dropOr -= skip
 	for i := skip; i < no; i++ {
-		c.or = append(c.or, ob[i*c.och+centre])
+		o := ob[i*c.och+centre]
+		if c.Inverted {
+			o = -o
+		}
+		c.or = append(c.or, o)
 		if c.stereo {
 			c.orL = append(c.orL, ob[i*c.och])
 			c.orR = append(c.orR, ob[i*c.och+1])
