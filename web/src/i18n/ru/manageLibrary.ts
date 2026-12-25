@@ -99,6 +99,7 @@ export default {
   'tasks.now.addon': 'Загрузка расширения',
   'tasks.now.episode': 'С{season}, Э{episode}',
   'tasks.now.transcode': 'перекодирование',
+  'tasks.now.slow': 'Не успевает',
   'tasks.now.bytes': '{done} из {total}',
   'tasks.now.eta': 'осталось ≈{time}',
   'tasks.now.state.queued': 'в очереди',

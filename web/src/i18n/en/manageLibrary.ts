@@ -99,6 +99,7 @@ export default {
   'tasks.now.addon': 'Extension Download',
   'tasks.now.episode': 'S{season}, E{episode}',
   'tasks.now.transcode': 'transcoding',
+  'tasks.now.slow': 'Too Slow',
   'tasks.now.bytes': '{done} of {total}',
   'tasks.now.eta': '≈{time} left',
   'tasks.now.state.queued': 'waiting',

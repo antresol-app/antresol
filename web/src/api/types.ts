@@ -949,6 +949,8 @@ export interface TranscodingView {
     device?: string
     hevc: boolean
     tonemapGpu: boolean
+    /** the vaapi mode's GPU tone-maps with Vulkan */
+    tonemapVulkan?: boolean
     tonemapCpu: boolean
     probes: { mode: string; ok: boolean; error?: string }[]
     /** why the GPU failed its test encode (absent: it passed, or there was none) */

@@ -278,12 +278,19 @@ describe('«Задачи → Сейчас»', () => {
     return fetcher
   }
 
+  it('says that a transcode slower than the film cannot keep up', async () => {
+    show({ workers: [], running: [{ ...running[0]!, speed: 0.79 }] })
+    const row = within((await screen.findByText('Сериал · С2, Э3')).closest('li')!)
+    expect(row.getByText('Анна, iPhone · перекодирование 0,8×')).toBeInTheDocument()
+    expect(row.getByText('Не успевает')).toHaveAttribute('data-tone', 'warning')
+  })
+
   it('lists each piece of work with its title, details and bar, and a row opens its page', async () => {
     show({ workers: [], running })
     expect(await screen.findByRole('heading', { name: 'Сейчас' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Обработка медиатеки' })).toBeInTheDocument()
     const row = (label: string) => within(screen.getByText(label).closest('li')!)
-    expect(row('Сериал · С2, Э3').getByText('Анна, iPhone · перекодирование')).toBeInTheDocument()
+    expect(row('Сериал · С2, Э3').getByText('Анна, iPhone · перекодирование 2,5×')).toBeInTheDocument()
     expect(row('Сериал · С2, Э3').getByRole('progressbar', { name: '«Сериал · С2, Э3»: просмотрено' })).toHaveAttribute('aria-valuenow', '27')
     expect(row(long).getByText('Папа, Safari, Mac')).toBeInTheDocument()
     expect(row('Дюна').getByText('Осталось ≈10 мин')).toBeInTheDocument()

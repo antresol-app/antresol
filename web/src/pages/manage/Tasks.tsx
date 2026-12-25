@@ -80,12 +80,18 @@ const whom = (j: RunningJob) => [j.user, j.device].filter(Boolean).join(', ')
 /** What is left of it: «осталось ≈12 мин». */
 export const left = (j: RunningJob, t: T) => (j.etaSec && j.etaSec > 0 ? t('tasks.now.eta', { time: humanMinutes(Math.max(1, j.etaSec / 60)) }) : '')
 
+/** «0,8×»: how many seconds of the film an encode makes in a second. */
+const speedText = (speed: number) => `${speed.toLocaleString(locale(), { maximumFractionDigits: 1 })}×`
+
+/** A play's transcode is slower than the film: the viewer waits. */
+export const tooSlow = (j: RunningJob) => j.kind === 'playback' && !j.state && !!j.speed && j.speed < 0.95
+
 /** A running row's one line: why it stands, else whom a play is for, else what is left, else what the work is. */
 export function runningLine(j: RunningJob, t: T): string {
   const kind = kindOf(j.kind)
   const line =
     j.kind === 'playback'
-      ? [whom(j), j.mode === 'transcode' ? t('tasks.now.transcode') : ''].filter(Boolean).join(' · ')
+      ? [whom(j), j.mode === 'transcode' ? [t('tasks.now.transcode'), j.speed ? speedText(j.speed) : ''].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · ')
       : (j.state && t(`tasks.now.state.${j.state}` as Key)) || left(j, t) || (j.kind === 'addon' && j.subtitle) || (j.title && kind ? t(kind.label) : '')
   return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1)
 }
@@ -161,12 +167,13 @@ function RunningGroup({ running }: { running: RunningJob[] }) {
           const kind = kindOf(j.kind)
           const title = runningTitle(j, t)
           const line = runningLine(j, t)
-          const value = j.percent !== undefined && j.kind !== 'playback' && j.state !== 'queued' ? formatPercent(Math.floor(j.percent)) : ''
+          const slow = tooSlow(j)
+          const value = j.percent !== undefined && j.kind !== 'playback' && j.state !== 'queued' ? formatPercent(Math.floor(j.percent)) : slow ? t('tasks.now.slow') : ''
           const bar = runningBar(j, title, t)
           const glyph = kind?.glyph ?? 'sliders'
           const tint = kind?.tint ?? 'gray'
           return j.link ? (
-            <ListLinkRow key={j.id} to={j.link} icon={glyph} tint={tint} label={title} hint={line} value={value} progress={bar} clamp />
+            <ListLinkRow key={j.id} to={j.link} icon={glyph} tint={tint} label={title} hint={line} value={value} valueTone={slow ? 'warning' : undefined} progress={bar} clamp />
           ) : (
             <ListRow key={j.id} leading={<SettingsIcon glyph={glyph} tint={tint} />} label={title} hint={line} value={value} progress={bar} clamp />
           )
