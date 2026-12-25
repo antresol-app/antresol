@@ -114,3 +114,40 @@ func TestDialogueMix(t *testing.T) {
 		}
 	}
 }
+
+// Speech at a film's usual level is not quieter with the switch on.
+func TestDialogueKeepsLoudness(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("no ffmpeg")
+	}
+	rms := func(src, graph string) float64 {
+		t.Helper()
+		out, err := exec.Command(ffmpeg, "-hide_banner", "-nostdin", "-filter_complex", src+"[0:a];"+graph+";[dlg]atrim=1:5,volumedetect[o]", "-map", "[o]", "-f", "null", "-").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		_, v, _ := strings.Cut(string(out), "mean_volume: ")
+		f, err := strconv.ParseFloat(strings.Fields(v)[0], 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	for _, c := range []struct {
+		name, src, off string
+		b              Dialogue
+	}{
+		{"centre", "aevalsrc=0.05*sin(600*PI*t)|0.05*sin(600*PI*t)|0.2*sin(2000*PI*t)|0|0|0:s=48000:c=5.1:d=6",
+			"[0:a]pan=stereo|c0=c0+0.707*c2|c1=c1+0.707*c2,volume=0.414[dlg]", Dialogue{Channels: 6, SpeechDB: 6, OtherDB: -6}},
+		{"stereo", "aevalsrc=0.05*sin(600*PI*t)|0.05*sin(600*PI*t)|0.1*sin(2000*PI*t):s=48000:c=3.0:d=6",
+			"[0:a]pan=stereo|c0=c0+c2|c1=c1+c2[dlg]", Dialogue{Channels: 3, SpeechDB: 4, OtherDB: -9}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			off, on := rms(c.src, c.off), rms(c.src, c.b.graph("0:a", 1))
+			if d := on - off; d < -1 || d > 5 {
+				t.Fatalf("%.1f dB with the switch, %.1f without", on, off)
+			}
+		})
+	}
+}

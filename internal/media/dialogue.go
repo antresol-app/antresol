@@ -56,13 +56,15 @@ func (b Dialogue) graph(in string, tempo float64) string {
 		head += t[1] + ","
 	}
 	// the usual stereo downmix with the centre apart (0.4: its headroom); a
-	// dialogue track is the plain sum
-	l, r, centre, level, ratio := "c0=c0+0.707*c4", "c1=c1+0.707*c5", 0.707, 0.4, 2.5
+	// dialogue track is the plain sum. Both then raised by what the compressor
+	// takes from the speech of most films (5 and 3 dB): else the switch would
+	// make a film quieter. The peaks it took leave the room.
+	l, r, centre, level, ratio := "c0=c0+0.707*c4", "c1=c1+0.707*c5", 0.707, 0.4*1.75, 2.5
 	switch b.Channels {
 	case 8:
 		l, r = l+"+0.707*c6", r+"+0.707*c7"
 	case 3:
-		l, r, centre, level, ratio = "c0=c0", "c1=c1", 1, 1, 2
+		l, r, centre, level, ratio = "c0=c0", "c1=c1", 1, 1.4, 2
 	}
 	return head + "aresample=48000,aformat=sample_fmts=fltp,asplit=2[dlgA][dlgB];" +
 		fmt.Sprintf("[dlgA]pan=stereo|%s|%s,volume=%gdB[dlgBed];", l, r, b.OtherDB) +
