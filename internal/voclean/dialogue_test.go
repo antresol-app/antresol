@@ -75,18 +75,27 @@ func TestDialogueTrack(t *testing.T) {
 	if len(got[0]) < n-sr/10 {
 		t.Fatalf("%d frames of %d", len(got[0]), n)
 	}
-	var speech, errSpeech, whole, errWhole float64
-	for i := sr; i < n-sr; i++ {
-		s := float64(english(i))
-		speech, errSpeech = speech+s*s, errSpeech+math.Pow(float64(got[2][i])-s, 2)
-		l := float64(orig[0][i])
-		whole, errWhole = whole+l*l, errWhole+math.Pow(float64(got[0][i]+got[2][i])-l, 2)
+	// ffmpeg 7 decodes the encoder's 256 samples before the start too, 9 drops
+	// them: 5 ms, the same for the speech and the rest.
+	errs := func(lag int) (float64, float64) {
+		var speech, errSpeech, whole, errWhole float64
+		for i := sr; i < n-sr; i++ {
+			s := float64(english(i))
+			speech, errSpeech = speech+s*s, errSpeech+math.Pow(float64(got[2][i+lag])-s, 2)
+			l := float64(orig[0][i])
+			whole, errWhole = whole+l*l, errWhole+math.Pow(float64(got[0][i+lag]+got[2][i+lag])-l, 2)
+		}
+		return errSpeech / speech, errWhole / whole
 	}
-	if r := errSpeech / speech; r > 0.05 {
-		t.Errorf("the centre is not the speech: error %.3f", r)
+	speech, whole := errs(0)
+	if s, w := errs(256); w < whole {
+		speech, whole = s, w
 	}
-	if r := errWhole / whole; r > 0.05 {
-		t.Errorf("left and centre are not the left of the track: error %.3f", r)
+	if speech > 0.05 {
+		t.Errorf("the centre is not the speech: error %.3f", speech)
+	}
+	if whole > 0.05 {
+		t.Errorf("left and centre are not the left of the track: error %.3f", whole)
 	}
 	// a pass more keeps it; a new file in its place drops it
 	fx.pass()
