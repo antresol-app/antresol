@@ -2,6 +2,8 @@
 export default {
   'episodes.guide': 'Серии',
   'episodes.new': 'новое',
+  'episodes.downloading': 'загрузка {n}%',
+  'episodes.paused': 'пауза {n}%',
   'episodes.watched': 'просмотрено',
   'episodes.progress': 'продолжить с {time}',
   'episodes.upcoming': 'выйдет {date}',

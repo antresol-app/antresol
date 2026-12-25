@@ -7,7 +7,7 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import type { EpisodeSource, SourceKind } from '../../api/types'
 import { useEpisodeActions, useSourceKinds } from '../../addons/slots'
-import type { EpisodeCtx, EpisodePlay } from './episodeTypes'
+import type { EpisodeCtx, EpisodeDownload, EpisodePlay } from './episodeTypes'
 
 export interface EpisodePlayers {
   /**
@@ -27,6 +27,8 @@ export interface EpisodePlayers {
   prefer: readonly SourceKind[] | undefined
   /** Some player can bring a source into the library («Скачать серию»). */
   canDownload: boolean
+  /** The download of an episode that is on its way to the library. */
+  downloadOf: (ep: { season: number; number: number }) => EpisodeDownload | undefined
   /** The addons' Hosts: draw them always, in the same place (their hook state lives there). */
   hosts: ReactNode
 }
@@ -62,6 +64,7 @@ export function useEpisodePlayers(ctx: EpisodeCtx): EpisodePlayers {
     anyPlay: anyKind ? (byKind[anyKind] ?? null) : null,
     prefer: preferred.length > 0 ? preferred : undefined,
     canDownload: addonPlays.some((p) => p.download),
+    downloadOf: (ep) => addonPlays.map((p) => p.downloads?.[`${ep.season}:${ep.number}`]).find(Boolean),
     hosts,
   }
 }

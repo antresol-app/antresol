@@ -5,6 +5,8 @@ import type ru from '../ru/episodes'
 export default {
   'episodes.guide': 'Episodes',
   'episodes.new': 'new',
+  'episodes.downloading': 'downloading {n}%',
+  'episodes.paused': 'paused {n}%',
   'episodes.watched': 'watched',
   'episodes.progress': 'resume at {time}',
   'episodes.upcoming': 'airs {date}',

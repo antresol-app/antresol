@@ -49,6 +49,8 @@ const fakePlay = (over: Partial<EpisodePlay> = {}) => ({ play: vi.fn(), other: v
 // the addon that plays the online kind (ranked 20 on the kinds' scale)
 const onlineAddon = (mine: EpisodePlay) => registerAddon('online', { episodeActions: [{ kinds: ['online'], order: { online: 20 }, use: () => mine }] })
 
+const downloading = fakePlay({ downloads: { '1:1': { done: 439, size: 1000 }, '1:2': { done: 0, size: 0, paused: true } } })
+
 describe('EpisodeGuide', () => {
   beforeEach(async () => {
     session.reset()
@@ -68,6 +70,19 @@ describe('EpisodeGuide', () => {
     expect(within(rows[1]!).getByText('новое')).toBeInTheDocument()
     // two online sources of one provider and quality are one tag
     expect(within(rows[1]!).getAllByText('alpha 720p')).toHaveLength(1)
+  })
+
+  it('says which episodes are downloading', async () => {
+    serve(guide([ep(1, { new: true, sources: [online('alpha', 'Voice A')] }), ep(2, { new: true }), ep(3, { new: true, sources: [online('alpha', 'Voice A')] })]))
+    registerAddon('t', { episodeActions: [{ kinds: ['pinned'], use: () => downloading }] })
+    mount()
+    const rows = await screen.findAllByRole('listitem')
+    expect(await within(rows[0]!).findByText('загрузка 43%')).toBeInTheDocument()
+    expect(within(rows[0]!).queryByText('новое')).toBeNull()
+    expect(within(rows[0]!).getByText('alpha 720p')).toBeInTheDocument()
+    expect(within(rows[1]!).getByText('пауза 0%')).toBeInTheDocument()
+    expect(within(rows[1]!).queryByText('нет источников')).toBeNull()
+    expect(within(rows[2]!).getByText('новое')).toBeInTheDocument()
   })
 
   it('keeps to the page gutter like the sections around it', async () => {

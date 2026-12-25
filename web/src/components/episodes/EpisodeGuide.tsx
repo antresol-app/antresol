@@ -12,7 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getSourceChoice, getTitleEpisodes, putSourceChoice } from '../../api/client'
 import type { EpisodeSource, SourceChoice, TitleEpisode, TitleEpisodes } from '../../api/types'
-import type { EpisodeCtx } from './episodeTypes'
+import type { EpisodeCtx, EpisodeDownload } from './episodeTypes'
 import { clock } from '../../player/timeline'
 import { locale, useLang, useT } from '../../i18n'
 import { useSourceKinds } from '../../addons/slots'
@@ -73,6 +73,8 @@ function tagsOf(sources: EpisodeSource[], kindLabel: (k: string) => string): str
 
 interface EpisodeRowProps {
   ep: TitleEpisode
+  /** The episode is on its way to the library. */
+  download?: EpisodeDownload
   /** The number shown first (the guide's view: TMDB's, or the one in the anime's season). */
   no: number
   /** TMDB's own number, shown small beside `no` (the released view of an anime). */
@@ -85,14 +87,16 @@ interface EpisodeRowProps {
   onSheet: () => void
 }
 
-function EpisodeRow({ ep, no, tmdbNo, paired, canOther, kindLabel, onTap, onSheet }: EpisodeRowProps) {
+function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, kindLabel, onTap, onSheet }: EpisodeRowProps) {
   const t = useT()
   const press = useLongPress(onSheet)
   const name = episodeTitle({ title: ep.name, episodeNo: no })
   const upcoming = isUpcoming(ep)
   // nothing to play and nowhere to look (a kid's row with no disk file): no sheet to open
   const inert = upcoming || (ep.sources.length === 0 && !canOther)
-  const state = ep.watched ? t('episodes.watched') : ep.new ? t('episodes.new') : ep.positionSec ? t('episodes.progress', { time: clock(ep.positionSec) }) : ''
+  const state = ep.watched ? t('episodes.watched') : ep.new && !download ? t('episodes.new') : ep.positionSec ? t('episodes.progress', { time: clock(ep.positionSec) }) : ''
+  // whole only once it is there: 99% until then
+  const pct = download && download.size > 0 ? Math.min(99, Math.floor((download.done / download.size) * 100)) : 0
   const tags = tagsOf(ep.sources, kindLabel)
   const shown = tags.slice(0, MAX_TAGS)
   const date = upcoming ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(new Date(`${ep.airDate}T00:00:00`)) : ''
@@ -111,11 +115,12 @@ function EpisodeRow({ ep, no, tmdbNo, paired, canOther, kindLabel, onTap, onShee
         <span className={styles.hint}>
           {upcoming && t('episodes.upcoming', { date })}
           {!upcoming && state && <Badge tone={ep.new && !ep.watched ? 'accent' : 'default'}>{state}</Badge>}
+          {download && <Badge tone={download.paused ? 'default' : 'accent'}>{t(download.paused ? 'episodes.paused' : 'episodes.downloading', { n: pct })}</Badge>}
           {shown.map((tag) => (
             <Badge key={tag}>{tag}</Badge>
           ))}
           {tags.length > MAX_TAGS && <Badge>{t('episodes.moreTags', { n: tags.length - MAX_TAGS })}</Badge>}
-          {!upcoming && tags.length === 0 && t('episodes.noSources')}
+          {!upcoming && !download && tags.length === 0 && t('episodes.noSources')}
         </span>
       </span>
     </>
@@ -184,7 +189,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   const ctx = useMemo<EpisodeCtx>(() => ({ kind, tmdbId, title, poster, episodes, choice }), [kind, tmdbId, title, poster, episodes, choice])
   // the addons' players by source kind (each addon Host draws its own sheets)
   const players = useEpisodePlayers(ctx)
-  const { playerFor, anyPlay, prefer, canDownload } = players
+  const { playerFor, anyPlay, prefer, canDownload, downloadOf } = players
   const addonHosts = players.hosts
   // how the kinds sort and what they are called (the core's, and the addons' entries')
   const kinds = useSourceKinds()
@@ -279,7 +284,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
         )}
         <GroupedSection title={seasons.length > 1 ? undefined : seasonName(current)}>
           {current.rows.map(({ ep: e, no, tmdbNo }) => (
-            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
+            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
           ))}
         </GroupedSection>
         {open && (
