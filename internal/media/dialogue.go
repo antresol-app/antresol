@@ -55,11 +55,11 @@ func (b Dialogue) graph(in string, tempo float64) string {
 	if t := atempoArgs(tempo); t != nil {
 		head += t[1] + ","
 	}
-	// the usual stereo downmix with the centre apart (0.4: its headroom); a
+	// ffmpeg's stereo downmix, at its loudness, with the centre apart; a
 	// dialogue track is the plain sum. Both then raised by what the compressor
 	// takes from the speech of most films (5 and 3 dB): else the switch would
 	// make a film quieter. The peaks it took leave the room.
-	l, r, centre, level, ratio := "c0=c0+0.707*c4", "c1=c1+0.707*c5", 0.707, 0.4*1.75, 2.5
+	l, r, centre, level, ratio := "c0=c0+0.707*c4", "c1=c1+0.707*c5", 0.707, 1.75, 2.5
 	switch b.Channels {
 	case 8:
 		l, r = l+"+0.707*c6", r+"+0.707*c7"

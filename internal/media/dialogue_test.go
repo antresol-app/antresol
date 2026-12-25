@@ -115,38 +115,56 @@ func TestDialogueMix(t *testing.T) {
 	}
 }
 
-// Speech at a film's usual level is not quieter with the switch on.
+// Speech at a film's usual level is not quieter with the switch on than in
+// the stereo ffmpeg makes of the same track.
 func TestDialogueKeepsLoudness(t *testing.T) {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		t.Skip("no ffmpeg")
 	}
-	rms := func(src, graph string) float64 {
-		t.Helper()
-		out, err := exec.Command(ffmpeg, "-hide_banner", "-nostdin", "-filter_complex", src+"[0:a];"+graph+";[dlg]atrim=1:5,volumedetect[o]", "-map", "[o]", "-f", "null", "-").CombinedOutput()
-		if err != nil {
-			t.Fatalf("%v\n%s", err, out)
-		}
-		_, v, _ := strings.Cut(string(out), "mean_volume: ")
-		f, err := strconv.ParseFloat(strings.Fields(v)[0], 64)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return f
-	}
+	const surround = "aevalsrc=0.03*sin(600*PI*t)|0.03*sin(600*PI*t)|0.15*sin(2000*PI*t)|0|0|0:s=48000:c=5.1:d=6"
+	const speech = "aevalsrc=0.05*sin(600*PI*t)|0.05*sin(600*PI*t)|0.1*sin(2000*PI*t):s=48000:c=3.0:d=6"
 	for _, c := range []struct {
-		name, src, off string
-		b              Dialogue
+		codec, src string
+		b          Dialogue
 	}{
-		{"centre", "aevalsrc=0.05*sin(600*PI*t)|0.05*sin(600*PI*t)|0.2*sin(2000*PI*t)|0|0|0:s=48000:c=5.1:d=6",
-			"[0:a]pan=stereo|c0=c0+0.707*c2|c1=c1+0.707*c2,volume=0.414[dlg]", Dialogue{Channels: 6, SpeechDB: 6, OtherDB: -6}},
-		{"stereo", "aevalsrc=0.05*sin(600*PI*t)|0.05*sin(600*PI*t)|0.1*sin(2000*PI*t):s=48000:c=3.0:d=6",
-			"[0:a]pan=stereo|c0=c0+c2|c1=c1+c2[dlg]", Dialogue{Channels: 3, SpeechDB: 4, OtherDB: -9}},
+		{"eac3", surround, Dialogue{Channels: 6, SpeechDB: 6, OtherDB: -6}},
+		{"ac3", surround, Dialogue{Channels: 6, SpeechDB: 6, OtherDB: -6}},
+		{"flac", surround, Dialogue{Channels: 6, SpeechDB: 6, OtherDB: -6}},
+		{"eac3", speech, Dialogue{Channels: 3, SpeechDB: 4, OtherDB: -9}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			off, on := rms(c.src, c.off), rms(c.src, c.b.graph("0:a", 1))
+		t.Run(c.codec+strconv.Itoa(c.b.Channels), func(t *testing.T) {
+			dir := t.TempDir()
+			file, b := filepath.Join(dir, "a.mka"), c.b
+			if out, err := exec.Command(ffmpeg, "-v", "error", "-f", "lavfi", "-i", c.src, "-c:a", c.codec, file).CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			level := func(args ...string) float64 {
+				t.Helper()
+				aac := filepath.Join(dir, "out.m4a")
+				args = append(append([]string{"-v", "error", "-nostdin", "-y", "-i", file}, args...), "-c:a", "aac", "-b:a", "192k", "-ac", "2", aac)
+				if out, err := exec.Command(ffmpeg, args...).CombinedOutput(); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				out, err := exec.Command(ffmpeg, "-hide_banner", "-nostdin", "-i", aac, "-af", "atrim=1:5,volumedetect", "-f", "null", "-").CombinedOutput()
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				_, v, _ := strings.Cut(string(out), "mean_volume: ")
+				f, err := strconv.ParseFloat(strings.Fields(v)[0], 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return f
+			}
+			var plain []string
+			if b.Channels == 3 { // the track it was made of: the sum
+				plain = []string{"-af", "pan=stereo|c0=c0+c2|c1=c1+c2"}
+			}
+			off, on := level(plain...), level("-filter_complex", b.graph("0:a", 1), "-map", "[dlg]")
+			t.Logf("%.1f dB with the switch, %.1f without", on, off)
 			if d := on - off; d < -1 || d > 5 {
-				t.Fatalf("%.1f dB with the switch, %.1f without", on, off)
+				t.Fatal("not as loud")
 			}
 		})
 	}
