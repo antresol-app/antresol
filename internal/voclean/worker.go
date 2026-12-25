@@ -310,6 +310,8 @@ type job struct {
 	// it needs the speech model, which is far slower than subtraction (its
 	// original is stereo: subtraction cleans none of the file's others)
 	detect, ml bool
+	// dialogue: isolate a track's speech (dialogue.go)
+	dialogue *dialogueJob
 }
 
 // job is what the file's cleaning asks the queue. The speech model never runs
@@ -328,6 +330,9 @@ func (j job) key() string {
 		tracks[i] = [2]int{t.Vo.Index, t.Orig.Index}
 	}
 	slices.SortFunc(tracks, func(a, b [2]int) int { return a[0] - b[0] })
+	if j.dialogue != nil {
+		return fmt.Sprint(j.fileID, j.size, j.mtime, "dialogue", j.dialogue.idx)
+	}
 	if j.detect {
 		return fmt.Sprint(j.fileID, j.size, j.mtime, "hear")
 	}
@@ -549,6 +554,9 @@ func (w *Worker) runFile(turn heavy.Turn, j job) (int, error) {
 	}
 	if j.detect {
 		return 0, w.hear(turn, j)
+	}
+	if j.dialogue != nil {
+		return w.makeDialogue(turn, j)
 	}
 	// the external voice-overs are the read's further inputs
 	var ext []ExternalTrack
@@ -1030,7 +1038,7 @@ func (w *Worker) collect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var remove, speech []string
+	var remove, speech, dialogues []string
 	for _, e := range entries {
 		switch {
 		case e.IsDir(): // not ours
@@ -1038,8 +1046,14 @@ func (w *Worker) collect(ctx context.Context) error {
 			speech = append(speech, e.Name())
 		case fileName.MatchString(e.Name()) && !keep[filepath.Join(w.dir(), e.Name())]:
 			remove = append(remove, e.Name())
+		case dialogueName.MatchString(e.Name()):
+			dialogues = append(dialogues, e.Name())
 		}
 	}
+	if dialogues, err = w.collectDialogue(ctx, dialogues); err != nil {
+		return err
+	}
+	remove = append(remove, dialogues...)
 	if speech, err = w.speechStale(ctx, speech); err != nil {
 		return err
 	}
@@ -1089,6 +1103,16 @@ func (w *Worker) queue(ctx context.Context, q heavy.Gate) ([]job, error) {
 	watched, err := w.watching(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if w.Models != nil && w.Models.Ready() {
+		if err := w.askNextDialogues(ctx, watched); err != nil {
+			return nil, err
+		}
+		more, err := w.dialogueJobs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(more, jobs...)
 	}
 	now := w.now()
 	backfill := w.Backfill != nil && w.Backfill(ctx)

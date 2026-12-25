@@ -41,9 +41,12 @@ const speechQueue = 30 * rate / readFrames
 // stereoJob is one voice-over of a cleanStereo.
 type stereoJob struct {
 	Job
-	vk   int // the voice-over's position in the read
-	sub  *Subtractor
-	drop int // samples of the original still to skip (an early one)
+	vk  int // the voice-over's position in the read
+	sub *Subtractor
+	// split: no voice-over, the track is its own original: its speech apart
+	// (stepSplit)
+	split bool
+	drop  int // samples of the original still to skip (an early one)
 	// queued, aligned: the voice-over's mid and side, the original's mid and
 	// its speech
 	vm, vs, or, sp []float32
@@ -127,10 +130,9 @@ func (f *speechFeed) Read(p []byte) (int, error) {
 				return 0, err
 			}
 			frames = max(frames, n)
+			b.vo[k] = buf[:n*s.ch]
 			if k == f.orig {
-				orig = buf[:n*s.ch]
-			} else {
-				b.vo[k] = buf[:n*s.ch]
+				orig = b.vo[k]
 			}
 		}
 		if frames == 0 {
@@ -214,6 +216,9 @@ func (f *speechFeed) Write(p []byte) (int, error) {
 // step takes the next frames of the voice-over, and the original's mid and
 // speech of the same stretch of the file.
 func (c *stereoJob) step(vo, or, sp []float32) error {
+	if c.split {
+		return c.stepSplit(vo, sp)
+	}
 	for i := range len(vo) / 2 {
 		c.vm = append(c.vm, (vo[2*i]+vo[2*i+1])/2)
 		c.vs = append(c.vs, (vo[2*i]-vo[2*i+1])/2)

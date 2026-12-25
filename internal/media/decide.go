@@ -63,7 +63,9 @@ type Decision struct {
 	// AudioInputByteSeek: how an http AudioInput is seeked when it is a
 	// raw constant-bitrate stream (zero: -ss, as a local file always is).
 	AudioInputByteSeek ByteSeek
-	Reason             string
+	// Dialogue enhances the audio track's dialogue (nil: as it is).
+	Dialogue *Dialogue
+	Reason   string
 	// HDRTransfer is the source's HDR transfer ("smpte2084", "arib-std-b67";
 	// "" = SDR): a transcode, always SDR, tone-maps it when Tonemap says so.
 	HDRTransfer string

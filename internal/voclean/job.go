@@ -401,6 +401,8 @@ func startEncoder(ctx context.Context, ffmpeg string, ch int, codec []string, la
 		layout = "7.1"
 	case 2:
 		layout = "stereo"
+	case 3:
+		layout = "3.0"
 	}
 	args := []string{"-hide_banner", "-nostats", "-loglevel", "error", "-protocol_whitelist", "pipe,file",
 		"-f", "f32le", "-ar", strconv.Itoa(rate), "-ch_layout", layout, "-i", "pipe:0", "-map", "0:a"}

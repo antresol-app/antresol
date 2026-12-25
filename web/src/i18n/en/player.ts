@@ -197,6 +197,8 @@ export default {
   'player.screen.overFallback': 'That’s all for today. You can watch again tomorrow!',
 
   // the sources build's, but named by core code (were in ./full.ts)
+  'player.track.dialogue': 'Enhance dialogue',
+  'player.track.dialoguePreparing': 'Being prepared',
   'player.track.cleanedToggle': 'Clean voice-over',
   'player.track.cleanedToggleHint': 'Without the original speech under it',
 } satisfies EnOf<typeof ru>

@@ -45,6 +45,8 @@ type working struct {
 func (j job) queued() Queued {
 	q := Queued{FileID: j.fileID, ItemID: j.itemID, Work: WorkClean}
 	switch {
+	case j.dialogue != nil:
+		q.Work = WorkDialogue
 	case j.detect:
 		q.Work = WorkLanguage
 	case j.ml:

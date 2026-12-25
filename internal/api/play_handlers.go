@@ -172,9 +172,13 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, r, http.StatusUnsupportedMediaType, d.Unplayable)
 		return
 	}
+	d, dialogue := h.enhanceDialogue(r, in, &f, p, caps, ext, pick, burned, d)
 	out := playAnswer(in, p, d, audioIndex, ext, subTracks(f, p, h.DataDir), q)
 	if burned > 0 {
 		out["burnedSubtitle"] = burned
+	}
+	if dialogue != nil {
+		out["dialogue"] = dialogue
 	}
 	out["segments"] = h.segmentsOf(r.Context(), f, it, p.DurationMs)
 	if it.Kind == library.KindMovie || it.Kind == library.KindEpisode {
@@ -244,6 +248,10 @@ type playRequest struct {
 	// BurnSubtitle is the ffprobe index of an image subtitle (PGS, VobSub)
 	// to burn into the picture: the video is transcoded with it.
 	BurnSubtitle *int `json:"burnSubtitle"`
+	// EnhanceDialogue is «Усиление диалогов»: on | off (kept as the
+	// profile's) | auto (the profile's); "": the client has no such switch,
+	// the audio plays as it is.
+	EnhanceDialogue string `json:"enhanceDialogue"`
 }
 
 // playAnswer is the answer of a play request before its stream url: the

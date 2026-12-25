@@ -857,10 +857,20 @@ func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir s
 		}
 		a = append(a, audioInputArgsOrNull(d.AudioInput)...)
 	}
+	boost := d.Dialogue != nil && d.AudioIndex >= 0
+	if boost {
+		track := "0:" + strconv.Itoa(d.AudioIndex)
+		if d.AudioInput != "" {
+			track = "1:a:0"
+		}
+		a = append(a, "-filter_complex", d.Dialogue.graph(track, d.AudioInputTempo))
+	}
 	if !burn {
 		a = append(a, "-map", "0:v:0?")
 	}
-	if d.AudioInput != "" && d.AudioIndex >= 0 {
+	if boost {
+		a = append(a, "-map", "[dlg]")
+	} else if d.AudioInput != "" && d.AudioIndex >= 0 {
 		a = append(a, "-map", "1:a:0")
 	} else if d.AudioIndex >= 0 {
 		a = append(a, "-map", "0:"+strconv.Itoa(d.AudioIndex))
@@ -899,7 +909,7 @@ func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir s
 				a = append(a, "-bsf:a", `noise=drop=lt(pts\,0)`)
 			}
 		} else {
-			if d.AudioInput != "" {
+			if d.AudioInput != "" && !boost { // the graph has it
 				a = append(a, atempoArgs(d.AudioInputTempo)...)
 			}
 			a = append(a, "-c:a", "aac", "-b:a", "192k", "-ac", "2")

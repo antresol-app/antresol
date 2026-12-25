@@ -683,6 +683,7 @@ func run() error {
 		IPTV:         cfg.IPTV,
 		Accounts:     accts.routes,
 		Voclean:      vocWorker,
+		Dialogues:    vocWorker,
 		AudioModels:  audioModels,
 		Transcripts:  transcripts,
 		Optimize:     optSvc,

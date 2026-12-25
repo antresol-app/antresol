@@ -36,6 +36,7 @@ func init() {
 		// internal/media: playback decision reasons
 		"видеокодек %s не поддерживается браузером":                 "video codec %s isn’t supported by the browser",
 		"H.264 с 10 битами или без 4:2:0 браузеры не воспроизводят": "browsers don’t play 10-bit or non-4:2:0 H.264",
+		"усиление диалогов":                                         "dialogue enhanced",
 		"высота %d больше допустимой %d":                            "height %d is above the allowed %d",
 		"битрейт выше допустимого":                                  "bitrate is above the allowed limit",
 		"аудиокодек %s не поддерживается браузером":                 "audio codec %s isn’t supported by the browser",

@@ -39,7 +39,7 @@ import type Hls from 'hls.js'
 import type { ErrorData } from 'hls.js'
 import { ApiError, play, stopHls, touchHls } from '../api/client'
 import { nativeHls } from './hlsSupport'
-import type { ClientCaps, MediaFile, PlayRequest, PlayResponse, PlaySegment, Quality, QualityInfo, StreamQualityInfo, SubTrack, Track } from '../api/types'
+import type { ClientCaps, DialogueState, MediaFile, PlayRequest, PlayResponse, PlaySegment, Quality, QualityInfo, StreamQualityInfo, SubTrack, Track } from '../api/types'
 import { EXTERNAL_AUDIO_BASE } from '../api/types'
 import {
   endedEarly,
@@ -255,6 +255,9 @@ export function usePlayback({
   const [error, setError] = useState<string | null>(null)
   const [audio, setAudio] = useState<Track[]>([])
   const [audioIndex, setAudioIndex] = useState(-1)
+  const [dialogue, setDialogue] = useState<DialogueState | null>(null)
+  // «Усиление диалогов» as switched here; auto: the profile's
+  const dialogueRef = useRef<'auto' | 'on' | 'off'>('auto')
   const [subs, setSubs] = useState<SubTrack[]>([])
   /** The current part's recap, intro and credits (its file timeline). */
   const [segments, setSegments] = useState<PlaySegment[]>([])
@@ -473,6 +476,7 @@ export function usePlayback({
         ...(audioSrc ? { audioSrc } : {}),
         ...(replace ? { replaceSession: replace } : {}),
         ...(refresh ? { refresh: true } : {}),
+        ...(streamRef.current ? {} : { enhanceDialogue: dialogueRef.current }),
       }
       r = await (startRef.current ? startRef.current(file, body) : play(file.id, body))
       // a stream session is a stream whatever mode its answer names (an
@@ -522,6 +526,7 @@ export function usePlayback({
     setAudio(r.audio ?? [])
     audioListRef.current = r.audio ?? []
     setAudioIndex(r.audioIndex)
+    setDialogue(r.dialogue ?? null)
     audioRef.current = r.audioIndex
     audioPart.current = partIdx
     setSubs((old) => (sameSubs(old, r.subtitles ?? []) ? old : (r.subtitles ?? [])))
@@ -699,6 +704,15 @@ export function usePlayback({
       audioRef.current = index
       audioPart.current = session.current.part
       void reload(session.current.part, partTime(), { audioIndex: index })
+    },
+    [reload, partTime],
+  )
+
+  /** «Усиление диалогов»: restarts the session at the current position. */
+  const chooseDialogue = useCallback(
+    (on: boolean) => {
+      dialogueRef.current = on ? 'on' : 'off'
+      void reload(session.current.part, partTime())
     },
     [reload, partTime],
   )
@@ -892,6 +906,7 @@ export function usePlayback({
     error,
     audio,
     audioIndex,
+    dialogue,
     subs,
     segments,
     quality,
@@ -907,6 +922,7 @@ export function usePlayback({
     /** This player has shown a first frame (the first load is over; waiting after that is a stall). */
     framed: () => played.current,
     chooseAudio,
+    chooseDialogue,
     chooseQuality,
     chooseStreamQuality,
     retry,

@@ -68,8 +68,11 @@ func init() {
 		"Неверный id":    "Invalid id",
 		"Файл не найден": "File not found",
 		// scrub previews (trickplay_handlers.go)
-		"Превью для перемотки ещё не готовы":         "Scrub previews are not ready yet",
-		"Место для превью — от 1 до 1000 ГБ":         "Preview space is 1 to 1000 GB",
+		"Превью для перемотки ещё не готовы": "Scrub previews are not ready yet",
+		"Место для превью — от 1 до 1000 ГБ": "Preview space is 1 to 1000 GB",
+
+		"Усиление речи — от 0 до 12 дБ, остального звука — от −20 до 0 дБ": "Speech gain is 0 to 12 dB, the other sound −20 to 0 dB",
+
 		"Неверные настройки звука и субтитров":       "Invalid audio and subtitle settings",
 		"Неверный выбор дорожки":                     "Invalid track choice",
 		"Файл пропал с диска":                        "The file is missing from the disk",

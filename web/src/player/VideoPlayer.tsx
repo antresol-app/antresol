@@ -940,6 +940,8 @@ export function VideoPlayer({
               subtitles={subs}
               subIndex={subIndex}
               onAudio={chooseAudio}
+              dialogue={p.dialogue}
+              onDialogue={p.chooseDialogue}
               onSubtitle={chooseSub}
               onOpenChange={setMenuOpen}
               onFindSubtitles={canFindSubs ? () => setFindingSubs(true) : undefined}

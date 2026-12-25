@@ -101,6 +101,7 @@ const INNER: Record<string, Inner[]> = {
     { title: 'settings.trickplayBudget' },
     { title: 'settings.voclean.group' },
     { title: 'settings.voclean.recheck' },
+    { title: 'settings.dialogue.group', also: ['settings.dialogue.speech'] },
   ],
   'settings/heavy': [{ title: 'settings.heavy.label' }],
   'settings/kindle': [{ title: 'settings.mail' }, { title: 'settings.tg.title' }],
@@ -128,6 +129,7 @@ const INNER_TO: Partial<Record<Key, string>> = {
   'optimize.pace.title': '/manage/settings/processing/advanced',
   'settings.voclean.group': '/manage/settings/processing/cleaning',
   'settings.voclean.recheck': '/manage/settings/processing/cleaning',
+  'settings.dialogue.group': '/manage/settings/processing/dialogue',
   'optimize.page.title': '/manage/processing/compression',
   'manage.search.history': '/manage/processing/compression/history',
 }

@@ -162,6 +162,9 @@ type Deps struct {
 	// Voclean is «Очищенные озвучки» of the admin's server settings
 	// (/api/admin/voclean*); nil: none.
 	Voclean VocleanAdmin
+	// Dialogues makes the dialogue tracks of stereo audio («Усиление
+	// диалогов», dialogue.go); nil: only 5.1 and 7.1 are enhanced.
+	Dialogues DialogueTracks
 	// AudioModels is «Локальные аудиомодели» of the same section (nil: no
 	// such switch).
 	AudioModels AudioModelsAdmin
@@ -662,6 +665,7 @@ func mountServerRoutes(r chi.Router, deps Deps, guard *auth.Guard) {
 			mountOptimize(r, deps)
 			mountStorage(r, deps)
 			mountVoclean(r, deps)
+			mountDialogue(r, deps.DB)
 			mountTasks(r, deps)
 			mountHeavy(r, deps)
 			mountSelfCheck(r, deps)

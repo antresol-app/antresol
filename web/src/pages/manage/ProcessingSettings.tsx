@@ -11,6 +11,7 @@ import { getOptimize, type OptimizeSettings } from '../../api/optimize'
 import type { TranscodingView } from '../../api/types'
 import { useT, type Key } from '../../i18n'
 import { GroupedSection, ListLinkRow } from '../../ui/List'
+import { DialogueSection } from './DialogueSettings'
 import { SettingsBackLink } from './Manage'
 import { OptimizeSection } from './OptimizeSettings'
 import { statusProblem, TranscodingSection } from './TranscodingSettings'
@@ -25,6 +26,7 @@ const PARTS: Record<string, { title: Key; up?: { to: string; label: Key }; body:
   compression: { title: 'optimize.group', body: () => <OptimizeSection /> },
   advanced: { title: 'settings.advanced', up: { to: `${PROCESSING_SETTINGS_PATH}/compression`, label: 'optimize.group' }, body: () => <OptimizeSection advanced /> },
   cleaning: { title: 'settings.voclean.group', body: () => <VocleanSection /> },
+  dialogue: { title: 'settings.dialogue.group', body: () => <DialogueSection /> },
 }
 
 /** The way to each page, with what is set there; a value that could not be read is left out. */
@@ -52,6 +54,7 @@ export function ProcessingLinks() {
       />
       <ListLinkRow icon="collapse" tint="green" label={t('optimize.group')} value={opt ? t(opt.auto || opt.autoLibrary ? 'optimize.mode.auto' : 'optimize.mode.manual') : undefined} to={`${PROCESSING_SETTINGS_PATH}/compression`} />
       <ListLinkRow icon="speaker" tint="purple" label={t('settings.voclean.group')} to={`${PROCESSING_SETTINGS_PATH}/cleaning`} />
+      <ListLinkRow icon="speaker" tint="blue" label={t('settings.dialogue.group')} to={`${PROCESSING_SETTINGS_PATH}/dialogue`} />
     </GroupedSection>
   )
 }

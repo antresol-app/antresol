@@ -199,6 +199,8 @@ export default {
   'player.screen.overFallback': 'Время на сегодня закончилось. Завтра можно снова!',
 
   // the sources build's, but named by core code (were in ./full.ts)
+  'player.track.dialogue': 'Усиление диалогов',
+  'player.track.dialoguePreparing': 'Готовится',
   'player.track.cleanedToggle': 'Очищенный перевод',
   'player.track.cleanedToggleHint': 'Без оригинальной речи под переводом',
 } as const

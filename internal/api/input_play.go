@@ -313,7 +313,11 @@ func (p *inputPlay) play(w http.ResponseWriter, r *http.Request) {
 	if pick.pos >= 0 {
 		d.AudioInputByteSeek = ia.seeks[ext[pick.pos].path]
 	}
+	d, dialogue := p.enhanceDialogue(r, body, nil, pr, caps, ext, pick, 0, d)
 	out := playAnswer(body, pr, d, audioIndex, ext, p.subTracks(in), q)
+	if dialogue != nil {
+		out["dialogue"] = dialogue
+	}
 	if d.Mode == "direct" {
 		p.dropReplaced(r, body)
 		out["url"] = "/api/play/input/" + in.ID + "/direct"

@@ -2,7 +2,7 @@
 // Image-based subtitles (PGS/VobSub) are listed but cannot be chosen yet.
 // Under the subtitles: «Субтитры раньше / позже» (the menu stays open).
 import { useId } from 'react'
-import type { SubTrack, Track } from '../api/types'
+import type { DialogueState, SubTrack, Track } from '../api/types'
 import { Icon, type IconName } from '../components/Icon'
 import { IconButton } from '../ui/IconButton'
 import { MenuHeading, MenuItem, MenuSeparator, Menu } from '../ui/Menu'
@@ -26,6 +26,9 @@ export interface TrackMenuProps {
   /** Selected subtitle stream index, or -1 for off. */
   subIndex: number
   onAudio: (index: number) => void
+  /** «Усиление диалогов» of the track playing (null: it cannot be enhanced). */
+  dialogue?: DialogueState | null
+  onDialogue?: (on: boolean) => void
   onSubtitle: (index: number) => void
   onOpenChange?: (open: boolean) => void
   /** Admin: «Найти субтитры…» (OpenSubtitles search for this file). */
@@ -38,7 +41,7 @@ export interface TrackMenuProps {
   onSubOffset?: (ms: number) => void
 }
 
-export function TrackMenu({ audio, audioIndex, subtitles, subIndex, onAudio, onSubtitle, onOpenChange, onFindSubtitles, actions = [], subOffsetMs = 0, onSubOffset }: TrackMenuProps) {
+export function TrackMenu({ audio, audioIndex, subtitles, subIndex, onAudio, dialogue, onDialogue, onSubtitle, onOpenChange, onFindSubtitles, actions = [], subOffsetMs = 0, onSubOffset }: TrackMenuProps) {
   const t = useT()
   const loc = locale()
   const offsetId = useId()
@@ -54,7 +57,7 @@ export function TrackMenu({ audio, audioIndex, subtitles, subIndex, onAudio, onS
   const twin = twinOf(base)
   const rows = audioMenuOrder(audio).filter(({ tr }) => !hasBase(tr))
   // one track and an addon's row: the column shows to offer it
-  const showAudio = rows.length > 1 || Boolean(twin) || actions.length > 0
+  const showAudio = rows.length > 1 || Boolean(twin) || Boolean(dialogue) || actions.length > 0
   return (
     <Menu
       label={t('player.tracks.title')}
@@ -89,20 +92,30 @@ export function TrackMenu({ audio, audioIndex, subtitles, subIndex, onAudio, onS
                   />
                 )
               })}
+              {(twin || dialogue) && <MenuSeparator />}
               {twin && (
-                <>
-                  <MenuSeparator />
-                  <MenuItem
-                    label={t('player.track.cleanedToggle')}
-                    detail={t('player.track.cleanedToggleHint')}
-                    checked={cleanedOn}
-                    multi
-                    onSelect={() => {
-                      close()
-                      onAudio(cleanedOn ? base : twin.index)
-                    }}
-                  />
-                </>
+                <MenuItem
+                  label={t('player.track.cleanedToggle')}
+                  detail={t('player.track.cleanedToggleHint')}
+                  checked={cleanedOn}
+                  multi
+                  onSelect={() => {
+                    close()
+                    onAudio(cleanedOn ? base : twin.index)
+                  }}
+                />
+              )}
+              {dialogue && (
+                <MenuItem
+                  label={t('player.track.dialogue')}
+                  detail={dialogue.on && dialogue.state === 'preparing' ? t('player.track.dialoguePreparing') : undefined}
+                  checked={dialogue.on}
+                  multi
+                  onSelect={() => {
+                    close()
+                    onDialogue?.(!dialogue.on)
+                  }}
+                />
               )}
               {actions.length > 0 && <MenuSeparator />}
               {actions.map((a) => (

@@ -38,8 +38,9 @@ const (
 	maxKept = 2
 )
 
-// keptName: DataDir/audio/<file id>-<key>-<original's stream index>.speech.
-var keptName = regexp.MustCompile(`^\d+-[0-9a-f]{12}-\d+\.speech$`)
+// keptName: DataDir/audio/<file id>-<key>-<original's stream index>.speech;
+// a dialogue track's has a d before its index (makeDialogue).
+var keptName = regexp.MustCompile(`^\d+-[0-9a-f]{12}-(\d+|d-?\d+)\.speech$`)
 
 // keptPrefix is the start of the names a file's speech is kept under
 // (Input.SpeechKept). The key is all the speech depends on: the file as it
@@ -223,6 +224,24 @@ func (w *Worker) speechStale(ctx context.Context, names []string) ([]string, err
 		wanted[Input{SpeechKept: keptPrefix(file, size, mtime)}.keptPath(orig)] = true
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	drows, err := w.DB.QueryContext(ctx, `SELECT file_id, audio_index, file_size, file_mtime FROM dialogue_speech
+		WHERE state='queued' OR (state='failed' AND retry_at IS NOT NULL)`)
+	if err != nil {
+		return nil, err
+	}
+	defer drows.Close()
+	for drows.Next() {
+		var file, size, mtime int64
+		var idx int
+		if err := drows.Scan(&file, &idx, &size, &mtime); err != nil {
+			return nil, err
+		}
+		wanted[Input{SpeechKept: keptPrefix(file, size, mtime) + "d"}.keptPath(idx)] = true
+	}
+	if err := drows.Err(); err != nil {
 		return nil, err
 	}
 	at := map[string]time.Time{} // zero, the oldest: not wanted

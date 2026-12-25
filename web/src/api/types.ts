@@ -625,6 +625,8 @@ export interface PlayRequest {
   replaceSession?: string
   /** A stream: a re-play after a stale link, resolved fresh past the caches. */
   refresh?: boolean
+  /** «Усиление диалогов»: on or off (the server keeps it for the profile), auto: the profile's. */
+  enhanceDialogue?: 'auto' | 'on' | 'off'
 }
 
 /** What the quality menu means for this session. */
@@ -678,6 +680,8 @@ export interface PlayResponse {
    */
   segments?: PlaySegment[]
   quality?: QualityInfo | StreamQualityInfo
+  /** «Усиление диалогов» of the track played (absent: it cannot be enhanced). */
+  dialogue?: DialogueState
   /** A stream (mode 'stream'): what it is. */
   kind?: 'hls' | 'mp4' | (string & {})
   /** A stream: its proxy session (the player's `stream.stop` closes it). */
@@ -693,6 +697,12 @@ export interface PlaySegment {
   kind: 'recap' | 'intro' | 'credits' | (string & {})
   startSec: number
   endSec: number
+}
+
+/** The switch «Усиление диалогов»; preparing: on, and the track plays as it is until its speech is isolated. */
+export interface DialogueState {
+  on: boolean
+  state: 'ready' | 'preparing' | 'off' | (string & {})
 }
 
 /** The qualities of a stream's source and the one playing. */

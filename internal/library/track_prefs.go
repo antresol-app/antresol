@@ -126,6 +126,24 @@ func (r *Repo) SetPreferCleaned(ctx context.Context, userID int64, on bool) erro
 	return err
 }
 
+// EnhanceDialogue is the profile's «Усиление диалогов» (false: none kept).
+func (r *Repo) EnhanceDialogue(ctx context.Context, userID int64) (bool, error) {
+	var on bool
+	err := r.db.QueryRowContext(ctx, `SELECT enhance_dialogue FROM playback_flags WHERE user_id=?`, userID).Scan(&on)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return on, err
+}
+
+// SetEnhanceDialogue keeps the profile's «Усиление диалогов»; its other
+// flags stay.
+func (r *Repo) SetEnhanceDialogue(ctx context.Context, userID int64, on bool) error {
+	_, err := r.db.ExecContext(ctx, `INSERT INTO playback_flags(user_id, enhance_dialogue) VALUES(?,?)
+		ON CONFLICT(user_id) DO UPDATE SET enhance_dialogue=excluded.enhance_dialogue`, userID, on)
+	return err
+}
+
 // AutoSkip is the profile's auto-skip (all off when none is kept).
 func (r *Repo) AutoSkip(ctx context.Context, userID int64) (AutoSkip, error) {
 	var a AutoSkip
