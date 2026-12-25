@@ -85,6 +85,8 @@ func probeName(args []string) string {
 		return "tonemap-qsv"
 	case strings.Contains(j, "tonemap_vaapi"):
 		return "tonemap-vaapi"
+	case strings.Contains(j, "libplacebo"):
+		return "tonemap-vulkan"
 	}
 	enc := args[slices.Index(args, "-c:v")+1]
 	if strings.Contains(j, "-low_power 1") && enc != "h264_qsv" {

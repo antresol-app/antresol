@@ -103,7 +103,7 @@ func TestRealHW(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			accel := &Accel{FFmpeg: ff}
 			st := accel.Apply(context.Background(), AccelConfig{Mode: mode, Device: os.Getenv("VAULT_HWACCEL_DEVICE"), Tonemap: true, HEVC: true}, true)
-			t.Logf("resolved: mode=%s hevc=%v tonemapGpu=%v tonemapCpu=%v device=%s", st.Mode, st.HEVC, st.TonemapGPU, st.TonemapCPU, st.Device)
+			t.Logf("resolved: mode=%s hevc=%v tonemapGpu=%v tonemapVulkan=%v tonemapCpu=%v device=%s", st.Mode, st.HEVC, st.TonemapGPU, st.TonemapVulkan, st.TonemapCPU, st.Device)
 			for _, p := range st.Probes {
 				t.Logf("  probe %s ok=%v %s", p.Mode, p.OK, p.Error)
 			}
@@ -183,7 +183,7 @@ func TestRealHW(t *testing.T) {
 			}
 			bd := Decide(pr, ClientCaps{VideoCodecs: []string{"h264", "hevc"}, AudioCodecs: []string{"aac"}, Containers: []string{"mp4"}, MaxHeight: 720}, -1)
 			bd = accel.plan(hw, bd)
-			if st.TonemapCPU && bd.Tonemap != "cpu" {
+			if st.TonemapVulkan && bd.Tonemap != TonemapVulkan || !st.TonemapVulkan && st.TonemapCPU && bd.Tonemap != "cpu" {
 				t.Fatalf("bare hdr10: tonemap %q", bd.Tonemap)
 			}
 			seg := hls(t, hw, hdr10bare, bd)

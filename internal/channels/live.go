@@ -814,7 +814,7 @@ func (l *Live) encode(ctx context.Context, c *liveChan, p Program, set TrackSet,
 	if v := p.Probe.Video; v != nil {
 		in.VideoCodec, in.PixFmt, in.SrcWidth, in.SrcHeight = v.Codec, v.PixFmt, v.Width, v.Height
 		// HDR becomes SDR on the CPU (a live programme's GPU path does not tone-map)
-		if l.Accel.Tonemap(media.HWNone, v.HDRTransfer(), false) != "" {
+		if l.Accel.Tonemap(media.HWNone, v.HDRTransfer(), false, false) != "" {
 			in.HDRTransfer = v.HDRTransfer()
 		}
 	}

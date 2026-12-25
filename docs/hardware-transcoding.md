@@ -32,7 +32,8 @@ There you can also:
 
 - pick the acceleration by hand (Auto, Intel Quick Sync, VA-API, NVIDIA, Off);
 - pick the card when there are several;
-- turn HDR tone mapping on or off (without it HDR looks washed out on a normal screen);
+- turn HDR tone mapping on or off (without it HDR looks washed out on a normal screen; Intel and
+  AMD do it on the graphics card);
 - turn HEVC on or off for apps that play it;
 - click **Test Again** after a fix.
 

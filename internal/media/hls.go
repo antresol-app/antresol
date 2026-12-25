@@ -577,9 +577,9 @@ func (m *HLSManager) Playlist(id string) (string, error) {
 			// takes only HDR10 with mastering metadata): the same GPU with
 			// the CPU's tone mapping first, then software
 			hw, why := "none", "in software"
-			if s.d.Tonemap == "gpu" {
+			if s.d.Tonemap == "gpu" || s.d.Tonemap == TonemapVulkan {
 				s.d.Tonemap = ""
-				if m.Accel.Tonemap(HWNone, s.d.HDRTransfer, false) == "cpu" {
+				if m.Accel.Tonemap(HWNone, s.d.HDRTransfer, false, false) == "cpu" {
 					s.d.Tonemap = "cpu"
 				}
 				hw, why = s.hw, "with the CPU's tone mapping"
@@ -815,7 +815,7 @@ func BuildArgsThrottled(hw, input string, d Decision, startSec float64, outDir s
 		if hw == HWQSV && qsvNeedsVAAPI(d.VideoCodec, d.SourcePixFmt, d.TargetHeight, d.SourceHeight, d.Tonemap) {
 			a = append(a, qsvVAAPIDevices()...)
 		}
-		a = append(a, videoDecodeArgs(hw, d.VideoCodec, d.SourcePixFmt)...)
+		a = append(a, transcodeDecodeArgs(hw, d.VideoCodec, d.SourcePixFmt, d.Tonemap)...)
 	} else if transcode {
 		a = append(a, hwDeviceArgs(hw)...) // the encoder's device
 	}
@@ -945,6 +945,15 @@ func videoDecodeArgs(hw, codec, pixFmt string) []string {
 		return []string{"-hwaccel", "videotoolbox"}
 	}
 	return nil
+}
+
+// transcodeDecodeArgs are videoDecodeArgs for a transcode tone-mapped as
+// tonemap says: Vulkan's needs the decoder on the device it shares.
+func transcodeDecodeArgs(hw, codec, pixFmt, tonemap string) []string {
+	if hw == HWVAAPI && tonemap == TonemapVulkan {
+		return append(vulkanDevices(vaapiDevice()), "-hwaccel", "vaapi", "-hwaccel_device", "va", "-hwaccel_output_format", "vaapi")
+	}
+	return videoDecodeArgs(hw, codec, pixFmt)
 }
 
 // qsvVAAPIDevices map QSV frames to VA-API and back (qsvTonemap, qsvScale):
@@ -1090,6 +1099,8 @@ func encodeArgs(hw string, o encOpts) []string {
 		vf := sw("nv12") + ",hwupload"
 		if !o.swFrames && !cpuTM && vaapiDecodable(o.codec, o.pixFmt) {
 			switch {
+			case o.tonemap == TonemapVulkan:
+				vf = vulkanTonemap(h)
 			case gpuTM && h > 0:
 				vf = "scale_vaapi=w=-2:h=" + strconv.Itoa(h) + "," + vaapiTonemap
 			case gpuTM:

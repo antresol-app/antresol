@@ -59,7 +59,7 @@ RUN onnxruntime.sh linux-${TARGETARCH} /out
 
 # 3. Рантайм
 # GPU transcoding (README, "Hardware transcoding"): VA-API drivers for AMD
-# (mesa) and, on amd64, Intel (iHD with its prebuilt kernels, from Debian's
+# (mesa; its Vulkan drivers tone-map HDR, which its VA-API ones cannot) and, on amd64, Intel (iHD with its prebuilt kernels, from Debian's
 # non-free component: MIT-licensed, non-free only because the kernels come
 # without their source; LICENSING.md), i965 for Intel before Broadwell
 # (libva picks iHD on newer ones) and the Intel Quick Sync runtime.
@@ -73,7 +73,7 @@ RUN set -eu; intel=; \
     fi; \
     apt-get update \
  && apt-get install -y --no-install-recommends \
-      ffmpeg mesa-va-drivers $intel vainfo ca-certificates tzdata curl tini \
+      ffmpeg mesa-va-drivers mesa-vulkan-drivers $intel vainfo ca-certificates tzdata curl tini \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd -g 1000 vault \
  && useradd -u 1000 -g vault -G video -m -d /home/vault -s /usr/sbin/nologin vault \

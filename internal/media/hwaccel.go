@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -93,17 +94,19 @@ type HWProbe struct {
 // HWStatus is what ResolveHW found: Mode is what transcodes use; HEVC: its
 // HEVC encoder works; HEVCQuality: the quality rate control that encoder
 // opened in (RateCQP, RateICQ; absent: none, or no encoder to ask);
-// TonemapGPU: its GPU tone-maps HDR (qsv, vaapi);
+// TonemapGPU: its GPU tone-maps HDR (qsv, vaapi); TonemapVulkan: the GPU of
+// the vaapi mode does with Vulkan (libplacebo; Mesa has no VA-API one);
 // TonemapCPU: ffmpeg tone-maps on the CPU (zscale).
 type HWStatus struct {
-	Mode        string    `json:"mode"`
-	Requested   string    `json:"requested"`
-	Device      string    `json:"device,omitempty"`
-	HEVC        bool      `json:"hevc"`
-	HEVCQuality string    `json:"hevcQuality,omitempty"`
-	TonemapGPU  bool      `json:"tonemapGpu"`
-	TonemapCPU  bool      `json:"tonemapCpu"`
-	Probes      []HWProbe `json:"probes,omitempty"`
+	Mode          string    `json:"mode"`
+	Requested     string    `json:"requested"`
+	Device        string    `json:"device,omitempty"`
+	HEVC          bool      `json:"hevc"`
+	HEVCQuality   string    `json:"hevcQuality,omitempty"`
+	TonemapGPU    bool      `json:"tonemapGpu"`
+	TonemapVulkan bool      `json:"tonemapVulkan"`
+	TonemapCPU    bool      `json:"tonemapCpu"`
+	Probes        []HWProbe `json:"probes,omitempty"`
 	// Problem: why the GPU's test encode failed (absent: it passed, or
 	// there was none to try)
 	Problem  *HWProblem `json:"problem,omitempty"`
@@ -249,6 +252,11 @@ func (o *HWOptions) resolve(ctx context.Context) HWStatus {
 			}
 			st.Probes = append(st.Probes, probeResult("tonemap-"+st.Mode, err))
 			st.TonemapGPU = err == nil
+		}
+		if st.Mode == HWVAAPI {
+			err := o.probe(ctx, "tonemap-vulkan", tonemapProbeArgs("vulkan", h264Encoder[HWVAAPI], dev, st.lowPower[h264Encoder[HWVAAPI]]))
+			st.Probes = append(st.Probes, probeResult("tonemap-vulkan", err))
+			st.TonemapVulkan = err == nil
 		}
 	}
 	if st.Mode == HWVAAPI || st.Mode == HWQSV {
@@ -423,7 +431,8 @@ func probeArgsRate(mode, enc, dev string, lowPower bool, rate ...string) []strin
 }
 
 // tonemapProbeArgs tone-map a generated PQ picture the way a transcode
-// does: on the GPU (qsv: vpp_qsv, vaapi: tonemap_vaapi) or the CPU (zscale).
+// does: on the GPU (qsv: vpp_qsv, vaapi: tonemap_vaapi, vulkan: libplacebo)
+// or the CPU (zscale).
 func tonemapProbeArgs(mode, enc, dev string, lowPower bool) []string {
 	a := []string{"-hide_banner", "-loglevel", "error", "-nostdin"}
 	src := "format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc"
@@ -431,6 +440,13 @@ func tonemapProbeArgs(mode, enc, dev string, lowPower bool) []string {
 	case HWVAAPI:
 		a = append(a, "-init_hw_device", "vaapi=va:"+dev, "-filter_hw_device", "va", "-f", "lavfi", "-i", probeSource,
 			"-vf", strings.Replace(src, "yuv420p10le", "p010le", 1)+",hwupload,"+vaapiTonemap, "-c:v", enc)
+		if lowPower {
+			a = append(a, "-low_power", "1")
+		}
+	case "vulkan":
+		a = append(a, vulkanDevices(dev)...)
+		a = append(a, "-f", "lavfi", "-i", probeSource,
+			"-vf", strings.Replace(src, "yuv420p10le", "p010le", 1)+",hwupload=derive_device=vaapi,"+vulkanTonemap(0), "-c:v", enc)
 		if lowPower {
 			a = append(a, "-low_power", "1")
 		}
@@ -449,6 +465,9 @@ func qsvTonemapChain() string {
 	return "hwmap=derive_device=vaapi," + vaapiTonemap + ",hwmap=derive_device=qsv,format=qsv"
 }
 
+// TonemapVulkan is Decision.Tonemap of vulkanTonemap.
+const TonemapVulkan = "vulkan"
+
 // noMastering is tonemap_vaapi's refusal of a picture without HDR10
 // mastering metadata: a generated test picture has none, so the probe
 // reaching it means the driver tone-maps (its HDR capability is checked
@@ -457,6 +476,27 @@ const noMastering = "No mastering display data"
 
 // vaapiTonemap is tonemap_vaapi to SDR BT.709 nv12.
 const vaapiTonemap = "tonemap_vaapi=format=nv12:t=bt709:m=bt709:p=bt709"
+
+// vulkanDevices open one render node as a VA-API device (decoder, scaler,
+// encoder) and a Vulkan one (vulkanTonemap): both derived from the same DRM
+// device, so that frames are handed over on the GPU.
+func vulkanDevices(dev string) []string {
+	return []string{"-init_hw_device", "drm=dr:" + dev, "-init_hw_device", "vaapi=va@dr", "-init_hw_device", "vulkan=vk@dr", "-filter_hw_device", "vk"}
+}
+
+// vulkanTonemap scales VA-API frames to height h (0: their own) and tone-maps
+// them to SDR BT.709 with Vulkan. The result goes back through system memory:
+// Mesa's encoder surfaces cannot be rendered to from Vulkan (libplacebo fails
+// and leaves the picture out, with ffmpeg still ending well), and an SDR
+// picture of the output's size is small.
+func vulkanTonemap(h int) string {
+	vf := "scale_vaapi=format=p010"
+	if h > 0 {
+		vf = "scale_vaapi=w=-2:h=" + strconv.Itoa(h) + ":format=p010"
+	}
+	return vf + ",hwmap=derive_device=vulkan,libplacebo=format=nv12:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:" +
+		"tonemapping=spline:apply_dolbyvision=0,hwdownload,format=nv12,hwupload=derive_device=vaapi"
+}
 
 // cpuTonemap is ffmpeg's tone mapping on the CPU, from the HDR transfer
 // (PQ or HLG) of BT.2020 to SDR BT.709 (yuv420p).
@@ -481,6 +521,11 @@ func runFFmpegProbe(ctx context.Context, ffmpeg string, args []string) error {
 			return err
 		}
 		return errors.New(msg)
+	}
+	// libplacebo that cannot draw a frame says so and leaves the picture out,
+	// and ffmpeg ends well: not a working tone mapper
+	if s := string(out); strings.Contains(s, "libplacebo") && strings.Contains(s, "Validation failed") {
+		return errors.New(probeError(s))
 	}
 	return nil
 }
@@ -576,17 +621,20 @@ func (a *Accel) Mode() string {
 }
 
 // Tonemap is how a transcode in hw tone-maps a source of HDR transfer
-// transfer: "gpu", "cpu" or "" (an SDR source, tone mapping off or not
-// available). gpu needs frames the GPU decodes (gpuFrames) and a PQ source
-// (callers pass gpuFrames false for one without mastering-display
-// metadata: tonemap_vaapi refuses it).
-func (a *Accel) Tonemap(hw, transfer string, gpuFrames bool) string {
+// transfer: "gpu", "vulkan", "cpu" or "" (an SDR source, tone mapping off or not
+// available). gpu and vulkan need frames the GPU decodes (gpuFrames); gpu a PQ
+// source with mastering-display metadata too (tonemap_vaapi refuses one
+// without).
+func (a *Accel) Tonemap(hw, transfer string, gpuFrames, mastering bool) string {
 	cfg, st := a.State()
 	if transfer == "" || !cfg.Tonemap {
 		return ""
 	}
-	if (hw == HWQSV || hw == HWVAAPI) && hw == st.Mode && st.TonemapGPU && gpuFrames && transfer == "smpte2084" {
+	if (hw == HWQSV || hw == HWVAAPI) && hw == st.Mode && st.TonemapGPU && gpuFrames && mastering && transfer == "smpte2084" {
 		return "gpu"
+	}
+	if hw == HWVAAPI && hw == st.Mode && st.TonemapVulkan && gpuFrames {
+		return TonemapVulkan
 	}
 	if st.TonemapCPU {
 		return "cpu"
@@ -629,7 +677,7 @@ func (a *Accel) plan(hw string, d Decision) Decision {
 	}
 	gpuFrames := d.BurnSub == 0 && (hw == HWQSV && qsvDecodable(d.VideoCodec, d.SourcePixFmt) ||
 		hw == HWVAAPI && vaapiDecodable(d.VideoCodec, d.SourcePixFmt))
-	d.Tonemap = a.Tonemap(hw, d.HDRTransfer, gpuFrames && !d.HDRNoMastering)
+	d.Tonemap = a.Tonemap(hw, d.HDRTransfer, gpuFrames, !d.HDRNoMastering)
 	if d.HEVCClient && d.BurnSub == 0 && a.HEVC(hw) && a.hevcFits(hw, d.SourceWidth, d.SourceHeight, d.TargetHeight) {
 		d.OutHEVC, d.FMP4 = true, true // HEVC in HLS: fMP4 segments
 	}

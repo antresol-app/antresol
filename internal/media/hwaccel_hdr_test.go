@@ -56,6 +56,7 @@ func fakeAccel(cfg AccelConfig, st HWStatus) *Accel {
 func TestAccelPlan(t *testing.T) {
 	t.Parallel()
 	all := HWStatus{Mode: HWVAAPI, HEVC: true, TonemapGPU: true, TonemapCPU: true}
+	amd := HWStatus{Mode: HWVAAPI, HEVC: true, TonemapVulkan: true, TonemapCPU: true}
 	on := AccelConfig{Mode: "auto", Tonemap: true, HEVC: true}
 	hdr := Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", HDRTransfer: "smpte2084", HEVCClient: true}
 	cases := []struct {
@@ -70,6 +71,10 @@ func TestAccelPlan(t *testing.T) {
 		{"av1 hdr: not on gpu frames", fakeAccel(on, all), func() Decision { d := hdr; d.VideoCodec = "av1"; return d }(), "cpu", true},
 		{"burn: cpu, h264", fakeAccel(on, all), func() Decision { d := hdr; d.BurnSub = 3; return d }(), "cpu", false},
 		{"client without hevc", fakeAccel(on, all), func() Decision { d := hdr; d.HEVCClient = false; return d }(), "gpu", false},
+		{"amd: vulkan tone-maps", fakeAccel(on, amd), hdr, TonemapVulkan, true},
+		{"amd: hlg too", fakeAccel(on, amd), func() Decision { d := hdr; d.HDRTransfer = "arib-std-b67"; return d }(), TonemapVulkan, true},
+		{"amd: hdr10 without mastering metadata too", fakeAccel(on, amd), func() Decision { d := hdr; d.HDRNoMastering = true; return d }(), TonemapVulkan, true},
+		{"amd: a burned-in subtitle keeps the cpu", fakeAccel(on, amd), func() Decision { d := hdr; d.BurnSub = 3; return d }(), "cpu", false},
 		{"sdr source", fakeAccel(on, all), func() Decision { d := hdr; d.HDRTransfer = ""; return d }(), "", true},
 		{"settings off", fakeAccel(AccelConfig{Mode: "auto"}, all), hdr, "", false},
 		{"hevc encoder failed its probe", fakeAccel(on, HWStatus{Mode: HWVAAPI, TonemapGPU: true}), hdr, "gpu", false},
@@ -257,5 +262,35 @@ func TestAMDWithoutVAAPITonemapUsesCPU(t *testing.T) {
 	args := strings.Join(BuildArgs(HWVAAPI, "/m/a.mkv", d, 0, "/w/s1"), " ")
 	if strings.Contains(args, "tonemap_vaapi") || !strings.Contains(args, "tonemap=tonemap=hable") || !strings.Contains(args, "h264_vaapi") {
 		t.Fatalf("args: %s", args)
+	}
+}
+
+// With Mesa's Vulkan driver the same GPU decodes, scales, tone-maps and
+// encodes: nothing of the picture's work is left to the CPU.
+func TestAMDTonemapsWithVulkan(t *testing.T) {
+	defer setHWOpts("", nil)
+	f := fakeHW{goos: "linux", files: []string{"/dev/dri/renderD128"}, vendor: "0x1002",
+		works: []string{"h264_vaapi", "hevc_vaapi", "tonemap-vulkan", "tonemap-cpu"}}
+	st := ResolveHW(context.Background(), f.opts("vaapi"))
+	if st.TonemapGPU || !st.TonemapVulkan {
+		t.Fatalf("%+v", st)
+	}
+	a := fakeAccel(AccelConfig{Mode: "vaapi", Tonemap: true}, st)
+	d := a.plan(a.Mode(), Decision{Mode: "transcode", VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160,
+		TargetHeight: 1080, HDRTransfer: "smpte2084", AudioIndex: -1})
+	copyArgs := DeviceCopyArgs(HWVAAPI, "/m/a.mkv", DeviceCopyPlan{VideoCodec: "hevc", SourcePixFmt: "yuv420p10le", SourceHeight: 2160,
+		TargetHeight: 1080, HDRTransfer: "smpte2084", Tonemap: d.Tonemap, AudioIndex: -1}, "/w/o.mp4")
+	for name, argv := range map[string][]string{"hls": BuildArgs(HWVAAPI, "/m/a.mkv", d, 0, "/w/s1"), "copy": copyArgs} {
+		args := strings.Join(argv, " ")
+		for _, want := range []string{"-init_hw_device drm=dr:/dev/dri/renderD128 -init_hw_device vaapi=va@dr -init_hw_device vulkan=vk@dr",
+			"-hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi", "scale_vaapi=w=-2:h=1080:format=p010,hwmap=derive_device=vulkan,libplacebo=",
+			"hwupload=derive_device=vaapi -c:v h264_vaapi"} {
+			if !strings.Contains(args, want) {
+				t.Errorf("%s: no %q in %s", name, want, args)
+			}
+		}
+		if strings.Contains(args, "zscale") {
+			t.Errorf("%s: %s", name, args)
+		}
 	}
 }

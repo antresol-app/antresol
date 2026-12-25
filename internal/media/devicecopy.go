@@ -292,7 +292,7 @@ func DeviceCopyArgs(hw, input string, pl DeviceCopyPlan, out string) []string {
 		if hw == HWQSV && qsvNeedsVAAPI(pl.VideoCodec, pl.SourcePixFmt, pl.TargetHeight, pl.SourceHeight, pl.Tonemap) {
 			a = append(a, qsvVAAPIDevices()...)
 		}
-		a = append(a, videoDecodeArgs(hw, pl.VideoCodec, pl.SourcePixFmt)...)
+		a = append(a, transcodeDecodeArgs(hw, pl.VideoCodec, pl.SourcePixFmt, pl.Tonemap)...)
 	}
 	opts, operand, err := InputArgs(input)
 	if err != nil {

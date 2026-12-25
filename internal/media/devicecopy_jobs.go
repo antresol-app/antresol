@@ -516,16 +516,16 @@ func (c *DeviceCopies) runJob(j *copyJob) {
 	if c.Accel != nil {
 		hw = c.Accel.Mode()
 	}
-	j.plan.Tonemap = c.Accel.Tonemap(hw, j.plan.HDRTransfer, !j.plan.VideoCopy && !j.plan.HDRNoMastering &&
-		(hw == HWQSV && qsvDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt) || hw == HWVAAPI && vaapiDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt)))
+	j.plan.Tonemap = c.Accel.Tonemap(hw, j.plan.HDRTransfer, !j.plan.VideoCopy &&
+		(hw == HWQSV && qsvDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt) || hw == HWVAAPI && vaapiDecodable(j.plan.VideoCodec, j.plan.SourcePixFmt)), !j.plan.HDRNoMastering)
 	j.plan.OutHEVC = j.plan.HEVC && !j.plan.VideoCopy && c.Accel.HEVC(hw) &&
 		c.Accel.hevcFits(hw, j.plan.SourceWidth, j.plan.SourceHeight, j.plan.TargetHeight)
 	c.setHW(j, hw)
 	err := c.ffmpeg(j, hw, part)
 	if err != nil && c.ctx.Err() == nil && !j.plan.VideoCopy && IsHW(hw) {
 		log.Printf("media: device copy %s: %s ffmpeg failed, retrying in software: %v", j.id, hw, err)
-		if j.plan.Tonemap == "gpu" {
-			j.plan.Tonemap = c.Accel.Tonemap(HWNone, j.plan.HDRTransfer, false)
+		if j.plan.Tonemap == "gpu" || j.plan.Tonemap == TonemapVulkan {
+			j.plan.Tonemap = c.Accel.Tonemap(HWNone, j.plan.HDRTransfer, false, false)
 		}
 		j.plan.OutHEVC = false // software encodes H.264
 		c.setHW(j, "none")

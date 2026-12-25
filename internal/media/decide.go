@@ -74,7 +74,8 @@ type Decision struct {
 	// HEVCClient: the client plays HEVC, so a transcode may encode HEVC.
 	HEVCClient bool
 	// Tonemap and OutHEVC are what the session's transcode does, set when
-	// it starts (HLSManager, by the hardware settings): Tonemap "gpu" or
+	// it starts (HLSManager, by the hardware settings): Tonemap "gpu",
+	// "vulkan" (on the GPU too, vulkanTonemap) or
 	// "cpu" tone-maps HDR to SDR there ("" = not at all); OutHEVC encodes
 	// HEVC (fMP4 segments) instead of H.264.
 	Tonemap string
