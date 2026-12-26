@@ -7,7 +7,6 @@ export default {
   'addons.emptyTitle': 'No extensions yet',
   'addons.version': 'Version {version}',
   'addons.status.starting': 'Starting',
-  'addons.status.running': 'Running',
   'addons.status.crashed': 'Stopped with an error',
   'addons.status.stopped': 'Off',
   'addons.status.incompatible': 'Doesn’t fit this version of Antresol',

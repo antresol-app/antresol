@@ -124,25 +124,6 @@ export function waitVerdict(c: WaitContext): 'wait' | FailReason {
   return 'expired'
 }
 
-/**
- * The audio track for the next part of a multi-part movie: the language
- * of the track playing now, as a stream index of the next file (indices
- * differ between rips). Undefined = the next file's default track.
- */
-export function audioForPart(
-  current: { index: number; lang: string }[],
-  currentIndex: number | undefined,
-  next: { index: number; lang: string; default?: boolean }[],
-  langKey: (l: string) => string,
-): number | undefined {
-  const playing = current.find((t) => t.index === currentIndex)
-  if (!playing || !playing.lang) return undefined
-  const want = langKey(playing.lang)
-  const def = next.find((t) => t.default) ?? next[0]
-  if (def && langKey(def.lang) === want) return undefined
-  return next.find((t) => langKey(t.lang) === want)?.index
-}
-
 /** HLS ended this far before the part's end: the stream broke off, it did not finish. */
 export const EARLY_END_SEC = 30
 

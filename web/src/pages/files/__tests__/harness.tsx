@@ -8,7 +8,6 @@ import { session } from '../../../state/session'
 import { FilesPage } from '../FilesPage'
 
 export const admin: User = { id: 1, name: 'Александр', avatar: 'grad-1', hasPassword: true, isAdmin: true, isKid: false, maxRating: null }
-export const member: User = { ...admin, id: 2, name: 'Маша', isAdmin: false }
 export const kid: User = { ...admin, id: 3, name: 'Петя', isAdmin: false, isKid: true }
 
 export const entry = (name: string, over: Partial<FileEntry> = {}): FileEntry => ({

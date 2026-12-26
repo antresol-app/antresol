@@ -12,7 +12,7 @@ import { TextField } from '../../ui/TextField'
 import styles from './Sheet.module.css'
 import { t, useT } from '../../i18n'
 
-export { Sheet, type SheetAction, type SheetProps } from '../../ui/Sheet'
+export { Sheet } from '../../ui/Sheet'
 
 /** Name field: selects the name without its extension, like Finder. */
 export function NameField({ value, onChange, label, error }: { value: string; onChange: (v: string) => void; label: string; error?: string }) {

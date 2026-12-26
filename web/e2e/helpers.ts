@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { expect, type Page } from '@playwright/test'
+import { type Page } from '@playwright/test'
 import { homeFixture } from './fixtures/home'
 
 const IMAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'images')
@@ -29,22 +29,3 @@ export async function mockLibrary(page: Page, home = homeFixture) {
 
 import { ADMIN } from './vault'
 export { ADMIN }
-
-/** Gets the page to Главная whatever state the server is in. */
-export async function signIn(page: Page) {
-  await page.goto('/')
-  await page.waitForURL(/\/(welcome|profiles)?$/)
-  if (page.url().endsWith('/welcome')) {
-    await page.getByLabel('Ваше имя').fill(ADMIN.name)
-    await page.getByLabel('Пароль', { exact: true }).fill(ADMIN.password)
-    await page.getByRole('button', { name: 'Продолжить' }).click()
-    // the first-run wizard follows the administrator: skip it
-    await page.waitForURL(/\/(setup\/wizard)?$/)
-    if (page.url().endsWith('/setup/wizard')) await page.getByRole('button', { name: 'Пропустить настройку' }).click()
-  } else if (page.url().endsWith('/profiles')) {
-    await page.getByRole('button', { name: new RegExp(ADMIN.name) }).click()
-    await page.getByLabel('Пароль', { exact: true }).fill(ADMIN.password)
-    await page.getByRole('button', { name: 'Войти' }).click()
-  }
-  await expect(page.getByRole('navigation', { name: 'Разделы' })).toBeVisible()
-}

@@ -5,9 +5,6 @@
 import type { Settings as Values } from '../../api/types'
 import { t } from '../../i18n'
 
-/** The languages a server has before its admin chooses. */
-export const DEFAULT_LANGS = ['ru', 'en'] as const
-
 /** «ИИ-помощник»: the first model that is on, or «Выключено» (the assistant off, or no model to ask). */
 function aiSummary(v: Values): string {
   const first = v.ai?.off ? undefined : v.ai?.list.find((e) => e.kind !== 'speech' && !e.off && e.status?.state !== 'noKey')

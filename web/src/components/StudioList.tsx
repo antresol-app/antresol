@@ -42,9 +42,6 @@ export const STUDIOS: [name: string, aliases: string[]][] = [
   ['Wakanim', ['ваканим']],
 ]
 
-/** The known studios in suggestion order (the core's own of internal/release KnownStudios; any other can be typed). */
-export const KNOWN_STUDIOS = STUDIOS.map(([name]) => name)
-
 /** The server's limits (internal/releaseprefs CleanStudios). */
 export const MAX_STUDIOS = 30
 export const MAX_STUDIO_LENGTH = 40

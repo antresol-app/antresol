@@ -34,7 +34,7 @@ import { AIFeaturesSection } from './AIFeatures'
 import { AIModelSheet } from './AIModelSheet'
 import { byKind, entryHint, nb, providerOf, statusView } from './aiModels'
 
-export { providerOf, AI_PROVIDERS } from './aiModels'
+export { providerOf } from './aiModels'
 
 /** The sheet open: an entry's id, or a new one. */
 type Open = { id: string } | 'new' | null

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { audioForPart, endedEarly, mediaErrorReason, recover, waitVerdict, type WaitContext } from '../recovery'
-import { langKey } from '../timeline'
+import { endedEarly, mediaErrorReason, recover, waitVerdict, type WaitContext } from '../recovery'
 
 const base: WaitContext = { phase: 'start', mode: 'remux', slow: false, progressed: false, idleChecks: 0, elapsedSec: 31 }
 
@@ -52,25 +51,6 @@ describe('library timers', () => {
   it('mid-play, a transcode that still writes segments catches up', () => {
     expect(waitVerdict({ ...base, phase: 'stall', mode: 'transcode', progressed: true, hls: { gone: false, running: true, segments: 9 } })).toBe('wait')
     expect(waitVerdict({ ...base, phase: 'stall', mode: 'transcode', progressed: false, hls: { gone: false, running: true, segments: 9 } })).toBe('expired')
-  })
-})
-
-describe('multi-part movies (F25)', () => {
-  const cd1 = [
-    { index: 1, lang: 'rus', default: true },
-    { index: 2, lang: 'eng' },
-  ]
-  it('carries the language, not the stream index', () => {
-    const cd2 = [
-      { index: 1, lang: 'eng', default: true },
-      { index: 3, lang: 'rus' },
-    ]
-    expect(audioForPart(cd1, 1, cd2, langKey)).toBe(3)
-    expect(audioForPart(cd1, 2, cd2, langKey)).toBeUndefined() // English is cd2's default: let it play direct
-  })
-  it('falls back to the default when the language is missing', () => {
-    expect(audioForPart(cd1, 2, [{ index: 1, lang: 'rus', default: true }], langKey)).toBeUndefined()
-    expect(audioForPart(cd1, 9, [{ index: 1, lang: 'rus' }], langKey)).toBeUndefined()
   })
 })
 

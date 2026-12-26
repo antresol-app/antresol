@@ -24,7 +24,6 @@ import {
   progressOf,
   renditionIndex,
   renditionsToPlay,
-  themesOf,
   ticksOf,
   validFilter,
   withFavorite,
@@ -52,11 +51,10 @@ describe('the one numbered list', () => {
     expect(zapTarget(l, 4, 1, undefined, true)?.number).toBe(10)
   })
 
-  it('keeps number order under every filter; themes come in the order of their first channel', () => {
+  it('keeps number order under every filter', () => {
     expect(applyFilter(list, { kind: 'all' }).map((c) => c.number)).toEqual([5, 10, 12, 40])
     expect(applyFilter(list, { kind: 'cat', id: 'group:А' }).map((c) => c.number)).toEqual([10, 12])
     expect(applyFilter(list, { kind: 'fav' }).map((c) => c.id)).toEqual([2])
-    expect(themesOf(list)).toEqual(['Б', 'А'])
   })
 
   it('reads and writes the filter in the address; a theme that is gone falls back to all', () => {

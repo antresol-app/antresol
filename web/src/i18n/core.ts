@@ -173,9 +173,6 @@ export function setProfileLanguage(next: string | null | undefined) {
   recompute()
 }
 
-/** The profile's language as known (null: none). */
-export const getProfileLanguage = (): Lang | null => profile
-
 export function subscribeLanguage(fn: () => void): () => void {
   listeners.add(fn)
   return () => {

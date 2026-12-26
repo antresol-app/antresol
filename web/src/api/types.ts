@@ -113,13 +113,6 @@ export interface About {
   sourceUrl?: string
 }
 
-export interface Health {
-  ok: boolean
-  version: string
-  /** Stable id of this server (apps tell servers apart by it). */
-  serverId: string
-}
-
 /** A Vault app signed in to the profile («Устройства»). */
 /** «Ключи API и ИИ»: what a personal API key may do (GET /api/me/api-keys). */
 export type ApiKeyScope = 'read' | 'act' | 'admin'
@@ -711,9 +704,6 @@ export interface StreamQualityInfo {
   current: string
 }
 
-/** The catalog «Найти и добавить» searches: TMDB, MusicBrainz, Open Library, or the query itself (manga). */
-export type DiscoverKind = 'video' | 'music' | 'book' | 'audiobook' | 'comic'
-
 export interface Candidate {
   tmdbId: number
   /** MusicBrainz release group or Open Library work (music, books). */
@@ -796,49 +786,6 @@ export interface RequestCandidate {
 /** A kid's request search result: the candidate with its kidRequest. */
 export interface KidCandidate extends RequestCandidate {
   kidRequest: KidRequestState | null
-}
-
-export interface AcquireRequest {
-  tmdbId: number
-  kind: string
-  /** Music and books: the catalog id, the album or book, its artist or author and year (the album's folder). */
-  extId?: string
-  title?: string
-  artist?: string
-  year?: number
-  /** Music: other names of the album (Candidate.aliases). */
-  aliases?: string[]
-  season?: number
-  episode?: number
-  mode: 'stream' | 'download'
-  releaseLink?: string
-  /** Music: the name of the chosen release (evidence for the organize check). */
-  releaseTitle?: string
-  sourceId?: number
-  force?: boolean
-  /** releaseLink is a file of an OPDS catalog (Release.direct): downloaded as is. */
-  direct?: boolean
-  /** Music, a chosen release: the file indexes to download (the track step); absent = the whole release. */
-  files?: number[]
-  /** Another release chosen for the title: this download replaces the title's unfinished ones (movies and series). */
-  replace?: boolean
-  /** Music, the server's pick: «Скачать в другом формате» — a release of another format than «Формат загрузки» will do. */
-  anyFormat?: boolean
-  /** Books: the Open Library cover the candidate showed (the server caches it; any other host is ignored). */
-  poster?: string
-}
-
-/** POST /api/acquire/files: the release whose file list the track step shows. */
-export interface ReleaseFilesRequest {
-  sourceId?: number
-  releaseLink: string
-  title: string
-  artist: string
-  year: number
-  aliases: string[]
-  direct?: boolean
-  /** The song the person searched for: its track comes back `matched` («Выбрать треки…» checks only it). */
-  song?: string
 }
 
 /** GET /api/title/{kind}/{tmdbId}: a TMDB title that may not be in the library (the core title page). */
@@ -1926,15 +1873,6 @@ export interface MigrateRunRequest {
   userMap: Record<string, number>
 }
 
-export interface MigrateSwitchPlan {
-  follows: number
-  episodes: number
-  movies: number
-  errors: number
-  /** Why nothing can be counted now (full disk, …): the switch waits; '' = none. */
-  blocked: string
-}
-
 // «Импорт медиатеки»
 
 export type ImportServiceId = 'spotify' | 'apple' | 'yandex' | 'youtube' | 'deezer' | 'file'
@@ -1956,24 +1894,6 @@ export interface ImportServicesReply {
   downloads: boolean
   /** The review can search a catalog («Найти вручную», «Выбрать альбом…»). */
   catalog: boolean
-}
-
-/** «Подключить»: the service's sign-in page and how the browser comes back (to this server, or a loopback address to paste). */
-export interface ImportConnect {
-  authorizeUrl: string
-  mode: 'redirect' | 'paste'
-  redirectUri: string
-}
-
-/** «Подключить» of a device sign-in (Yandex): «Откройте <verificationUrl> и введите код <userCode>»; poll with pollId every interval seconds. */
-export interface ImportDevice {
-  pollId: string
-  userCode: string
-  verificationUrl: string
-  /** Seconds the code is valid. */
-  expiresIn: number
-  /** Seconds between polls. */
-  interval: number
 }
 
 export type ImportJobStatus = 'reading' | 'preview' | 'matching' | 'downloading' | 'done' | 'failed' | 'cancelled'

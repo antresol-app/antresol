@@ -8,7 +8,6 @@ export default {
   'addons.emptyTitle': 'Расширений пока нет',
   'addons.version': 'Версия {version}',
   'addons.status.starting': 'Запускается',
-  'addons.status.running': 'Работает',
   'addons.status.crashed': 'Остановилось с ошибкой',
   'addons.status.stopped': 'Выключено',
   'addons.status.incompatible': 'Не подходит к этой версии Antresol',

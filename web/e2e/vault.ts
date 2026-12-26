@@ -119,10 +119,6 @@ export async function setupAdmin(request: APIRequestContext) {
   expect(r.ok(), await r.text()).toBeTruthy()
 }
 
-/** The fake outside world (fakes.ts) of a running Vault, by its URL (fakes: true only). */
-const fakeURLs = new Map<string, string>()
-export const fakeURLOf = (vaultURL: string) => fakeURLs.get(vaultURL) ?? ''
-
 /**
  * What a build's own e2e adds to the fake outside world (fakes: true): more
  * routes, and files written into the data folder before the server starts.
@@ -217,10 +213,8 @@ export const test = base.extend<{
     const url = `http://127.0.0.1:${port}`
     try {
       await waitHealthy(url, proc, () => out)
-      if (fake) fakeURLs.set(url, fake.url)
       await use(url)
     } finally {
-      fakeURLs.delete(url)
       proc.kill('SIGTERM')
       await new Promise((r) => (proc.exitCode !== null ? r(null) : proc.once('exit', r)))
       await fake?.close()

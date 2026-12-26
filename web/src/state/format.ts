@@ -4,18 +4,6 @@ import { locale, t } from '../i18n'
 
 export { formatSize }
 
-/**
- * Russian plural form: plural(5, ['файл', 'файла', 'файлов']) → «файлов».
- * Interface text uses catalog plural entries (`t(key, { count })`) instead.
- */
-export function plural(n: number, forms: [string, string, string]): string {
-  const m10 = Math.abs(n) % 10
-  const m100 = Math.abs(n) % 100
-  if (m10 === 1 && m100 !== 11) return forms[0]
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return forms[1]
-  return forms[2]
-}
-
 
 /** Bytes per second as «2,4 МБ/с» / "2.4 MB/s". */
 export function formatRate(bps: number): string {

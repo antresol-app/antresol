@@ -69,13 +69,6 @@ export function ordered<T extends { number: number; favorite?: boolean }>(list: 
   return favFirst ? [...sorted.filter((c) => c.favorite), ...sorted.filter((c) => !c.favorite)] : sorted
 }
 
-/** The themes in the order of their first channel. */
-export function themesOf(list: { number: number; category: string }[]): string[] {
-  const out: string[] = []
-  for (const c of byNumber(list)) if (c.category && !out.includes(c.category)) out.push(c.category)
-  return out
-}
-
 /** The channels a filter shows, in the profile's order (ordered). */
 export function applyFilter<T extends Categorized & { favorite?: boolean }>(list: T[], f: ChannelFilter, favFirst = false): T[] {
   const sorted = ordered(list, favFirst)

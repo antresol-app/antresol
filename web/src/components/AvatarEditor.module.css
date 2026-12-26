@@ -31,12 +31,6 @@
   border-color: var(--label);
   box-shadow: inset 0 0 0 2px var(--bg-elevated);
 }
-.hint {
-  margin: 0;
-  font: var(--t-footnote);
-  color: var(--label-2);
-}
-.hint,
 .error {
   text-align: center;
 }

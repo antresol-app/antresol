@@ -38,10 +38,6 @@
   font: var(--t-subhead);
   color: var(--label);
 }
-.saving {
-  font: var(--t-footnote);
-  color: var(--success);
-}
 .notice {
   margin-bottom: var(--s-4);
 }
