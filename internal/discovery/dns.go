@@ -80,11 +80,6 @@ func readName(msg []byte, off int) (string, int, error) {
 	}
 }
 
-func parseQuery(msg []byte) (query, error) {
-	m, err := parseMessage(msg)
-	return m.query, err
-}
-
 // rrIn is a resource record read from a message. data is the raw rdata: a
 // name inside it may be compressed (only A records are compared as data,
 // and they hold none).

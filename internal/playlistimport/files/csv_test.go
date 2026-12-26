@@ -275,3 +275,14 @@ func TestDecodeTextEdges(t *testing.T) {
 		t.Fatalf("utf-16 %q", s)
 	}
 }
+
+// Merge merges several files' snapshots (see Merger).
+func Merge(snaps []playlistimport.Snapshot) (playlistimport.Snapshot, error) {
+	m := NewMerger()
+	for _, s := range snaps {
+		if err := m.Add(s); err != nil {
+			return playlistimport.Snapshot{}, err
+		}
+	}
+	return m.Snapshot(), nil
+}

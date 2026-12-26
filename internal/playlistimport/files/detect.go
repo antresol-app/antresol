@@ -167,17 +167,6 @@ func (m *Merger) Add(s playlistimport.Snapshot) error {
 // Snapshot is the merged snapshot.
 func (m *Merger) Snapshot() playlistimport.Snapshot { return m.b.snap }
 
-// Merge merges several files' snapshots (see Merger).
-func Merge(snaps []playlistimport.Snapshot) (playlistimport.Snapshot, error) {
-	m := NewMerger()
-	for _, s := range snaps {
-		if err := m.Add(s); err != nil {
-			return playlistimport.Snapshot{}, err
-		}
-	}
-	return m.Snapshot(), nil
-}
-
 // Unresolved counts the songs a file named only by an id (a Takeout
 // playlist video not in the library; the parsers keep no other song
 // without a title, and a merge names one another file names): Normalize

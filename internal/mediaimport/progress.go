@@ -80,9 +80,8 @@ func notFoundInVault(name, path string) string {
 
 func itemRef(id int64) string { return "item:" + strconv.FormatInt(id, 10) }
 
-// srcDB, errNoSourceDB and snapshotDB are runkit's (one copy for the
-// importers here and the counts there).
-type srcDB = runkit.SrcDB
+// errNoSourceDB and snapshotDB are runkit's (one copy for the importers here
+// and the counts there).
 
 var (
 	errNoSourceDB = runkit.ErrNoSourceDB

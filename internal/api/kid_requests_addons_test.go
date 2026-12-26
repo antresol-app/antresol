@@ -123,17 +123,6 @@ func (e *reqEnv) hookCalls(hook string) []hookCall {
 	return out
 }
 
-func (e *reqEnv) canRequest(c *http.Cookie) bool {
-	e.t.Helper()
-	w := e.do("GET", "/api/me", "", c)
-	if w.Code != 200 {
-		e.t.Fatalf("me: %d %s", w.Code, w.Body)
-	}
-	return decodeJSON[struct {
-		CanRequest bool `json:"canRequest"`
-	}](e.t, w.Body.Bytes()).CanRequest
-}
-
 // The requests.* hooks answer for the household: no profile header.
 func TestRequestHooks_NoUserHeader(t *testing.T) {
 	e := newReqEnv(t, fakeRequests{}, nil)

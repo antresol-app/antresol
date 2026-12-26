@@ -50,10 +50,4 @@ func TestStoreSources(t *testing.T) {
 	if got := said(); len(got) != 2 || got[0] != "manual eng" || got[1] != "detected ukr" {
 		t.Fatal(got)
 	}
-	if err := audiolang.ClearManual(ctx, d, 1, 1); err != nil {
-		t.Fatal(err)
-	}
-	if got := said(); len(got) != 1 || got[0] != "detected ukr" {
-		t.Fatal(got)
-	}
 }

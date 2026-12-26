@@ -118,13 +118,6 @@ func Put(ctx context.Context, x Execer, fileID int64, index int, st Statement) e
 	return err
 }
 
-// ClearManual takes back the admin's word on a stream: what was detected, else
-// the file's own tag, is what it has then.
-func ClearManual(ctx context.Context, x Execer, fileID int64, index int) error {
-	_, err := x.ExecContext(ctx, `DELETE FROM audio_lang WHERE file_id=? AND stream_index=? AND source=?`, fileID, index, Manual)
-	return err
-}
-
 // Load reads a file's statements.
 func Load(ctx context.Context, q Querier, fileID int64) (Set, error) {
 	rows, err := q.QueryContext(ctx, `SELECT stream_index, source, lang, layout, set_at FROM audio_lang

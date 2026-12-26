@@ -28,12 +28,3 @@ func TestOrderedFollowsTheViewersOrder(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
-
-func TestBonusFallsWithRank(t *testing.T) {
-	if !(Bonus(0) > Bonus(1) && Bonus(1) > Bonus(2) && Bonus(2) > Bonus(3) && Bonus(3) > Bonus(-1)) {
-		t.Fatal("bonus must fall with rank")
-	}
-	if In("ja") != "на японском" || In("xx") != "" {
-		t.Fatal(In("ja"))
-	}
-}

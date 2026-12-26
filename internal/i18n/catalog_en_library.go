@@ -7,20 +7,6 @@ func init() {
 		// cmd/vault
 		"Медиатека ещё сканируется — подождите": "The library is still being scanned — please wait",
 
-		// internal/lang: «на …» in a release's reason line
-		"на русском":       "in Russian",
-		"на английском":    "in English",
-		"на украинском":    "in Ukrainian",
-		"на немецком":      "in German",
-		"на французском":   "in French",
-		"на испанском":     "in Spanish",
-		"на итальянском":   "in Italian",
-		"на португальском": "in Portuguese",
-		"на польском":      "in Polish",
-		"на японском":      "in Japanese",
-		"на китайском":     "in Chinese",
-		"на корейском":     "in Korean",
-
 		// internal/library: titles the scanner makes (stored in Russian,
 		// localized where served)
 		"Разные исполнители":      "Various Artists",
