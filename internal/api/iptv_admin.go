@@ -55,6 +55,7 @@ func mountIPTVAdmin(r chi.Router, a *iptvAdmin) {
 		r.Put("/api/tv/channels/{id}/epg", a.bindEPG)
 		r.Delete("/api/tv/channels/{id}/epg", a.unbindEPG)
 		r.Get("/api/tv/categories", a.categories)
+		r.Post("/api/tv/categories/retry", a.retryCategories)
 		r.Get("/api/tv/sets", a.sets)
 		r.Post("/api/tv/sets", a.saveSet)
 		r.Put("/api/tv/sets/{id}", a.saveSet)
@@ -263,7 +264,52 @@ func (a *iptvAdmin) sourceJSON(ctx context.Context, src iptv.Source) (sourceJSON
 	return j, nil
 }
 
-// GET /api/tv/sources
+// categoriesJSON: how far the AI helper is with the external channels'
+// categories (iptv.CategoryProgress).
+type categoriesJSON struct {
+	Done  int `json:"done"`
+	Total int `json:"total"`
+	// Aside: channels it could not answer for (asked again later).
+	Aside   int    `json:"aside"`
+	Stopped string `json:"stopped"` // "", answer|noAnswer|limit|key|unavailable
+	Running bool   `json:"running"`
+}
+
+// categoryProgress: nil when no model is there for the categories.
+func (a *iptvAdmin) categoryProgress(ctx context.Context) (*categoriesJSON, error) {
+	p, ok, err := a.svc.CategoryProgress(ctx)
+	if !ok || err != nil {
+		return nil, err
+	}
+	return &categoriesJSON{Done: p.Done, Total: p.Total, Aside: p.Aside, Stopped: p.Stopped, Running: p.Running}, nil
+}
+
+// askModel goes on with the model's work in the background.
+func (a *iptvAdmin) askModel(ctx context.Context) {
+	bg := context.WithoutCancel(ctx)
+	go func() {
+		a.svc.Categorize(bg)
+		a.svc.AskVariants(bg)
+	}()
+}
+
+// POST /api/tv/categories/retry: the pause after a failure ends and what was
+// set aside is asked again; 202 {categories}.
+func (a *iptvAdmin) retryCategories(w http.ResponseWriter, r *http.Request) {
+	a.svc.RetryAI()
+	p, err := a.categoryProgress(r.Context())
+	if err != nil {
+		internalErr(w, r, "iptv categories", err)
+		return
+	}
+	if p != nil {
+		p.Running, p.Aside = true, 0
+		a.askModel(r.Context())
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"categories": p})
+}
+
+// GET /api/tv/sources: {sources, xtreamEnabled, categories?}
 func (a *iptvAdmin) sources(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	srcs, err := a.svc.Store.Sources(ctx)
@@ -280,7 +326,16 @@ func (a *iptvAdmin) sources(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, j)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sources": out, "xtreamEnabled": a.svc.Store.XtreamEnabled(ctx)})
+	res := map[string]any{"sources": out, "xtreamEnabled": a.svc.Store.XtreamEnabled(ctx)}
+	p, err := a.categoryProgress(ctx)
+	if err != nil {
+		internalErr(w, r, "iptv sources", err)
+		return
+	}
+	if p != nil {
+		res["categories"] = p
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 type epgBody struct {
@@ -636,17 +691,20 @@ func (a *iptvAdmin) refreshSource(confirm bool) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
+		a.svc.ResumeAI() // by hand: the pause after a model's failure ends
 		res, err := a.svc.RefreshSource(ctx, src.ID, confirm)
 		out := map[string]any{"ok": err == nil, "result": resultJSON(res)}
 		if err != nil {
 			out["error"] = i18n.Localize(ctx, iptv.ErrText(err))
-		} else if res.PendingDrop == 0 {
-			go func() {
-				bg := context.WithoutCancel(ctx)
-				a.svc.RefreshSourceEPGs(bg, src.ID)
-				a.svc.Categorize(bg) // the new channels' categories, not at the next tick
-			}()
 		}
+		guides := err == nil && res.PendingDrop == 0
+		go func() {
+			bg := context.WithoutCancel(ctx)
+			if guides {
+				a.svc.RefreshSourceEPGs(bg, src.ID)
+			}
+			a.svc.Categorize(bg) // the new channels' categories, not at the next tick
+		}()
 		src, gerr := a.svc.Store.Source(ctx, src.ID)
 		if gerr != nil {
 			internalErr(w, r, "iptv source", gerr)
