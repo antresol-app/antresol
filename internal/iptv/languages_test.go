@@ -32,6 +32,10 @@ func TestEntryLang(t *testing.T) {
 		{"Discovery ID", "", "", "", ""}, // not a code
 		{"Canal De", "", "", "", ""},     // not in capitals
 		{"Disney XD", "", "", "", ""},
+		// the country's language, not the name's, over the AI's word
+		{"PTV News PK", "", "", "en", "ur"},
+		{"Capital News HD PK", "", "", "en", "ur"},
+		{"Channel One", "", "one.pk", "en", "ur"},
 	} {
 		if got := EntryLang(c.name, c.group, c.tvg, c.ai); got != c.want {
 			t.Errorf("EntryLang(%q, %q, %q, %q) = %q, want %q", c.name, c.group, c.tvg, c.ai, got, c.want)

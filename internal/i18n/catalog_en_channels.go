@@ -152,6 +152,12 @@ func init() {
 		"Казахские":       "Kazakh",
 		"Японские":        "Japanese",
 		"Корейские":       "Korean",
+		"Пакистанские":    "Pakistani",
+		"Иранские":        "Iranian",
+		"Венгерские":      "Hungarian",
+		"Чешские":         "Czech",
+		"Словацкие":       "Slovak",
+		"Хорватские":      "Croatian",
 		"Из медиатеки":    "From library",
 		// why an external channel is shown or hidden (internal/iptv rules.go)
 		"пресет: для взрослых":   "preset: adult",

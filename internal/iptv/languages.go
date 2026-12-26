@@ -47,6 +47,14 @@ var langMarks = map[string]string{
 	"bg": "bg", "bulgaria": "bg", "болгария": "bg",
 	"rs": "sr", "serbia": "sr", "сербия": "sr",
 	"lt": "lt", "lithuania": "lt", "lv": "lv", "latvia": "lv", "ee": "et", "estonia": "et",
+	"pk": "ur", "pakistan": "ur", "urdu": "ur", "пакистан": "ur",
+	"ir": "fa", "iran": "fa", "persian": "fa", "farsi": "fa", "иран": "fa",
+	"hu": "hu", "hungary": "hu", "венгрия": "hu",
+	"cz": "cs", "czech": "cs", "чехия": "cs",
+	"sk": "sk", "slovakia": "sk", "словакия": "sk",
+	"hr": "hr", "croatia": "hr", "хорватия": "hr",
+	"jp": "ja", "japan": "ja", "япония": "ja",
+	"kr": "ko", "korea": "ko", "корея": "ko",
 }
 
 // markOf: the language a word says. A code (two or three letters) is
@@ -67,6 +75,7 @@ var tvgCountry = map[string]string{
 	"ru": "ru", "ua": "uk", "uk": "en", "us": "en", "gb": "en", "de": "de", "at": "de", "fr": "fr", "es": "es",
 	"it": "it", "pl": "pl", "tr": "tr", "am": "hy", "ge": "ka", "az": "az", "il": "he", "pt": "pt", "br": "pt",
 	"nl": "nl", "gr": "el", "bg": "bg", "rs": "sr", "ro": "ro", "lt": "lt", "lv": "lv", "ee": "et", "cn": "zh",
+	"pk": "ur", "ir": "fa", "hu": "hu", "cz": "cs", "sk": "sk", "hr": "hr", "jp": "ja", "kr": "ko",
 }
 
 // marked: a language mark among words: a code first, in brackets or
@@ -142,6 +151,7 @@ var langNames = map[string]string{
 	"hi": "Индийские", "zh": "Китайские", "ro": "Румынские", "nl": "Нидерландские", "el": "Греческие",
 	"bg": "Болгарские", "sr": "Сербские", "lt": "Литовские", "lv": "Латвийские", "et": "Эстонские",
 	"kk": "Казахские", "ja": "Японские", "ko": "Корейские",
+	"ur": "Пакистанские", "fa": "Иранские", "hu": "Венгерские", "cs": "Чешские", "sk": "Словацкие", "hr": "Хорватские",
 }
 
 // LangName: a language's name as a category of channels («Немецкие (DE)»;

@@ -293,7 +293,7 @@ func (s *Service) storeAI(ctx context.Context, got map[string]AIInfo) error {
 
 const aiCategoriesSystem = `You sort TV channels of an IPTV playlist. For each numbered channel (its name, its playlist group, its tvg-id) answer:
 "c": one to three category codes from this list only: %s;
-"l": the ISO 639-1 code of the language it broadcasts in ("" when you cannot tell).
+"l": the ISO 639-1 code of the language it broadcasts in ("" when you cannot tell). A country code in the name or tvg-id («News PK», «name.af») is where it broadcasts: answer the language viewers hear there, not the language of its name.
 Answer one JSON object only: {"1":{"c":["news"],"l":"ru"},"2":{...}}, a key for every number.`
 
 // askCategories asks the model about items; an item it gave nothing
