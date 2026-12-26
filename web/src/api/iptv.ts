@@ -148,6 +148,17 @@ export interface EPGHit {
   icon?: string
 }
 
+/** How far the AI helper is with the external channels' categories. */
+export interface CategoryProgress {
+  done: number
+  total: number
+  /** Channels it could not answer for. */
+  aside: number
+  /** Why it is paused ('' : it is not). */
+  stopped: '' | 'answer' | 'noAnswer' | 'limit' | 'key' | 'unavailable'
+  running: boolean
+}
+
 export interface ChannelSet {
   id: number
   name: string
@@ -180,7 +191,10 @@ export interface Device {
 
 // ---------- sources ----------
 
-export const getSources = (signal?: AbortSignal) => request<{ sources: Source[]; xtreamEnabled: boolean }>('GET', '/api/tv/sources', undefined, signal)
+export const getSources = (signal?: AbortSignal) =>
+  request<{ sources: Source[]; xtreamEnabled: boolean; categories?: CategoryProgress }>('GET', '/api/tv/sources', undefined, signal)
+/** Ask the model again at once, about what it could not answer too. */
+export const retryCategories = () => request<{ categories: CategoryProgress | null }>('POST', '/api/tv/categories/retry')
 export const createSource = (body: SourceInput) => request<Source>('POST', '/api/tv/sources', body)
 export const updateSource = (id: number, body: SourceInput) => request<Source>('PUT', `/api/tv/sources/${id}`, body)
 export const deleteSource = (id: number) => request<void>('DELETE', `/api/tv/sources/${id}`)

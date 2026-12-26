@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { APP_NAME } from '../../../brand'
 import { errorText, getUsers } from '../../../api/client'
-import { confirmDrop, createSource, getDevices, getSets, getSources, putTvSettings, refreshSource, rejectDrop, type ChannelSet, type Device, type Source } from '../../../api/iptv'
+import { confirmDrop, createSource, getDevices, getSets, getSources, putTvSettings, refreshSource, rejectDrop, retryCategories, type CategoryProgress, type ChannelSet, type Device, type Source } from '../../../api/iptv'
 import type { User } from '../../../api/types'
 import { Icon } from '../../../components/Icon'
 import { LoadFailed } from '../../../components/LoadFailed'
@@ -71,6 +71,7 @@ export function SourcesPage() {
   const Title = frame.embedded ? 'h2' : 'h1'
   const [sources, setSources] = useState<Source[] | null>(null)
   const [xtream, setXtream] = useState(false)
+  const [categories, setCategories] = useState<CategoryProgress | null>(null)
   const [sets, setSets] = useState<ChannelSet[]>([])
   const [devices, setDevices] = useState<Device[]>([])
   const [users, setUsers] = useState<User[]>([])
@@ -87,6 +88,7 @@ export function SourcesPage() {
       (r) => {
         setSources(r.sources)
         setXtream(r.xtreamEnabled)
+        setCategories(r.categories ?? null)
         setError('')
       },
       (e: unknown) => setError(errorText(e, t('iptv.loadFailed'))),
@@ -96,12 +98,29 @@ export function SourcesPage() {
     getUsers().then(setUsers, () => undefined)
   }, [t])
   useEffect(load, [load])
+  // while a round runs, the line follows it
+  useEffect(() => {
+    if (!categories?.running) return
+    const id = window.setTimeout(() => {
+      getSources().then(
+        (r) => setCategories(r.categories ?? null),
+        () => setCategories((c) => c && { ...c }),
+      )
+    }, 3000)
+    return () => window.clearTimeout(id)
+  }, [categories])
   useEffect(() => {
     if (!toast) return
     const id = window.setTimeout(() => setToast(''), 4000)
     return () => window.clearTimeout(id)
   }, [toast])
 
+  const retry = () => {
+    retryCategories().then(
+      (r) => setCategories(r.categories),
+      (e: unknown) => setToast(errorText(e, t('common.genericError'))),
+    )
+  }
   const replace = (s: Source) => setSources((list) => list?.map((x) => (x.id === s.id ? s : x)) ?? null)
   const drop = (s: Source, what: 'confirm' | 'keep') => {
     setBusy((b) => ({ ...b, [s.id]: what }))
@@ -140,7 +159,7 @@ export function SourcesPage() {
           <EmptyState icon={<Icon name="broadcast" size={44} strokeWidth={1.4} />} title={t('iptv.emptyTitle')} hint={t('iptv.emptyHint')} />
         )}
         {sources && sources.length > 0 && (
-          <GroupedSection title={t('iptv.sources')}>
+          <GroupedSection title={t('iptv.sources')} footer={categories && categories.done < categories.total ? <CategoriesLine c={categories} onRetry={retry} /> : undefined}>
             {sources.map((s) => (
               <SourceRow key={s.id} s={s} busy={busy[s.id]} onConfirm={() => drop(s, 'confirm')} onKeep={() => drop(s, 'keep')} />
             ))}
@@ -187,6 +206,33 @@ export function SourcesPage() {
       )}
       {toast && <Toast>{toast}</Toast>}
     </div>
+  )
+}
+
+const STOPPED = {
+  answer: 'iptv.cats.answer',
+  noAnswer: 'iptv.cats.noAnswer',
+  limit: 'iptv.cats.limit',
+  key: 'iptv.cats.key',
+  unavailable: 'iptv.cats.unavailable',
+} as const
+
+/** «Категории: 240 из 3 388», why they stopped and «Повторить». */
+function CategoriesLine({ c, onRetry }: { c: CategoryProgress; onRetry: () => void }) {
+  const t = useT()
+  const why = c.stopped ? t(STOPPED[c.stopped]) : c.aside > 0 && !c.running ? t('iptv.cats.aside', { count: c.aside }) : ''
+  return (
+    <>
+      <span>{[t('iptv.cats.progress', { done: num(c.done), total: num(c.total) }), why].filter(Boolean).join(' · ')}</span>
+      {why && (
+        <>
+          {' '}
+          <Button variant="link" onClick={onRetry}>
+            {t('common.retry')}
+          </Button>
+        </>
+      )}
+    </>
   )
 }
 

@@ -5,7 +5,7 @@
 // is typed); the pending-drop notice confirms or keeps; a manual guide
 // binding; a device's set.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { SourceChannels } from '../SourceChannels'
 import { SourcesPage } from '../SourcesPage'
@@ -46,16 +46,20 @@ const SETS = [{ id: 2, name: 'Подписка А', sources: [1], hiddenGroups: 
 type Call = { method: string; url: string; body?: unknown }
 let calls: Call[] = []
 let channels = CHANNELS
+// what GET /api/tv/sources says about the categories (none: no model)
+let categories: object | undefined
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
 
 beforeEach(() => {
   calls = []
   channels = CHANNELS
+  categories = undefined
   vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const method = (init?.method ?? 'GET').toUpperCase()
     calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined })
-    if (method === 'GET' && url === '/api/tv/sources') return json({ sources: [SOURCE], xtreamEnabled: false })
+    if (method === 'GET' && url === '/api/tv/sources') return json({ sources: [SOURCE], xtreamEnabled: false, categories })
+    if (url === '/api/tv/categories/retry') return json({ categories: { ...categories, stopped: '', aside: 0, running: true } }, 202)
     if (method === 'GET' && url.startsWith('/api/tv/sources/1/channels')) return json({ groups: [], channels, total: channels.length })
     if (method === 'GET' && url === '/api/tv/sets') return json({ sets: SETS })
     if (method === 'GET' && url === '/api/tv/devices') return json({ devices: DEVICES })
@@ -235,6 +239,54 @@ describe('the sources page', () => {
     await waitFor(() =>
       expect(writes()).toContainEqual({ method: 'PUT', url: '/api/tv/sets/2', body: { name: 'Подписка А', sources: [1], hiddenGroups: ['Спорт'], hiddenChannels: [1002] } }),
     )
+  })
+})
+
+describe('the channels’ categories', () => {
+  const state = { done: 240, total: 3388, aside: 0, stopped: '', running: false }
+
+  it('says how far they are, with nothing to press while nothing is wrong', async () => {
+    categories = state
+    at('/tv/manage/sources')
+    expect(await screen.findByText('Категории: 240 из 3 388')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument()
+  })
+
+  it('says why they stopped, and goes on at «Повторить»', async () => {
+    categories = { ...state, stopped: 'noAnswer' }
+    at('/tv/manage/sources')
+    expect(await screen.findByText('Категории: 240 из 3 388 · модель не отвечает')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
+    expect(await screen.findByText('Категории: 240 из 3 388')).toBeInTheDocument()
+    expect(writes()).toContainEqual({ method: 'POST', url: '/api/tv/categories/retry', body: undefined })
+    expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument()
+  })
+
+  it('counts the channels the model could not sort', async () => {
+    categories = { ...state, done: 3386, aside: 2 }
+    at('/tv/manage/sources')
+    expect(await screen.findByText('Категории: 3 386 из 3 388 · 2 канала не разобраны')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Повторить' })).toBeInTheDocument()
+  })
+
+  it('follows a round that runs, and leaves once every channel is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      categories = { ...state, running: true }
+      at('/tv/manage/sources')
+      expect(await screen.findByText('Категории: 240 из 3 388')).toBeInTheDocument()
+      categories = { ...state, done: 3388 }
+      await act(() => vi.advanceTimersByTimeAsync(5000))
+      await waitFor(() => expect(screen.queryByText(/^Категории:/)).not.toBeInTheDocument())
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says nothing without a model', async () => {
+    at('/tv/manage/sources')
+    await screen.findByText('Гостиная')
+    expect(screen.queryByText(/^Категории:/)).not.toBeInTheDocument()
   })
 })
 
