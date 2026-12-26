@@ -410,7 +410,7 @@ func (s *Service) SendVerification(ctx context.Context, uid int64) error {
 	subject := i18n.TL(lang, "%s: проверка адреса для уведомлений", product)
 	intro := i18n.TL(lang, "Это проверочное письмо %s. Чтобы получать уведомления на этот адрес, введите код в настройках уведомлений:", product)
 	text := intro + "\n\n    " + code + "\n"
-	html := `<!doctype html><html lang="` + lang + `"><head><meta charset="utf-8"></head><body style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1d1d1f">` +
+	html := `<!doctype html><html lang="` + lang + `"><head><meta charset="utf-8"></head><body style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:` + ColorText + `">` +
 		`<p>` + htmlEscape(intro) + `</p><p style="font-size:28px;letter-spacing:4px;font-weight:600">` + code + `</p>`
 	if link != "" {
 		or := i18n.TL(lang, "Или подтвердите адрес по ссылке:")
@@ -419,7 +419,7 @@ func (s *Service) SendVerification(ctx context.Context, uid int64) error {
 	}
 	ignore := i18n.TL(lang, "Если вы не включали уведомления, просто не обращайте внимания на это письмо.")
 	text += "\n" + ignore + "\n"
-	html += `<p style="color:#6e6e73;font-size:13px">` + htmlEscape(ignore) + `</p></body></html>`
+	html += `<p style="color:` + ColorTextMuted + `;font-size:13px">` + htmlEscape(ignore) + `</p></body></html>`
 	sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	err = s.send(sctx, cfg, mailer.Message{To: p.Email, Subject: subject, Body: text, HTML: html})

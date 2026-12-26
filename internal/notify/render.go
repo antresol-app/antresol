@@ -213,18 +213,18 @@ type letterView struct {
 
 var letterHTML = template.Must(template.New("letter").Parse(`<!doctype html>
 <html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>{{.Heading}}</title></head>
-<body style="margin:0;padding:24px 16px;background:#f5f5f7;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1d1d1f">
-<div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;padding:24px">
+<body style="margin:0;padding:24px 16px;background:` + ColorPage + `;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:` + ColorText + `">
+<div style="max-width:560px;margin:0 auto;background:` + ColorCard + `;border-radius:14px;padding:24px">
 <h1 style="font-size:20px;margin:0 0 4px">{{.Heading}}</h1>
-<p style="margin:0 0 20px;color:#6e6e73;font-size:14px">{{.Intro}}</p>
+<p style="margin:0 0 20px;color:` + ColorTextMuted + `;font-size:14px">{{.Intro}}</p>
 {{range .Sections}}<h2 style="font-size:16px;margin:20px 0 8px">{{.Heading}}</h2>
 <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse">
 {{range .Entries}}<tr>
 <td style="width:56px;padding:6px 12px 6px 0;vertical-align:top">{{if .Poster}}<img src="{{.Poster}}" alt="" width="46" style="display:block;width:46px;border-radius:6px">{{end}}</td>
-<td style="padding:6px 0;vertical-align:top;font-size:15px">{{if .Link}}<a href="{{.Link}}" style="color:#0066cc;text-decoration:none">{{.Line}}</a>{{else}}{{.Line}}{{end}}{{if .Detail}}<div style="color:#6e6e73;font-size:13px;margin-top:2px">{{.Detail}}</div>{{end}}</td>
+<td style="padding:6px 0;vertical-align:top;font-size:15px">{{if .Link}}<a href="{{.Link}}" style="color:` + ColorLink + `;text-decoration:none">{{.Line}}</a>{{else}}{{.Line}}{{end}}{{if .Detail}}<div style="color:` + ColorTextMuted + `;font-size:13px;margin-top:2px">{{.Detail}}</div>{{end}}</td>
 </tr>{{end}}
 </table>{{end}}
-<p style="margin:28px 0 0;color:#6e6e73;font-size:12px;line-height:1.5">{{.Footer}}<br>{{.Settings}}{{range .Sections}}{{if .Unsubscribe}}<br><a href="{{.Unsubscribe}}" style="color:#6e6e73">{{.OffLabel}}</a>{{end}}{{end}}</p>
+<p style="margin:28px 0 0;color:` + ColorTextMuted + `;font-size:12px;line-height:1.5">{{.Footer}}<br>{{.Settings}}{{range .Sections}}{{if .Unsubscribe}}<br><a href="{{.Unsubscribe}}" style="color:` + ColorTextMuted + `">{{.OffLabel}}</a>{{end}}{{end}}</p>
 </div></body></html>
 `))
 

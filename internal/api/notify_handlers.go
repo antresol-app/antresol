@@ -331,10 +331,10 @@ func (h *lib) confirmNotify(w http.ResponseWriter, r *http.Request, uid int64) {
 var linkPage = template.Must(template.New("link").Parse(`<!doctype html>
 <html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}}</title>
-<style>body{margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#f5f5f7;color:#1d1d1f}
-main{max-width:480px;margin:64px auto;padding:24px 16px}h1{font-size:22px;margin:0 0 12px}p{color:#6e6e73;line-height:1.5}
-button{font:inherit;font-weight:600;color:#fff;background:#0071e3;border:0;border-radius:10px;padding:12px 20px;cursor:pointer}
-@media (prefers-color-scheme:dark){body{background:#000;color:#f5f5f7}p{color:#a1a1a6}}</style></head>
+<style>body{margin:0;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:` + notify.ColorPage + `;color:` + notify.ColorText + `}
+main{max-width:480px;margin:64px auto;padding:24px 16px}h1{font-size:22px;margin:0 0 12px}p{color:` + notify.ColorTextMuted + `;line-height:1.5}
+button{font:inherit;font-weight:600;color:` + notify.ColorOnButton + `;background:` + notify.ColorButton + `;border:0;border-radius:10px;padding:12px 20px;cursor:pointer}
+@media (prefers-color-scheme:dark){body{background:` + notify.ColorDarkPage + `;color:` + notify.ColorDarkText + `}p{color:` + notify.ColorDarkTextMuted + `}}</style></head>
 <body><main><h1>{{.Title}}</h1>{{if .Text}}<p>{{.Text}}</p>{{end}}
 {{if .Button}}<form method="post" action="{{.Action}}"><button type="submit">{{.Button}}</button></form>{{end}}</main></body></html>
 `))
