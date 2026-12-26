@@ -165,23 +165,41 @@ func (l *LLM) chat(ctx context.Context, msgs []map[string]string, asJSON bool) (
 func (l *LLM) chatFormat(ctx context.Context, msgs []map[string]string, asJSON bool, schema map[string]any) (string, error) {
 	if l.Chain != nil {
 		return l.Chain.run(ctx, func(ctx context.Context, m *LLM) (string, error) {
-			out, err := m.chatFormat(ctx, msgs, asJSON, schema)
-			if err == nil && (asJSON || schema != nil) {
-				err = answerJSON(out)
-			}
-			return out, err
+			return m.chatFormat(ctx, msgs, asJSON, schema)
 		})
 	}
+	out, stop, err := l.ask(ctx, msgs, asJSON, schema)
+	if err == nil && (asJSON || schema != nil) {
+		err = l.answerJSON(out, stop)
+	}
+	if err != nil {
+		var a *AnswerError
+		if errors.As(err, &a) {
+			return "", err
+		}
+		var st httpStatusErr
+		if errors.As(err, &st) {
+			st.text = l.redact(st.text) // a provider may echo the key
+			err = st
+		}
+		return "", &modelError{model: l.Model, err: err}
+	}
+	return out, nil
+}
+
+// ask sends the messages to this one model: the answer's text and why it
+// ended.
+func (l *LLM) ask(ctx context.Context, msgs []map[string]string, asJSON bool, schema map[string]any) (out, stop string, err error) {
 	if l.anthropic() {
 		return l.chatAnthropic(ctx, msgs, schema)
 	}
 	if schema != nil && l.openAI() {
-		out, err := l.chatHTTP(ctx, msgs, true, schema)
+		out, stop, err = l.chatHTTP(ctx, msgs, true, schema)
 		var st httpStatusErr
 		if errors.As(err, &st) && st.code == http.StatusBadRequest {
 			return l.chatHTTP(ctx, msgs, true, nil)
 		}
-		return out, err
+		return out, stop, err
 	}
 	return l.chatHTTP(ctx, msgs, asJSON, schema)
 }
@@ -195,7 +213,7 @@ type httpStatusErr struct {
 
 func (e httpStatusErr) Error() string { return e.text }
 
-func (l *LLM) chatHTTP(ctx context.Context, msgs []map[string]string, asJSON bool, schema map[string]any) (string, error) {
+func (l *LLM) chatHTTP(ctx context.Context, msgs []map[string]string, asJSON bool, schema map[string]any) (string, string, error) {
 	var body map[string]any
 	path := "/api/chat"
 	if l.openAI() {
@@ -223,7 +241,7 @@ func (l *LLM) chatHTTP(ctx context.Context, msgs []map[string]string, asJSON boo
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.URL+path, bytes.NewReader(b))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if l.Key != "" {
@@ -235,34 +253,41 @@ func (l *LLM) chatHTTP(ctx context.Context, msgs []map[string]string, asJSON boo
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		detail := clipRunes(strings.TrimSpace(string(raw)), 200, "…")
-		return "", httpStatusErr{code: resp.StatusCode, text: fmt.Sprintf("llm: %s %s", resp.Status, detail)}
+		return "", "", httpStatusErr{code: resp.StatusCode, text: fmt.Sprintf("llm: %s %s", resp.Status, detail)}
 	}
 	var out struct {
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
-		Choices []struct {
+		DoneReason string `json:"done_reason"`
+		Choices    []struct {
 			Message struct {
 				Content string `json:"content"`
+				Refusal string `json:"refusal"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if len(out.Choices) > 0 {
-		return out.Choices[0].Message.Content, nil
+		c := out.Choices[0]
+		if c.Message.Content == "" && (c.Message.Refusal != "" || c.FinishReason == "content_filter") {
+			return "", "", l.answerError(errRefused, c.FinishReason, c.Message.Refusal)
+		}
+		return c.Message.Content, c.FinishReason, nil
 	}
 	if out.Message.Content == "" {
-		return "", errEmptyAnswer
+		return "", "", l.answerError(errEmptyAnswer, out.DoneReason, "")
 	}
-	return out.Message.Content, nil
+	return out.Message.Content, out.DoneReason, nil
 }
 
 // AskJSON asks one question whose answer is a JSON object (another

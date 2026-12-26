@@ -640,6 +640,22 @@ func TestAIChainCoolDown(t *testing.T) {
 			t.Fatalf("asked %d times", bad.asked.Load())
 		}
 	})
+	t.Run("an only model that declines one question is asked the next", func(t *testing.T) {
+		only := newScripted(t, always(200, "I cannot list these channels"))
+		c := newChainEnv(t, entry("a", only))
+		for i := 0; i < 3; i++ {
+			if _, err := c.ask(channels.TierMedium); err == nil {
+				t.Fatal("no error")
+			}
+		}
+		if only.asked.Load() != 3 {
+			t.Fatalf("asked %d times", only.asked.Load())
+		}
+		// the settings page says why, without the answer's words
+		if st := c.stored()["a"]; st.Kind != channels.ErrAnswer || st.Error != "the answer is not JSON" {
+			t.Fatalf("status %+v", st)
+		}
+	})
 	t.Run("a model that does not answer in time", func(t *testing.T) {
 		slow := httptest.NewServer(http.HandlerFunc(hang))
 		defer slow.Close()

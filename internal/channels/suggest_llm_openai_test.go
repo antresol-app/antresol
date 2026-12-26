@@ -38,7 +38,7 @@ func TestGeminiAddressAsksChatCompletions(t *testing.T) {
 	}))
 	defer srv.Close()
 	l := &LLM{URL: srv.URL + "/v1beta/openai", Model: "gemini-3.5-flash-lite", Key: "AIza-k"}
-	got, err := l.chatHTTP(context.Background(), []map[string]string{{"role": "user", "content": "hi"}}, false, nil)
+	got, _, err := l.chatHTTP(context.Background(), []map[string]string{{"role": "user", "content": "hi"}}, false, nil)
 	if err != nil || got != "ok" {
 		t.Fatalf("got %q, %v", got, err)
 	}

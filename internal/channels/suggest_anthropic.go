@@ -46,13 +46,13 @@ func anthropicBase(raw string) string {
 // reject both; a low effort keeps a short answer quick. The JSON contract
 // is the prompt's (jsonPart reads the object out of the text), or, with a
 // schema, structured outputs' (output_config.format).
-func (l *LLM) chatAnthropic(ctx context.Context, msgs []map[string]string, schema map[string]any) (string, error) {
+func (l *LLM) chatAnthropic(ctx context.Context, msgs []map[string]string, schema map[string]any) (string, string, error) {
 	// Only the key of the settings: without one the SDK would take the
 	// host's (ANTHROPIC_API_KEY, a profile on disk), and it would also add
 	// ANTHROPIC_CUSTOM_HEADERS and ANTHROPIC_BASE_URL of the environment.
 	key := strings.TrimSpace(l.Key)
 	if key == "" {
-		return "", errNoKey
+		return "", "", errNoKey
 	}
 	opts := []option.RequestOption{option.WithoutEnvironmentDefaults(), option.WithAPIKey(key), option.WithBaseURL(anthropicBase(l.URL))}
 	if l.Client != nil {
@@ -91,15 +91,13 @@ func (l *LLM) chatAnthropic(ctx context.Context, msgs []map[string]string, schem
 			if json.Unmarshal([]byte(detail), &body) == nil && body.Error.Message != "" {
 				detail = body.Error.Message // the provider's own words, not its JSON
 			}
-			return "", httpStatusErr{code: apiErr.StatusCode, text: fmt.Sprintf("llm: %d %s", apiErr.StatusCode, clipRunes(detail, 200, "…"))}
+			return "", "", httpStatusErr{code: apiErr.StatusCode, text: fmt.Sprintf("llm: %d %s", apiErr.StatusCode, clipRunes(detail, 200, "…"))}
 		}
-		return "", fmt.Errorf("llm: %w", err)
+		return "", "", fmt.Errorf("llm: %w", err)
 	}
+	stop := string(resp.StopReason)
 	if resp.StopReason == anthropic.StopReasonRefusal {
-		if e := strings.TrimSpace(resp.StopDetails.Explanation); e != "" {
-			return "", fmt.Errorf("llm: the model declined the request: %s", e)
-		}
-		return "", errors.New("llm: the model declined the request")
+		return "", "", l.answerError(errRefused, stop, resp.StopDetails.Explanation)
 	}
 	var text strings.Builder
 	for _, b := range resp.Content {
@@ -108,7 +106,7 @@ func (l *LLM) chatAnthropic(ctx context.Context, msgs []map[string]string, schem
 		}
 	}
 	if strings.TrimSpace(text.String()) == "" {
-		return "", errEmptyAnswer
+		return "", "", l.answerError(errEmptyAnswer, stop, "")
 	}
-	return text.String(), nil
+	return text.String(), stop, nil
 }

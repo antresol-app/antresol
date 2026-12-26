@@ -84,7 +84,12 @@ func outcome(took time.Duration, err error, source string, at time.Time) AIStatu
 	if err != nil {
 		st.State, st.MS = aiError, 0
 		st.Kind, st.Code = errInfo(err)
-		st.Error = clipText(readableError(strings.TrimPrefix(strings.TrimPrefix(err.Error(), "llm: "), "stt: ")), 200)
+		text := err.Error()
+		var bad *channels.AnswerError
+		if errors.As(err, &bad) {
+			text = bad.Short() // the answer itself is for the log
+		}
+		st.Error = clipText(readableError(strings.TrimPrefix(strings.TrimPrefix(text, "llm: "), "stt: ")), 200)
 	}
 	return st
 }

@@ -2,7 +2,6 @@ package channels
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net"
 	"time"
@@ -59,7 +58,9 @@ func (c *Chain) run(parent context.Context, op func(context.Context, *LLM) (stri
 	}
 	ctx, cancel := context.WithTimeout(parent, budget)
 	defer cancel()
-	var last error
+	// bad: a model that was there and answered badly says more about the
+	// question than a later one that could not be reached
+	var last, bad error
 	asked := 0
 	for _, m := range c.Members {
 		if asked >= attempts || ctx.Err() != nil {
@@ -88,6 +89,12 @@ func (c *Chain) run(parent context.Context, op func(context.Context, *LLM) (stri
 		}
 		c.report(m.ID, took, err)
 		last = err
+		if BatchFault(err) {
+			bad = err
+		}
+	}
+	if bad != nil {
+		return "", bad
 	}
 	if last == nil {
 		last = ErrChainEmpty
@@ -119,21 +126,12 @@ func (l *LLM) Patient(d time.Duration) *LLM {
 	return &long
 }
 
-// answerJSON: an answer that is meant to be a JSON object but is not is a
-// failure another model may fix.
-func answerJSON(out string) error {
-	if !json.Valid([]byte(jsonPart(out))) {
-		return errBadAnswer
-	}
-	return nil
-}
-
 // Failure kinds of ErrorInfo.
 const (
 	ErrTimeout = "timeout" // no answer in time
 	ErrNetwork = "network" // the endpoint could not be reached
 	ErrHTTP    = "http"    // the endpoint refused: the code says why
-	ErrAnswer  = "answer"  // an empty answer or one that is not JSON
+	ErrAnswer  = "answer"  // an empty answer, a refusal or one that is not JSON
 	ErrKey     = "key"     // the provider needs a key and there is none
 	ErrOther   = "other"
 )
@@ -147,7 +145,7 @@ func ErrorInfo(err error) (kind string, code int) {
 		return "", 0
 	case errors.As(err, &st):
 		return ErrHTTP, st.code
-	case errors.Is(err, errBadAnswer), errors.Is(err, errEmptyAnswer):
+	case errors.Is(err, errBadAnswer), errors.Is(err, errEmptyAnswer), errors.Is(err, errRefused):
 		return ErrAnswer, 0
 	case errors.Is(err, errNoKey):
 		return ErrKey, 0
