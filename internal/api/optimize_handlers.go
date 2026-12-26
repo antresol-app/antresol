@@ -319,9 +319,14 @@ func (o *optimizeAPI) release(w http.ResponseWriter, r *http.Request) {
 
 // optimizeJobView is a job of GET /api/admin/optimize/jobs.
 type optimizeJobView struct {
-	ID         int64  `json:"id"`
-	FileID     int64  `json:"fileId"`
-	Title      string `json:"title"`
+	ID     int64  `json:"id"`
+	FileID int64  `json:"fileId"`
+	Title  string `json:"title"`
+	// Show, Season and Episode are an episode's (absent otherwise): its
+	// title alone does not say which show it is from.
+	Show       string `json:"show,omitempty"`
+	Season     int    `json:"season,omitempty"`
+	Episode    int    `json:"episode,omitempty"`
 	Source     string `json:"source"`
 	State      string `json:"state"`
 	Reason     string `json:"reason"`
@@ -501,6 +506,11 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "optimize jobs", err)
 		return
 	}
+	names, err := o.svc.EpisodeNames(r.Context(), pageFiles)
+	if err != nil {
+		internalErr(w, r, "optimize jobs", err)
+		return
+	}
 	// what the files of the jobs that are not over are: the page shows them as cards
 	var open []optimize.Job
 	for _, j := range jobs {
@@ -525,6 +535,9 @@ func (o *optimizeAPI) list(w http.ResponseWriter, r *http.Request) {
 			Reason: j.Reason, SizeBefore: j.SizeBefore, SizeAfter: j.SizeAfter, EstAfter: j.EstAfter,
 			CreatedAt: j.CreatedAt, FinishedAt: j.FinishedAt, OrigUntil: j.OrigUntil, CanRevert: canRevert(j, newest), Superseded: newestAny[j.FileID] != j.ID, Error: j.Error,
 			StartedAt: j.StartedAt, Quality: qualityView(j.Quality)}
+		if e, ok := names[j.FileID]; ok {
+			v.Show, v.Season, v.Episode = e.Show, e.Season, e.Episode
+		}
 		if sg, ok := files[j.ID]; ok {
 			v.File = &sg
 		}

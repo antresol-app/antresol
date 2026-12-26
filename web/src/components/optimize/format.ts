@@ -83,14 +83,16 @@ function likenessPercent(ssim: number): string {
 }
 
 /**
- * How well a job's picture was kept, in the app's words: «сходство 99,1 % · худшее 98,6 % на 29:10» ("likeness 99.1% · worst
- * 98.6% at 29:10"): SSIM as a percent with one decimal (cut down, see likenessPercent), the worst window where it starts
- * (m:ss, h:mm:ss from an hour in). '' when the job was not measured (an old one, music, audio only) or the report holds no
- * likeness figures.
+ * How well a job's picture was kept: `mean`, the likeness of the checked scenes («99,1 %»), and `worst`, the worst scene and
+ * where it starts («98,6 % на 29:10», m:ss, h:mm:ss from an hour in). SSIM as a percent with one decimal, cut down (see
+ * likenessPercent). null when the job was not measured (an old one, music, audio only) or its report holds no figures.
  */
-export function qualityLine(q: OptimizeJobQuality | null | undefined, t: TFunction): string {
-  if (!q || !(q.ssim > 0) || !(q.worstSsim > 0)) return ''
-  return t('optimize.history.likeness', { ssim: likenessPercent(q.ssim), worst: likenessPercent(q.worstSsim), at: formatDuration(Math.max(q.worstAtMs, 0) / 1000) })
+export function qualityFacts(q: OptimizeJobQuality | null | undefined, t: TFunction): { mean: string; worst: string } | null {
+  if (!q || !(q.ssim > 0) || !(q.worstSsim > 0)) return null
+  return {
+    mean: likenessPercent(q.ssim),
+    worst: t('optimize.history.worstAt', { value: likenessPercent(q.worstSsim), at: formatDuration(Math.max(q.worstAtMs, 0) / 1000) }),
+  }
 }
 
 /** What went wrong with an action on a job: the server's code in words, else its text. */

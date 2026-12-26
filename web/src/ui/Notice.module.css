@@ -9,6 +9,9 @@
   padding: var(--s-3) var(--s-4);
   border-radius: var(--r-control);
   list-style: none;
+  /* the whole width, and from the start edge, in a centred column too (a sheet) */
+  align-self: stretch;
+  text-align: start;
 }
 li.notice {
   border-radius: 0;

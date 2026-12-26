@@ -71,25 +71,27 @@ describe('jobFacts', () => {
     expect(fact(job(), 'Размер')).toBe('4,0 ГБ → 2,0 ГБ')
     expect(fact(job(), 'Оригинал хранится до')).toBe('4 декабря')
     expect(fact(job({ canRevert: false }), 'Оригинал хранится до')).toBeUndefined()
-    // not done: the estimate, or the size alone
-    expect(fact(over({ state: 'skipped' }), 'Размер')).toBe('4,0 ГБ → ≈2,0 ГБ')
+    // not done: the size alone, no estimate that would read as the result
+    expect(fact(over({ state: 'skipped' }), 'Размер')).toBe('4,0 ГБ')
     expect(fact(over({ state: 'skipped', estAfter: 0 }), 'Размер')).toBe('4,0 ГБ')
     expect(fact(over({ state: 'failed', sizeBefore: 0 }), 'Размер')).toBeUndefined()
   })
 
   it('says how well the picture was kept, for a job that was measured', () => {
-    expect(likeness(job({ quality: measured() }))).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10')
+    expect(likeness(job({ quality: measured() }))).toBe('99,1\u00a0%')
+    expect(fact(job({ quality: measured() }), 'Худшая сцена')).toBe('98,6\u00a0% на 29:10')
     // an old one, music, audio only
     expect(likeness(job())).toBeUndefined()
     expect(likeness(job({ quality: undefined }))).toBeUndefined()
   })
 
   it('says it for a reverted job, whose result was measured, and for one left alone on the quality check', () => {
-    expect(likeness(job({ state: 'reverted', canRevert: false, origUntil: null, quality: measured() }))).toMatch(/сходство 99,1/)
+    expect(likeness(job({ state: 'reverted', canRevert: false, origUntil: null, quality: measured() }))).toBe('99,1\u00a0%')
     // the worker ends it as a remembered skip now; a failed one is from before
     for (const state of ['failed', 'skipped'] as const) {
       const j = over({ state, reason: 'quality', quality: measured({ ssim: 0.975, worstSsim: 0.961, worstAtMs: 3_725_000 }) })
-      expect(likeness(j), state).toBe('сходство 97,5\u00a0% · худшее 96,1\u00a0% на 1:02:05')
+      expect(likeness(j), state).toBe('97,5\u00a0%')
+      expect(fact(j, 'Худшая сцена'), state).toBe('96,1\u00a0% на 1:02:05')
     }
   })
 
@@ -124,12 +126,18 @@ describe('«История сжатия»', () => {
     mount(() => [job({ quality: measured() }), job({ id: 2, title: 'Брат' })])
     const row = await screen.findByRole('button', { name: /Дюна/ })
     expect(row).toHaveTextContent(/−50\s%/)
-    expect(screen.queryByText(/сходство/)).toBeNull()
+    expect(screen.queryByText('Качество')).toBeNull()
     const sheet = await open()
     expect(within(sheet).getByText('4,0 ГБ → 2,0 ГБ')).toBeInTheDocument()
-    expect(within(sheet).getByText('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10', exact)).toBeInTheDocument()
+    expect(within(sheet).getByText('98,6\u00a0% на 29:10', exact)).toBeInTheDocument()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('an episode is named with its show, in the list and in its sheet', async () => {
+    mount(() => [job({ title: 'Серия 9', show: 'Сёгун', season: 1, episode: 9 })])
+    const sheet = await open('Сёгун · С1, Э9 · Серия 9')
+    expect(within(sheet).getByText('Готово')).toBeInTheDocument()
   })
 
   it('lists the jobs that are over, the compressed, skipped and failed alike, each with its state’s ring; not the queue', async () => {
@@ -157,7 +165,12 @@ describe('«История сжатия»', () => {
       if (title === 'Брат') expect(within(sheet).getByText('Dolby Vision не трогаем')).toBeInTheDocument()
       if (title === 'Вий') {
         expect(sheet).toHaveTextContent('Результат не прошёл проверку')
-        expect(within(sheet).getByText('ffmpeg: exit 1')).toBeInTheDocument()
+        // behind «Подробнее», in a sheet of its own
+        expect(within(sheet).queryByText('ffmpeg: exit 1')).toBeNull()
+        await userEvent.click(within(sheet).getByRole('button', { name: 'Подробнее' }))
+        const text = await screen.findByText('ffmpeg: exit 1')
+        await userEvent.click(within(text.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Готово' }))
+        await waitFor(() => expect(screen.queryByText('ffmpeg: exit 1')).toBeNull())
       }
       await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

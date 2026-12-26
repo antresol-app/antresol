@@ -4,7 +4,6 @@
   gap: var(--s-4);
   width: 100%;
   margin-top: var(--s-3);
-  text-align: left;
 }
 .row {
   display: flex;

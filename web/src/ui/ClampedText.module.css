@@ -45,7 +45,6 @@
   max-height: 50vh;
   margin: 0;
   overflow: auto;
-  text-align: left;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: var(--t-footnote);

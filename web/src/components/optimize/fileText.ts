@@ -7,9 +7,9 @@ import { episodeCode } from '../EpisodeList'
 import { bitrateText, codecName, reasonText } from './format'
 
 /** A file's name: a movie's title, or «Сериал · С2 Э6 · Серия». */
-export function fileTitle(s: { title: string; show: string; season: number; episode: number }): string {
+export function fileTitle(s: { title: string; show?: string; season?: number; episode?: number }): string {
   if (!s.show) return s.title
-  const code = s.episode > 0 ? episodeCode({ seasonNo: s.season, episodeNo: s.episode }) : ''
+  const code = s.episode ? episodeCode({ seasonNo: s.season ?? 0, episodeNo: s.episode }) : ''
   return [s.show, code, s.title].filter(Boolean).join(' · ')
 }
 

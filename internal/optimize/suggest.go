@@ -398,7 +398,7 @@ func (s *Service) Describe(ctx context.Context, jobs []Job) (map[int64]Suggestio
 		return nil, err
 	}
 	rows.Close()
-	names, err := s.episodeNames(ctx, ids)
+	names, err := s.EpisodeNames(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -411,7 +411,7 @@ func (s *Service) Describe(ctx context.Context, jobs []Job) (map[int64]Suggestio
 			sg.EstBytes = j.EstAfter
 		}
 		if e, ok := names[j.FileID]; ok {
-			sg.Show, sg.Season, sg.Episode = e.show, e.season, e.episode
+			sg.Show, sg.Season, sg.Episode = e.Show, e.Season, e.Episode
 		}
 		out[j.ID] = sg
 	}
@@ -455,18 +455,18 @@ func suggestionOf(pl planned) Suggestion {
 	return sg
 }
 
-// episodeName is the show, season and episode number of a file whose item
+// EpisodeName is the show, season and episode number of a file whose item
 // is an episode.
-type episodeName struct {
-	show            string
-	season, episode int
+type EpisodeName struct {
+	Show            string
+	Season, Episode int
 }
 
-// episodeNames finds the show and the numbers of the files whose item is an
+// EpisodeNames finds the show and the numbers of the files whose item is an
 // episode, by file id: a title alone ("The Hive") says little in a list of
 // the library's files. One query for all of them.
-func (s *Service) episodeNames(ctx context.Context, ids []int64) (map[int64]episodeName, error) {
-	out := map[int64]episodeName{}
+func (s *Service) EpisodeNames(ctx context.Context, ids []int64) (map[int64]EpisodeName, error) {
+	out := map[int64]EpisodeName{}
 	if len(ids) == 0 {
 		return out, nil
 	}
@@ -483,8 +483,8 @@ func (s *Service) episodeNames(ctx context.Context, ids []int64) (map[int64]epis
 	defer rows.Close()
 	for rows.Next() {
 		var fid int64
-		var e episodeName
-		if err := rows.Scan(&fid, &e.show, &e.season, &e.episode); err != nil {
+		var e EpisodeName
+		if err := rows.Scan(&fid, &e.Show, &e.Season, &e.Episode); err != nil {
 			return nil, err
 		}
 		out[fid] = e
@@ -499,13 +499,13 @@ func (s *Service) nameEpisodes(ctx context.Context, files []Suggestion) error {
 	for i, f := range files {
 		ids[i] = f.FileID
 	}
-	names, err := s.episodeNames(ctx, ids)
+	names, err := s.EpisodeNames(ctx, ids)
 	if err != nil {
 		return err
 	}
 	for i := range files {
 		if e, ok := names[files[i].FileID]; ok {
-			files[i].Show, files[i].Season, files[i].Episode = e.show, e.season, e.episode
+			files[i].Show, files[i].Season, files[i].Episode = e.Show, e.Season, e.Episode
 		}
 	}
 	return nil
@@ -517,13 +517,13 @@ func (s *Service) nameSkipped(ctx context.Context, files []SkippedFile) error {
 	for i, f := range files {
 		ids[i] = f.FileID
 	}
-	names, err := s.episodeNames(ctx, ids)
+	names, err := s.EpisodeNames(ctx, ids)
 	if err != nil {
 		return err
 	}
 	for i := range files {
 		if e, ok := names[files[i].FileID]; ok {
-			files[i].Show, files[i].Season, files[i].Episode = e.show, e.season, e.episode
+			files[i].Show, files[i].Season, files[i].Episode = e.Show, e.Season, e.Episode
 		}
 	}
 	return nil

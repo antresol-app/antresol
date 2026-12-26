@@ -7,7 +7,6 @@
   gap: var(--s-2);
   width: 100%;
   margin-top: var(--s-4);
-  text-align: left;
 }
 .note {
   padding: 0 var(--s-1);

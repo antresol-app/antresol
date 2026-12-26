@@ -64,6 +64,15 @@
   touch-action: pan-y;
   border-radius: var(--r-sheet);
   --glass-lift: var(--shadow-sheet);
+  /* what a sheet holds (rows, fields, notes) reads from the start edge; only an
+     alert's few words and a sheet's own title and message are centred */
+  text-align: start;
+  /* groups stand closer in a sheet than down a page */
+  --list-section-gap: var(--s-5);
+}
+.alert,
+.title,
+.message {
   text-align: center;
 }
 .wide {
@@ -174,8 +183,13 @@
 .picker {
   align-items: stretch;
   padding: var(--s-5) var(--s-6) var(--s-4);
-  text-align: left;
   overflow: hidden;
+}
+.large .title,
+.picker .title,
+.large .message,
+.picker .message {
+  text-align: start;
 }
 .large .title,
 .picker .title {

@@ -4,6 +4,9 @@
    (Manage.module.css) compose these classes. */
 .section {
   margin-top: var(--list-section-gap);
+  /* the whole width, and from the start edge, in a centred column too (a sheet) */
+  align-self: stretch;
+  text-align: start;
 }
 .section:first-child {
   margin-top: 0;
@@ -244,13 +247,24 @@
    row that has a control of its own. The chevron is a round button whose glyph
    stands exactly where a link row draws it: its ring takes no room. */
 .trail {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--s-3);
 }
+/* a figure too long for the line wraps, as iOS does; the label keeps its longest word whole */
 .trail .value {
   max-width: none;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: end;
+}
+.trailed > .text {
+  min-width: min-content;
+}
+.trailed > .text .hint {
+  overflow-wrap: anywhere;
 }
 .trail .disclosure {
   margin: 0 calc((var(--icon-xs) - var(--control-h-xs)) / 2);
@@ -263,7 +277,6 @@
 @media (min-width: 700px) {
   .trail .value {
     min-width: 5ch;
-    text-align: right;
     font-variant-numeric: tabular-nums;
   }
 }
@@ -397,7 +410,7 @@
      four on a phone) */
   .row.trailed:not(.wide) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(min-content, 1fr) minmax(0, max-content);
     gap: var(--s-2) 0;
   }
   .row.trailed:not(.wide) > .leading {
@@ -421,7 +434,7 @@
      line, before the figure and the chevron, as iOS Settings puts a row's small
      button: the rows of a list stay one height whatever trails in them */
   .row.trailed:not(.wide):has(> .control [data-row-compact]):not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a))) {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-columns: auto minmax(min-content, 1fr) auto minmax(0, max-content);
   }
   .row.trailed:not(.wide):has(> .control [data-row-compact]):not(:has(> .control :is(button:not([data-row-compact]), input, textarea, select, a))) > .control {
     grid-area: 1 / 3;

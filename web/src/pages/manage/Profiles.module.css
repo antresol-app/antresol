@@ -8,7 +8,6 @@
   gap: var(--s-3h);
   width: 100%;
   margin-top: var(--s-3);
-  text-align: left;
 }
 .switchRow {
   display: flex;

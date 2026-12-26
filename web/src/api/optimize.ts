@@ -264,6 +264,10 @@ export interface OptimizeJob {
   id: number
   fileId: number
   title: string
+  /** an episode's show and numbers; absent for anything else, and from an older server */
+  show?: string
+  season?: number
+  episode?: number
   source: string
   state: OptimizeJobState
   /** a code of optimize.skip.<code>, or '' */

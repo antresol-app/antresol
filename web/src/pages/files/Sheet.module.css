@@ -8,7 +8,6 @@
 .picker {
   width: 100%;
   margin-top: var(--s-3h);
-  text-align: left;
   border: var(--hairline-w) solid var(--separator);
   border-radius: var(--r-control);
   overflow: hidden;

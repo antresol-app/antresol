@@ -42,11 +42,17 @@ export function ClampedText({ text, title, lines = 2, mono, className }: {
           {t('common.details')}
         </button>
       )}
-      {open && (
-        <Sheet title={title} role="dialog" size="wide" onCancel={() => setOpen(false)} closeButton={false} actions={[{ label: t('common.done'), kind: 'primary', run: () => setOpen(false) }]}>
-          <p className={[styles.full, mono ? styles.mono : ''].filter(Boolean).join(' ')}>{text}</p>
-        </Sheet>
-      )}
+      {open && <TextSheet title={title} text={text} mono={mono} onClose={() => setOpen(false)} />}
     </>
+  )
+}
+
+/** A long text whole in a sheet of its own, behind «Подробнее» (here, or a page's own `ListLinkRow`). */
+export function TextSheet({ title, text, mono, onClose }: { title: string; text: string; mono?: boolean; onClose: () => void }) {
+  const t = useT()
+  return (
+    <Sheet title={title} role="dialog" size="wide" onCancel={onClose} closeButton={false} actions={[{ label: t('common.done'), kind: 'primary', run: onClose }]}>
+      <p className={[styles.full, mono ? styles.mono : ''].filter(Boolean).join(' ')}>{text}</p>
+    </Sheet>
   )
 }

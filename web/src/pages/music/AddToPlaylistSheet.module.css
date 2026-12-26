@@ -6,7 +6,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
-  text-align: left;
 }
 .row {
   display: flex;

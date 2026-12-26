@@ -5,7 +5,7 @@ import type { OptimizeDiskSavings, OptimizeJobQuality } from '../../../api/optim
 import { setLanguagePref, t, translate } from '../../../i18n'
 import { ru } from '../../../i18n/ru'
 import { en } from '../../../i18n/en'
-import { bitrateText, codecName, diskFigures, nextRunText, qualityLine, sizesShort, skipGroups } from '../format'
+import { bitrateText, codecName, diskFigures, nextRunText, qualityFacts, sizesShort, skipGroups } from '../format'
 
 const GB = 2 ** 30
 describe('skipGroups', () => {
@@ -69,44 +69,44 @@ describe('diskFigures', () => {
   })
 })
 
-describe('qualityLine', () => {
+describe('qualityFacts', () => {
   const quality = (patch: Partial<OptimizeJobQuality> = {}): OptimizeJobQuality => ({
     tier: 'balanced', mode: 'icq', value: 24, ssim: 0.9913, worstSsim: 0.9861, worstAtMs: 1_750_000, worstP5: 0.97, worstLift: 0.96, xpsnr: 41.5, vmaf: 95.2, windows: 5, ...patch,
   })
   afterEach(() => setLanguagePref('system'))
 
   it('says the likeness and the worst scene in Russian: SSIM × 100, one decimal, a no-break space before %, the scene at m:ss', () => {
-    expect(qualityLine(quality(), t)).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 29:10')
+    expect(qualityFacts(quality(), t)).toEqual({ mean: '99,1\u00a0%', worst: '98,6\u00a0% на 29:10' })
   })
 
   it('says it in English with a decimal point and no space before the percent sign', () => {
     setLanguagePref('en')
-    expect(qualityLine(quality(), t)).toBe('likeness 99.1% · worst 98.6% at 29:10')
+    expect(qualityFacts(quality(), t)).toEqual({ mean: '99.1%', worst: '98.6% at 29:10' })
   })
 
   it('keeps one decimal where the value is round, and counts hours from an hour in', () => {
-    expect(qualityLine(quality({ ssim: 0.99, worstSsim: 0.985, worstAtMs: 3_725_000 }), t)).toBe('сходство 99,0\u00a0% · худшее 98,5\u00a0% на 1:02:05')
-    expect(qualityLine(quality({ worstAtMs: 0 }), t)).toBe('сходство 99,1\u00a0% · худшее 98,6\u00a0% на 0:00')
-    expect(qualityLine(quality({ worstAtMs: 3_599_000 }), t)).toMatch(/на 59:59$/)
+    expect(qualityFacts(quality({ ssim: 0.99, worstSsim: 0.985, worstAtMs: 3_725_000 }), t)).toEqual({ mean: '99,0\u00a0%', worst: '98,5\u00a0% на 1:02:05' })
+    expect(qualityFacts(quality({ worstAtMs: 0 }), t)?.worst).toBe('98,6\u00a0% на 0:00')
+    expect(qualityFacts(quality({ worstAtMs: 3_599_000 }), t)?.worst).toMatch(/на 59:59$/)
   })
 
   it('cuts the figure down instead of rounding it: just under a floor never reads as the floor', () => {
-    expect(qualityLine(quality({ worstSsim: 0.98496 }), t)).toContain('худшее 98,4\u00a0%')
-    expect(qualityLine(quality({ ssim: 0.97999 }), t)).toContain('сходство 97,9\u00a0%')
+    expect(qualityFacts(quality({ worstSsim: 0.98496 }), t)?.worst).toContain('98,4\u00a0%')
+    expect(qualityFacts(quality({ ssim: 0.97999 }), t)?.mean).toBe('97,9\u00a0%')
     // the floors themselves stay what they are, whichever way the double falls
-    for (const [ssim, shown] of [[0.985, '98,5'], [0.98, '98,0'], [0.97, '97,0'], [0.975, '97,5']] as const) expect(qualityLine(quality({ ssim }), t)).toContain(`сходство ${shown}\u00a0%`)
+    for (const [ssim, shown] of [[0.985, '98,5'], [0.98, '98,0'], [0.97, '97,0'], [0.975, '97,5']] as const) expect(qualityFacts(quality({ ssim }), t)?.mean).toBe(`${shown}\u00a0%`)
     setLanguagePref('en')
-    expect(qualityLine(quality({ worstSsim: 0.98496 }), t)).toContain('worst 98.4%')
+    expect(qualityFacts(quality({ worstSsim: 0.98496 }), t)?.worst).toContain('98.4%')
   })
 
   it('says nothing for a job that was not measured', () => {
-    expect(qualityLine(undefined, t)).toBe('')
-    expect(qualityLine(null, t)).toBe('')
-    expect(qualityLine(quality({ ssim: 0, worstSsim: 0, windows: 0 }), t)).toBe('')
+    expect(qualityFacts(undefined, t)).toBeNull()
+    expect(qualityFacts(null, t)).toBeNull()
+    expect(qualityFacts(quality({ ssim: 0, worstSsim: 0, windows: 0 }), t)).toBeNull()
   })
 
   it('has its words in both languages', () => {
-    for (const key of ['optimize.history.likeness', 'optimize.skip.quality_unreachable'] as const) {
+    for (const key of ['optimize.history.worst', 'optimize.skip.quality_unreachable'] as const) {
       expect(ru[key], key).toBeTruthy()
       expect(en[key], key).toBeTruthy()
     }

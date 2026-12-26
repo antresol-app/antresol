@@ -1204,3 +1204,56 @@ func TestOptimizeJobsCarryTheirQuality(t *testing.T) {
 		t.Errorf("%d jobs carry a quality, want 1: %s", withQuality, w.Body)
 	}
 }
+
+// An episode's job says which show it is from and its numbers; a movie's does
+// not have them.
+func TestOptimizeJobsNameTheShowOfAnEpisode(t *testing.T) {
+	t.Parallel()
+	x := newOptimizeEnv(t)
+	ctx := context.Background()
+	movie, _ := x.video("movie.mkv", optGiB)
+	ep, _ := x.video("ep.mkv", optGiB)
+	insert := func(q string, args ...any) int64 {
+		t.Helper()
+		res, err := x.db.Exec(q, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, _ := res.LastInsertId()
+		return id
+	}
+	show := insert(`INSERT INTO items(kind, title) VALUES('series', 'The Show')`)
+	season := insert(`INSERT INTO items(kind, parent_id, title, season_no) VALUES('season', ?, 'Season 2', 2)`, show)
+	item := insert(`INSERT INTO items(kind, parent_id, title, season_no, episode_no) VALUES('episode', ?, 'Episode 6', 2, 6)`, season)
+	insert(`UPDATE files SET item_id=? WHERE id=?`, item, ep)
+	x.call("PUT", "/api/settings/optimize", `{"video":{"hevc":true,"quality":"balanced"}}`)
+	if q := optJSON[struct{ Queued int }](t, x.call("POST", "/api/admin/optimize/jobs", `{"scope":{"library":true}}`), 200); q.Queued != 2 {
+		t.Fatalf("queued %+v", q)
+	}
+	all, err := x.svc.Store.InState(ctx, optimize.StateQueued)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range all {
+		j.State = optimize.StateSkipped
+		if err := x.svc.Store.Set(ctx, j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type named struct {
+		FileID  int64  `json:"fileId"`
+		Show    string `json:"show"`
+		Season  int    `json:"season"`
+		Episode int    `json:"episode"`
+	}
+	got := optJSON[struct{ Jobs []named }](t, x.call("GET", "/api/admin/optimize/jobs?state=over", ""), 200)
+	want := map[int64]named{movie: {FileID: movie}, ep: {FileID: ep, Show: "The Show", Season: 2, Episode: 6}}
+	if len(got.Jobs) != 2 {
+		t.Fatalf("jobs %+v", got.Jobs)
+	}
+	for _, j := range got.Jobs {
+		if j != want[j.FileID] {
+			t.Errorf("job %+v, want %+v", j, want[j.FileID])
+		}
+	}
+}
