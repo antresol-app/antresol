@@ -99,7 +99,7 @@ func TestCategorizeSkipsAdultGroups(t *testing.T) {
 		"#EXTINF:-1 group-title=\"Премиум\",Новости Плюс\nhttp://a.example.test/2.m3u8\n")
 	src := e.source("A", "/a.m3u", func(s *Source) { s.PresetAdult = false })
 	e.refresh(src.ID)
-	todo, err := e.svc.aiTodo(ctx, map[string]AIInfo{})
+	todo, _, err := e.svc.aiTodo(ctx, map[string]AIInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestCategorizeSkipsAdultGroups(t *testing.T) {
 	if err := e.svc.Store.SetAdultGroup(ctx, src.ID, "Взрослые", &no); err != nil {
 		t.Fatal(err)
 	}
-	if todo, _ = e.svc.aiTodo(ctx, map[string]AIInfo{}); len(todo) != 1 || todo[0].name != "Ночной" {
+	if todo, _, _ = e.svc.aiTodo(ctx, map[string]AIInfo{}); len(todo) != 1 || todo[0].name != "Ночной" {
 		t.Fatalf("after the admin's word: %+v", todo)
 	}
 	for _, x := range e.visible(channels.Viewer{ID: e.user("w")}, 0) {

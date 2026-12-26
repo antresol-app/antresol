@@ -238,7 +238,7 @@ func (s *Service) assemble(ctx context.Context, v channels.Viewer, setID int64) 
 		if g != "" && !slices.Contains(x.Groups, g) {
 			x.Groups = append(x.Groups, g)
 		}
-		if src.EntryAdult(m.Name, m.Group) || (m.Manual != nil && m.Manual.Group != "" && IsAdultGroup(m.Manual.Group)) {
+		if src.MemberAdult(m) {
 			x.Adult = true
 		} else if _, ok := src.AdultGroups[m.Group]; ok {
 			x.NotAdult = true // the admin said its group is not an adult one

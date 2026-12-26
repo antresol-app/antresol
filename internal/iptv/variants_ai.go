@@ -609,7 +609,8 @@ func (s *Service) kickVariants() {
 // AskVariants asks the medium model about the clusters of the sources
 // that merge variants which have no answer yet, at most variantRound
 // questions, stores the answers and brings the rows in step; a failure
-// waits aiRetry. Answers no source's playlist asks any more are dropped.
+// waits aiRetry. Clusters with an adult entry are not asked about (the
+// rules stand). Answers no source's playlist asks any more are dropped.
 // Run calls it every Tick, a refresh right after; one round at a time.
 func (s *Service) AskVariants(ctx context.Context) {
 	if s.Model == nil {
@@ -656,22 +657,29 @@ func (s *Service) AskVariants(ctx context.Context) {
 	for _, m := range all {
 		bySrc[m.SourceID] = append(bySrc[m.SourceID], m)
 	}
-	used := map[string]bool{}
-	var todo []variantCluster
+	used, adult := map[string]bool{}, map[string]bool{}
+	var asks []variantCluster
 	for _, src := range srcs {
 		p := planVariants(bySrc[src.ID], answers)
 		for _, k := range p.keys {
 			used[k] = true
 		}
 		for _, q := range p.ask {
-			if !used["ask:"+q.key] { // the same cluster in two sources: once
-				used["ask:"+q.key] = true
-				todo = append(todo, q)
+			asks = append(asks, q)
+			if slices.ContainsFunc(q.ms, src.MemberAdult) {
+				adult[q.key] = true
 			}
 		}
 	}
 	if err := s.pruneVariants(ctx, used); err != nil {
 		log.Printf("iptv: variants cache: %v", err)
+	}
+	var todo []variantCluster
+	for _, q := range asks {
+		if !adult[q.key] {
+			adult[q.key] = true // the same cluster in two sources: once
+			todo = append(todo, q)
+		}
 	}
 	if len(todo) == 0 {
 		return

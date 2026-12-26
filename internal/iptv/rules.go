@@ -126,6 +126,12 @@ func (src Source) EntryAdult(name, group string) bool {
 	return adultName(name) || src.AdultGroup(group)
 }
 
+// MemberAdult: a stored entry is an adult one: by EntryAdult, or the admin
+// moved it into an adult group.
+func (src Source) MemberAdult(m Member) bool {
+	return src.EntryAdult(m.Name, m.Group) || (m.Manual != nil && m.Manual.Group != "" && IsAdultGroup(m.Manual.Group))
+}
+
 // Defaults is a new entry's decision by the source's rules: the adult
 // preset, then the timeshift preset, then the source's default (shown
 // under BigPlaylist entries unless DefaultShown says otherwise). total:

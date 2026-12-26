@@ -148,7 +148,7 @@ func (s *Service) Categorize(ctx context.Context) {
 		log.Printf("iptv: ai cache: %v", err)
 		return
 	}
-	todo, err := s.aiTodo(ctx, known)
+	todo, _, err := s.aiTodo(ctx, known)
 	if err != nil {
 		log.Printf("iptv: ai categories: %v", err)
 		return
@@ -208,48 +208,70 @@ func (s *Service) langFilters(ctx context.Context) bool {
 }
 
 // aiTodo: the shown external channels (by their row's name) without an
-// answer, one per key; adult ones (by their source's word) are not asked.
-func (s *Service) aiTodo(ctx context.Context, known map[string]AIInfo) ([]aiItem, error) {
+// answer, one per key, and how many there are with and without one. Adult
+// channels are not asked about: they are in their category only. A channel
+// is one when any entry of it is (by its name or group, the source's word on
+// the group first, or the group the admin moved it to), when another
+// playlist has its name as an adult one, or when its own name or group says
+// so.
+func (s *Service) aiTodo(ctx context.Context, known map[string]AIInfo) ([]aiItem, int, error) {
 	ms, err := s.Store.AllMembers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	rows, err := s.externalRows(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	srcs, err := s.Store.Sources(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	bySrc := map[int64]Source{}
 	for _, src := range srcs {
 		bySrc[src.ID] = src
 	}
+	adultRow, notAdultRow, adultKey := map[int64]bool{}, map[int64]bool{}, map[string]bool{}
+	for _, m := range ms {
+		src := bySrc[m.SourceID]
+		switch {
+		case !m.Present:
+		case src.MemberAdult(m):
+			adultRow[m.ChannelID], adultKey[aiKey(m.Name)] = true, true
+		default:
+			if _, ok := src.AdultGroups[m.Group]; ok {
+				notAdultRow[m.ChannelID] = true // the admin said its group is not an adult one
+			}
+		}
+	}
+	for id, r := range rows {
+		if adultRow[id] || adultName(r.Name) || !notAdultRow[id] && IsAdultGroup(r.Category) {
+			adultRow[id], adultKey[aiKey(r.Name)] = true, true
+		}
+	}
 	seen := map[string]bool{}
 	var out []aiItem
+	total := 0
 	for _, m := range ms {
-		if !m.Present || !m.Shown || m.ChannelID == 0 {
+		if !m.Present || !m.Shown || m.ChannelID == 0 || adultRow[m.ChannelID] {
 			continue
-		}
-		if bySrc[m.SourceID].EntryAdult(m.Name, m.Group) {
-			continue // an adult channel is in its category only: nothing to ask
 		}
 		r, ok := rows[m.ChannelID]
 		if !ok || !r.Enabled {
 			continue
 		}
 		k := aiKey(r.Name)
-		if k == "" || seen[k] {
+		if k == "" || seen[k] || adultKey[k] {
 			continue
 		}
 		seen[k] = true
+		total++
 		if _, ok := known[k]; ok {
 			continue
 		}
 		out = append(out, aiItem{key: k, name: r.Name, group: m.Group, tvgID: m.TvgID})
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (s *Service) storeAI(ctx context.Context, got map[string]AIInfo) error {
