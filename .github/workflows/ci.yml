@@ -20,12 +20,15 @@ defaults:
     shell: bash
 
 jobs:
-  go:
+  go-checks:
     if: github.repository_owner == 'antresol-app'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     # Debian trixie has ffmpeg 7.1.
     container: golang:1.27.5-trixie
+    env:
+      GOMODCACHE: /tmp/go-mod
+      GOCACHE: /tmp/go-build
     steps:
       - name: Install ffmpeg and procps
         run: |
@@ -33,18 +36,24 @@ jobs:
           apt-get install -y --no-install-recommends ffmpeg procps
           ffmpeg -version | head -1 | grep -E '^ffmpeg version ([^0-9]*)7\.1'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The container's Go has no cache of its own: modules and compiled
+      # packages, one entry per job and go.sum.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/go-mod
+            /tmp/go-build
+          key: go-checks-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: go-checks-1.27.5-
       # The tests of permission errors cannot fail as root, so they run as a
       # plain user, as a contributor would run them.
       - name: Create a plain user
         run: |
           useradd -m ci
-          chown -R ci: "$GITHUB_WORKSPACE"
+          mkdir -p "$GOMODCACHE" "$GOCACHE"
+          chown -R ci: "$GITHUB_WORKSPACE" "$GOMODCACHE" "$GOCACHE"
       - name: go vet
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go vet ./...
-      # -p 2, not one package per core: within a package the tests already run
-      # in parallel, and many wait on real processes and timeouts.
-      - name: go test
-        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go test -p 2 ./...
       # The audio helper loads ONNX Runtime at run time, which no other step
       # does; the models are not fetched.
       - name: Audio helper on the pinned runtime
@@ -58,9 +67,84 @@ jobs:
           grep -q '^--- PASS: TestRealRuntime ' /tmp/audioml.txt
       - name: go test addonkit
         working-directory: addonkit
-        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go test ./...
+        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go test -count=1 ./...
 
-  web:
+  # Every package, split so that no shard waits for the others' slow ones
+  # (scripts/ci-go-test.sh).
+  go-test:
+    if: github.repository_owner == 'antresol-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    # Debian trixie has ffmpeg 7.1.
+    container: golang:1.27.5-trixie
+    env:
+      GOMODCACHE: /tmp/go-mod
+      GOCACHE: /tmp/go-build
+    steps:
+      - name: Install ffmpeg and procps
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ffmpeg procps
+          ffmpeg -version | head -1 | grep -E '^ffmpeg version ([^0-9]*)7\.1'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The container's Go has no cache of its own: modules and compiled
+      # packages, one entry per job and go.sum.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/go-mod
+            /tmp/go-build
+          key: go-test-${{ matrix.shard }}-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: go-test-${{ matrix.shard }}-1.27.5-
+      # The tests of permission errors cannot fail as root, so they run as a
+      # plain user, as a contributor would run them.
+      - name: Create a plain user
+        run: |
+          useradd -m ci
+          mkdir -p "$GOMODCACHE" "$GOCACHE"
+          chown -R ci: "$GITHUB_WORKSPACE" "$GOMODCACHE" "$GOCACHE"
+      - name: go test
+        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" scripts/ci-go-test.sh ${{ matrix.shard }}
+
+  # The check the branch rules require by name: every part succeeded.
+  go:
+    if: always() && github.repository_owner == 'antresol-app'
+    needs: [go-checks, go-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
+
+  web-test:
+    if: github.repository_owner == 'antresol-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm test -- --shard=${{ matrix.shard }}/2
+        working-directory: web
+
+  web-build:
     if: github.repository_owner == 'antresol-app'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -79,12 +163,24 @@ jobs:
         working-directory: web
       - run: npm run typecheck
         working-directory: web
-      - run: npm test
-        working-directory: web
       - name: MPL zone
         run: node scripts/check-mpl-zone.mjs
       - name: Core build holds no acquisition code
         run: scripts/check-library-edition.sh
+
+  # The check the branch rules require by name: every part succeeded.
+  web:
+    if: always() && github.repository_owner == 'antresol-app'
+    needs: [web-test, web-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
 
   # Non-blocking for now: the job's result does not fail the run.
   e2e:
@@ -92,7 +188,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     container: golang:1.27.5-trixie
+    env:
+      GOMODCACHE: /tmp/go-mod
+      GOCACHE: /tmp/go-build
     steps:
       # zip: the e2e seed packs its test books with it.
       - name: Install ffmpeg, procps and zip
@@ -103,6 +206,17 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The container's Go has no cache of its own: modules and compiled
+      # packages, one entry per job and go.sum.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /tmp/go-mod
+            /tmp/go-build
+          key: go-e2e-1.27.5-${{ hashFiles('go.sum') }}
+          restore-keys: go-e2e-1.27.5-
       - name: Build the server
         run: |
           npm --prefix web ci
@@ -120,11 +234,11 @@ jobs:
       # The iPhone test is WebKit-only and starts WebKit even to skip itself.
       - name: Chromium e2e
         working-directory: web
-        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/playwright npx playwright test --project=chromium --grep-invert 'iPhone:'
+        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" PLAYWRIGHT_BROWSERS_PATH=/opt/playwright npx playwright test --project=chromium --grep-invert 'iPhone:' --shard=${{ matrix.shard }}/3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: e2e-results
+          name: e2e-results-${{ matrix.shard }}
           path: web/test-results
           retention-days: 5
 
