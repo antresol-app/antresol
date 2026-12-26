@@ -10,7 +10,7 @@ import (
 // dozens of languages; Source.Langs keeps the wanted ones and hides a
 // channel known to be in another (WhyLanguage). A channel's language is
 // judged by what the playlist says first — a language or country mark in
-// its group-title or name («UA | Новости», «[DE] Sport»), its tvg-id's
+// its name or group-title («[DE] Sport», «UA | Новости»), its tvg-id's
 // country («bbc.uk»), letters only one language uses (Ukrainian «і ї є ґ»)
 // — then the AI helper's answer (categories.go); a channel nobody can
 // place stays shown.
@@ -188,10 +188,11 @@ func scriptLang(name string) string {
 }
 
 // EntryLang is a channel's language by its playlist entry ("" unknown):
-// the group-title's mark, the name's, the tvg-id's country, its letters;
+// the name's mark (the channel's own: «News PK» in a group «UK | News»), the
+// group-title's, the tvg-id's country, its letters;
 // ai: the AI helper's answer, the last word.
 func EntryLang(name, group, tvgID, ai string) string {
-	for _, l := range []string{groupLang(group), nameLang(name), tvgLang(tvgID), scriptLang(name)} {
+	for _, l := range []string{nameLang(name), groupLang(group), tvgLang(tvgID), scriptLang(name)} {
 		if l != "" {
 			return l
 		}

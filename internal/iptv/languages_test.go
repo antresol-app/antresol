@@ -36,6 +36,11 @@ func TestEntryLang(t *testing.T) {
 		{"PTV News PK", "", "", "en", "ur"},
 		{"Capital News HD PK", "", "", "en", "ur"},
 		{"Channel One", "", "one.pk", "en", "ur"},
+		// the channel's own mark over its group's
+		{"PTV News PK", "UK | News", "", "en", "ur"},
+		{"BOL News HD PK", "English", "", "en", "ur"},
+		{"Sky News HD", "UK | News", "", "", "en"},
+		{"РЕН ТВ HD", "RU | Общие", "", "", "ru"},
 	} {
 		if got := EntryLang(c.name, c.group, c.tvg, c.ai); got != c.want {
 			t.Errorf("EntryLang(%q, %q, %q, %q) = %q, want %q", c.name, c.group, c.tvg, c.ai, got, c.want)
