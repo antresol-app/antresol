@@ -59,6 +59,7 @@ import { withoutCodecs } from './useCaps'
 import { forgetMediaKey, hasMediaKey, mediaKey, withMediaKey } from './airplay'
 import { t } from '../i18n'
 import { reloadForNewBuild } from '../app/staleBuild'
+import { followSpeed, speedConfig, startSpeed } from './streamSpeed'
 
 const START_TIMEOUT_MS = 30_000
 /** An HLS stream that waits this long gets checked: a session that went away is restarted. */
@@ -393,8 +394,10 @@ export function usePlayback({
         pendingSeek.current = null // hls.js starts there itself
         void loadHls().then(({ default: Hls }) => {
           if (session.current.token !== token || videoRef.current !== video) return
-          const hls = new Hls({ ...hlsConfig(slowSource, r.mode === 'stream'), startPosition })
+          const speed = r.mode === 'stream' ? startSpeed() : undefined
+          const hls = new Hls({ ...hlsConfig(slowSource, r.mode === 'stream'), ...speedConfig(speed), startPosition })
           hlsRef.current = hls
+          if (r.mode === 'stream') followSpeed(hls, Hls.Events, speed !== undefined)
           hls.on(Hls.Events.ERROR, (_e, data: ErrorData) => {
             if (session.current.token !== token) return
             // a stream: the proxy's 410 (a stale link) never gets better by retrying
