@@ -67,7 +67,7 @@
   bottom: calc(100% + 8px);
   padding: 5px 9px;
   border-radius: var(--r-md);
-  font: 600 13px / 1 var(--font-text);
+  font: var(--t-tip);
   font-variant-numeric: tabular-nums;
   color: var(--label);
   white-space: nowrap;
@@ -116,7 +116,7 @@
   height: 100%;
   padding: 0 var(--s-2) 0 13px;
   border-radius: var(--r-sheet);
-  font: 600 14px / 1 var(--font-text);
+  font: var(--t-pill);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

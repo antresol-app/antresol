@@ -97,7 +97,7 @@
 }
 .tiles > li {
   animation: rise var(--d-base) var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 30ms);
+  animation-delay: calc(var(--i, 0) * 30ms); /* ds-allow: many small tiles cascade faster than --d-stagger */
 }
 .tile {
   position: relative;

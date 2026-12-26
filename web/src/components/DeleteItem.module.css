@@ -18,7 +18,7 @@
 .legend {
   margin-bottom: var(--s-1h);
   padding: 0;
-  font: 600 12px / 1.3 var(--font-text);
+  font: var(--t-caption-em);
   color: var(--label-2);
 }
 .scope {
@@ -58,7 +58,7 @@
   margin: var(--s-3) 0 0;
   padding: 0;
   list-style: none;
-  font: 400 12px / 1.4 var(--font-text);
+  font: var(--t-note);
   color: var(--orange);
 }
 .problem {

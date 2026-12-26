@@ -304,7 +304,7 @@
 /* ---------- sheets ---------- */
 .confirmList {
   margin: 0;
-  padding-left: 18px;
+  padding-left: var(--s-4h);
   text-align: left;
   display: flex;
   flex-direction: column;

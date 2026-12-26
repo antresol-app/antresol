@@ -6,7 +6,7 @@
   padding: 0 var(--s-3) 0 9px;
   border-radius: var(--r-pill);
   color: var(--label);
-  font: 600 14px / 1 var(--font-text);
+  font: var(--t-pill);
   font-variant-numeric: tabular-nums;
   transition: background-color var(--d-fast) var(--ease-out);
 }

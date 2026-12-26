@@ -113,7 +113,7 @@
   align-items: center;
   gap: var(--s-1h) 0;
   margin-top: var(--s-4);
-  font: 500 15px / 1.3 var(--font-text);
+  font: var(--t-subhead-medium);
   color: var(--label-on-glass);
 }
 .sep {
@@ -182,7 +182,7 @@
 }
 .castRow {
   display: flex;
-  gap: clamp(16px, 2vw, 28px);
+  gap: clamp(var(--s-4), 2vw, var(--s-7));
   padding: var(--s-4) var(--gutter) var(--s-1h);
   scroll-snap-type: x proximity;
 }
@@ -227,7 +227,7 @@
 .infoGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 18px var(--s-8);
+  gap: var(--s-4h) var(--s-8);
   margin: var(--s-4) 0 0;
   padding: var(--s-5) var(--gutter) 0;
   border-top: 1px solid var(--separator);
@@ -260,7 +260,7 @@
   height: var(--control-h-md);
   border-radius: var(--r-md);
   background: var(--fill-3);
-  margin-bottom: 18px;
+  margin-bottom: var(--s-4h);
 }
 .skeletonLine {
   width: 100%;

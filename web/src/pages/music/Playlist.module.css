@@ -8,7 +8,7 @@
 .top {
   display: flex;
   align-items: flex-end;
-  gap: clamp(24px, 3vw, var(--s-10));
+  gap: clamp(var(--s-6), 3vw, var(--s-10));
   margin-bottom: var(--s-8);
 }
 .art {

@@ -327,6 +327,18 @@
   --t-playerbar-title: 600 14px / 1.2 var(--font-text);
   --t-playerbar-subtitle: 400 12px / 1.25 var(--font-text);
   --t-subhead-em: 600 15px / 1.25 var(--font-text);
+  --t-subhead-medium: 500 15px / 1.3 var(--font-text);
+  /* small headings and notes beside content: an episode's number line, a panel's rows */
+  --t-caption-em: 600 12px / 1.3 var(--font-text);
+  --t-note: 400 12px / 1.4 var(--font-text);
+  --t-info: 400 12px / 1.35 var(--font-text);
+  /* one line in a capsule or a tip over content */
+  --t-tip: 600 13px / 1 var(--font-text);
+  --t-pill: 600 14px / 1 var(--font-text);
+  /* under a title page's name: its author or artist (wide, phone); a missing cover's title */
+  --t-byline: 500 clamp(19px, 1rem + 0.4vw, 22px) / 1.3 var(--font-display);
+  --t-byline-compact: 500 18px / 1.3 var(--font-display);
+  --t-cover: 700 22px / 1.15 var(--font-display);
   /* a macOS alert: bold title, small message, small buttons */
   --t-alert-title: 700 14px / 1.3 var(--font-text);
   --t-alert-message: 400 12px / 1.4 var(--font-text);
@@ -350,6 +362,25 @@
   --menu-wash: rgba(255, 255, 255, 0.08);
   --menu-wash-hover: rgba(255, 255, 255, 0.14);
   --menu-wash-on: rgba(255, 255, 255, 0.2);
+  /* the full player's words and tools, whites on its blurred cover (lyrics, the queue, the
+     speed and quality pills); full white there is --label-over-art */
+  --player-label: rgba(255, 255, 255, 0.86);
+  --player-label-tool: rgba(255, 255, 255, 0.72);
+  --player-label-value: rgba(255, 255, 255, 0.7);
+  --player-label-2: rgba(255, 255, 255, 0.6);
+  --player-label-empty: rgba(255, 255, 255, 0.55);
+  --player-label-past: rgba(255, 255, 255, 0.5);
+  --player-label-ahead: rgba(255, 255, 255, 0.36);
+  --player-line: rgba(255, 255, 255, 0.3);
+  /* washes under it: a lyric line and a queue row under the pointer, a tool or a pill */
+  --player-wash-line: rgba(255, 255, 255, 0.07);
+  --player-wash-row: rgba(255, 255, 255, 0.08);
+  --player-wash: rgba(255, 255, 255, 0.12);
+  --player-wash-pill: rgba(255, 255, 255, 0.14);
+  --player-wash-hover: rgba(255, 255, 255, 0.2);
+  /* a pill that is on: near white with near black words */
+  --player-on-fill: rgba(255, 255, 255, 0.9);
+  --player-on-label: #111111;
 
   /* ---------- Spacing — 4pt grid, with the half steps HIG layouts use ---------- */
   --s-0: 2px;
@@ -360,11 +391,14 @@
   --s-3: 12px;
   --s-3h: 14px;
   --s-4: 16px;
+  --s-4h: 18px;
   --s-5: 20px;
   --s-6: 24px;
+  --s-7: 28px;
   --s-8: 32px;
   --s-10: 40px;
   --s-12: 48px;
+  --s-14: 56px;
   --s-16: 64px;
   /* the safe area as tokens (floating.ts reads them; env() alone is not readable from script) */
   --safe-top: env(safe-area-inset-top);

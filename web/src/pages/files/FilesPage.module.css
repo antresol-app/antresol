@@ -2,8 +2,8 @@
 .page {
   height: 100dvh;
   /* never inside the notch or the rounded corners of a phone on its side */
-  padding: calc(var(--nav-height) + var(--s-1)) max(clamp(12px, 2.2vw, var(--s-8)), env(safe-area-inset-right))
-    max(clamp(12px, 2.2vw, 28px), env(safe-area-inset-bottom)) max(clamp(12px, 2.2vw, 32px), env(safe-area-inset-left));
+  padding: calc(var(--nav-height) + var(--s-1)) max(clamp(var(--s-3), 2.2vw, var(--s-8)), env(safe-area-inset-right))
+    max(clamp(var(--s-3), 2.2vw, var(--s-7)), env(safe-area-inset-bottom)) max(clamp(var(--s-3), 2.2vw, var(--s-8)), env(safe-area-inset-left));
   overflow: hidden;
 }
 /* the window: its sidebar floats inside it, inset (macOS 26 Finder) */

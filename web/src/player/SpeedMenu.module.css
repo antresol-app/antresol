@@ -32,8 +32,8 @@
 
 /* on the blurred full player */
 .player {
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.86);
+  background: var(--player-wash);
+  color: var(--player-label);
 }
 /* on a page */
 .page {
@@ -42,8 +42,8 @@
 }
 /* the sleep timer runs */
 .on.player {
-  background: rgba(255, 255, 255, 0.9);
-  color: #111;
+  background: var(--player-on-fill);
+  color: var(--player-on-label);
 }
 .on.page {
   background: var(--accent);
@@ -51,8 +51,8 @@
 }
 @media (hover: hover) {
   .player:not(.on):hover {
-    background: rgba(255, 255, 255, 0.2);
-    color: #fff;
+    background: var(--player-wash-hover);
+    color: var(--label-over-art);
   }
   .page:not(.on):hover {
     background: var(--fill-3);

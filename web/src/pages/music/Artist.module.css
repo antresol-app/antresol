@@ -5,7 +5,7 @@
 .top {
   display: flex;
   align-items: center;
-  gap: clamp(24px, 3vw, 44px);
+  gap: clamp(var(--s-6), 3vw, 44px);
   padding: 0 var(--gutter);
   margin-bottom: var(--s-10);
 }

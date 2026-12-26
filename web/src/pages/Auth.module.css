@@ -52,7 +52,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: clamp(24px, 3.4vw, 52px);
+  gap: clamp(var(--s-6), 3.4vw, 52px);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -152,7 +152,7 @@
   color: var(--label-2);
 }
 .inlineError {
-  margin-top: 28px;
+  margin-top: var(--s-7);
   color: var(--destructive-text);
   font: var(--t-callout);
 }
@@ -163,7 +163,7 @@
   flex-direction: column;
   gap: var(--s-5);
   width: min(360px, 100%);
-  margin-top: 28px;
+  margin-top: var(--s-7);
 }
 .row {
   display: flex;
@@ -178,7 +178,7 @@
   width: min(640px, 100%);
 }
 .welcomeMark {
-  margin-bottom: 28px;
+  margin-bottom: var(--s-7);
 }
 .welcomeTitle {
   font: var(--t-large-title);
@@ -189,7 +189,7 @@
 .card {
   width: min(440px, 100%);
   margin-top: 36px;
-  padding: 28px;
+  padding: var(--s-7);
   border-radius: var(--r-sheet);
   display: flex;
   flex-direction: column;
@@ -252,7 +252,7 @@
 }
 /* a wrong password shakes the form, as macOS does */
 .shake {
-  animation: shake 420ms var(--ease-out);
+  animation: shake 420ms var(--ease-out); /* ds-allow: the wrong-password shake's own length */
 }
 @keyframes shake {
   20% {

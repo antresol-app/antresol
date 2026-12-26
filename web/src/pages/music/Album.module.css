@@ -8,7 +8,7 @@
 .top {
   display: flex;
   align-items: flex-end;
-  gap: clamp(24px, 3vw, var(--s-10));
+  gap: clamp(var(--s-6), 3vw, var(--s-10));
   margin-bottom: var(--s-8);
 }
 .art {
@@ -67,7 +67,7 @@
 }
 .artist {
   margin-top: var(--s-1);
-  font: 500 clamp(19px, 1rem + 0.4vw, 22px) / 1.3 var(--font-display);
+  font: var(--t-byline);
   letter-spacing: var(--track-display);
   color: var(--accent);
   border-radius: var(--r-sm);

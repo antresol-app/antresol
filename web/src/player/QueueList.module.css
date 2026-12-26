@@ -19,12 +19,12 @@
   padding: 0 var(--s-2);
   font: 700 17px / 1.3 var(--font-display);
   letter-spacing: var(--track-display);
-  color: #fff;
+  color: var(--label-over-art);
 }
 .modes {
   padding-right: var(--s-2);
   font: var(--t-footnote);
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--player-label-2);
 }
 .list {
   margin: 0;
@@ -41,7 +41,7 @@
 }
 @media (hover: hover) {
   .list .row:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--player-wash-row);
   }
 }
 .main {
@@ -69,8 +69,8 @@ button.main:focus-visible {
   height: var(--control-h-md);
   border-radius: 7px; /* ds-allow: a cover's own radius, between --r-sm and --r-md */
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.12);
-  color: rgba(255, 255, 255, 0.5);
+  background: var(--player-wash);
+  color: var(--player-label-past);
 }
 .cover img {
   width: 100%;
@@ -89,12 +89,12 @@ button.main:focus-visible {
   text-overflow: ellipsis;
 }
 .title {
-  font: 500 15px / 1.3 var(--font-text);
-  color: #fff;
+  font: var(--t-subhead-medium);
+  color: var(--label-over-art);
 }
 .artist {
   font: var(--t-footnote);
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--player-label-2);
 }
 .now .title {
   font-weight: var(--w-semibold);
@@ -103,9 +103,9 @@ button.main:focus-visible {
   flex: none;
   display: flex;
   /* the kit's ToolButtons, in white over the cover */
-  --tool-color: rgba(255, 255, 255, 0.72);
-  --tool-hover-fill: rgba(255, 255, 255, 0.12);
-  --tool-hover-color: #fff;
+  --tool-color: var(--player-label-tool);
+  --tool-hover-fill: var(--player-wash);
+  --tool-hover-color: var(--label-over-art);
 }
 /* a finger's 44 pt target (HIG) */
 @media (pointer: coarse) {
@@ -124,7 +124,7 @@ button.main:focus-visible {
   }
 }
 .empty {
-  padding: 18px var(--s-2);
+  padding: var(--s-4h) var(--s-2);
   font: var(--t-subhead);
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--player-label-2);
 }

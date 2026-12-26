@@ -52,14 +52,14 @@
   background: var(--selection-row-inactive);
 }
 .empty {
-  padding: 18px var(--s-2);
+  padding: var(--s-4h) var(--s-2);
   text-align: center;
   color: var(--label-3);
 }
 .loading {
   display: flex;
   justify-content: center;
-  margin: 18px 0;
+  margin: var(--s-4h) 0;
 }
 .ring {
   --spinner-size: 14px;
