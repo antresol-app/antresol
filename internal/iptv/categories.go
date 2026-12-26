@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/antresol-app/antresol/internal/channels"
 )
@@ -77,18 +76,15 @@ type aiCache struct {
 	mu     sync.Mutex
 	loaded bool
 	m      map[string]AIInfo
-	// failedAt: the last round the model failed (the next waits aiRetry).
-	failedAt time.Time
-	running  bool
+	job    aiJob
 }
 
 const (
-	// aiBatch: names per question; aiRound: the most a round asks (the
-	// rest waits for the next tick, so a new big playlist costs a few
+	// aiBatch: names per question; aiCalls: the most questions of a round
+	// (the rest waits for the next tick, so a new big playlist costs a few
 	// minutes, not one long burst).
 	aiBatch = 80
-	aiRound = 25
-	aiRetry = time.Hour
+	aiCalls = 25
 )
 
 func (s *Service) aiInfo(ctx context.Context) (map[string]AIInfo, error) {
@@ -124,21 +120,21 @@ func (s *Service) aiInfo(ctx context.Context) (map[string]AIInfo, error) {
 type aiItem struct{ key, name, group, tvgID string }
 
 // Categorize asks the light model about the shown external channels it
-// has no answer for yet, at most aiRound questions; a failure waits
-// aiRetry. Run calls it every Tick; one round at a time.
+// has no answer for yet, at most aiCalls questions; a failure is handled
+// as ai_round.go says. Run calls it every Tick; one round at a time.
 func (s *Service) Categorize(ctx context.Context) {
 	if s.Model == nil {
 		return
 	}
-	c := &s.ai
-	c.mu.Lock()
-	if c.running || (!c.failedAt.IsZero() && s.now().Sub(c.failedAt) < aiRetry) {
-		c.mu.Unlock()
-		return
+	for s.ai.job.begin(s.now()) {
+		s.categorizeRound(ctx)
+		if !s.ai.job.end() || ctx.Err() != nil {
+			return
+		}
 	}
-	c.running = true
-	c.mu.Unlock()
-	defer func() { c.mu.Lock(); c.running = false; c.mu.Unlock() }()
+}
+
+func (s *Service) categorizeRound(ctx context.Context) {
 	l := s.Model(ctx, channels.FeatureIPTVCategories, channels.TierLight)
 	if l == nil {
 		return
@@ -154,25 +150,17 @@ func (s *Service) Categorize(ctx context.Context) {
 		return
 	}
 	langs := false
-	for i := 0; i < aiRound && len(todo) > 0 && ctx.Err() == nil; i++ {
-		part := todo[:min(aiBatch, len(todo))]
-		todo = todo[len(part):]
-		got, err := askCategories(ctx, l, part)
-		if err != nil {
-			if ctx.Err() == nil {
-				log.Printf("iptv: ai categories: %v", err)
-				c.mu.Lock()
-				c.failedAt = s.now()
-				c.mu.Unlock()
-			}
-			return
-		}
-		if err := s.storeAI(ctx, got); err != nil {
-			log.Printf("iptv: ai cache: %v", err)
-			return
-		}
-		langs = langs || anyLangs(got)
-	}
+	aiRound[aiItem]{
+		job: &s.ai.job, now: s.now, what: "categories",
+		key: func(it aiItem) string { return it.key }, max: aiBatch, calls: aiCalls,
+		ask: func(ctx context.Context, part []aiItem) (func() error, error) {
+			got, err := askCategories(ctx, l, part)
+			return func() error {
+				langs = langs || anyLangs(got)
+				return s.storeAI(ctx, got)
+			}, err
+		},
+	}.run(ctx, todo)
 	if langs && s.langFilters(ctx) {
 		// the answers' languages: a source's language filter hides more
 		s.srcMu.Lock()
@@ -309,7 +297,8 @@ const aiCategoriesSystem = `You sort TV channels of an IPTV playlist. For each n
 Answer one JSON object only: {"1":{"c":["news"],"l":"ru"},"2":{...}}, a key for every number.`
 
 // askCategories asks the model about items; an item it gave nothing
-// usable for is stored as known-empty (it is not asked again).
+// usable for is stored as known-empty (it is not asked again). An answer
+// about none of them is a bad one (channels.BatchFault).
 func askCategories(ctx context.Context, l *channels.LLM, items []aiItem) (map[string]AIInfo, error) {
 	codes := make([]string, len(CategoryList))
 	for i, c := range CategoryList {
@@ -335,7 +324,15 @@ func askCategories(ctx context.Context, l *channels.LLM, items []aiItem) (map[st
 		L string   `json:"l"`
 	}
 	if err := json.Unmarshal([]byte(raw), &ans); err != nil {
-		return nil, fmt.Errorf("llm: %w", err)
+		return nil, l.Unusable(raw)
+	}
+	answered := false
+	for i := range items {
+		_, ok := ans[fmt.Sprint(i+1)]
+		answered = answered || ok
+	}
+	if !answered {
+		return nil, l.Unusable(raw)
 	}
 	out := make(map[string]AIInfo, len(items))
 	for i, it := range items {

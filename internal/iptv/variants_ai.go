@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 
 	"github.com/antresol-app/antresol/internal/channels"
@@ -507,11 +506,10 @@ func validVerdicts(ms []Member, vs []variantVerdict) bool {
 // The map variantAnswers hands out is read without the lock, so it is
 // never changed: a write makes a new one.
 type variantCache struct {
-	mu       sync.Mutex
-	loaded   bool
-	m        map[string][]variantVerdict
-	failedAt time.Time
-	running  bool
+	mu     sync.Mutex
+	loaded bool
+	m      map[string][]variantVerdict
+	job    aiJob
 }
 
 func (s *Service) variantAnswers(ctx context.Context) (map[string][]variantVerdict, error) {
@@ -608,23 +606,24 @@ func (s *Service) kickVariants() {
 
 // AskVariants asks the medium model about the clusters of the sources
 // that merge variants which have no answer yet, at most variantRound
-// questions, stores the answers and brings the rows in step; a failure
-// waits aiRetry. Clusters with an adult entry are not asked about (the
-// rules stand). Answers no source's playlist asks any more are dropped.
-// Run calls it every Tick, a refresh right after; one round at a time.
+// questions, stores the answers and brings the rows in step; a failure is
+// handled as ai_round.go says. Clusters with an adult entry are not asked
+// about (the rules stand). Answers no source's playlist asks any more are
+// dropped. Run calls it every Tick, a refresh right after; one round at a
+// time.
 func (s *Service) AskVariants(ctx context.Context) {
 	if s.Model == nil {
 		return
 	}
-	c := &s.variants
-	c.mu.Lock()
-	if c.running || (!c.failedAt.IsZero() && s.now().Sub(c.failedAt) < aiRetry) {
-		c.mu.Unlock()
-		return
+	for s.variants.job.begin(s.now()) {
+		s.variantsRound(ctx)
+		if !s.variants.job.end() || ctx.Err() != nil {
+			return
+		}
 	}
-	c.running = true
-	c.mu.Unlock()
-	defer func() { c.mu.Lock(); c.running = false; c.mu.Unlock() }()
+}
+
+func (s *Service) variantsRound(ctx context.Context) {
 	answers, err := s.variantAnswers(ctx)
 	if err != nil {
 		log.Printf("iptv: variants cache: %v", err)
@@ -681,34 +680,19 @@ func (s *Service) AskVariants(ctx context.Context) {
 			todo = append(todo, q)
 		}
 	}
-	if len(todo) == 0 {
-		return
-	}
 	got := 0
-	for i := 0; i < variantRound && len(todo) > 0 && ctx.Err() == nil; i++ {
-		part, size := 0, 0
-		for part < len(todo) && (part == 0 || size+len(todo[part].ms) <= variantBatch) {
-			size += len(todo[part].ms)
-			part++
-		}
-		batch := todo[:part]
-		todo = todo[part:]
-		ans, err := askVariants(ctx, l, batch)
-		if err != nil {
-			if ctx.Err() == nil {
-				log.Printf("iptv: ai variants: %v", err)
-				c.mu.Lock()
-				c.failedAt = s.now()
-				c.mu.Unlock()
-			}
-			break
-		}
-		if err := s.storeVariants(ctx, ans, l.Model); err != nil {
-			log.Printf("iptv: variants cache: %v", err)
-			return
-		}
-		got += len(ans)
-	}
+	aiRound[variantCluster]{
+		job: &s.variants.job, now: s.now, what: "variants",
+		key:    func(c variantCluster) string { return c.key },
+		weight: func(c variantCluster) int { return len(c.ms) }, max: variantBatch, calls: variantRound,
+		ask: func(ctx context.Context, part []variantCluster) (func() error, error) {
+			ans, err := askVariants(ctx, l, part)
+			return func() error {
+				got += len(ans)
+				return s.storeVariants(ctx, ans, l.Model)
+			}, err
+		},
+	}.run(ctx, todo)
 	if got == 0 {
 		return
 	}
@@ -803,7 +787,8 @@ var aiVariantsSchema = map[string]any{
 // askVariants asks the model about the clusters: each cluster's verdicts
 // (a cluster it answered unusably for is stored with no channel: the
 // rules stand, it is not asked again). An answer that is not the
-// schema's JSON at all is an error (asked again after aiRetry).
+// schema's JSON, or says nothing of any entry, is a bad one
+// (channels.BatchFault).
 func askVariants(ctx context.Context, l *channels.LLM, cs []variantCluster) (map[string][]variantVerdict, error) {
 	var b strings.Builder
 	type at struct{ c, m int }
@@ -836,7 +821,7 @@ func askVariants(ctx context.Context, l *channels.LLM, cs []variantCluster) (map
 	dec := json.NewDecoder(strings.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&ans); err != nil {
-		return nil, fmt.Errorf("llm: %w", err)
+		return nil, l.Unusable(raw)
 	}
 	per := make([][]variantVerdict, len(cs))
 	seen := map[int]bool{}
@@ -847,6 +832,9 @@ func askVariants(ctx context.Context, l *channels.LLM, cs []variantCluster) (map
 		seen[e.Entry] = true
 		p := idx[e.Entry-1]
 		per[p.c] = append(per[p.c], variantVerdict{Ident: cs[p.c].ms[p.m].Ident, Ch: e.Channel, Kind: strings.ToLower(strings.TrimSpace(e.Kind))})
+	}
+	if len(seen) == 0 {
+		return nil, l.Unusable(raw)
 	}
 	out := make(map[string][]variantVerdict, len(cs))
 	for ci, c := range cs {

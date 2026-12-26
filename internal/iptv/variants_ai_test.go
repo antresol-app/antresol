@@ -52,6 +52,8 @@ type variantModel struct {
 	format []any    // the response_format of each
 	fail   bool     // answer 500
 	broken bool     // answer one entry only
+	empty  bool     // answer no entry
+	refuse string   // answer in prose a question with this name
 }
 
 var askLine = regexp.MustCompile(`^(\d+)\. (.+?)(?: \| group: .*?)?(?: \| tvg-id: .*)?$`)
@@ -68,10 +70,14 @@ func (v *variantModel) serve(t *testing.T) *channels.LLM {
 		v.mu.Lock()
 		v.asked = append(v.asked, user)
 		v.format = append(v.format, body.ResponseFormat)
-		fail, broken := v.fail, v.broken
+		fail, broken, empty, refuse := v.fail, v.broken, v.empty, v.refuse
 		v.mu.Unlock()
 		if fail {
 			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		if refuse != "" && strings.Contains(user, ". "+refuse) {
+			_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": "I can't help with that."}}}})
 			return
 		}
 		var entries []map[string]any
@@ -98,6 +104,9 @@ func (v *variantModel) serve(t *testing.T) *channels.LLM {
 		}
 		if broken {
 			entries = entries[:1]
+		}
+		if empty {
+			entries = []map[string]any{}
 		}
 		b, _ := json.Marshal(map[string]any{"entries": entries})
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": string(b)}}}})

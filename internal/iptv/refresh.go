@@ -1039,14 +1039,27 @@ func (s *Service) Run(ctx context.Context) {
 	s.omu.Unlock()
 	t := time.NewTicker(Tick)
 	defer t.Stop()
+	// a pause after a model's failure may end well before the next tick
+	m := time.NewTicker(aiRetryMin)
+	defer m.Stop()
 	for {
 		s.refreshDue(ctx, false)
 		s.Categorize(ctx)
 		s.AskVariants(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+		for wait := true; wait; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				wait = false
+			case <-m.C:
+				if s.ai.job.due(s.now()) {
+					s.Categorize(ctx)
+				}
+				if s.variants.job.due(s.now()) {
+					s.AskVariants(ctx)
+				}
+			}
 		}
 	}
 }
