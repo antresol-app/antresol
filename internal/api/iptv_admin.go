@@ -293,9 +293,16 @@ func (a *iptvAdmin) askModel(ctx context.Context) {
 	}()
 }
 
+// tryNow: the admin acted by hand, so a model sitting out after a failure is
+// asked again.
+func (a *iptvAdmin) tryNow() {
+	aiRuntimeFor(a.svc.Store.DB).thaw()
+}
+
 // POST /api/tv/categories/retry: the pause after a failure ends and what was
 // set aside is asked again; 202 {categories}.
 func (a *iptvAdmin) retryCategories(w http.ResponseWriter, r *http.Request) {
+	a.tryNow()
 	a.svc.RetryAI()
 	p, err := a.categoryProgress(r.Context())
 	if err != nil {
@@ -691,6 +698,7 @@ func (a *iptvAdmin) refreshSource(confirm bool) http.HandlerFunc {
 			return
 		}
 		ctx := r.Context()
+		a.tryNow()
 		a.svc.ResumeAI() // by hand: the pause after a model's failure ends
 		res, err := a.svc.RefreshSource(ctx, src.ID, confirm)
 		out := map[string]any{"ok": err == nil, "result": resultJSON(res)}

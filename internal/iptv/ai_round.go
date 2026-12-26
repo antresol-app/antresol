@@ -157,7 +157,11 @@ func (j *aiJob) pause(now time.Time, err error) {
 	if j.fails <= 6 {
 		d = min(aiRetryMin<<(j.fails-1), aiRetry)
 	}
-	j.until, j.stopped = now.Add(d), stoppedBy(err)
+	j.until = now.Add(d)
+	// every model sitting out says less than the failure that sat it out
+	if j.stopped == "" || !errors.Is(err, channels.ErrChainEmpty) {
+		j.stopped = stoppedBy(err)
+	}
 }
 
 func (j *aiJob) leave(key string, until time.Time) {

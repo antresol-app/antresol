@@ -111,3 +111,41 @@ func TestSourcesAPICategories(t *testing.T) {
 	}
 	e.waitDone(4)
 }
+
+// With the models of the settings: a failure sits the model out for a
+// while, and «Повторить» asks it at once all the same.
+func TestSourcesAPICategoriesRetryAsksACoolingModel(t *testing.T) {
+	t.Parallel()
+	var down atomic.Bool
+	down.Store(true)
+	var conn *sql.DB
+	e := newTVEnvWith(t, nil, func(_ *Deps, db *sql.DB) { conn = db })
+	src := e.addSource("Провайдер")
+	l := categoriesModel(t, &down)
+	entry := AIModel{ID: "a", URL: l.URL, Model: l.Model, Tiers: normalizeTiers(nil)}
+	if err := saveAppSettings(context.Background(), conn, AppSettings{AI: AISettings{List: []AIModel{entry}}}); err != nil {
+		t.Fatal(err)
+	}
+	e.tv.Categorize(context.Background())
+	if c := e.categories(); c == nil || c.Stopped != "unavailable" {
+		t.Fatalf("after a failure: %+v", c)
+	}
+	down.Store(false)
+	if w := e.do("POST", "/api/tv/categories/retry", "", e.admin); w.Code != 202 {
+		t.Fatalf("retry %d %s", w.Code, w.Body)
+	}
+	e.waitDone(3)
+
+	// a refresh of a source by hand too
+	down.Store(true)
+	e.p.put("/get.php", tvPlaylist+"#EXTINF:-1,Новый канал\nhttp://stream.example.test/live/u1/secret9/5.ts\n")
+	if _, err := e.tv.RefreshSource(context.Background(), src.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	e.tv.Categorize(context.Background())
+	down.Store(false)
+	if w := e.do("POST", "/api/tv/sources/"+itoa(src.ID)+"/refresh", "", e.admin); w.Code != 200 {
+		t.Fatalf("refresh %d %s", w.Code, w.Body)
+	}
+	e.waitDone(4)
+}

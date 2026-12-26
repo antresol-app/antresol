@@ -78,6 +78,13 @@ func (rt *aiRuntime) cooling(id, print string) bool {
 	return true
 }
 
+// thaw ends every cool-down: the admin asked to try again by hand.
+func (rt *aiRuntime) thaw() {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	clear(rt.cool)
+}
+
 // outcome is a status made of one ask.
 func outcome(took time.Duration, err error, source string, at time.Time) AIStatus {
 	st := AIStatus{State: aiOK, MS: took.Milliseconds(), At: at, Source: source}

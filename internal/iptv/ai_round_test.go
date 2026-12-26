@@ -265,6 +265,30 @@ func TestCategorizeStoppedReason(t *testing.T) {
 	}
 }
 
+// «No model now» after a failure keeps the failure's reason.
+func TestCategorizeKeepsTheReasonWhileTheModelSitsOut(t *testing.T) {
+	e := newSvcEnv(t)
+	ctx := context.Background()
+	e.bigSource("A", "/a.m3u", 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "slow down", http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	out := false
+	l := &channels.LLM{Chain: &channels.Chain{
+		Members: []channels.ChainMember{{ID: "a", LLM: &channels.LLM{URL: srv.URL + "/v1", Model: "light"}}},
+		Skip:    func(string) bool { return out },
+	}}
+	e.svc.Model = func(context.Context, channels.Feature, channels.Tier) *channels.LLM { return l }
+	e.svc.Categorize(ctx)
+	out = true
+	e.now = e.now.Add(aiRetry)
+	e.svc.Categorize(ctx)
+	if p := e.progress(); p.Stopped != StoppedLimit {
+		t.Fatalf("%+v", p)
+	}
+}
+
 // A source refreshed by hand asks at once, pause or not.
 func TestCategorizeResumeIgnoresThePause(t *testing.T) {
 	e := newSvcEnv(t)
