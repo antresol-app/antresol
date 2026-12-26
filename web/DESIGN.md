@@ -58,6 +58,11 @@ Two tests count what rules 1 and 2 forbid and compare it with
   `<button>`, `<input>`, `<textarea>`, `<select>`, `role="switch"`,
   `role="menu"` and `style={{ … }}` that writes a number.
 
+`tokensOnly.test.ts` also reads what is not a stylesheet — the app's scripts
+and static pages and the server's Go and HTML — for a colour written by hand:
+only the files of its `RAW` table may, each with why and how many. The
+server's letters and link pages take theirs from `internal/notify/palette.go`.
+
 A count may fall and never rise; a file that has none gets none. A new raw
 control or literal is therefore a line added to `ratchet.json`, which is where
 review looks. When a count falls the test says so: lower the baseline with
@@ -79,6 +84,7 @@ to write a higher number; `force` is for a file that moved).
 | Separators | `--separator`, `--hairline` | lines between rows; outlines (badges, rings' tracks) |
 | Tints | `--accent`, `--destructive`, `--success`, `--warning`, `--destructive-text` | meaning, never decoration: links, plain buttons, progress; delete and errors; done and on; problems that need attention; error text in small type |
 | Tinted grounds | `--accent-fill`, `--destructive-fill`, `--success-fill`, `--warning-fill` | a notice or a status badge |
+| Full player | `--player-label*`, `--player-wash*`, `--player-line`, `--player-on-*` | the words, tools and pills of the full player on its blurred cover (lyrics, the queue, speed and quality); full white is `--label-over-art` |
 | Art | `--identity-*`, `--grad-1..8`, `--file-*`, `--folder-*` | the identity tile; avatar gradients; the file browser's Finder-like icons (a white paper document with a kind colour, a two-tone folder: deeper hues than the palette, for white paper) |
 | Palette | `--blue`, `--green`, `--indigo`, `--orange`, `--pink`, `--purple`, `--red`, `--teal`, `--cyan`, `--yellow`, `--gray`… | data (the disk meter's categories) and art (avatar gradients, the coloured icon tiles of the Manage sidebar and the import services) only |
 
@@ -89,6 +95,10 @@ to write a higher number; `force` is for a file that moved).
 (a settings row's label), `--t-subhead`; `--t-group` for a section's name
 over its group; `--t-footnote` for hints and meta, `--t-footnote-em` for a
 status word; `--t-caption`, `--t-caption-2` for tiny labels;
+`--t-subhead-medium`, `--t-caption-em`, `--t-note`, `--t-info` for an item's
+second line and a panel's small rows; `--t-tip`, `--t-pill` for one line in a
+tip or a capsule; `--t-byline` (`-compact` on a phone) for the name under a
+title; `--t-cover` for the title on a missing cover;
 `--t-control`, `--t-control-sm` for button labels and `--t-field` for
 pop-up buttons, segments and number fields. A control centres its
 label on the capitals: the element holding the text takes
@@ -101,7 +111,8 @@ bar's sections and the library menu. Numbers that change
 
 - Spacing: a 4pt grid with the half steps HIG layouts use —
   `--s-0` 2, `--s-1` 4, `--s-1h` 6, `--s-2` 8, `--s-2h` 10, `--s-3` 12,
-  `--s-3h` 14, `--s-4` 16, `--s-5` 20, `--s-6` 24, `--s-8` 32 … `--s-16` 64.
+  `--s-3h` 14, `--s-4` 16, `--s-4h` 18, `--s-5` 20, `--s-6` 24, `--s-7` 28,
+  `--s-8` 32, `--s-10` 40, `--s-12` 48, `--s-14` 56, `--s-16` 64.
 - Page widths: `--gutter` (the window's side margin, 16–64), `--column-max`
   1280 (a page that is one centred column — Поиск — stops growing there),
   `--column-narrow` 680 (a field and the list under it, centred in that

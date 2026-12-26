@@ -7,7 +7,9 @@
 // `/* ds-allow: why */` after the declaration).
 import { describe, expect, it } from 'vitest'
 import { CSS_RULES, countCss, skippedFor } from './cssRules'
-import { nonZero, ratchet, read, sourceFiles, type Counts } from './ratchet'
+import { readdirSync } from 'node:fs'
+import path from 'node:path'
+import { nonZero, ratchet, read, ROOT, sourceFiles, type Counts } from './ratchet'
 
 describe('what each rule counts', () => {
   const one = (css: string) => countCss(css)
@@ -87,5 +89,60 @@ describe('the stylesheets', () => {
     // the kit and the addons' shared parts never carry one; the pages' copies are in ratchet.json until they take ui/Spinner
     expect(copies.filter((f) => f.startsWith('web/src/ui/'))).toEqual([])
     expect(read('web/src/design/motion.css')).toMatch(/@keyframes spin \{/)
+  })
+})
+
+// Colours outside the stylesheets: scripts, static pages and the server's own
+// HTML. A colour there cannot be a var() (a canvas, a book's frame, an icon, a
+// letter), so each file that writes one is named here, with how many and why.
+// A new colour fails: take a token, or add it here, where review looks.
+const RAW: Record<string, [number, string]> = {
+  'internal/notify/palette.go': [10, "the letters' and their link pages' palette: mail clients know no tokens"],
+  'internal/webui/placeholder/index.html': [2, 'the page served when the web app is not built, before any stylesheet'],
+  'web/index.html': [2, "the window's black before the stylesheet loads (theme-color, first paint)"],
+  'web/public/manifest.webmanifest': [2, "the installed app's splash and title bar: a manifest has no tokens"],
+  'web/reader-native.html': [1, "the native app's reader page, white before its theme arrives"],
+  'web/src/components/Card.tsx': [2, 'generated art: a missing poster takes its hue from the title'],
+  'web/src/components/logoArt.ts': [8, 'the brand mark'],
+  'web/src/components/photoCrop.ts': [1, 'a canvas fill under a cropped photo'],
+  'web/src/reader/highlights.ts': [7, "highlight inks, drawn inside the book's frame"],
+  'web/src/reader/prefs.ts': [21, "the reader's page themes, painted into the book's frame"],
+  'web/src/reader/readerStyle.ts': [2, "the selection wash inside the book's frame"],
+}
+
+/** A colour written by hand: #rgb…#rrggbbaa, rgb(), hsl(); not an HTML entity (&#160;) or a fragment inside a word or a path. */
+const HAND = /(?<![&\w/])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])|\b(?:rgba?|hsla?)\(/g
+/** Without comments: `//` only where it cannot be a URL's. */
+const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/(^|[\s;{}(),])\/\/.*$/gm, '$1')
+
+function walk(dir: string, match: (name: string) => boolean): string[] {
+  return readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+    const p = `${dir}/${e.name}`
+    if (e.isDirectory()) return ['__tests__', 'testdata', 'vendor', 'node_modules', 'dist'].includes(e.name) ? [] : walk(p, match)
+    return match(e.name) ? [p] : []
+  })
+}
+
+describe('colours outside the stylesheets', () => {
+  const files = [
+    ...walk('web/src', (n) => /\.tsx?$/.test(n)),
+    'web/index.html',
+    'web/reader-native.html',
+    'web/public/manifest.webmanifest',
+    ...['internal', 'cmd'].flatMap((d) => walk(d, (n) => (n.endsWith('.go') && !n.endsWith('_test.go')) || n.endsWith('.html'))),
+  ]
+
+  it('are found', () => {
+    expect(files).toContain('internal/notify/render.go')
+    expect(files).toContain('web/src/reader/prefs.ts')
+  })
+
+  it('are only where RAW names them, as many as it says', () => {
+    const found: Record<string, number> = {}
+    for (const f of files) {
+      const n = code(read(f)).match(HAND)?.length
+      if (n) found[f] = n
+    }
+    expect(found).toEqual(Object.fromEntries(Object.entries(RAW).map(([f, [n]]) => [f, n])))
   })
 })
