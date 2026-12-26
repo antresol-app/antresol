@@ -19,7 +19,8 @@ import (
 // declined, cut off) concerns its items only: they are asked again in
 // halves, after the others, and a single item it still cannot answer for is
 // set aside for aiAside. Any other failure is the provider's: the round
-// stops with a pause that grows from aiRetryMin to aiRetry. So do aiBadRow
+// stops with a pause that grows from aiRetryMin to aiRetry (after a timeout
+// the question is also halved, for a slow model). So do aiBadRow
 // bad answers with no good one between them, so a model that only answers
 // rubbish costs that many questions a round.
 
@@ -283,6 +284,10 @@ func (r aiRound[T]) run(ctx context.Context, items []T) {
 		log.Printf("iptv: ai %s: a question about %d failed (model %s, %s): %s", r.what, len(part), channels.ErrorModel(err), kind,
 			strings.Join(strings.Fields(err.Error()), " "))
 		if !channels.BatchFault(err) {
+			if kind == channels.ErrTimeout && len(part) > 1 {
+				// perhaps too much for a slow model: less of it next time, after the others
+				r.job.narrow(keys, (len(part)+1)/2)
+			}
 			r.job.pause(r.now(), err)
 			return
 		}

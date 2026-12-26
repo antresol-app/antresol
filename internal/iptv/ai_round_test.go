@@ -210,7 +210,7 @@ func TestCategorizeAlwaysBadIsBounded(t *testing.T) {
 	}
 	m.set(nil)
 	e.svc.RetryAI()
-	for range 3 {
+	for range 4 {
 		e.svc.Categorize(ctx)
 	}
 	if p := e.progress(); p != (CategoryProgress{Done: 2000, Total: 2000}) {
@@ -401,5 +401,49 @@ func TestAskVariantsEmptyAnswerAndResume(t *testing.T) {
 	e.svc.AskVariants(ctx)
 	if got, _ := e.groupsOf(src); got != withAI {
 		t.Errorf("after resume:\n%s", got)
+	}
+}
+
+// A model too slow for a whole batch gets less of it after the pause.
+func TestAITimeoutHalvesTheQuestion(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	var job aiJob
+	var sizes []int
+	left := map[int]bool{}
+	for i := range 8 {
+		left[i] = true
+	}
+	r := aiRound[int]{
+		job: &job, now: func() time.Time { return now }, what: "test",
+		key: func(i int) string { return fmt.Sprint(i) }, max: 8, calls: 10,
+		ask: func(_ context.Context, part []int) (func() error, error) {
+			sizes = append(sizes, len(part))
+			if len(part) > 2 {
+				return nil, context.DeadlineExceeded
+			}
+			return func() error {
+				for _, i := range part {
+					delete(left, i)
+				}
+				return nil
+			}, nil
+		},
+	}
+	for range 4 {
+		var todo []int
+		for i := range 8 {
+			if left[i] {
+				todo = append(todo, i)
+			}
+		}
+		if !job.begin(now) {
+			t.Fatal("the pause has not ended")
+		}
+		r.run(context.Background(), todo)
+		job.end()
+		now = now.Add(aiRetry)
+	}
+	if want := []int{8, 4, 4, 2, 2, 2, 2}; !slices.Equal(sizes, want) || len(left) != 0 {
+		t.Fatalf("asked %v, left %v", sizes, left)
 	}
 }
