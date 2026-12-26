@@ -40,9 +40,9 @@ func (e *AnswerError) Error() string {
 
 func (e *AnswerError) Unwrap() error { return e.why }
 
-// Short is the reason without the model and the answer's text (a status
-// line on a page).
-func (e *AnswerError) Short() string {
+// Brief is the reason without the model and the answer's text, for a page
+// (those are for the log).
+func (e *AnswerError) Brief() string {
 	if e.Stop == "" {
 		return e.why.Error()
 	}

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -1071,7 +1070,7 @@ func (w *Worker) chapters(ctx context.Context, llm Asker, b *book) error {
 	if !bad {
 		w.mu.Lock()
 		if w.llmStrikes[b.id]++; w.llmStrikes[b.id] < providerTries {
-			w.llmHold.backoff(w.now(), llmHoldFirst, llmHoldMax, cause.Error())
+			w.llmHold.backoff(w.now(), llmHoldFirst, llmHoldMax, briefly(cause))
 			w.mu.Unlock()
 			return nil
 		}
@@ -1089,6 +1088,16 @@ func (w *Worker) chapters(ctx context.Context, llm Asker, b *book) error {
 	}
 	b.row.chaptersFails = fails
 	_, err = w.DB.ExecContext(ctx, `UPDATE transcripts SET chapters_fails=?, chapters_retry=?, chapters_error=?, updated_at=? WHERE item_id=?`,
-		fails, retry, fmt.Sprint(cause), stamp(w.now()), b.id)
+		fails, retry, briefly(cause), stamp(w.now()), b.id)
 	return err
+}
+
+// briefly is err's text for «Задачи»: an unusable answer of a model says
+// why it is one, without quoting it (the log has that).
+func briefly(err error) string {
+	var short interface{ Brief() string }
+	if errors.As(err, &short) {
+		return short.Brief()
+	}
+	return err.Error()
 }

@@ -129,7 +129,7 @@ func (j *aiJob) state() (running bool, stopped string) {
 	return j.running, j.stopped
 }
 
-func (j *aiJob) setAside(key string, now time.Time) bool {
+func (j *aiJob) isAside(key string, now time.Time) bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return now.Before(j.aside[key])
@@ -164,7 +164,7 @@ func (j *aiJob) pause(now time.Time, err error) {
 	}
 }
 
-func (j *aiJob) leave(key string, until time.Time) {
+func (j *aiJob) setAside(key string, until time.Time) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if j.aside == nil {
@@ -287,7 +287,7 @@ func (r aiRound[T]) run(ctx context.Context, items []T) {
 			return
 		}
 		if len(part) == 1 {
-			r.job.leave(keys[0], r.now().Add(aiAside))
+			r.job.setAside(keys[0], r.now().Add(aiAside))
 		} else {
 			h := (len(part) + 1) / 2
 			r.job.narrow(keys, h)
@@ -340,7 +340,7 @@ func (s *Service) CategoryProgress(ctx context.Context) (CategoryProgress, bool,
 	p.Done, p.Total = total-len(todo), total
 	now := s.now()
 	for _, it := range todo {
-		if s.ai.job.setAside(it.key, now) {
+		if s.ai.job.isAside(it.key, now) {
 			p.Aside++
 		}
 	}

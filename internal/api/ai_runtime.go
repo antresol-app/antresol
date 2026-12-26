@@ -94,7 +94,7 @@ func outcome(took time.Duration, err error, source string, at time.Time) AIStatu
 		text := err.Error()
 		var bad *channels.AnswerError
 		if errors.As(err, &bad) {
-			text = bad.Short() // the answer itself is for the log
+			text = bad.Brief()
 		}
 		st.Error = clipText(readableError(strings.TrimPrefix(strings.TrimPrefix(text, "llm: "), "stt: ")), 200)
 	}
