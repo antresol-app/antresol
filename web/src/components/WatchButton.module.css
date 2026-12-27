@@ -6,7 +6,7 @@
 }
 /* The menu hangs from the whole capsule, not from the narrow ▾ (Popover's root
    would anchor it there and push a 260px menu past the page's left edge). */
-.group > :last-child {
+.group > .main ~ :last-child {
   position: static;
 }
 .group .main {

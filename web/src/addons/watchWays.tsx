@@ -67,8 +67,12 @@ export interface AddonWay extends WatchWay {
   addonId: string
   /** The x/app way of the offers it starts (ItemAction.offerWay); absent: none. */
   offerWay?: string
-  /** Starts `offer`; resolves when the way is done with it, rejects when it could not start. */
-  start: (offer: Omit<WayOffer, 'fail'>) => Promise<void>
+  /**
+   * Starts `offer`; resolves when the way is done with it, rejects when it could
+   * not start. `report`: the viewer asked for this very offer, so a failure is
+   * said as a way's is (`said`).
+   */
+  start: (offer: Omit<WayOffer, 'fail'>, report?: boolean) => Promise<void>
 }
 
 export interface AddonWays {
@@ -137,11 +141,12 @@ export function useAddonWays(item: ItemDetail): AddonWays {
         label: addonString(a.addonId, lang, a.label),
         addonId: a.addonId,
         ...(typeof a.offerWay === 'string' && a.offerWay ? { offerWay: a.offerWay } : {}),
-        start: (offer) =>
+        start: (offer, report) =>
           new Promise<void>((resolve, reject) => {
             setSaid(null)
             const failed = (e: unknown) => {
               console.warn(`antresol: addon ${a.addonId} watch way could not start an offer`, e)
+              if (report) setSaid({ text: errorText(e, t('addons.actionFailed')), failed: true })
               reject(e)
             }
             starting.current = failed

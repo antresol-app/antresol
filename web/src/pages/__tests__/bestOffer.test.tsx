@@ -6,12 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { ApiError } from '../../api/client'
 import type { EpisodeSource, ItemDetail as Detail, RankedOffer, TitleEpisode, TitleOffers, User } from '../../api/types'
 import type { EpisodePlay } from '../../components/episodes/episodeTypes'
 import { ep, online as onlineSource } from '../../components/episodes/__tests__/fixtures'
 import { registerAddon, resetAddonsForTests, type ItemAction, type WayOffer } from '../../addons/registry'
 import { offerCaps, resetOffersForTests } from '../../state/offers'
 import { session } from '../../state/session'
+import { setViewport } from '../../test/setup'
 import { MAX_TITLE_CHOICES, readTitleChoice, writeTitleChoice } from '../../state/titleChoice'
 import { ItemDetail } from '../ItemDetail'
 import { fromTitle } from '../titleDetail'
@@ -257,6 +259,20 @@ describe('the list behind the arrow', () => {
     expect(rowNames()).toEqual(['4K HDR, Дубляж, Провайдер', '1080p, Дубляж, Онлайн'])
   })
 
+  it('one way: the arrow comes with the offers, and the button keeps its place', async () => {
+    answers = [{ offers: [best], more: false }]
+    registerAddon('alpha', {
+      strings: { ru: { way: 'Провайдер' }, en: {} },
+      itemActions: [{ label: 'way', icon: 'play', watchWay: true, offerWay: 'watch', run: () => undefined }],
+    })
+    await page({ ways: false })
+    const button = main()
+    expect(screen.queryByRole('button', { name: 'Другие способы просмотра' })).toBeNull()
+    await tick(900)
+    expect(screen.getByRole('button', { name: 'Другие способы просмотра' })).toBeInTheDocument()
+    expect(main()).toBe(button)
+  })
+
   it('a menu opened before any offer stays as it was until closed', async () => {
     answers = [{ offers: [best], more: false }]
     await page()
@@ -428,6 +444,44 @@ describe('a press', () => {
     expect(main()).toBeEnabled()
   })
 
+  const fetching = offer({ ref: 'slow', start: 'prepare', voice: 'Оригинал' })
+
+  it('never falls into a fetch: the next stream is taken', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    behave.alpha = (_i, _c, o) => (o?.ref === 'r1' ? Promise.reject(new Error('boom')) : undefined)
+    answers = [{ offers: [best, fetching, second], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    await tick(50)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r1', 'r2'])
+  })
+
+  it('with only a fetch left: today’s run', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    behave.alpha = (_i, _c, o) => (o ? Promise.reject(new Error('boom')) : undefined)
+    answers = [{ offers: [best, fetching], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    await tick(50)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r1', undefined])
+  })
+
+  it('a row picked by hand that fails says so and starts nothing else', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    behave.beta = () => Promise.reject(new ApiError(502, 'Источник не отвечает'))
+    answers = [{ offers: [best, second], more: false }]
+    await page()
+    await tick(900)
+    await openList()
+    await press(screen.getAllByRole('menuitemradio')[1]!)
+    await tick(50)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r2'])
+    expect(screen.getByRole('alert')).toHaveTextContent('Источник не отвечает')
+    expect(main()).toBeEnabled()
+  })
+
   it('no offers, or a failed ask: today’s run at once', async () => {
     answers = ['fail']
     await page()
@@ -496,7 +550,18 @@ describe('a series’ next episode', () => {
 })
 
 describe('the caps and the stored choices', () => {
-  it('the quality menu and the data saver limit the height; HDR and TS stay unsaid', () => {
+  it.each([
+    ['an HDR screen', { high: true, standard: true }, true],
+    ['a screen without HDR', { high: false, standard: true }, false],
+    ['a browser that cannot be asked', { high: false, standard: false }, undefined],
+  ])('says what %s shows', (_name, screenIs, hdr) => {
+    window.matchMedia = ((q: string) => ({ matches: q.includes('high') ? screenIs.high : screenIs.standard })) as unknown as typeof window.matchMedia
+    const caps = offerCaps({ videoCodecs: ['h264'], audioCodecs: ['aac'], containers: [] }, 'auto')
+    setViewport(1440)
+    expect(caps).toEqual({ videoCodecs: ['h264'], ...(hdr === undefined ? {} : { hdr }) })
+  })
+
+  it('the quality menu and the data saver limit the height; TS stays unsaid', () => {
     const player = { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: [], dvProfiles: [] }
     expect(offerCaps(player, 'auto')).toEqual({ videoCodecs: ['h264'], dvProfiles: [] })
     expect(offerCaps(player, '720')).toEqual({ videoCodecs: ['h264'], dvProfiles: [], maxHeight: 720 })

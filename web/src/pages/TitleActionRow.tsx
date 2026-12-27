@@ -197,8 +197,8 @@ function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number;
         label={t('comp.action.watch')}
         ways={ways}
         current={current}
-        // offers bring the ▾: it is there from the start, so the capsule keeps its shape
-        menu={addon.menu || best.on}
+        menu={addon.menu}
+        offerable={best.on}
         onChoose={(id) => {
           // shared: every other «Смотреть ▾» of the profile follows the choice
           writeWatchWay(profileId, id)

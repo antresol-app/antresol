@@ -24,15 +24,25 @@ export function playerCaps(): ClientCaps {
 
 const QUALITY_HEIGHT: Partial<Record<Quality, number>> = { '1080': 1080, '720': 720, '480': 480 }
 
+/** Whether the screen shows HDR; undefined where the browser cannot be asked. */
+function screenHdr(): boolean | undefined {
+  if (typeof window.matchMedia !== 'function') return undefined
+  const high = window.matchMedia('(dynamic-range: high)').matches
+  // a browser that knows the query matches one of the two
+  return high || window.matchMedia('(dynamic-range: standard)').matches ? high : undefined
+}
+
 /**
- * ways.offers' caps from the player's: its codecs and Dolby Vision profiles,
- * the lower of its own height limit and the quality menu's. What the player
- * does not detect (HDR, HEVC in MPEG-TS) is left unsaid.
+ * ways.offers' caps: the player's codecs and Dolby Vision profiles, the lower
+ * of its own height limit and the quality menu's, and whether the screen shows
+ * HDR. HEVC in MPEG-TS, which the player does not detect, is left unsaid.
  */
 export function offerCaps(caps: ClientCaps = playerCaps(), quality: Quality = savedQuality()): OfferCaps {
   const limits = [caps.maxHeight, QUALITY_HEIGHT[quality]].filter((h): h is number => Boolean(h))
+  const hdr = screenHdr()
   return {
     videoCodecs: caps.videoCodecs,
+    ...(hdr === undefined ? {} : { hdr }),
     ...(caps.dvProfiles ? { dvProfiles: caps.dvProfiles } : {}),
     ...(limits.length > 0 ? { maxHeight: Math.min(...limits) } : {}),
   }

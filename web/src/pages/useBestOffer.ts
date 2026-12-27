@@ -3,7 +3,8 @@
 // starts. A row or a way the profile chose by hand for the title wins; a
 // title already started goes on as before (today's run); else the best offer.
 // A press before the answer waits at most 2.5 s, then does today's run; an
-// offer that does not start gives way to the next one once, then to today's.
+// offer the app started that does not start gives way to another stream
+// (`now`) once, then to today's. A row picked by hand says its failure.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getHome } from '../api/client'
 import type { RankedOffer } from '../api/types'
@@ -145,16 +146,19 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   }, [])
 
   const [starting, setStarting] = useState(false)
-  const start = useCallback(async (first: Runnable) => {
-    const go = ({ offer, way }: Runnable) =>
-      way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps() })
+  // byHand: the row the viewer picked, which says its failure; a start the app
+  // made gives way to another stream by itself, never to a long fetch
+  const start = useCallback(async (first: Runnable, byHand = false) => {
+    const go = ({ offer, way }: Runnable, report?: boolean) =>
+      way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps() }, report)
     setStarting(true)
     try {
-      await go(first)
+      await go(first, byHand)
     } catch {
-      if (!alive.current) return
-      const list = latest.current.runnable
-      const next = list[list.findIndex((r) => r.way.addonId === first.offer.addonId && r.offer.ref === first.offer.ref) + 1]
+      if (!alive.current || byHand) return
+      const next = latest.current.runnable.find(
+        (r) => r.offer.start === 'now' && !(r.offer.addonId === first.offer.addonId && r.offer.ref === first.offer.ref),
+      )
       try {
         if (!next) throw new Error('no other offer')
         await go(next)
@@ -214,7 +218,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
       checked: shown !== undefined && keyOf(shown) === key,
       onSelect: () => {
         remember({ offer: offerChoice(run.offer) })
-        void start(run)
+        void start(run, true)
       },
     })
   }

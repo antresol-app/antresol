@@ -56,6 +56,8 @@ export interface WatchButtonProps {
    * shape when it does.
    */
   menu?: boolean
+  /** Offers may come and bring the ▾: the main button keeps its place in the page (and its focus) when they do. */
+  offerable?: boolean
   /** Plain menu items under a separator. */
   extra?: { label: string; run: () => void }[]
   size?: 'large' | 'small'
@@ -65,7 +67,7 @@ export interface WatchButtonProps {
   disabled?: boolean
 }
 
-export function WatchButton({ label, detail, onPress, offers, ways, current, onChoose, menu = false, extra = [], size = 'large', placement = 'bottom-start', loading, disabled }: WatchButtonProps) {
+export function WatchButton({ label, detail, onPress, offers, ways, current, onChoose, menu = false, offerable = false, extra = [], size = 'large', placement = 'bottom-start', loading, disabled }: WatchButtonProps) {
   const t = useT()
   const way = ways.find((w) => w.id === current) ?? ways[0]!
   const hasOffers = Boolean(offers && offers.rows.length > 0)
@@ -106,7 +108,7 @@ export function WatchButton({ label, detail, onPress, offers, ways, current, onC
   )
   const main = onPress ?? way.run
 
-  if (!hasMenu) {
+  if (!hasMenu && !offerable) {
     return (
       <Button size={size} icon="play" loading={loading} disabled={disabled} onClick={main}>
         {content}
@@ -122,74 +124,76 @@ export function WatchButton({ label, detail, onPress, offers, ways, current, onC
 
   return (
     <div className={styles.group} ref={group}>
-      <Button className={styles.main} size={size} icon="play" loading={loading} disabled={disabled} onClick={main}>
+      <Button className={hasMenu ? styles.main : undefined} size={size} icon="play" loading={loading} disabled={disabled} onClick={main}>
         {content}
       </Button>
-      <Menu
-        label={t('comp.action.otherWays')}
-        placement={placement}
-        // the offers line up with the whole capsule
-        anchor={open === 'offers' ? capsule : undefined}
-        page={open ?? undefined}
-        steady={open === 'offers'}
-        onOpenChange={onOpenChange}
-        trigger={(p) => (
-          <Button
-            {...p}
-            className={styles.more}
-            size={size}
-            icon="chevronDown"
-            aria-label={t('comp.action.otherWays')}
-            disabled={disabled || loading}
-          />
-        )}
-      >
-        {(close) =>
-          open === 'offers' ? (
-            <>
-              {rows.map((r) => (
+      {hasMenu && (
+        <Menu
+          label={t('comp.action.otherWays')}
+          placement={placement}
+          // the offers line up with the whole capsule
+          anchor={open === 'offers' ? capsule : undefined}
+          page={open ?? undefined}
+          steady={open === 'offers'}
+          onOpenChange={onOpenChange}
+          trigger={(p) => (
+            <Button
+              {...p}
+              className={styles.more}
+              size={size}
+              icon="chevronDown"
+              aria-label={t('comp.action.otherWays')}
+              disabled={disabled || loading}
+            />
+          )}
+        >
+          {(close) =>
+            open === 'offers' ? (
+              <>
+                {rows.map((r) => (
+                  <MenuItem
+                    key={r.key}
+                    column={r.quality}
+                    label={r.sound}
+                    trail={r.source}
+                    ariaLabel={[r.quality, r.sound, r.source].filter(Boolean).join(', ')}
+                    checked={r.checked}
+                    onSelect={() => {
+                      close()
+                      r.onSelect()
+                    }}
+                  />
+                ))}
+                <MenuSeparator />
                 <MenuItem
-                  key={r.key}
-                  column={r.quality}
-                  label={r.sound}
-                  trail={r.source}
-                  ariaLabel={[r.quality, r.sound, r.source].filter(Boolean).join(', ')}
-                  checked={r.checked}
+                  label={offers!.other.label}
                   onSelect={() => {
+                    const act = offers!.other.onSelect
+                    if (!act) return setOpen('ways')
                     close()
-                    r.onSelect()
+                    act()
                   }}
                 />
-              ))}
-              <MenuSeparator />
-              <MenuItem
-                label={offers!.other.label}
-                onSelect={() => {
-                  const act = offers!.other.onSelect
-                  if (!act) return setOpen('ways')
-                  close()
-                  act()
-                }}
-              />
-            </>
-          ) : (
-            <>
-              {radios && ways.map((w) => <MenuItem key={w.id} label={w.label} checked={w.id === way.id} onSelect={() => pick(close, w)} />)}
-              {radios && extra.length > 0 && <MenuSeparator />}
-              {extra.map((x) => (
-                <MenuItem
-                  key={x.label}
-                  label={x.label}
-                  onSelect={() => {
-                    close()
-                    x.run()
-                  }}
-                />
-              ))}
-            </>
-          )
-        }
-      </Menu>
+              </>
+            ) : (
+              <>
+                {radios && ways.map((w) => <MenuItem key={w.id} label={w.label} checked={w.id === way.id} onSelect={() => pick(close, w)} />)}
+                {radios && extra.length > 0 && <MenuSeparator />}
+                {extra.map((x) => (
+                  <MenuItem
+                    key={x.label}
+                    label={x.label}
+                    onSelect={() => {
+                      close()
+                      x.run()
+                    }}
+                  />
+                ))}
+              </>
+            )
+          }
+        </Menu>
+      )}
     </div>
   )
 }

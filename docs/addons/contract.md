@@ -2048,10 +2048,12 @@ type WayOffer = {
 - `offer` absent: the entry does what it always did (its picker).
 - `offer` present: start exactly it, asking the viewer nothing.
   It **did not start** when `run` throws, returns a promise that rejects, its
-  element throws, or the element calls `offer.fail(error)`: the app then
-  tries the next offer once, then does what «Смотреть» did before offers. An
-  element calls `close()` once the offer has started. Open the stream before
-  leaving the title page, so that a failure can still be told.
+  element throws, or the element calls `offer.fail(error)`. A start the app
+  made then goes on to another offer whose `start` is `now`, once (never to a
+  `prepare` one by itself), then does what «Смотреть» did before offers; a row
+  the viewer picked shows the error and nothing else starts. An element calls
+  `close()` once the offer has started (or the viewer cancelled it). Open the
+  stream before leaving the title page, so that a failure can still be told.
 - A start the app made by itself is no choice by hand: store nothing for it
   beyond what every play stores (the watch position).
 
