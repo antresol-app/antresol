@@ -394,7 +394,10 @@ func cardsReply(cs ...addonkit.ContinueCard) hookReply {
 	return jsonReply(addonkit.ContinueAnswer{Cards: cs})
 }
 
-func newFamEnv(t *testing.T, tm *titleTMDB) *famEnv {
+func newFamEnv(t *testing.T, tm *titleTMDB) *famEnv { return newFamEnvWith(t, tm, nil) }
+
+// newFamEnvWith lets a test adjust the router's Deps.
+func newFamEnvWith(t *testing.T, tm *titleTMDB, opt func(*Deps)) *famEnv {
 	t.Helper()
 	e := &famEnv{replies: map[string]hookReply{}, calls: map[string][]pendingCall{},
 		fake: &fakeAddons{installed: map[string]addons.Installed{}, status: map[string]addons.Status{},
@@ -406,6 +409,9 @@ func newFamEnv(t *testing.T, tm *titleTMDB) *famEnv {
 			d.Titles = tm.client
 			d.Requests = TMDBRequests(tm.client, d.Library)
 			d.RequestsOpen = func(context.Context) bool { return true }
+		}
+		if opt != nil {
+			opt(d)
 		}
 	})
 	return e

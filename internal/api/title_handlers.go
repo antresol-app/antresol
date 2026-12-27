@@ -75,6 +75,7 @@ func mountTitle(r chi.Router, h *lib) {
 	r.Get("/api/title/{kind}/{tmdbId}", h.titlePage)
 	r.Get("/api/title/{kind}/{tmdbId}/family", h.titleFamily)
 	r.Post("/api/title/{kind}/{tmdbId}/adopt", h.titleAdopt)
+	r.Post("/api/title/{kind}/{tmdbId}/offers", h.titleOffers)
 }
 
 // titleRoute is the kind (movie | series) and TMDB id of a title route;
