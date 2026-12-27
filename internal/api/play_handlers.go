@@ -163,9 +163,17 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 	burned := h.burnable(p, in.BurnSubtitle)
 	pick := askedAudio(ext, in.AudioIndex, in.AudioSrc)
 	if !pick.named {
-		// the server's own choice: the cleaned version of the default track
-		// for a profile that prefers it
-		pick.pos = h.preferredCleaned(r.Context(), userOf(r).ID, media.Decide(p, caps, -1).AudioIndex, ext)
+		// the server's own choice: the series' voice, else the default track;
+		// of either, the cleaned version for a profile that prefers it
+		idx := media.Decide(p, caps, -1).AudioIndex
+		if i := h.seriesTrack(r.Context(), userOf(r), it, withExternalAudio(audioTracks(p), ext)); i >= externalAudioBase {
+			idx, pick.pos = i, i-externalAudioBase
+		} else if i >= 0 && i != idx {
+			idx, pick.own = i, i
+		}
+		if k := h.preferredCleaned(r.Context(), userOf(r).ID, idx, ext); k >= 0 {
+			pick.pos = k
+		}
 	}
 	d, audioIndex := decideAudio(p, caps, ext, pick, burned)
 	if d.Unplayable != "" {

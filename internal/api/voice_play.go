@@ -209,14 +209,94 @@ func (h *lib) habitTrack(ctx context.Context, it library.Item) (*library.TrackCh
 		return nil, nil // the play says what is wrong with the file
 	}
 	tracks := withExternalAudio(audioTracks(p), h.externalAudio(ctx, f, p.DurationMs, p.StartMs))
-	var found *library.TrackChoice
-	for _, t := range tracks {
-		if t.Kind == media.KindCleaned || t.Title == "" || !voices.Same(habit, trackVoice(tracks, t)) {
+	if t := trackIn(tracks, habit); t != nil {
+		return &library.TrackChoice{Lang: t.Lang, Title: t.Title}, nil
+	}
+	return nil, nil
+}
+
+// trackIn is the titled track in the voice, the file's default one first; a
+// cleaned version stands behind its base. nil: none.
+func trackIn(tracks []AudioTrack, v voices.Voice) *AudioTrack {
+	var found *AudioTrack
+	for i, t := range tracks {
+		if t.Kind == media.KindCleaned || t.Title == "" || !voices.Same(v, trackVoice(tracks, t)) {
 			continue
 		}
 		if found == nil || t.Default {
-			found = &library.TrackChoice{Lang: t.Lang, Title: t.Title}
+			found = &tracks[i]
 		}
 	}
-	return found, nil
+	return found
+}
+
+// trackLike is the track a choice remembered for a series means in another of
+// its episodes: the same title, else the same voice; a choice with no title is
+// its language. nil: none.
+func trackLike(tracks []AudioTrack, want library.TrackChoice) *AudioTrack {
+	var found *AudioTrack
+	for i, t := range tracks {
+		if t.Kind == media.KindCleaned || !strings.EqualFold(t.Title, want.Title) || t.Lang != want.Lang || (t.Title == "" && t.Lang == "") {
+			continue
+		}
+		if found == nil || t.Default {
+			found = &tracks[i]
+		}
+	}
+	if v := namedTrack(want.Lang, want.Title, ""); found == nil && v.Name != "" {
+		found = trackIn(tracks, v)
+	}
+	if found == nil || want.Kind != media.KindCleaned {
+		return found
+	}
+	for i, t := range tracks {
+		if t.Kind == media.KindCleaned && t.CleanedFrom != nil && *t.CleanedFrom == found.Index {
+			return &tracks[i]
+		}
+	}
+	return found
+}
+
+// seriesTrack is the index of the track an episode starts in when the request
+// names none: the one remembered for the series, else the one in the voice the
+// profile goes on with (not a kid's), as /track-prefs tells the players that
+// choose themselves. -1: the file's default.
+func (h *lib) seriesTrack(ctx context.Context, u auth.User, it library.Item, tracks []AudioTrack) int {
+	if it.Kind != library.KindEpisode || len(tracks) < 2 {
+		return -1
+	}
+	t, err := h.seriesTrackOf(ctx, u, it, tracks)
+	if err != nil {
+		log.Printf("api: series track of item %d: %v", it.ID, err) // it plays all the same
+	}
+	if t == nil {
+		return -1
+	}
+	return t.Index
+}
+
+func (h *lib) seriesTrackOf(ctx context.Context, u auth.User, it library.Item, tracks []AudioTrack) (*AudioTrack, error) {
+	sid, err := h.seriesOf(ctx, it)
+	if err != nil || sid <= 0 {
+		return nil, err
+	}
+	st, _, err := h.Library.SeriesTracks(ctx, u.ID, sid)
+	if err != nil {
+		return nil, err
+	}
+	if st.Audio != nil {
+		return trackLike(tracks, *st.Audio), nil
+	}
+	if u.IsKid {
+		return nil, nil
+	}
+	series, err := h.episodeSeries(ctx, it)
+	if err != nil || series <= 0 {
+		return nil, err
+	}
+	habit, ok, err := h.Library.SeriesHabit(ctx, auth.HistoryID(ctx), series)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return trackIn(tracks, habit), nil
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -177,4 +178,50 @@ func TestVoiceStartsLibraryTrack(t *testing.T) {
 	if tp := e.trackPrefsOf(movie, mom); tp.Series != nil {
 		t.Fatalf("a movie: %+v", tp.Series)
 	}
+}
+
+// A play that names no track starts in the series' own voice.
+func TestPlayStartsInTheSeriesVoice(t *testing.T) {
+	t.Parallel()
+	e := newLibEnv(t)
+	eps, files := e.voiced(2)
+	momID, mom := e.profile(`{"name":"Мама"}`)
+	kidID, kid := e.profile(`{"name":"Вася","isKid":true,"maxRating":"12+"}`)
+	starts := func(file int64, named string, c *http.Cookie) int {
+		t.Helper()
+		w := e.do("POST", "/api/play/"+itoa(file), `{"caps":{"videoCodecs":["h264"],"audioCodecs":["aac"],"containers":["mp4"]}`+named+`}`, c)
+		var out struct {
+			AudioIndex int `json:"audioIndex"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != 200 {
+			t.Fatalf("play: %d %s", w.Code, w.Body)
+		}
+		return out.AudioIndex
+	}
+	want := func(what string, got, index int) {
+		t.Helper()
+		if got != index {
+			t.Fatalf("%s: track %d, want %d", what, got, index)
+		}
+	}
+	want("nothing known", starts(files[1], "", mom), 1)
+	for _, uid := range []int64{momID, kidID} {
+		p := library.VoicePick{Voice: voices.Of("Кубик в Кубе", "ru", ""), Source: "online"}
+		if err := e.repo.KeepSeriesVoice(context.Background(), uid, 77, p, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want("the habit", starts(files[1], "", mom), 2)
+	want("a named track", starts(files[1], `,"audioIndex":1`, mom), 1)
+	want("a kid has no habit", starts(files[1], "", kid), 1)
+	e.put("/api/items/"+itoa(eps[0])+"/track-prefs", `{"audio":{"lang":"eng","title":"original"}}`, mom)
+	want("the remembered track", starts(files[1], "", mom), 3)
+	e.put("/api/items/"+itoa(eps[0])+"/track-prefs", `{"audio":{"lang":"rus","title":"NewStudio"}}`, mom)
+	want("a remembered voice no track has", starts(files[1], "", mom), 1)
+	e.put("/api/items/"+itoa(eps[0])+"/track-prefs", `{"audio":{"lang":"rus","title":"Кубик в Кубе"}}`, kid)
+	want("a kid's remembered track", starts(files[1], "", kid), 2)
+
+	_, mf := e.movie("Брат", "16+", "0123456789")
+	e.probeJSON(mf, voicedProbe)
+	want("a movie", starts(mf, "", mom), 1)
 }
