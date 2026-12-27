@@ -1,7 +1,8 @@
 // «Смотреть» of a title outside the library with the server's offers: what the
 // button says under its label, the list behind its arrow, and what a press
 // starts. A row or a way the profile chose by hand for the title wins; a
-// title already started goes on as before (today's run); else the best offer.
+// title already started goes on as before (today's run), unless that run's way
+// has only a long fetch while something streams; else the best offer.
 // A press before the answer waits at most 2.5 s, then does today's run; an
 // offer the app started that does not start gives way to another stream
 // (`now`) once, then to today's. A row picked by hand says its failure.
@@ -14,7 +15,7 @@ import type { OfferRow } from '../components/WatchButton'
 import { useT } from '../i18n'
 import { offerQuality, offerVoice, playerCaps, useOffers, type OffersAsk } from '../state/offers'
 import { findOffer, offerChoice, readTitleChoice, writeTitleChoice } from '../state/titleChoice'
-import type { WayId } from '../state/watchWay'
+import { ONLINE_WAY, type WayId } from '../state/watchWay'
 
 /** The longest a press waits for the offers. */
 export const PLAY_WAITS_MS = 2500
@@ -37,6 +38,8 @@ export interface BestOfferArgs {
   guideChoice: boolean
   /** What «Смотреть» does without offers. */
   today: () => void
+  /** The way `today` runs (none: it plays an episode the guide knows). */
+  todayWay?: WayId
 }
 
 export interface BestOffer {
@@ -113,6 +116,10 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     [a.profileId, a.kind, a.tmdbId],
   )
 
+  // today's run would only start a long fetch
+  const ofToday = runnable.filter((r) => r.way.id === a.todayWay)
+  const todayFetches = ofToday.length > 0 && ofToday.every((r) => r.offer.start === 'prepare')
+
   const plan = ((): Plan => {
     if (!on) return { type: 'today' }
     if (choice?.offer) {
@@ -126,7 +133,13 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     }
     if (choice?.way || a.guideChoice) return { type: 'today' }
     if (started === undefined) return { type: 'wait' }
-    if (started) return { type: 'today' }
+    if (started) {
+      const stream = runnable.find((r) => r.offer.start === 'now')
+      if (stream && todayFetches) return { type: 'offer', run: stream }
+      // the online way streams; what another one does its offers say
+      const unsure = a.todayWay !== ONLINE_WAY && a.ways.some((w) => w.id === a.todayWay && w.offerWay) && !runnable.some((r) => r.way.id === a.todayWay)
+      return pending && unsure ? { type: 'wait' } : { type: 'today' }
+    }
     const best = runnable[0]
     if (!best) return pending ? { type: 'wait' } : { type: 'today' }
     // a long fetch does not start by itself while a stream may still come
@@ -135,8 +148,8 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   })()
 
   // what the callbacks read when they run, not when they were made
-  const latest = useRef({ plan, runnable, today: a.today, season: a.season, episode: a.episode })
-  latest.current = { plan, runnable, today: a.today, season: a.season, episode: a.episode }
+  const latest = useRef({ plan, runnable, todayFetches, today: a.today, season: a.season, episode: a.episode })
+  latest.current = { plan, runnable, todayFetches, today: a.today, season: a.season, episode: a.episode }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -163,7 +176,9 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
         if (!next) throw new Error('no other offer')
         await go(next)
       } catch {
-        if (alive.current) latest.current.today()
+        if (!alive.current) return
+        if (first.offer.start === 'now' && latest.current.todayFetches) await go(first, true).catch(() => {}) // says its failure
+        else latest.current.today()
       }
     } finally {
       if (alive.current) setStarting(false)

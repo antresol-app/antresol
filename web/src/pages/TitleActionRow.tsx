@@ -166,6 +166,7 @@ function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number;
     guideLoading: series && guide === undefined,
     seen: Boolean(series && guide?.episodes.some((e) => e.watched || e.positionSec)),
     guideChoice: Boolean(guide?.choice),
+    todayWay: next ? undefined : ids.length > 0 ? pickWay(remembered, ids) : undefined,
     today: () => (next ? playNext() : ways.find((w) => w.id === current)?.run()),
   })
   // the way the main part runs without offers: this title's own choice, else the profile's

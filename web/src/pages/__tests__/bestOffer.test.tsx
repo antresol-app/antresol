@@ -15,6 +15,7 @@ import { offerCaps, resetOffersForTests } from '../../state/offers'
 import { session } from '../../state/session'
 import { setViewport } from '../../test/setup'
 import { MAX_TITLE_CHOICES, readTitleChoice, writeTitleChoice } from '../../state/titleChoice'
+import { writeWatchWay } from '../../state/watchWay'
 import { ItemDetail } from '../ItemDetail'
 import { fromTitle } from '../titleDetail'
 import { TitleActionRow, type TitleGuide } from '../TitleActionRow'
@@ -395,6 +396,51 @@ describe('a press', () => {
     expect(main()).toHaveTextContent(/^Смотреть$/)
     await press(main())
     expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+  })
+
+  describe('when today’s run is a long fetch', () => {
+    const fetch = offer({ ref: 'p', start: 'prepare' })
+    beforeEach(() => writeWatchWay(adult.id, 'alpha:way'))
+
+    it('a started title plays what streams instead', async () => {
+      continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+      answers = [{ offers: [fetch, second], more: false }]
+      await page()
+      await tick(900)
+      expect(main()).toHaveTextContent(/1080p/)
+      await press(main())
+      expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
+    })
+
+    it('a started title pressed before the answer waits for it', async () => {
+      continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+      answers = [{ offers: [fetch, second], more: false }]
+      await page()
+      await press(main())
+      await tick(100)
+      expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
+    })
+
+    it('a started title with nothing that streams goes on with it', async () => {
+      continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+      answers = [{ offers: [fetch], more: false }]
+      await page()
+      await tick(900)
+      await press(main())
+      expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+    })
+
+    it('a stream that fails does not lead to it', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      behave.beta = () => Promise.reject(new Error('boom'))
+      answers = [{ offers: [second, fetch], more: false }]
+      await page()
+      await tick(900)
+      await press(main())
+      await tick(10)
+      expect(ran.length).toBeGreaterThan(0)
+      expect(ran.every((r) => r.way === 'beta')).toBe(true)
+    })
   })
 
   const failures: [string, ItemAction['run']][] = [

@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockImplementation((input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (url.endsWith('/api/login')) return json(who)
+    if (url === '/api/health') return json({ ok: true, version: core.version })
     if (url === '/api/updates') {
       asked++
       return json(core)
@@ -64,6 +65,14 @@ describe('the update banner', () => {
     expect(await newerRelease(Date.now())).toBe('v0.9.1')
     expect(asked).toBe(2)
     expect(await newerRelease(Date.now())).toBe('v0.9.1')
+    expect(asked).toBe(2)
+  })
+
+  it('is gone once the server runs the release', async () => {
+    core = { ...core, latest: 'v0.9.2' }
+    expect(await newerRelease()).toBe('v0.9.2')
+    core = { ...core, version: '0.9.2', newer: false }
+    expect(await newerRelease()).toBe('')
     expect(asked).toBe(2)
   })
 
