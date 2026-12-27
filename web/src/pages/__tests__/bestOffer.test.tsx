@@ -390,12 +390,26 @@ describe('a press', () => {
 
   it('a title in «Продолжить» goes on with today’s run and names no offer', async () => {
     continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
-    answers = [{ offers: [second], more: false }]
+    answers = [{ offers: [second, offer({ class: 720 })], more: false }]
     await page()
     await tick(900)
     expect(main()).toHaveTextContent(/^Смотреть$/)
     await press(main())
     expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+  })
+
+  it('streams that fail give way until one plays, an addon that has not failed first', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    behave.beta = (_i, _c, o) => (o?.ref === 'b3' ? undefined : Promise.reject(new Error('boom')))
+    behave.alpha = () => Promise.reject(new Error('boom'))
+    answers = [
+      { offers: [...['b1', 'b2'].map((ref) => offer({ addonId: 'beta', ref })), offer({ ref: 'a1' }), offer({ addonId: 'beta', ref: 'b3', class: 1080 }), offer({ ref: 'p', start: 'prepare' })], more: false },
+    ]
+    await page()
+    await tick(900)
+    await press(main())
+    await tick(10)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['b1', 'a1', 'b2', 'b3'])
   })
 
   describe('when today’s run is a long fetch', () => {
@@ -418,6 +432,15 @@ describe('a press', () => {
       await page()
       await press(main())
       await tick(100)
+      expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
+    })
+
+    it('a started title its way offers nothing for plays what streams', async () => {
+      continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+      answers = [{ offers: [second], more: false }]
+      await page()
+      await tick(900)
+      await press(main())
       expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
     })
 
@@ -477,7 +500,7 @@ describe('a press', () => {
     ])
   })
 
-  it('two failures: today’s run', async () => {
+  it('every stream fails: today’s run', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fails: ItemAction['run'] = (_i, _c, o) => (o ? Promise.reject(new Error('boom')) : undefined)
     behave = { alpha: fails, beta: fails }
@@ -486,7 +509,7 @@ describe('a press', () => {
     await tick(900)
     await press(main())
     await tick(50)
-    expect(ran.map((r) => r.offer?.ref)).toEqual(['r1', 'r2', undefined])
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r1', 'r2', 'r9', undefined])
     expect(main()).toBeEnabled()
   })
 

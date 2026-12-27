@@ -2,7 +2,7 @@
 // button says under its label, the list behind its arrow, and what a press
 // starts. A row or a way the profile chose by hand for the title wins; a
 // title already started goes on as before (today's run), unless that run's way
-// has only a long fetch while something streams; else the best offer.
+// has no stream while another one does; else the best offer.
 // A press before the answer waits at most 2.5 s, then does today's run; an
 // offer the app started that does not start gives way to another stream
 // (`now`) once, then to today's. A row picked by hand says its failure.
@@ -64,6 +64,19 @@ interface Runnable {
   way: AddonWay
 }
 
+/** How many streams one press tries. */
+const MAX_STARTS = 4
+
+const sameOffer = (a: RankedOffer, b: RankedOffer) => a.addonId === b.addonId && a.ref === b.ref
+
+/** The stream to try after the ones that failed: the best one left, of an
+ *  addon that has not failed when it has one as good. */
+function nextStream(all: Runnable[], tried: Runnable[]): Runnable | undefined {
+  const left = all.filter((r) => r.offer.start === 'now' && !tried.some((x) => sameOffer(x.offer, r.offer)))
+  const best = left[0]?.offer.class ?? 0
+  return left.find((r) => r.offer.class >= best && !tried.some((x) => x.offer.addonId === r.offer.addonId)) ?? left[0]
+}
+
 type Plan = { type: 'offer'; run: Runnable } | { type: 'today' } | { type: 'wait'; run?: Runnable }
 
 /** Whether «Продолжить» holds the title (undefined while the server is asked). */
@@ -116,9 +129,12 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     [a.profileId, a.kind, a.tmdbId],
   )
 
-  // today's run would only start a long fetch
+  // today's run would only start a long fetch, or find nothing: its way offers
+  // no stream (the online way streams, whatever it offers)
   const ofToday = runnable.filter((r) => r.way.id === a.todayWay)
-  const todayFetches = ofToday.length > 0 && ofToday.every((r) => r.offer.start === 'prepare')
+  const offering = a.todayWay !== ONLINE_WAY && a.ways.some((w) => w.id === a.todayWay && w.offerWay)
+  const unsure = offering && ofToday.length === 0 && pending
+  const todayFetches = ofToday.length > 0 ? ofToday.every((r) => r.offer.start === 'prepare') : offering && !pending
 
   const plan = ((): Plan => {
     if (!on) return { type: 'today' }
@@ -136,9 +152,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     if (started) {
       const stream = runnable.find((r) => r.offer.start === 'now')
       if (stream && todayFetches) return { type: 'offer', run: stream }
-      // the online way streams; what another one does its offers say
-      const unsure = a.todayWay !== ONLINE_WAY && a.ways.some((w) => w.id === a.todayWay && w.offerWay) && !runnable.some((r) => r.way.id === a.todayWay)
-      return pending && unsure ? { type: 'wait' } : { type: 'today' }
+      return unsure ? { type: 'wait' } : { type: 'today' }
     }
     const best = runnable[0]
     if (!best) return pending ? { type: 'wait' } : { type: 'today' }
@@ -160,26 +174,23 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
 
   const [starting, setStarting] = useState(false)
   // byHand: the row the viewer picked, which says its failure; a start the app
-  // made gives way to another stream by itself, never to a long fetch
+  // made gives way to the other streams by itself, never to a long fetch
   const start = useCallback(async (first: Runnable, byHand = false) => {
     const go = ({ offer, way }: Runnable, report?: boolean) =>
       way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps() }, report)
     setStarting(true)
     try {
-      await go(first, byHand)
-    } catch {
-      if (!alive.current || byHand) return
-      const next = latest.current.runnable.find(
-        (r) => r.offer.start === 'now' && !(r.offer.addonId === first.offer.addonId && r.offer.ref === first.offer.ref),
-      )
-      try {
-        if (!next) throw new Error('no other offer')
-        await go(next)
-      } catch {
-        if (!alive.current) return
-        if (first.offer.start === 'now' && latest.current.todayFetches) await go(first, true).catch(() => {}) // says its failure
-        else latest.current.today()
+      const tried: Runnable[] = []
+      for (let run: Runnable | undefined = first; run; run = tried.length < MAX_STARTS ? nextStream(latest.current.runnable, tried) : undefined) {
+        try {
+          return await go(run, byHand)
+        } catch {
+          if (!alive.current || byHand) return
+          tried.push(run)
+        }
       }
+      if (first.offer.start === 'now' && latest.current.todayFetches) await go(first, true).catch(() => {}) // says its failure
+      else latest.current.today()
     } finally {
       if (alive.current) setStarting(false)
     }
