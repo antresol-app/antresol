@@ -7,9 +7,11 @@ import { App } from './app/App'
 import { registerSW } from './offline/register'
 import { bindOfflineToSession } from './offline/store'
 import { getLanguage, loadCatalogAtBoot } from './i18n'
+import { bindQuietFocus } from './ui/quietFocus'
 
 registerSW()
 bindOfflineToSession()
+bindQuietFocus()
 
 // the first frame is in the person's language: its catalog comes first
 // (the boot script preloads it beside the bundle)

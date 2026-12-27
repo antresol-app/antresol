@@ -860,6 +860,11 @@ a {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+/* …nor when a key pressed later makes the browser call it the keyboard's (ui/quietFocus) */
+[data-quiet-focus] {
+  --focus-ring: transparent;
+  --focus-ring-inset: 0 0 transparent;
+}
 
 /* Scrollbars everywhere: no rectangular track, just the thumb. Chrome and
    Firefox read scrollbar-color; Safari the ::-webkit-scrollbar parts.

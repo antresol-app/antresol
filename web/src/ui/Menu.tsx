@@ -16,6 +16,7 @@ import { usePresence } from './presence'
 import styles from './Menu.module.css'
 import { useT } from '../i18n'
 import { Slider, type SliderMark } from './Slider'
+import { setQuietFocus } from './quietFocus'
 import { Icon, type IconName } from '../components/Icon'
 
 export interface TriggerProps {
@@ -96,9 +97,8 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
       if (t && menuRef.current?.contains(document.activeElement)) closedFrom = { trigger: t, at: performance.now() }
       if (!refocus || !t) return
       if (byPointer.current) {
-        t.setAttribute('data-quiet-focus', '')
-        t.addEventListener('blur', () => t.removeAttribute('data-quiet-focus'), { once: true })
         t.focus({ focusVisible: false } as FocusOptions)
+        setQuietFocus(t, true) // after the focus: closed with Esc, it would count as the keyboard's
       } else t.focus()
     },
     [setOpen],

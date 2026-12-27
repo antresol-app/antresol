@@ -192,12 +192,6 @@
   }
 }
 
-/* Focus returned after a pointer-opened menu: no keyboard ring. */
-:global([data-quiet-focus]:focus-visible) {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
 /* Phones: a context menu (PointMenu) is an action sheet across the bottom
    that always fits the screen; a button's menu floats by its button, as on
    iOS, 250–280 pt wide, its long labels wrapped */
