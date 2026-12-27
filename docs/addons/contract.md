@@ -1915,7 +1915,8 @@ had watched it itself. Called on that one addon, under **3 s**; a
 What the addon can play of a title right now, so that the app can start the
 best way without asking the viewer. Each offer is one `way` and `ref` of the
 addon's `x/app`, which the app sends as they are to `POST x/app/run`, with
-what is known about it beforehand.
+what is known about it beforehand (the web app hands them to the addon's web
+part instead: [below](#starting-an-offer-in-the-web-part)).
 
 **Asking changes nothing**: the hook starts no fetching, stores no choice
 and marks nothing as watched. Only `run` does.
@@ -2012,6 +2013,52 @@ Last, within a language that has a `now` offer of 1080 or more, every
 `prepare` offer of that language is moved to right after the last of them,
 ahead of the lesser streams that follow. So Play does not start a fetch by
 itself while such a stream is there.
+
+#### Starting an offer in the web part
+
+The web app starts an offer through the addon's own web part, not through
+`x/app`. A watch way (`itemActions` with `watchWay: true`) says which offers
+it starts:
+
+```ts
+{ label: 'way', icon: 'play', watchWay: true, offerWay: 'watch', run }
+```
+
+`offerWay` is the `way` of the offers (the `x/app` way id). The app matches an
+offer to the entry by the addon's id and this field; it knows no addon by
+name. An offer of a way no entry declares is not shown on the web. With at
+least one such entry, the title page of a title outside the library asks for
+the offers 0.8 s after it opened (never for a kid), names the best one under
+«Смотреть», lists them behind the arrow, and a press starts one:
+
+```ts
+run(item, close, offer?: WayOffer)
+
+type WayOffer = {
+  way: string
+  ref: string                 // as the hook gave it
+  voice?: string              // the offer's `voice`
+  season?: number             // the episode asked about (a series')
+  episode?: number
+  caps: PlayRequest['caps']   // what this browser plays
+  fail: (error?: unknown) => void
+}
+```
+
+- `offer` absent: the entry does what it always did (its picker).
+- `offer` present: start exactly it, asking the viewer nothing.
+  It **did not start** when `run` throws, returns a promise that rejects, its
+  element throws, or the element calls `offer.fail(error)`: the app then
+  tries the next offer once, then does what «Смотреть» did before offers. An
+  element calls `close()` once the offer has started. Open the stream before
+  leaving the title page, so that a failure can still be told.
+- A start the app made by itself is no choice by hand: store nothing for it
+  beyond what every play stores (the watch position).
+
+Both sides stay compatible: an app older than `offerWay` ignores the field and
+passes no `offer`; an entry without it works as before. The field and the type
+need no `minCore`: declare the entry as a constant rather than inside the
+`registerAddon` call, so that an older SDK's types accept it.
 
 ### «ТВ»: titles outside the library: `channels.*`
 
@@ -2416,6 +2463,36 @@ server's own (Jellyfin's TV channels).
 - Only the screen asks. A run's report lists the server's own leftovers
   alone; the addon's run keeps its own.
 
+## The app protocol: a catalogue (`x/app`, optional)
+
+An addon whose apps protocol (`x/app`) has its own library of titles may let
+the apps show it beside «Фильмы» and «Сериалы». All of it is optional: an app
+that does not know the calls never makes them, and an addon without them says
+nothing.
+
+- `GET x/app` gains `catalog: {label, kinds: ["movie", "series"]}`: the name of
+  the switch's segment and the kinds there is a catalogue of.
+- `GET x/app/catalog?kind=movie` → `{genres: [{id, label}], sorts: [{id,
+  label}], genreSorts?: [{id, label}]}`. Each may be empty; the first sort of a
+  list is its default. `sorts` are the sorts without a genre, `genreSorts` the
+  ones that work with a genre chosen (absent or empty: the app then draws no
+  sort control).
+- `GET x/app/catalog/items?kind=&genre=&sort=&cursor=` → `{items: [{ref, title,
+  year?, poster?, badges?}], cursor?}`, about 30 a page. No `cursor`: the end.
+  A page may be short; an empty page with a cursor means go on. A `sort` sent
+  together with a `genre` that is not in `genreSorts` is ignored, not refused.
+  A 400 on a cursor means: start again from the first page. Cursors are opaque;
+  a series' may reach 4 KB.
+- `POST x/app/catalog/open {kind, ref}` → `{tmdbId}`: the app opens the
+  server's title page; or `{way, ref}` when no TMDB title fits: the app opens
+  that way's step sheet with the ref. `step` and `run` for such an answer carry
+  `way`, `kind` and `ref`, and no `tmdbId`.
+
+`poster` is an absolute path of the server (the addon's own image proxy,
+`/api/addons/<id>/x/…`, or an image path of the server) and needs the usual
+sign-in. A `ref` is opaque, at most 2 KB. An addon never offers a catalogue to
+a kid or to a profile it is closed to.
+
 ## The web part
 
 The web archive is served at `/addons/<id>/ui/…` while the addon is on, to
@@ -2758,7 +2835,7 @@ registerAddon('hello', {
 | --- | --- |
 | `routes` | a page inside the app's shell at `/addons/<id>/<path>`; `title` is the window's title. **The app draws the page's frame; the page draws none** (no room for the floating navigation, no gutters, no page end: start with the page's own title). A page a relative `manageTiles` or `migrateSources` `to` of the addon opens, and every page under that path (`sources` → `sources/add`, `sources/5/edit`), is drawn for an admin in «Настройки → Сервер», beside its section list, like the core's sections (on a phone with a back link to that list; a page under the tile's path brings its own back link, as the core's deeper sections do); any other page sits in the plain page frame. The SDK's plugin refuses the frame's tokens (`--nav-height`, `--nav-height-compact`, `--page-top`) in an addon's stylesheet. A path may hold `:name` segments (`sources/:sourceId/edit`): each takes one segment of the address, percent-decoded (an encoded `/` reads as `/` in the value), and the page gets the values as `useParams()` (the shared `react-router`; the app's own `addonId` and `*` are there too) and as the `params` prop of its element (`element({ params })`, `AddonRouteProps`, a plain object of strings), so a page written against react-router's `useParams()` needs no change. A path with no `:name` matches as it is, any number of slashes at either end of the path or the address aside; letter case counts (in the addon's id and its paths; only the app's own `/addons/` before them is case-insensitive); of several routes that fit an address the first registered wins. A route path is read as react-router's `matchPath` pattern: `*` at the end takes the rest of the address and `:name?` makes a segment optional (its value is then absent); an addon's own `*` is what its `useParams()` gives, over the app route's. An address that fits none shows the plain «not here» screen. With **`fullWindow: true`** the route covers the whole window like the app's own players, outside the shell (no navigation, no mini player): for a player page, rendering `ui.Player`. The app remembers on the device which paths of an addon are `fullWindow`, so a cold load of one (a reload mid-play) draws the player's black screen, not the shell, until the bundle registers. Kids get no route of any kind (they are sent to the home page). A path must not be `ui` or start with `ui/` (that is where the bundle is served): such a route is dropped with a console warning. |
 | `manageTiles` | a row of «Настройки → Сервер»: `{ label, icon, tint?, group?, to }`; `to` is a route path of the addon (relative) or an app path starting with `/`. The row's tile is the core's settings tile (`ui/SettingsIcon`): `icon` is one of its glyphs (`SettingsGlyph`: `arrowDownCircle`, `antenna`, `sliders`, `eye`, `globe`, `puzzle`, `folder`, `chart`, …; the gallery shows them all), drawn white on `tint`, a palette colour (`SettingsTint`: `blue`, `green`, `indigo`, `orange`, `pink`, `purple`, `red`, `teal`, `cyan`, `gray`; gray without one). A line icon of the app (`IconName`, as tiles named them before the tile glyphs) still draws, as the tile glyph of the same meaning or else the puzzle piece. `group` places the row: `family`, `library`, `playback`, `downloads` («Загрузки и источники»), `server`; without one it stands under «Расширения». The rows of a group keep the order the addons registered them in, after the core's own. |
-| `itemActions` | a round button among the actions of an item's page (a film, a series). `visible(item)` hides it; `run(item, close)` runs on a press. A string `run` returns (or resolves to) shows in a notice under the actions; a throw shows as a failure there. An element `run` returns (not a promise of one) is drawn by the app — make it a sheet, `ui.Sheet` with `onCancel: close` — until the addon calls `close()`, or the page moves to another item; one at a time (a new one takes the last one's place, and an old `close` then closes nothing); an element that throws is removed and the failure shows under the actions. With **`watchWay: true`** the entry is no button: it is a way of the page's «Смотреть ▾» (beside the online ways; its way id, which the app remembers per profile as the chosen way, is `<id>:<label>`), and its `run` works the same. **`useAvailable(t)`** (optional, a watch way's) is a hook: whether the way is offered for the title `t` = `{ kind, tmdbId, itemId }` (`kind` `movie` or `series`; `itemId` `0` for a title outside the library): `true` offered, `false` not, `null` still asking, so not offered yet. The app calls it in a component of its own per entry, so it may use hooks (keep their order); while it asks, the page is drawn without the way and the «Смотреть ▾» menu gains it when it answers `true` (nothing else on the page moves). One that throws hides only its way. On another kind of item a way with `useAvailable` is not offered. A page opened with **`?way=<addonId>:<label>`** (a title's or an item's) runs that way once, as soon as it is offered (it waits for a `useAvailable` that still asks), and the parameter then leaves the URL; it does not change the remembered way. |
+| `itemActions` | a round button among the actions of an item's page (a film, a series). `visible(item)` hides it; `run(item, close, offer?)` runs on a press (`offer`: only to a watch way with **`offerWay`**, see [Starting an offer in the web part](#starting-an-offer-in-the-web-part)). A string `run` returns (or resolves to) shows in a notice under the actions; a throw shows as a failure there. An element `run` returns (not a promise of one) is drawn by the app — make it a sheet, `ui.Sheet` with `onCancel: close` — until the addon calls `close()`, or the page moves to another item; one at a time (a new one takes the last one's place, and an old `close` then closes nothing); an element that throws is removed and the failure shows under the actions. With **`watchWay: true`** the entry is no button: it is a way of the page's «Смотреть ▾» (beside the online ways; its way id, which the app remembers per profile as the chosen way, is `<id>:<label>`), and its `run` works the same. **`useAvailable(t)`** (optional, a watch way's) is a hook: whether the way is offered for the title `t` = `{ kind, tmdbId, itemId }` (`kind` `movie` or `series`; `itemId` `0` for a title outside the library): `true` offered, `false` not, `null` still asking, so not offered yet. The app calls it in a component of its own per entry, so it may use hooks (keep their order); while it asks, the page is drawn without the way and the «Смотреть ▾» menu gains it when it answers `true` (nothing else on the page moves). One that throws hides only its way. On another kind of item a way with `useAvailable` is not offered. A page opened with **`?way=<addonId>:<label>`** (a title's or an item's) runs that way once, as soon as it is offered (it waits for a `useAvailable` that still asks), and the parameter then leaves the URL; it does not change the remembered way. |
 | `playerNotes` | a note under the player's spinner while one of **this addon's** inputs (`/play/input/<id>`) loads or rebuffers, in place of «Загружается…». `element({ input })` gets the input as `GET /api/play/input/{id}` answers it (`PlayerInput`: `id`, `addonId`, `name`, `itemId`, `title?`, `slow`, `meta?`, `startSec`); other addons' notes are not shown there. Several notes show one after another. A note that throws is replaced by nothing, except the addon's first note, whose place shows the plain «Загружается…»; the other notes still show. Two optional fields: `actions({ input })`, buttons the player shows at its top while the input plays; `useProgress(input)`, a hook the app calls (in a component of its own per note) that answers how far the source has got: the player keeps waiting while it grows. |
 | `navBadges` | a count beside the app's navigation (the top bar's trailing group, the compact bar on phones): `{ to, icon, label, useCount, useProgress? }`. `useCount()` is a hook; at 0 the badge is hidden, above 99 it reads `99+`. `label` is a key whose string takes `{count}` (one wording for every count: «Ждут: {count}»). Optional **`useProgress()`**, a hook: how far what the count counts has got, a number from 0 to 1 (outside it is clamped), or `null` while that is not known. A number draws the glyph inside a progress ring (the arc runs clockwise from 12 o'clock; a glyph that is an arrow in a circle, such as `download`, is drawn as the bare arrow, the ring being its circle; the ring is a progress bar for assistive tech, named «Прогресс»); A badge that declares `useProgress` draws its glyph in the ring's box, ring or not (`null`, or a hook that throws), so the badge keeps its width and the count its place when the ring comes and goes; a badge without `useProgress` keeps its plain glyph and layout. A `useProgress` that throws costs the ring only. A core that does not know the field ignores it. |
 | `searchBlocks` | a block «Поиск» shows under the library's results: `element({ q, scope, text, nothing })` — the query as searched, the page's filter (`all`, `movies`, `series`, `music`, `books`, `audiobooks`, `comics`), the field's text as typed, and whether the library found nothing. A profile with at least one search block **can add** titles from outside the library: «Поиск» and the empty library pages then say so. |
