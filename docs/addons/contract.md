@@ -632,6 +632,8 @@ POST /voiceover/fit
 GET /voiceover/fit
 GET /progress
 PUT /progress
+POST /voices/watched
+POST /voices/match
 GET /family/write-targets
 GET /imports/active-count
 GET /imports/jobs

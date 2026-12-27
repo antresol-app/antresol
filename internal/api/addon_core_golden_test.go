@@ -319,6 +319,11 @@ func TestAddonCoreGoldens(t *testing.T) {
 		{"refs-delete", "DELETE", "/library/refs/" + url.PathEscape(refC), nil, nil},
 		{"voiceover-queue", "POST", "/voiceover/fit", nil, map[string]any{"path": dubbed, "fileId": fileID(matrix), "origLang": "en"}},
 		{"voiceover-state", "GET", "/voiceover/fit", q("path", dubbed), nil},
+		// the voice the profile stayed in, then what it goes on with
+		{"voices-watched", "POST", "/voices/watched", nil, map[string]any{"userId": masha, "kind": "series", "tmdbId": 126308, "season": 1,
+			"episode": 1, "voice": "LostFilm", "lang": "ru", "dub": "multi", "byHand": true, "options": []string{"Дубляж", "LostFilm"}, "playedMs": 200000}},
+		{"voices-match", "POST", "/voices/match", nil, map[string]any{"userId": masha, "tmdbId": 126308, "voices": []map[string]string{
+			{"voice": "Дубляж", "lang": "ru", "dub": "dub"}, {"voice": "MVO (LostFilm)", "lang": "ru"}}}},
 	}
 	real := func(s string) string { return strings.ReplaceAll(s, "{root}", root) }
 	var names []string

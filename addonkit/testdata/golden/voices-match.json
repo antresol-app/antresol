@@ -1,0 +1,13 @@
+{
+  "method": "POST",
+  "path": "/api/addon-core/v1/voices/match",
+  "status": 200,
+  "body": {
+    "habit": {
+      "voice": "LostFilm",
+      "lang": "ru",
+      "dub": "multi"
+    },
+    "index": 1
+  }
+}

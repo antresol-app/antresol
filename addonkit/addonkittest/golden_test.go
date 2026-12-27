@@ -105,7 +105,9 @@ func TestCoreGoldens(t *testing.T) {
 		"imports-snapshot", "imports-job-fail", "imports-fail-reading", "imports-delete",
 		"album-tracks", "tracking-title-tmdb", "tracking-title-id", "tracking-kick", "event", "refs-replace", "ref-tracks",
 		"refs-delete", "voiceover-queue", "voiceover-state", "holds-put", "holds", "play-input", "play-input-drop", "notify",
-		"requests-approve", "image", "progress", "progress-put", "family-write-targets"}
+		"requests-approve", "image", "progress", "progress-put", "family-write-targets",
+		// no client method yet: the online addon calls these itself
+		"voices-watched", "voices-match"}
 	var got []string
 	for n := range gs {
 		got = append(got, n)

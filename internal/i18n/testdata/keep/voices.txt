@@ -1,0 +1,3 @@
+# group "voices": Russian kept on purpose
+internal/voices/voices.go  # words in voice-over and language names that tell one voice from another (matched, never shown)
+internal/api/voice_play.go: іїєґ  # Ukrainian letters that tell a track's language
