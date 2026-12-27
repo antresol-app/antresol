@@ -86,18 +86,25 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 	return list[:min(len(list), MaxRanked)]
 }
 
-func hdStream(r Ranked) bool { return r.Start == addonkit.OfferNow && r.Class >= 1080 }
-
 // holdFetches moves every fetch of one language's offers to right behind its
 // last stream in Full HD or better, when it has one: Play must not start a long
-// fetch by itself while such a stream is there. The fetches stay ahead of the
-// lesser streams that follow, and the streams keep their own order.
+// fetch by itself while such a stream is there. With none, a stream that does
+// not say its picture is taken for one: most are Full HD, and a fetch may be
+// tens of gigabytes. The fetches stay ahead of the lesser streams that follow,
+// and the streams keep their own order.
 func holdFetches(list []Ranked) {
-	last := -1
+	last, unknown := -1, -1
 	for i, r := range list {
-		if hdStream(r) {
+		switch {
+		case r.Start != addonkit.OfferNow:
+		case r.Class >= 1080:
 			last = i
+		case r.Class == 0 && unknown < 0:
+			unknown = i
 		}
+	}
+	if last < 0 {
+		last = unknown
 	}
 	if last < 0 {
 		return

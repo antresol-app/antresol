@@ -2012,7 +2012,8 @@ only between equals of the one before:
 Last, within a language that has a `now` offer of 1080 or more, every
 `prepare` offer of that language is moved to right after the last of them,
 ahead of the lesser streams that follow. So Play does not start a fetch by
-itself while such a stream is there.
+itself while such a stream is there. With no such stream, the first `now`
+offer of unknown height counts as one.
 
 #### Starting an offer in the web part
 
