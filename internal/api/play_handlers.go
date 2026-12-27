@@ -193,6 +193,7 @@ func (h *lib) play(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	h.followVoice(r.Context(), userOf(r), it, withExternalAudio(audioTracks(p), ext), audioIndex, max(in.StartSec, 0))
 	h.prefetchSubs(r.Context(), f, it, p, max(in.StartSec, 0))
 	if d.Mode == "direct" {
 		h.dropReplaced(r, in)

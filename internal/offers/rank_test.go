@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/antresol-app/antresol/addonkit"
+	"github.com/antresol-app/antresol/internal/voices"
 )
 
 // of is an offer named ref: a stream in h264 1080p in Russian unless set says
@@ -222,6 +223,42 @@ func TestParse(t *testing.T) {
 	for _, bad := range []string{`[]`, `{"offers":{}}`, `{"offers":[],"x":"` + strings.Repeat("x", maxAnswer) + `"}`} {
 		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("%.40s is read", bad)
+		}
+	}
+}
+
+func voice(name string) set { return func(o *addonkit.Offer) { o.Voice = name } }
+
+func TestRankHabit(t *testing.T) {
+	habit := voices.Of("Кубик в Кубе", "ru", addonkit.OfferMultiVoice)
+	v := Viewer{Caps: addonkit.OfferCaps{VideoCodecs: []string{"h264"}, MaxHeight: 2160}, Langs: []string{"ru", "en"}, Habit: &habit}
+	for _, c := range []struct {
+		name string
+		in   []Ranked
+		want string
+	}{
+		{"the habit in 1080 before 2160 in another voice",
+			[]Ranked{of("other-4k", height(2160), voice("LostFilm")), of("mine", voice("kubik³"))}, "mine other-4k"},
+		{"by who voiced it too",
+			[]Ranked{of("other", voice("LostFilm")), of("mine", voice("Многоголосый"), studio("Кубик в Кубе"), height(720))}, "mine other"},
+		{"the language comes first",
+			[]Ranked{of("mine-en", voice("Кубик в Кубе"), lang("en")), of("ru", voice("LostFilm"))}, "ru mine-en"},
+		{"a fetch in the habit's voice does not jump a stream",
+			[]Ranked{of("mine-fetch", voice("Кубик в Кубе"), height(2160), prepare), of("other", voice("LostFilm"))}, "other mine-fetch"},
+		{"not even a lesser stream",
+			[]Ranked{of("mine-fetch", voice("Кубик в Кубе"), prepare), of("other-480", voice("LostFilm"), height(480))}, "other-480 mine-fetch"},
+		{"the habit's stream leads its fetch",
+			[]Ranked{of("mine-fetch", voice("Кубик в Кубе"), height(2160), prepare), of("other-4k", voice("LostFilm"), height(2160)), of("mine", voice("Кубик в Кубе"), height(720))},
+			"mine other-4k mine-fetch"},
+		{"with no stream the habit's fetch leads",
+			[]Ranked{of("other-fetch", voice("LostFilm"), height(2160), prepare), of("mine-fetch", voice("Кубик в Кубе"), prepare)}, "mine-fetch other-fetch"},
+	} {
+		var refs []string
+		for _, r := range Rank(v, c.in) {
+			refs = append(refs, r.Ref)
+		}
+		if got := strings.Join(refs, " "); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
 }

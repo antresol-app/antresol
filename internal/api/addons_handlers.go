@@ -417,6 +417,7 @@ func mountAddonCore(r chi.Router, a *addonsAPI) {
 		mountAddonCoreVoiceover(r, a)
 		mountAddonCoreImports(r, a)
 		mountAddonCoreProgress(r, a)
+		mountAddonCoreVoices(r, a)
 		r.NotFound(http.NotFoundHandler().ServeHTTP)
 	})
 }

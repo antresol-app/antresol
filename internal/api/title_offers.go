@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/auth"
@@ -11,6 +12,7 @@ import (
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/offers"
 	"github.com/antresol-app/antresol/internal/releaseprefs"
+	"github.com/antresol-app/antresol/internal/voices"
 )
 
 // POST /api/title/{kind}/{tmdbId}/offers {"caps": OfferCaps, "season"?,
@@ -19,7 +21,9 @@ import (
 // ways.offers and that the profile gets is asked at once, so the answer is
 // there within the hook's 1.5 s with what has come; more: an addon is still
 // looking, ask again. Asking changes nothing. Empty for a kid; 404 for a
-// title over the profile's limit.
+// title over the profile's limit. A series the profile has a habitual voice in
+// says it: "habit": {"voice", "here"}, here false when the addons are done and
+// none offers it.
 func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 	kind, id, ok := titleRoute(w, r)
 	if !ok {
@@ -43,7 +47,14 @@ func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), userOf(r)
 	w.Header().Set("Cache-Control", "no-store")
 	found, more := []offers.Ranked{}, false
-	answer := func() { writeJSON(w, http.StatusOK, map[string]any{"offers": found, "more": more}) }
+	var habit *offerHabit
+	answer := func() {
+		writeJSON(w, http.StatusOK, struct {
+			Offers []offers.Ranked `json:"offers"`
+			More   bool            `json:"more"`
+			Habit  *offerHabit     `json:"habit,omitempty"`
+		}{found, more, habit})
+	}
 	if u.IsKid || h.AddonHooks == nil || h.AddonHooks.T == nil {
 		answer()
 		return
@@ -81,8 +92,28 @@ func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 	}
 	viewer := offers.Viewer{Caps: in.Caps, Langs: prefs.AudioLangs, Studios: household.Studios}
 	viewer.DubWeight, viewer.OriginalWeight = household.VoiceWeights()
+	if kind == library.KindSeries && h.Library != nil {
+		v, ok, err := h.Library.SeriesHabit(ctx, auth.HistoryID(ctx), int64(id))
+		if err != nil {
+			internalErr(w, r, "title offers", err)
+			return
+		}
+		if ok {
+			viewer.Habit = &v
+			habit = &offerHabit{Voice: voices.Label(v.Name), Here: more || slices.ContainsFunc(all, func(o offers.Ranked) bool {
+				return viewer.InHabit(o.Offer) && viewer.Plays(o.Offer)
+			})}
+		}
+	}
 	found = offers.Rank(viewer, all)
 	answer()
+}
+
+// offerHabit is the voice the profile goes on with in the series.
+type offerHabit struct {
+	Voice string `json:"voice"`
+	// Here: an offer is in it, or an addon still looks.
+	Here bool `json:"here"`
 }
 
 // offersGate is titleGate for offers: a title the library has is judged by

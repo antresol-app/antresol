@@ -25,6 +25,8 @@ var serviceSilent = map[string]string{
 	"progress_own_last":       `INSERT INTO progress_own_last(user_id, series_id, item_id, updated_at) VALUES(?, 1, 1, 't')`,
 	"progress_family_cleared": `INSERT INTO progress_family_cleared(user_id, item_id, cleared_at) VALUES(?, 1, 't')`,
 	"played_spans":            `INSERT INTO played_spans(user_id, key, item_id, ms, to_at) VALUES(?, 'k', 1, 5, 't')`,
+	"series_voices":           `INSERT INTO series_voices(user_id, tmdb_id, voice) VALUES(?, 1, 'v')`,
+	"series_voice_picks":      `INSERT INTO series_voice_picks(user_id, tmdb_id, voice) VALUES(?, 1, 'v')`,
 }
 
 // serviceKept: the other tables with a user_id, decided on: a profile's

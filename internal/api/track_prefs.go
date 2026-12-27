@@ -29,7 +29,9 @@ import (
 //     sets its own, it is a convenience of playback.
 //   - GET /api/items/{id}/track-prefs: what the player needs before it
 //     starts an item: the defaults, the tracks remembered for its series
-//     and the subtitle offsets of its files.
+//     (the voice: where none is remembered, the episode's track in the
+//     voice the profile goes on with, internal/voices; not for a kid) and
+//     the subtitle offsets of its files.
 //   - PUT /api/items/{id}/track-prefs: a track chosen in an episode, kept
 //     for the series (a movie has none: nothing is kept).
 //   - PUT /api/files/{fileId}/subtitle-offset: «Субтитры раньше / позже».
@@ -299,6 +301,13 @@ func (h *lib) trackPrefs(w http.ResponseWriter, r *http.Request) {
 			internalErr(w, r, "series tracks", err)
 			return
 		}
+		if st.Audio == nil && !userOf(r).IsKid {
+			if st.Audio, err = h.habitTrack(ctx, it); err != nil {
+				internalErr(w, r, "series voice", err)
+				return
+			}
+			ok = ok || st.Audio != nil
+		}
 		if ok {
 			out["series"] = st
 		}
@@ -369,6 +378,9 @@ func (h *lib) rememberTracks(w http.ResponseWriter, r *http.Request) {
 	if sid > 0 {
 		switch {
 		case in.Audio != nil:
+			if v := namedTrack(in.Audio.Lang, in.Audio.Title, ""); v.Name != "" {
+				h.voicePlays.choose(voicePlayKey{auth.HistoryID(ctx), it.ID}, v)
+			}
 			err = h.Library.RememberSeriesAudio(ctx, uid, sid, *in.Audio)
 		default:
 			err = h.Library.RememberSeriesSubtitle(ctx, uid, sid, in.Subtitle)

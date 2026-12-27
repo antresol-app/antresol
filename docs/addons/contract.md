@@ -544,6 +544,8 @@ off or not running is refused (401). Bodies are JSON
 | `GET /voiceover/fit?path=` | `voiceover` | `FitState` (`{"state", "offsetMs", "tempo"}`, below), or 404 «Озвучка не найдена» when the track is not queued; 503 when the server fits nothing |
 | `GET /progress?userId&items=` | `progress` | `{"progress": {"<itemId>": ProgressEntry}}` (below): profile `userId`'s progress in the movies and episodes among `items` (comma-separated, at most 500: 400 «Не больше 500 id за раз») it may see; an id with no progress, over the profile's rating limit, or no movie or episode is left out; a missing or unknown `userId` is 400 «Нет такого профиля», a kid 400 «Детскому профилю это недоступно» |
 | `PUT /progress` `{"userId", "itemId", "positionMs", "durationMs", "at", "played"}` | `progress` | 204: the profile's position in a movie or an episode it may see, as the apps' players save it (below); body at most 64 KiB. Only the viewer's own playback: never a place the Family's watching wrote for a member (the server carries the Family's write to the members itself; see [The Family: `family.*`](#the-family-family)) |
+| `POST /voices/watched` `{"userId", "kind", "tmdbId", "season", "episode", "voice", "lang", "dub", "byHand", "options", "playedMs"}` | `progress` | 204: the voice-over an episode played in ([below](#the-voice-over-of-a-series)) |
+| `POST /voices/match` `{"userId", "tmdbId", "voices"}` | `progress` | `{"habit", "index"}`: which of `voices` the profile goes on with in the series ([below](#the-voice-over-of-a-series)) |
 | `GET /family/write-targets?userId=` | `progress` | `{"members": [User]}`: the profiles an addon writes a watched place to when the Family profile `userId` watches, besides the Family's own history (see [The Family: `family.*`](#the-family-family)): the Family's members without kids and without service profiles (managed accounts are never members); a member that hides its progress is one (hiding closes the Family's reading, not its writing); `[]` for a profile that is not a Family or has no members; a missing or unknown `userId` is 400 «Нет такого профиля». Members are `User`s as `GET /users` gives them, without `histories` |
 | `GET /imports/active-count` | `imports` | `{"count"}`: the albums of running import jobs being searched or downloaded (below) |
 | `GET /imports/jobs?status=` | `imports` | `{"ids"}` of the import jobs in that status, oldest first |
@@ -1061,6 +1063,43 @@ the one it reads back is where the apps would resume. It needs `progress`.
   two episodes of one file (`S01E01-E02`) have the same `itemId`. It lists
   what the profile may see, by the same rule: a series over its rating limit
   has none (an empty list, not an error). `userId` is as above.
+
+### The voice-over of a series
+
+The server remembers, per profile and series (by TMDB id), the voice-over the
+profile last stayed in, whatever played it: a library file or an addon's
+stream. The offers of [`ways.offers`](#waysoffers) in that voice come first,
+and library play starts in it. Movies have no such memory. It needs
+`progress`; both calls are additions to contract 1: a server without them
+answers 404, which an addon takes as «no habit», so it needs no `minCore`.
+
+- `POST /voices/watched` with `{"userId": 2, "kind": "series", "tmdbId":
+  1399, "season": 1, "episode": 2, "voice": "…", "lang": "ru", "dub":
+  "multi", "byHand": true, "options": ["…", "…"], "playedMs": 240000}` → 204.
+  `playedMs` is how long the profile has played **this episode in this voice**
+  in one go; report it as it grows (with each progress save) and start anew
+  when the voice changes. Under 180 000 (3 minutes) the call changes nothing;
+  so do a `movie` and an empty `voice`. `voice` is the name as the source
+  says it (cut to 100 characters), `lang` ISO 639-1, `dub` `dub`, `multi`,
+  `single`, `original` or absent (then read from the name), `byHand` whether
+  the viewer chose it, `options` the names there were to choose from (at most
+  100), when known.
+- `POST /voices/match` with `{"userId": 2, "tmdbId": 1399, "voices":
+  [{"voice": "…", "lang": "ru", "dub": "multi"}, …]}` (at most 100) →
+  `{"habit": {"voice": "…", "lang": "ru", "dub": "multi"}, "index": 1}`:
+  `index` is the place in `voices` of the first that is the habit, -1 for
+  none; `habit` is `null` when the profile has none. Ask it to choose a
+  source's voice for an episode the profile has not started.
+- **The same voice**: the names give one key (`release.StudioKey`; a name
+  that names one known studio, «MVO (LostFilm)», is that studio), else the
+  habit says only its kind («Дублированный», `Dub 5.1`) and the other is of
+  that kind and language. Nothing further is guessed: a studio's habit is not
+  found in a voice that says only «several voices».
+- `userId` is as on [`/progress`](#watch-progress) (the request's history
+  profile; never a kid). A series the library has over the profile's rating
+  limit is 404 «Элемент медиатеки не найден».
+- The server counts library play itself, from the players' progress reports
+  and the track `POST /api/play` gave.
 
 ### Imports
 
@@ -1998,22 +2037,30 @@ only between equals of the one before:
 
 1. The language: the profile's in their order, then unknown, then a foreign
    one.
-2. The class, no higher than the device shows; unknown is between 1080 and
+2. For a series, the [voice the profile goes on with](#the-voice-over-of-a-series)
+   (its `voice` or `studio`) first.
+3. The class, no higher than the device shows; unknown is between 1080 and
    720.
-3. `yes` before `maybe`.
-4. The household's favourite studio; then its order of a voice-over and the
+4. `yes` before `maybe`.
+5. The household's favourite studio; then its order of a voice-over and the
    original sound, with `dub` before `multi` before `single`; a sound of
    unknown kind last.
-5. HDR (or Dolby Vision) first on a device with `hdr: true`, last with
+6. HDR (or Dolby Vision) first on a device with `hdr: true`, last with
    `hdr: false`.
-6. A picture no taller than `maxHeight` before a taller one; `now` before
+7. A picture no taller than `maxHeight` before a taller one; `now` before
    `prepare`; a higher bitrate, up to 40 Mbit/s; then the addons' own order.
 
 Last, within a language that has a `now` offer of 1080 or more, every
 `prepare` offer of that language is moved to right after the last of them,
 ahead of the lesser streams that follow. So Play does not start a fetch by
 itself while such a stream is there. With no such stream, the first `now`
-offer of unknown height counts as one.
+offer of unknown height counts as one. A `prepare` offer that leads because it
+is in the habitual voice moves behind a stream of any height.
+
+The answer to the app of a series the profile has a habitual voice in also
+says `"habit": {"voice": "…", "here": false}`: the voice's name, and whether an
+offer is in it (`true` while an addon still looks). The web app then says
+«“…” not yet» under «Смотреть».
 
 #### Starting an offer in the web part
 
@@ -2042,6 +2089,7 @@ type WayOffer = {
   season?: number             // the episode asked about (a series')
   episode?: number
   caps: PlayRequest['caps']   // what this browser plays
+  byHand?: boolean            // the viewer picked this row (absent: an older app)
   fail: (error?: unknown) => void
 }
 ```

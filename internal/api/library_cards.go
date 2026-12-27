@@ -141,6 +141,7 @@ type lib struct {
 	kindleJobs detached[struct{}] // «Отправить на Kindle»
 	uploads    detached[struct{}] // indexing of «Добавить книги»
 	extAudio   extAudioCache      // external audio tracks described (extaudio)
+	voicePlays voicePlays         // the voice each episode's library play goes on in
 	// requests is «Попросить» (nil without the database or a catalog):
 	// another build's search results and title pages of a kid carry its
 	// state, and its admin approves it there.

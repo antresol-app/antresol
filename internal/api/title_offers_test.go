@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/releaseprefs"
+	"github.com/antresol-app/antresol/internal/voices"
 )
 
 func offersReply(more bool, os ...addonkit.Offer) hookReply {
@@ -167,5 +169,53 @@ func TestTitleOffersRatingLimit(t *testing.T) {
 	}
 	if got := e.offers(petya, "movie/7", offerCaps, 200); got.refs() != "good:g" {
 		t.Errorf("within the library's rating: %s", got.refs())
+	}
+}
+
+// A series the profile has a habitual voice in: its offers come first and the
+// answer says whether the voice is here; a movie says nothing of it.
+func TestTitleOffersHabit(t *testing.T) {
+	t.Parallel()
+	e := newFamEnvWith(t, newTitleTMDB(t, "12", false), nil)
+	mine, other := offer("mine", 720), offer("other", 2160)
+	mine.Voice, other.Voice = "kubik³", "LostFilm"
+	e.addon("alpha", "adults", map[string]hookReply{"ways.offers": offersReply(false, other, mine)})
+	e.addon("slow", "adults", map[string]hookReply{"ways.offers": offersReply(true)})
+	ask := func(path string) (string, *offerHabit) {
+		t.Helper()
+		a := e.offers(e.admin, path, offerCaps, 200)
+		body := e.do("POST", "/api/title/"+path+"/offers", offerCaps, e.admin).Body.Bytes()
+		w := decodeJSON[struct {
+			Habit *offerHabit `json:"habit"`
+		}](t, body)
+		return a.refs(), w.Habit
+	}
+	if refs, habit := ask("series/42"); refs != "alpha:other alpha:mine" || habit != nil {
+		t.Fatal(refs, habit)
+	}
+	keep := func(name string) {
+		t.Helper()
+		p := library.VoicePick{Voice: voices.Of(name, "ru", ""), Source: "online"}
+		if err := e.repo.KeepSeriesVoice(context.Background(), 1, 42, p, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep("MVO Кубик в Кубе")
+	if refs, habit := ask("series/42"); refs != "alpha:mine alpha:other" || habit == nil || *habit != (offerHabit{"Кубик в Кубе", true}) {
+		t.Fatal(refs, habit)
+	}
+	if refs, habit := ask("movie/42"); refs != "alpha:other alpha:mine" || habit != nil {
+		t.Fatal(refs, habit)
+	}
+	// not offered while an addon still looks: not said to be missing yet
+	keep("NewStudio")
+	if _, habit := ask("series/42"); habit == nil || !habit.Here {
+		t.Fatal(habit)
+	}
+	e.fake.mu.Lock()
+	delete(e.fake.installed, "slow")
+	e.fake.mu.Unlock()
+	if _, habit := ask("series/42"); habit == nil || *habit != (offerHabit{"NewStudio", false}) {
+		t.Fatal(habit)
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/release"
+	"github.com/antresol-app/antresol/internal/voices"
 )
 
 // MaxRanked is how many offers a ranking gives.
@@ -32,6 +33,8 @@ type Viewer struct {
 	// DubWeight and OriginalWeight are the household's order of a voice-over
 	// and the original sound (releaseprefs.Prefs.VoiceWeights).
 	DubWeight, OriginalWeight int
+	// Habit is the voice the profile goes on with in this series; nil: none.
+	Habit *voices.Voice
 }
 
 // Ranked is an offer with the addon it came from and what the ranking made of
@@ -49,7 +52,8 @@ type Ranked struct {
 // Rank orders in for v, best first, without what the device cannot play, at
 // most MaxRanked. in is in the addons' order, each addon's offers in its own:
 // that order decides between equals. Compared in turn, each only between
-// equals of the one before: the language; the class the device can show;
+// equals of the one before: the language; the series' habitual voice; the
+// class the device can show;
 // whether it is sure to play; the studio and the kind of voice-over; HDR; a
 // picture no taller than the device shows; a stream before a fetch, and the
 // bitrate. Then holdFetches moves what has to
@@ -66,6 +70,7 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 	slices.SortStableFunc(list, func(a, b Ranked) int {
 		return cmp.Or(
 			cmp.Compare(v.langRank(a.Offer), v.langRank(b.Offer)),
+			cmp.Compare(v.habitRank(a.Offer), v.habitRank(b.Offer)),
 			cmp.Compare(v.picture(b), v.picture(a)),
 			// not before the class: an addon that never knows the codec
 			// would lose to any lesser offer of one that does
@@ -81,7 +86,7 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 	for i, j := 0, 0; i < len(list); i = j {
 		for j = i + 1; j < len(list) && v.langRank(list[j].Offer) == v.langRank(list[i].Offer); j++ {
 		}
-		holdFetches(list[i:j])
+		v.holdFetches(list[i:j])
 	}
 	return list[:min(len(list), MaxRanked)]
 }
@@ -90,9 +95,10 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 // last stream in Full HD or better, when it has one: Play must not start a long
 // fetch by itself while such a stream is there. With none, a stream that does
 // not say its picture is taken for one: most are Full HD, and a fetch may be
-// tens of gigabytes. The fetches stay ahead of the lesser streams that follow,
-// and the streams keep their own order.
-func holdFetches(list []Ranked) {
+// tens of gigabytes. A fetch that leads by the habitual voice is held behind
+// any stream. The fetches stay ahead of the lesser streams that follow, and the
+// streams keep their own order.
+func (v Viewer) holdFetches(list []Ranked) {
 	last, unknown := -1, -1
 	for i, r := range list {
 		switch {
@@ -105,6 +111,9 @@ func holdFetches(list []Ranked) {
 	}
 	if last < 0 {
 		last = unknown
+	}
+	if last < 0 && len(list) > 0 && list[0].Start == addonkit.OfferPrepare && v.InHabit(list[0].Offer) {
+		last = slices.IndexFunc(list, func(r Ranked) bool { return r.Start == addonkit.OfferNow })
 	}
 	if last < 0 {
 		return
@@ -270,6 +279,30 @@ func (v Viewer) voice(o addonkit.Offer) (weight, kind int) {
 	}
 	return -1, 0
 }
+
+// InHabit reports whether the offer is in the voice the profile goes on with:
+// its sound's name, or who voiced it.
+func (v Viewer) InHabit(o addonkit.Offer) bool {
+	if v.Habit == nil {
+		return false
+	}
+	kind := o.Dub
+	if o.Original {
+		kind = voices.Original
+	}
+	return voices.Same(*v.Habit, voices.Of(o.Voice, o.VoiceLang, kind)) ||
+		(o.Studio != "" && voices.Same(*v.Habit, voices.Of(o.Studio, o.VoiceLang, kind)))
+}
+
+func (v Viewer) habitRank(o addonkit.Offer) int {
+	if v.InHabit(o) {
+		return 0
+	}
+	return 1
+}
+
+// Plays reports whether the device can play the offer at all.
+func (v Viewer) Plays(o addonkit.Offer) bool { return v.plays(o) != PlaysNo }
 
 // hdrRank: HDR first on a device that shows it, last on one that says it does
 // not; no order on one that does not say.

@@ -894,6 +894,7 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 		}
 		if err == nil && (at.IsZero() || time.Since(at) < time.Minute) {
 			h.subsPlaying(it.ID, in.PositionMs) // a report just made: the viewer is there now
+			h.voiceProgress(ctx, it.ID, in.PositionMs)
 			h.Live.Progress(userOf(r).ID, it.ID, in.PositionMs, in.DurationMs)
 		}
 	case library.KindAudiobook:
