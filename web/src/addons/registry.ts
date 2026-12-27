@@ -65,6 +65,8 @@ export type WayOffer = {
   episode?: number
   /** What this browser plays, as a play request sends it. */
   caps: ClientCaps
+  /** The viewer picked this row; absent or false: the app chose it. */
+  byHand?: boolean
   /** It could not be started: the app goes on to the next offer. Call it instead of `close`. */
   fail: (error?: unknown) => void
 }

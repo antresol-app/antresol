@@ -5,7 +5,7 @@
 // words of an offer.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getTitleOffers } from '../api/client'
-import type { ClientCaps, OfferCaps, Quality, RankedOffer } from '../api/types'
+import type { ClientCaps, OfferCaps, Quality, RankedOffer, VoiceHabit } from '../api/types'
 import { t } from '../i18n'
 import { withDataSaver } from '../player/dataSaver'
 import { savedQuality } from '../player/QualityMenu'
@@ -57,6 +57,7 @@ export interface OffersAsk {
 
 interface Kept {
   offers: RankedOffer[]
+  habit?: VoiceHabit
   more: boolean
   at: number
 }
@@ -84,6 +85,8 @@ const NONE: RankedOffer[] = []
 export interface Offers {
   /** The latest answer, best first. */
   offers: RankedOffer[]
+  /** The series' habitual voice as the latest answer says it. */
+  habit?: VoiceHabit
   /** An answer may still come or grow. */
   asking: boolean
   /** Ask at once if nothing was asked yet, without the wait after the page opened (Play was pressed). */
@@ -94,7 +97,7 @@ export interface Offers {
 export function useOffers(profileId: number, ask: OffersAsk | null): Offers {
   const opened = useRef(Date.now())
   const key = ask ? `${profileId}:${ask.kind}:${ask.tmdbId}:${ask.season ?? 0}:${ask.episode ?? 0}:${JSON.stringify(offerCaps())}` : ''
-  const [state, setState] = useState<{ key: string; offers: RankedOffer[]; asking: boolean }>({ key: '', offers: NONE, asking: false })
+  const [state, setState] = useState<{ key: string; offers: RankedOffer[]; habit?: VoiceHabit; asking: boolean }>({ key: '', offers: NONE, asking: false })
   const now = useRef<() => void>(() => {})
   const latest = useRef(ask)
   latest.current = ask
@@ -103,7 +106,7 @@ export function useOffers(profileId: number, ask: OffersAsk | null): Offers {
     const what = latest.current
     if (!key || !what) return
     const cached = fresh(key)
-    setState({ key, offers: cached?.offers ?? NONE, asking: !cached || cached.more })
+    setState({ key, offers: cached?.offers ?? NONE, habit: cached?.habit, asking: !cached || cached.more })
     const ac = new AbortController()
     let timer: number | undefined
     let out = false
@@ -122,9 +125,10 @@ export function useOffers(profileId: number, ask: OffersAsk | null): Offers {
       try {
         const a = await getTitleOffers(what.kind, what.tmdbId, { caps: offerCaps(), season: what.season, episode: what.episode }, ac.signal)
         const offers = Array.isArray(a?.offers) ? a.offers : NONE
-        keep(key, { offers, more: a?.more === true, at: Date.now() })
+        const habit = typeof a?.habit?.voice === 'string' && a.habit.voice ? a.habit : undefined
+        keep(key, { offers, habit, more: a?.more === true, at: Date.now() })
         over = a?.more !== true || used() >= ASK_FOR_MS
-        setState({ key, offers, asking: !over })
+        setState({ key, offers, habit, asking: !over })
         if (!over) timer = window.setTimeout(() => void run(), ASK_EVERY_MS)
       } catch {
         if (ac.signal.aborted) return
@@ -166,7 +170,7 @@ export function useOffers(profileId: number, ask: OffersAsk | null): Offers {
 
   const askNow = useCallback(() => now.current(), [])
   const mine = key !== '' && state.key === key
-  return { offers: mine ? state.offers : NONE, asking: key !== '' && (!mine || state.asking), askNow }
+  return { offers: mine ? state.offers : NONE, habit: mine ? state.habit : undefined, asking: key !== '' && (!mine || state.asking), askNow }
 }
 
 const CLASS_NAMES: Record<number, string> = { 2160: '4K', 1440: '1440p', 1080: '1080p', 720: '720p', 480: '480p' }

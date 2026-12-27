@@ -646,6 +646,14 @@ export interface RankedOffer {
 export interface TitleOffers {
   offers: RankedOffer[]
   more: boolean
+  /** The voice the profile goes on with in the series; absent: none (a movie, an older server). */
+  habit?: VoiceHabit
+}
+
+export interface VoiceHabit {
+  voice: string
+  /** An offer is in it, or an addon still looks. */
+  here: boolean
 }
 
 /** The player's quality menu. */

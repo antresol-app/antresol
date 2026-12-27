@@ -5,7 +5,9 @@
 // has no stream while another one does; else the best offer.
 // A press before the answer waits at most 2.5 s, then does today's run; an
 // offer the app started that does not start gives way to another stream
-// (`now`) once, then to today's. A row picked by hand says its failure.
+// (`now`) once, then to today's. A row picked by hand says its failure. A series
+// whose habitual voice no offer has says so under the label, before the voice
+// that will play (when the press starts a known offer).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getHome } from '../api/client'
 import type { RankedOffer } from '../api/types'
@@ -48,7 +50,7 @@ export interface BestOffer {
   press: () => void
   /** A press waits for the offers, or an offer is being started. */
   busy: boolean
-  /** «4K HDR · Дубляж»; '' when the press does not start a known offer. */
+  /** «4K HDR · Дубляж», «… · «X» пока нет · …»; '' when there is nothing to say. */
   detail: string
   rows: OfferRow[]
   /** The row chosen before is not the choice any more. */
@@ -104,7 +106,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   const on = actions.some((x) => x.watchWay && x.offerWay)
 
   const ask: OffersAsk | null = on && !a.guideLoading ? { kind: a.kind, tmdbId: a.tmdbId, season: a.season, episode: a.episode } : null
-  const { offers, asking, askNow } = useOffers(a.profileId, ask)
+  const { offers, habit, asking, askNow } = useOffers(a.profileId, ask)
   const home = useInContinue(on && !a.seen, a.kind, a.tmdbId)
   const started = a.seen ? true : home
 
@@ -177,7 +179,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   // made gives way to the other streams by itself, never to a long fetch
   const start = useCallback(async (first: Runnable, byHand = false) => {
     const go = ({ offer, way }: Runnable, report?: boolean) =>
-      way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps() }, report)
+      way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps(), byHand }, report)
     setStarting(true)
     try {
       const tried: Runnable[] = []
@@ -227,6 +229,8 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   }
 
   const shown = plan.type === 'offer' || plan.type === 'wait' ? plan.run?.offer : undefined
+  // the habit is not here: said in the sound's place, with the sound that will play
+  const lacking = habit && !habit.here ? t('comp.offers.noHabit', { voice: habit.voice }) : ''
   const words = (o: RankedOffer) => ({
     quality: offerQuality(o),
     sound: offerVoice(o),
@@ -253,7 +257,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     on,
     press,
     busy: pressed || starting,
-    detail: shown ? [offerQuality(shown), offerVoice(shown)].filter(Boolean).join(' · ') : '',
+    detail: [shown ? offerQuality(shown) : '', lacking, shown ? offerVoice(shown) : ''].filter(Boolean).join(' · '),
     rows,
     forget: () => remember(null),
     chooseWay: (way) => remember({ way }),

@@ -46,6 +46,7 @@ export default {
   'comp.offers.prepare': 'needs preparing',
   'comp.offers.other': 'Voice-over & Quality…',
   'comp.offers.original': 'Original',
+  'comp.offers.noHabit': 'No “{voice}” yet',
   'comp.offers.dub': 'Dubbed',
   'comp.offers.multi': 'Multi-voice',
   'comp.offers.single': 'Single voice',

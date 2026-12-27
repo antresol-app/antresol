@@ -44,6 +44,7 @@ export default {
   'comp.offers.prepare': 'нужно подготовить',
   'comp.offers.other': 'Озвучка и качество…',
   'comp.offers.original': 'Оригинал',
+  'comp.offers.noHabit': '«{voice}» пока нет',
   'comp.offers.dub': 'Дубляж',
   'comp.offers.multi': 'Многоголосый',
   'comp.offers.single': 'Одноголосый',

@@ -644,3 +644,43 @@ describe('the caps and the stored choices', () => {
     expect(readTitleChoice(3, 'movie', 1)).toBeNull()
   })
 })
+
+// A series whose habitual voice no offer has says so where the sound is named.
+describe('the series’ habitual voice', () => {
+  const other = offer({ ref: 'o', voice: 'Дубляж' })
+  const lacking = { voice: 'Кубик в Кубе', here: false }
+  const guide: TitleGuide = { episodes: [], choice: null }
+
+  it('not here: the line names it and the voice that will play', async () => {
+    answers = [{ offers: [other], more: false, habit: lacking }]
+    await page({ kind: 'series', guide })
+    await tick(900)
+    expect(main()).toHaveTextContent('Смотреть4K HDR · «Кубик в Кубе» пока нет · Дубляж')
+  })
+
+  it('here, or a server that says nothing: the line is as it was', async () => {
+    answers = [{ offers: [other], more: false, habit: { voice: 'Кубик в Кубе', here: true } }]
+    await page({ kind: 'series', guide })
+    await tick(900)
+    expect(main()).toHaveTextContent(/^Смотреть4K HDR · Дубляж$/)
+  })
+
+  it('a begun series goes on with today’s run and only says what is missing', async () => {
+    continues = [{ tmdbKind: 'series', tmdbId: 77 }]
+    answers = [{ offers: [other], more: false, habit: lacking }]
+    await page({ kind: 'series', guide })
+    await tick(900)
+    expect(main()).toHaveTextContent(/^Смотреть«Кубик в Кубе» пока нет$/)
+  })
+
+  it('tells the way whether the row was picked by hand', async () => {
+    answers = [{ offers: [best, second], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    expect(ran[0]!.offer!.byHand).toBe(false)
+    await openList()
+    await press(screen.getByRole('menuitemradio', { name: '1080p, Дубляж, Онлайн' }))
+    expect(ran[1]!.offer!.byHand).toBe(true)
+  })
+})
