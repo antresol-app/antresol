@@ -197,7 +197,7 @@ it is not installed), and the app shows it as locked.
 | `web` | optional; no web part when absent |
 | `permissions` | any of `events`, `library.read`, `library.write`, `files.holds`, `metadata`, `images`, `play`, `notify`, `users.read`, `tracking`, `imports`, `requests`, `voiceover`, `progress`, each at most once; an unknown or repeated one is refused |
 | `access` | optional: `admins` (default) or `adults` - who may open the addon's UI and proxy (see [Who gets an addon](#who-gets-an-addon)); anything else is refused |
-| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `files.release`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, `family.of`, `family.recent`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
+| `hooks` | optional list of hooks the addon answers: `files.plan`, `files.pause`, `files.resume`, `files.stop`, `files.detach`, `files.attach`, `files.release`, `play.progress`, `library.pending`, `disk.usage`, `requests.open`, `requests.title`, `requests.search`, `tracking.titles`, `tracking.watched`, `notify.interest`, `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`, `import.resolve`, `import.search`, `migrate.leftovers`, `library.afterScan`, `home.continue`, `channels.ready`, `channels.candidates`, `channels.resolve`, `channels.release`, `channels.fetch`, `helpers.status`, `family.adopt`, `family.of`, `family.recent`, `ways.offers`, and `tracking.scan:<kind>` (kind `^[a-z][a-z0-9-]{0,19}$`); unknown or repeated ones are refused, so is a list with some of the four `channels.*` hooks but not all («Нужны все хуки channels.*»), and so is a `kind` that is `library` or another installed addon's (install and update alike, see [Tracking scanners](#tracking-scanners-trackingscankind)) |
 | `notify` | optional list of `{ "topic", "title": { "ru", "en" }, "audience", "personal"? }`; `topic` is `^[a-z][a-z0-9-]{0,29}$` and unique, `audience` is `admins` or `adults`, `personal` is an optional boolean (default `false`), see [Notifications](#notifications); a server older than `personal` refuses a manifest that has it |
 | `helpers` | optional list of [helper services](#helper-services-helpers) the addon needs beside the server: `{ "name", "image", "port", "health", "title"?, "limits"? }`, at most 4, names unique; anything wrong in it is refused («Неверный манифест расширения: неверная служба») |
 | `author`, `homepage` | free text, shown before install |
@@ -1517,7 +1517,7 @@ hook has nothing to send).
   `voiceover.origLang`, `trailers.fetch`, `import.services`, `import.stop`,
   `import.resolve`, `import.search`, `migrate.leftovers`,
   `library.afterScan`, `home.continue`, the `channels.*`,
-  `helpers.status` and the `family.*` ones: every
+  `helpers.status`, the `family.*` ones and `ways.offers`: every
   hook a manifest may declare.
 - **One call per addon per operation.** Work for many keys comes in one body
   (`{"keys": [...]}`), not one call per key.
@@ -1525,7 +1525,7 @@ hook has nothing to send).
   10 s, `library.pending` and `disk.usage` 2 s, `tracking.scan:<kind>`
   120 s, `library.afterScan` 60 s, `home.continue` 500 ms, `channels.ready`
   2 s, `channels.candidates` 30 s, `channels.resolve` 60 s,
-  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` and `family.of` 3 s, `family.recent` 500 ms). The `files.*` hooks of one file operation share the operation's
+  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` and `family.of` 3 s, `family.recent` 500 ms, `ways.offers` 3 s). The `files.*` hooks of one file operation share the operation's
   deadline. A hook called on several addons runs on all of them in parallel
   under one deadline; the 200 answers are taken in addon-id order, and
   every addon that gives no 200 (down, failed, refused, timed out, or 204
@@ -1538,7 +1538,9 @@ hook has nothing to send).
   so a slow `disk.usage` never silences `tracking.scan` or the letters, and
   a slow `import.*` service list never blanks its other pages. The core
   logs this once per down period per hook. `files.*` hooks are still
-  tried, since a file operation is refused on any failure. Any status
+  tried, since a file operation is refused on any failure. `ways.offers`
+  has no down period at all: the page that asks does so again a moment
+  later (see [`ways.offers`](#waysoffers)). Any status
   change of the addon (a restart, a crash, a stop or a start) ends all its
   down periods at once.
 
@@ -1581,6 +1583,7 @@ helpers.status
 family.adopt
 family.of
 family.recent
+ways.offers
 ```
 
 ### File hooks
@@ -1902,6 +1905,103 @@ had watched it itself. Called on that one addon, under **3 s**; a
   profile, an addon the profile has access to (one that declares both
   `family.adopt` and `family.of`, for a member's place), and the title within
   the profile's `maxRating` (TMDB's rating).
+
+### `ways.offers`
+
+| Hook | Body → answer | When |
+| --- | --- | --- |
+| `ways.offers` | `OffersRequest` → `OffersAnswer` | an app asks how a title can be played (`POST /api/title/{kind}/{tmdbId}/offers`): when its page is open, and again while an answer says `more` |
+
+What the addon can play of a title right now, so that the app can start the
+best way without asking the viewer. Each offer is one `way` and `ref` of the
+addon's `x/app`, which the app sends as they are to `POST x/app/run`, with
+what is known about it beforehand.
+
+**Asking changes nothing**: the hook starts no fetching, stores no choice
+and marks nothing as watched. Only `run` does.
+
+The server calls every addon declaring it that is on and running **and that
+the profile has access to** (see [Who gets an addon](#who-gets-an-addon)),
+in parallel, under **3 s**, and never for a kid. The `X-Antresol-User`
+header is the viewer; its `maxHeight` limits the picture as for the addon's
+own routes. A title over the profile's rating limit is not asked about. A
+library title may be asked about too (the app still plays the library's own
+file first).
+
+```json
+{"kind": "series", "tmdbId": 1399, "season": 1, "episode": 2,
+ "caps": {"videoCodecs": ["h264", "hevc"], "maxHeight": 2160,
+          "maxHeights": {"h264": 1080}, "hdr": true, "dvProfiles": [8], "hevcTS": false},
+ "langs": ["ru", "en"]}
+```
+
+- `kind` is `movie` or `series`; `season` and `episode` are absent for a
+  movie and when no episode is meant.
+- `caps` is what the asking device plays; every field may be absent. An
+  empty `dvProfiles` means none, an absent one that the device did not say.
+- `langs` are the profile's audio languages, best first (ISO 639-1).
+
+Answer within the 3 s with what there is, and set `more` while still
+looking: the app asks again about every 1.5 s, for at most 20 s. So go on
+looking **after the call ends** (not under the request's context), keep what
+was found for a while (a few minutes for a stream, longer for a search) and
+join equal questions into one lookup. A late addon is left out of that
+answer and asked again; it is not counted as down.
+
+```json
+{"offers": [{"way": "watch", "ref": "…", "height": 2160, "codec": "hevc", "hdr": true,
+             "bitrateKbps": 18000, "voice": "…", "voiceLang": "ru", "dub": "dub",
+             "studio": "…", "start": "now", "note": "…"}],
+ "more": true}
+```
+
+An answer of 204 is nothing to offer. At most **5 offers**, the addon's best
+first, and at least one of each resolution class it has (a device that cannot
+show 2160 needs the 1080 offer).
+
+| Field | Meaning |
+| --- | --- |
+| `way`, `ref` | required: the `x/app` way (at most 64 characters, no spaces) and the ref `run` takes (at most 16 KB) |
+| `start` | required: `now` (a stream) or `prepare` (the server has to fetch the title first) |
+| `height` | the resolution's nominal height (1080 for a 1920×800 picture) |
+| `codec` | `h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2`, `mpeg4` or `vc1` |
+| `hdr`, `dv` | HDR; Dolby Vision |
+| `bitrateKbps`, `sizeBytes` | |
+| `voice`, `voiceLang` | the sound track's name and language (ISO 639-1; a region such as `pt-BR` is cut) |
+| `dub` | the kind of a voice-over: `dub`, `multi` (several voices) or `single` (one voice over the original) |
+| `original` | the sound is the original |
+| `studio` | who voiced it |
+| `server` | `true` when the server's player serves it: it can remux or transcode, so a codec or a height the device lacks is a cost and not a wall |
+| `note` | one short line in the viewer's language, for a list |
+
+**Leave out what is not known; never guess.** An unknown value only ranks an
+offer below a known good one. The server takes none of it on trust: an offer
+without a valid `way`, `ref` or `start` is dropped, a value out of range or
+unknown counts as absent, long texts are cut (`voice` 80 characters, `studio`
+40, `note` 120), only the first 5 good offers are read, and an answer over
+256 KiB is left out.
+
+The app gets the offers of all addons together, each with `addonId`, `label`
+(the addon's name), `class` (2160, 1440, 1080, 720, 480, or 0 for unknown)
+and `plays` (`yes`, or `maybe` when something needed to tell is unknown), at
+most 6, best first:
+
+1. It plays. Left out entirely, unless `server`: a codec the device does not
+   list, and a height over its limit for the codec (`maxHeights`). A height
+   over `maxHeight` alone, an unknown codec or a device that lists none is
+   `maybe`.
+2. The language: the profile's in their order, then unknown, then a foreign
+   one.
+3. The class, no higher than the device shows; unknown is between 1080 and
+   720. While a stream of 1080 or more is offered, a `prepare` offer counts a
+   class lower.
+4. The household's favourite studio; then its order of a voice-over and the
+   original sound, with `dub` before `multi` before `single`; a sound of
+   unknown kind last.
+5. HDR (or Dolby Vision) first on a device with `hdr: true`, last with
+   `hdr: false`.
+6. `now` before `prepare`; a higher bitrate, up to 40 Mbit/s; then the
+   addons' own order.
 
 ### «ТВ»: titles outside the library: `channels.*`
 
@@ -2387,8 +2487,9 @@ Events follow the same table: an adult profile gets the events of an
 addon with access `adults` but never its `addon.<id>.admin.*`, and none of
 an addon with access `admins` (see Events).
 
-So do `home.continue` and `family.recent`: they are asked only of the
-addons the profile gets by this table, and `home.continue` never for a kid. And so do the `channels.*` hooks, by
+So do `home.continue`, `family.recent` and `ways.offers`: they are asked only
+of the addons the profile gets by this table, and `home.continue` and
+`ways.offers` never for a kid. And so do the `channels.*` hooks, by
 the channel's profile (see [«ТВ»](#тв-titles-outside-the-library-channels)).
 
 ### Shared modules

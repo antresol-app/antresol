@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -82,9 +81,11 @@ func TestTitleOffers(t *testing.T) {
 	tall.Codec = "av1" // the device lacks it
 	e.addon("beta", "adults", map[string]hookReply{"ways.offers": offersReply(true, offer("plain", 1080), tall)})
 	e.addon("alpha", "adults", map[string]hookReply{"ways.offers": offersReply(false, favourite, english)})
+	e.fake.mu.Lock()
 	in := e.fake.installed["alpha"]
 	in.Manifest.Name = addons.Text{RU: "Первое", EN: "First"}
 	e.fake.installed["alpha"] = in
+	e.fake.mu.Unlock()
 
 	got := e.offers(e.admin, "series/42", `{"season":1,"episode":2,"caps":{"videoCodecs":["h264"],"maxHeights":{"h264":1080},"hdr":false,"dvProfiles":[]}}`, 200)
 	if got.refs() != "alpha:en alpha:fav beta:plain" || !got.More {
@@ -164,8 +165,7 @@ func TestTitleOffersRatingLimit(t *testing.T) {
 	if _, err := e.db.Exec(`UPDATE items SET rating='6+' WHERE id=?`, id); err != nil {
 		t.Fatal(err)
 	}
-	got := e.offers(petya, "movie/7", offerCaps, 200)
-	if !slices.Equal([]string{got.refs()}, []string{"good:g"}) {
+	if got := e.offers(petya, "movie/7", offerCaps, 200); got.refs() != "good:g" {
 		t.Errorf("within the library's rating: %s", got.refs())
 	}
 }
