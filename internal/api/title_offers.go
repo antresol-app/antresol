@@ -17,7 +17,7 @@ import (
 // "episode"?} → {"offers": [offers.Ranked], "more"}: the ways the addons
 // can play the title on this device, best first. Every addon that declares
 // ways.offers and that the profile gets is asked at once, so the answer is
-// there within the hook's 3 s with what has come; more: an addon is still
+// there within the hook's 1.5 s with what has come; more: an addon is still
 // looking, ask again. Asking changes nothing. Empty for a kid; 404 for a
 // title over the profile's limit.
 func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {

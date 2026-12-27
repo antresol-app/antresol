@@ -212,7 +212,7 @@ var hookTimeouts = map[string]time.Duration{
 	"family.adopt":        3 * time.Second,
 	"family.of":           3 * time.Second,
 	"family.recent":       500 * time.Millisecond,
-	"ways.offers":         3 * time.Second,
+	"ways.offers":         1500 * time.Millisecond,
 }
 
 // HookTimeout is the hook's own timeout. files.* other than files.plan

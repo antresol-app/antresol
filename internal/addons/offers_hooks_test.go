@@ -11,7 +11,7 @@ import (
 var offersHooks = []string{"ways.offers"}
 
 func TestWayOffersTimeoutAndManifest(t *testing.T) {
-	if got := HookTimeout("ways.offers"); got != 3*time.Second {
+	if got := HookTimeout("ways.offers"); got != 1500*time.Millisecond {
 		t.Errorf("HookTimeout = %v", got)
 	}
 	if !knownHook("ways.offers") {

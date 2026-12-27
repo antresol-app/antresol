@@ -18,8 +18,10 @@ type OffersReply struct {
 
 // WayOffers runs ways.offers (profile who in the user header) on every addon
 // that declares it, is on and running, and that who has access to
-// (Manifest.OpenTo), in parallel under the hook's 3 s; the replies are in
-// addon-id order. A failing addon is left out. late: one ran out of time, so
+// (Manifest.OpenTo), in parallel under the hook's 1.5 s (Play waits no more
+// than 2.5 s for the answer, so a hung addon must not use that up); the
+// replies are in addon-id order. A failing addon is left out. late: one ran
+// out of time, so
 // asking again may bring more (it keeps looking, and is not counted as down).
 // A kid's profile is never asked for.
 func (h *Hooks) WayOffers(ctx context.Context, who addonkit.User, req addonkit.OffersRequest) (got []OffersReply, late bool) {

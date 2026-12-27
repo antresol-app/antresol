@@ -1525,7 +1525,7 @@ hook has nothing to send).
   10 s, `library.pending` and `disk.usage` 2 s, `tracking.scan:<kind>`
   120 s, `library.afterScan` 60 s, `home.continue` 500 ms, `channels.ready`
   2 s, `channels.candidates` 30 s, `channels.resolve` 60 s,
-  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` and `family.of` 3 s, `family.recent` 500 ms, `ways.offers` 3 s). The `files.*` hooks of one file operation share the operation's
+  `channels.release` 5 s, `channels.fetch` 15 s, `helpers.status` 12 s, `family.adopt` and `family.of` 3 s, `family.recent` 500 ms, `ways.offers` 1.5 s). The `files.*` hooks of one file operation share the operation's
   deadline. A hook called on several addons runs on all of them in parallel
   under one deadline; the 200 answers are taken in addon-id order, and
   every addon that gives no 200 (down, failed, refused, timed out, or 204
@@ -1922,7 +1922,7 @@ and marks nothing as watched. Only `run` does.
 
 The server calls every addon declaring it that is on and running **and that
 the profile has access to** (see [Who gets an addon](#who-gets-an-addon)),
-in parallel, under **3 s**, and never for a kid. The `X-Antresol-User`
+in parallel, under **1.5 s**, and never for a kid. The `X-Antresol-User`
 header is the viewer; its `maxHeight` limits the picture as for the addon's
 own routes. A title over the profile's rating limit is not asked about. A
 library title may be asked about too (the app still plays the library's own
@@ -1941,9 +1941,9 @@ file first).
   empty `dvProfiles` means none, an absent one that the device did not say.
 - `langs` are the profile's audio languages, best first (ISO 639-1).
 
-Answer within the 3 s with what there is, and set `more` while still
-looking: the app asks again about every 1.5 s, for at most 20 s. So go on
-looking **after the call ends** (not under the request's context), keep what
+Answer within the 1.5 s with what there is (Play waits no more than 2.5 s
+for the app's whole question), and set `more` while still looking: the app
+asks again about every 1.5 s, for at most 20 s. So go on looking **after the call ends** (not under the request's context), keep what
 was found for a while (a few minutes for a stream, longer for a search) and
 join equal questions into one lookup. A late addon is left out of that
 answer and asked again; it is not counted as down.
@@ -1965,7 +1965,9 @@ show 2160 needs the 1080 offer).
 | `start` | required: `now` (a stream) or `prepare` (the server has to fetch the title first) |
 | `height` | the resolution's nominal height (1080 for a 1920×800 picture) |
 | `codec` | `h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2`, `mpeg4` or `vc1` |
-| `hdr`, `dv` | HDR; Dolby Vision |
+| `hdr` | the picture is HDR, a Dolby Vision one by its HDR10 base layer too |
+| `dv` | Dolby Vision. **`dv` without `hdr` says there is no HDR10 or SDR base layer** (profile 5): only a device that shows that profile can play it. With `hdr` it plays as HDR wherever HEVC does |
+| `ts` | `true` when the stream's segments are MPEG-TS, where not every device plays HEVC (`hevcTS`) |
 | `bitrateKbps`, `sizeBytes` | |
 | `voice`, `voiceLang` | the sound track's name and language (ISO 639-1; a region such as `pt-BR` is cut) |
 | `dub` | the kind of a voice-over: `dub`, `multi` (several voices) or `single` (one voice over the original) |
@@ -1983,18 +1985,21 @@ unknown counts as absent, long texts are cut (`voice` 80 characters, `studio`
 
 The app gets the offers of all addons together, each with `addonId`, `label`
 (the addon's name), `class` (2160, 1440, 1080, 720, 480, or 0 for unknown)
-and `plays` (`yes`, or `maybe` when something needed to tell is unknown), at
-most 6, best first:
+and `plays` (`yes` or `maybe`), at most 6, best first.
 
-1. It plays. Left out entirely, unless `server`: a codec the device does not
-   list, and a height over its limit for the codec (`maxHeights`). A height
-   over `maxHeight` alone, an unknown codec or a device that lists none is
-   `maybe`.
-2. The language: the profile's in their order, then unknown, then a foreign
+What cannot play is left out, unless `server`: a codec the device
+does not list, a height over its limit for the codec (`maxHeights`), `dv`
+without `hdr` on a device whose `dvProfiles` lack 5, and `hevc` with `ts` on
+one with `hevcTS: false`. An offer is `maybe` when something needed to tell
+is unknown (the codec, the device's codecs, its `dvProfiles` or `hevcTS`) or
+its height is over `maxHeight` alone. The rest is compared in turn, each step
+only between equals of the one before:
+
+1. The language: the profile's in their order, then unknown, then a foreign
    one.
-3. The class, no higher than the device shows; unknown is between 1080 and
-   720. While a stream of 1080 or more is offered, a `prepare` offer counts a
-   class lower.
+2. The class, no higher than the device shows; unknown is between 1080 and
+   720.
+3. `yes` before `maybe`.
 4. The household's favourite studio; then its order of a voice-over and the
    original sound, with `dub` before `multi` before `single`; a sound of
    unknown kind last.
@@ -2002,6 +2007,11 @@ most 6, best first:
    `hdr: false`.
 6. `now` before `prepare`; a higher bitrate, up to 40 Mbit/s; then the
    addons' own order.
+
+Last, within a language that has a `now` offer of 1080 or more, every
+`prepare` offer of that language is moved to right after the last of them,
+ahead of the lesser streams that follow. So Play does not start a fetch by
+itself while such a stream is there.
 
 ### «ТВ»: titles outside the library: `channels.*`
 

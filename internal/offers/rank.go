@@ -49,27 +49,26 @@ type Ranked struct {
 // Rank orders in for v, best first, without what the device cannot play, at
 // most MaxRanked. in is in the addons' order, each addon's offers in its own:
 // that order decides between equals. Compared in turn, each only between
-// equals of the one before: whether it plays; the language; the class the
-// device can show; the studio and the kind of voice-over; HDR; a stream
-// before a title to be fetched, and the bitrate.
+// equals of the one before: the language; the class the device can show;
+// whether it is sure to play; the studio and the kind of voice-over; HDR; a
+// stream before a fetch, and the bitrate. Then holdFetches moves what has to
+// be fetched behind the Full HD streams of its language.
 func Rank(v Viewer, in []Ranked) []Ranked {
 	list := make([]Ranked, 0, len(in))
-	// a stream in Full HD or better is at hand: waiting for another offer is
-	// worth a class less
-	streamHD := false
 	for _, r := range in {
 		r.Class, r.Plays = class(r.Height), v.plays(r.Offer)
 		if r.Plays == PlaysNo {
 			continue
 		}
-		streamHD = streamHD || r.Start == addonkit.OfferNow && r.Class >= 1080
 		list = append(list, r)
 	}
 	slices.SortStableFunc(list, func(a, b Ranked) int {
 		return cmp.Or(
-			cmp.Compare(playsRank(a.Plays), playsRank(b.Plays)),
 			cmp.Compare(v.langRank(a.Offer), v.langRank(b.Offer)),
-			cmp.Compare(v.picture(b, streamHD), v.picture(a, streamHD)),
+			cmp.Compare(v.picture(b), v.picture(a)),
+			// not before the class: an addon that never knows the codec
+			// would lose to any lesser offer of one that does
+			cmp.Compare(playsRank(a.Plays), playsRank(b.Plays)),
 			cmp.Compare(v.studioRank(a.Offer), v.studioRank(b.Offer)),
 			v.compareVoices(a.Offer, b.Offer),
 			cmp.Compare(v.hdrRank(a.Offer), v.hdrRank(b.Offer)),
@@ -77,16 +76,70 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 			cmp.Compare(min(b.BitrateKbps, bitrateCap), min(a.BitrateKbps, bitrateCap)),
 		)
 	})
+	for i, j := 0, 0; i < len(list); i = j {
+		for j = i + 1; j < len(list) && v.langRank(list[j].Offer) == v.langRank(list[i].Offer); j++ {
+		}
+		holdFetches(list[i:j])
+	}
 	return list[:min(len(list), MaxRanked)]
 }
 
+func hdStream(r Ranked) bool { return r.Start == addonkit.OfferNow && r.Class >= 1080 }
+
+// holdFetches moves every fetch of one language's offers to right behind its
+// last stream in Full HD or better, when it has one: Play must not start a long
+// fetch by itself while such a stream is there. The fetches stay ahead of the
+// lesser streams that follow, and the streams keep their own order.
+func holdFetches(list []Ranked) {
+	last := -1
+	for i, r := range list {
+		if hdStream(r) {
+			last = i
+		}
+	}
+	if last < 0 {
+		return
+	}
+	var head, fetches, tail []Ranked
+	for i, r := range list {
+		switch {
+		case r.Start == addonkit.OfferPrepare:
+			fetches = append(fetches, r)
+		case i <= last:
+			head = append(head, r)
+		default:
+			tail = append(tail, r)
+		}
+	}
+	copy(list, slices.Concat(head, fetches, tail))
+}
+
 // plays: a server-played offer always does (the server converts what it has
-// to). Else a codec the device does not list, or a height over its decoder's
-// limit for the codec, does not; an unknown codec, or a height over what the
-// device asks for, may.
+// to). Else the device does not play: a codec it does not list, a height over
+// its decoder's limit for the codec, Dolby Vision without a base layer unless
+// it shows profile 5, HEVC in MPEG-TS segments when it says it cannot. It may
+// play where something needed to tell is unknown, or the height is over what
+// the device asks for.
 func (v Viewer) plays(o addonkit.Offer) string {
 	if o.Server {
 		return PlaysYes
+	}
+	unsure := false
+	if o.DV && !o.HDR {
+		switch {
+		case v.Caps.DVProfiles == nil:
+			unsure = true
+		case !slices.Contains(v.Caps.DVProfiles, 5):
+			return PlaysNo
+		}
+	}
+	if o.TS && o.Codec == "hevc" {
+		switch {
+		case v.Caps.HevcTS == nil:
+			unsure = true
+		case !*v.Caps.HevcTS:
+			return PlaysNo
+		}
 	}
 	if o.Codec == "" || len(v.Caps.VideoCodecs) == 0 {
 		return PlaysMaybe
@@ -98,10 +151,10 @@ func (v Viewer) plays(o addonkit.Offer) string {
 		if o.Height > limit {
 			return PlaysNo
 		}
-		return PlaysYes
+	} else if v.Caps.MaxHeight > 0 && o.Height > v.Caps.MaxHeight {
+		unsure = true // a stream may hold a lower picture too
 	}
-	if v.Caps.MaxHeight > 0 && o.Height > v.Caps.MaxHeight {
-		// a stream may hold a lower picture too
+	if unsure {
 		return PlaysMaybe
 	}
 	return PlaysYes
@@ -145,8 +198,7 @@ func class(height int) int {
 
 // The steps of picture quality; an unknown class sits between 1080 and 720.
 const (
-	stepNone = iota
-	step480
+	step480 = iota + 1
 	step720
 	stepUnknown
 	step1080
@@ -157,27 +209,21 @@ const (
 var steps = map[int]int{0: stepUnknown, 480: step480, 720: step720, 1080: step1080, 1440: step1440, 2160: step2160}
 
 // picture is the step r counts as: its class, no higher than the device
-// shows; a title to be fetched one class lower while streamHD.
-func (v Viewer) picture(r Ranked, streamHD bool) int {
+// shows.
+func (v Viewer) picture(r Ranked) int {
 	step := steps[r.Class]
 	limit := v.Caps.MaxHeight
 	if h := v.Caps.MaxHeights[r.Codec]; h > 0 && !r.Server && (limit <= 0 || h < limit) {
 		limit = h
 	}
-	if limit > 0 {
-		top := steps[class(limit)]
-		if r.Class == 0 && top < step1080 {
-			top-- // unknown stays below a known picture the device shows
-		}
-		step = min(step, top)
+	if limit <= 0 {
+		return step
 	}
-	if streamHD && r.Start == addonkit.OfferPrepare {
-		step--
-		if step == stepUnknown {
-			step-- // the unknown step is no class
-		}
+	top := steps[class(limit)]
+	if r.Class == 0 && top < step1080 {
+		top-- // unknown stays below a known picture the device shows
 	}
-	return max(step, stepNone)
+	return min(step, top)
 }
 
 // studioRank is the place of the offer's studio among the favourites.

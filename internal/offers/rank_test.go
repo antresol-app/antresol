@@ -30,6 +30,7 @@ func original(o *addonkit.Offer) { o.Original = true }
 func hdr(o *addonkit.Offer)      { o.HDR = true }
 func dv(o *addonkit.Offer)       { o.DV = true }
 func prepare(o *addonkit.Offer)  { o.Start = addonkit.OfferPrepare }
+func ts(o *addonkit.Offer)       { o.TS = true }
 func server(o *addonkit.Offer)   { o.Server = true }
 
 func TestRank(t *testing.T) {
@@ -55,9 +56,11 @@ func TestRank(t *testing.T) {
 			[]Ranked{of("h264-4k", height(2160)), of("h264-4k-converted", height(2160), server, lang("en")), of("h264"), of("hevc-4k", codec("hevc"), height(2160))},
 			"hevc-4k h264 h264-4k-converted"},
 		{"over what the device asks for comes after what fits", with(func(v *Viewer) { v.Caps.MaxHeight = 720 }),
-			[]Ranked{of("1080"), of("720", height(720), lang("en"))}, "720 1080"},
-		{"an unknown codec only ranks below a known one", base(),
-			[]Ranked{of("unknown", codec(""), height(2160)), of("known", height(480), lang("de"))}, "known unknown"},
+			[]Ranked{of("1080"), of("720", height(720))}, "720 1080"},
+		{"an unknown codec does not lose to a lesser offer in a foreign language", base(),
+			[]Ranked{of("known-de", height(480), lang("de")), of("unknown-ru", codec(""))}, "unknown-ru known-de"},
+		{"nor to a lesser class in the same one, but to its equal", base(),
+			[]Ranked{of("720", height(720)), of("unknown", codec("")), of("known")}, "known unknown 720"},
 		{"a device that lists no codec takes all as maybe", with(func(v *Viewer) { v.Caps = addonkit.OfferCaps{} }),
 			[]Ranked{of("720", height(720), codec("av1")), of("4k", height(2160))}, "4k 720"},
 		{"language: the profile's in order, then unknown, then foreign", base(),
@@ -72,13 +75,22 @@ func TestRank(t *testing.T) {
 			[]Ranked{of("1080", bitrate(9000)), of("4k-converted", height(2160), bitrate(8000), server)}, "1080 4k-converted"},
 		{"an unknown class stays below a known one on a small screen", with(func(v *Viewer) { v.Caps.MaxHeight = 720 }),
 			[]Ranked{of("unknown", height(0), bitrate(9000)), of("720", height(720))}, "720 unknown"},
-		{"a title to fetch counts a class lower beside a Full HD stream", base(),
-			[]Ranked{of("fetch-4k", height(2160), prepare), of("fetch-1080", prepare), of("stream-1080"), of("stream-720", height(720))},
-			"fetch-4k stream-1080 stream-720 fetch-1080"},
-		{"and not without one", base(),
-			[]Ranked{of("fetch-1080", prepare), of("stream-720", height(720))}, "fetch-1080 stream-720"},
+		{"a Full HD stream before a better picture to fetch", base(),
+			[]Ranked{of("fetch-4k", height(2160), prepare), of("stream-1080")}, "stream-1080 fetch-4k"},
+		{"fetches after the Full HD streams and before the lesser ones", base(),
+			[]Ranked{of("stream-720", height(720)), of("stream-unknown", height(0)), of("fetch-1080", prepare), of("fetch-4k", height(2160), prepare), of("stream-1080"), of("stream-4k", height(2160))},
+			"stream-4k stream-1080 fetch-4k fetch-1080 stream-unknown stream-720"},
+		{"a stream in another language holds no fetch back", base(),
+			[]Ranked{of("stream-en", lang("en")), of("fetch-ru", height(2160), prepare)}, "fetch-ru stream-en"},
+		{"each language by its own streams", base(),
+			[]Ranked{of("fetch-en", lang("en"), height(2160), prepare), of("stream-en", lang("en")), of("stream-ru", height(720)), of("fetch-ru", prepare)},
+			"fetch-ru stream-ru stream-en fetch-en"},
+		{"no Full HD stream: the class decides", base(),
+			[]Ranked{of("stream-720", height(720)), of("fetch-1080", prepare)}, "fetch-1080 stream-720"},
+		{"a fetch leaves the streams in their order on a small screen", with(func(v *Viewer) { v.Caps.MaxHeight = 720 }),
+			[]Ranked{of("fetch-720", height(720), prepare), of("stream-1080"), of("stream-720", height(720))}, "stream-720 stream-1080 fetch-720"},
 		{"a stream the device cannot play does not count", base(),
-			[]Ranked{of("stream-1080-av1", codec("av1")), of("fetch-1080", prepare), of("stream-720", height(720))}, "fetch-1080 stream-720"},
+			[]Ranked{of("stream-1080-av1", codec("av1")), of("stream-720", height(720)), of("fetch-1080", prepare)}, "fetch-1080 stream-720"},
 		{"favourite studios in their order", with(func(v *Viewer) { v.Studios = []string{"LostFilm", "NewStudio"} }),
 			[]Ranked{of("other", studio("Other"), dub("dub")), of("second", studio("new studio"), dub("single")), of("first", studio("лостфильм"), dub("single"))},
 			"first second other"},
@@ -87,9 +99,9 @@ func TestRank(t *testing.T) {
 			"dub multi single original unknown"},
 		{"the original first when the household says so", with(func(v *Viewer) { v.DubWeight, v.OriginalWeight = 6, 10 }),
 			[]Ranked{of("dub", dub("dub")), of("original", original)}, "original dub"},
-		{"HDR first on a device with it", with(func(v *Viewer) { v.Caps.HDR = &yes }),
+		{"HDR first on a device with it", with(func(v *Viewer) { v.Caps.HDR, v.Caps.DVProfiles = &yes, []int{5} }),
 			[]Ranked{of("sdr", bitrate(20000)), of("hdr", hdr), of("dv", dv, bitrate(100))}, "dv hdr sdr"},
-		{"HDR last on a device without it", with(func(v *Viewer) { v.Caps.HDR = &no }),
+		{"HDR last on a device without it", with(func(v *Viewer) { v.Caps.HDR, v.Caps.DVProfiles = &no, []int{5} }),
 			[]Ranked{of("hdr", hdr, bitrate(20000)), of("dv", dv), of("sdr")}, "sdr hdr dv"},
 		{"HDR says nothing when the device does not", base(),
 			[]Ranked{of("sdr", bitrate(100)), of("hdr", hdr, bitrate(200))}, "hdr sdr"},
@@ -115,14 +127,47 @@ func TestRankFillsClassAndPlays(t *testing.T) {
 	v := Viewer{Caps: addonkit.OfferCaps{VideoCodecs: []string{"h264"}}}
 	in := []Ranked{of("a", height(800)), of("b", height(0), codec(""))}
 	got := Rank(v, in)
-	if got[0].Class != 720 || got[0].Plays != PlaysYes || got[1].Class != 0 || got[1].Plays != PlaysMaybe {
+	if got[0].Class != 0 || got[0].Plays != PlaysMaybe || got[1].Class != 720 || got[1].Plays != PlaysYes {
 		t.Errorf("%+v", got)
 	}
-	if in[0].Plays != "" || got == nil {
+	if in[0].Plays != "" {
 		t.Error("the input was changed")
 	}
 	if empty := Rank(v, nil); empty == nil || len(empty) != 0 {
 		t.Errorf("no offers: %#v", empty)
+	}
+}
+
+// Dolby Vision without a base layer and HEVC in MPEG-TS need the device's
+// word; a server-played offer needs none.
+func TestPlaysDolbyVisionAndSegments(t *testing.T) {
+	yes, no := true, false
+	hevc := codec("hevc")
+	for _, c := range []struct {
+		name  string
+		dv    []int
+		segTS *bool
+		offer Ranked
+		want  string
+	}{
+		{"no base layer, no profile 5", []int{8}, nil, of("", hevc, dv), PlaysNo},
+		{"no base layer, no Dolby Vision at all", []int{}, nil, of("", hevc, dv), PlaysNo},
+		{"no base layer, profile 5", []int{5, 8}, nil, of("", hevc, dv), PlaysYes},
+		{"no base layer, the device does not say", nil, nil, of("", hevc, dv), PlaysMaybe},
+		{"no base layer, unknown codec", []int{8}, nil, of("", codec(""), dv), PlaysNo},
+		{"no base layer, converted", []int{}, nil, of("", hevc, dv, server), PlaysYes},
+		{"with a base layer", []int{}, nil, of("", hevc, dv, hdr), PlaysYes},
+		{"HEVC in TS, refused", nil, &no, of("", hevc, ts), PlaysNo},
+		{"HEVC in TS, not said", nil, nil, of("", hevc, ts), PlaysMaybe},
+		{"HEVC in TS, played", nil, &yes, of("", hevc, ts), PlaysYes},
+		{"HEVC in TS, converted", nil, &no, of("", hevc, ts, server), PlaysYes},
+		{"H.264 in TS", nil, &no, of("", ts), PlaysYes},
+		{"HEVC not in TS", nil, &no, of("", hevc), PlaysYes},
+	} {
+		v := Viewer{Caps: addonkit.OfferCaps{VideoCodecs: []string{"h264", "hevc"}, DVProfiles: c.dv, HevcTS: c.segTS}}
+		if got := v.plays(c.offer.Offer); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
 	}
 }
 

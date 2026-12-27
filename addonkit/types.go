@@ -608,11 +608,18 @@ type Offer struct {
 	// Height is the resolution's nominal height (1080 for 1920×800).
 	Height int `json:"height,omitempty"`
 	// Codec is "h264", "hevc", "av1", "vp9", "vp8", "mpeg2", "mpeg4" or "vc1".
-	Codec       string `json:"codec,omitempty"`
-	HDR         bool   `json:"hdr,omitempty"`
-	DV          bool   `json:"dv,omitempty"`
-	BitrateKbps int    `json:"bitrateKbps,omitempty"`
-	SizeBytes   int64  `json:"sizeBytes,omitempty"`
+	Codec string `json:"codec,omitempty"`
+	// HDR: the picture is HDR, a Dolby Vision one by its HDR10 base layer
+	// too. DV: it is Dolby Vision. DV without HDR says there is no HDR10 or
+	// SDR base layer (profile 5): only a device that shows that profile can
+	// play it.
+	HDR bool `json:"hdr,omitempty"`
+	DV  bool `json:"dv,omitempty"`
+	// TS: the stream's segments are MPEG-TS, where not every device plays
+	// HEVC (OfferCaps.HevcTS).
+	TS          bool  `json:"ts,omitempty"`
+	BitrateKbps int   `json:"bitrateKbps,omitempty"`
+	SizeBytes   int64 `json:"sizeBytes,omitempty"`
 	// Voice is the sound track's name, VoiceLang its language (ISO 639-1),
 	// Dub the kind of a voice-over, Original that it is the original sound,
 	// Studio who voiced it.
