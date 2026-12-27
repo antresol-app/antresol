@@ -46,6 +46,7 @@ export default {
   'comp.offers.prepare': 'needs preparing',
   'comp.offers.other': 'Voice-over & Quality…',
   'comp.offers.original': 'Original',
+  'comp.offers.searching': 'Finding the best source…',
   'comp.offers.noHabit': 'No “{voice}” yet',
   'comp.offers.playOnline': 'Play online',
   'comp.offers.dub': 'Dubbed',

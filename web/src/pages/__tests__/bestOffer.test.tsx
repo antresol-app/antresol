@@ -355,11 +355,11 @@ describe('a press', () => {
     expect(ran[0]).toMatchObject({ way: 'alpha', offer: { ref: 'r1' } })
   })
 
-  it('waits at most 2.5 s, then does today’s run', async () => {
+  it('a server that never answers: today’s run in the end', async () => {
     answers = ['never']
     await page()
     await press(main())
-    await tick(2400)
+    await tick(19_900)
     expect(ran).toEqual([])
     await tick(200)
     expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
@@ -379,13 +379,28 @@ describe('a press', () => {
     expect(ran[0]).toMatchObject({ offer: { ref: 'r2' } })
   })
 
-  it('a fetch that stays the only answer starts after the wait', async () => {
-    answers = [{ offers: [offer({ ref: 'p', start: 'prepare' })], more: true }]
+  it('a fetch that stays the only answer starts once nothing more may come, and the wait says so', async () => {
+    const fetch = offer({ ref: 'p', start: 'prepare' })
+    answers = [...Array.from({ length: 4 }, () => ({ offers: [fetch], more: true })), { offers: [fetch], more: false }]
     await page()
     await tick(800)
     await press(main())
     await tick(2600)
-    expect(ran[0]).toMatchObject({ offer: { ref: 'p' } })
+    expect(ran).toEqual([])
+    expect(main()).toHaveTextContent('Ищем лучший вариант…')
+    await tick(6000)
+    expect(ran).toEqual([expect.objectContaining({ offer: expect.objectContaining({ ref: 'p' }) })])
+  })
+
+  it('a stream that comes late is played, not the way used last', async () => {
+    writeWatchWay(adult.id, 'alpha:way')
+    continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+    answers = [...Array.from({ length: 4 }, () => ({ offers: [], more: true })), { offers: [second], more: false }]
+    await page()
+    await tick(800)
+    await press(main())
+    await tick(8600)
+    expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
   })
 
   it('a title in «Продолжить» goes on with today’s run and names no offer', async () => {

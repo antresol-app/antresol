@@ -3,7 +3,8 @@
 // starts. A row or a way the profile chose by hand for the title wins; a
 // title already started goes on as before (today's run), unless that run's way
 // has no stream while another one does; else the best offer.
-// A press before the answer waits at most 2.5 s, then does today's run; an
+// A press before the answer waits at most 2.5 s, then does today's run (longer,
+// while that would start a long fetch and a stream may still come); an
 // offer the app started that does not start gives way to another stream
 // (`now`) once, then to today's. A row picked by hand says its failure. A series
 // whose habitual voice no stream or live offer has says so under the label,
@@ -18,7 +19,7 @@ import { useContributions, type WayOffer } from '../addons/registry'
 import type { AddonWay } from '../addons/watchWays'
 import type { OfferRow } from '../components/WatchButton'
 import { useT } from '../i18n'
-import { offerQuality, offerVoice, playerCaps, useOffers, type OffersAsk } from '../state/offers'
+import { ASK_FOR_MS, offerQuality, offerVoice, playerCaps, useOffers, type OffersAsk } from '../state/offers'
 import { findOffer, offerChoice, readTitleChoice, writeTitleChoice } from '../state/titleChoice'
 import { ONLINE_WAY, type WayId } from '../state/watchWay'
 
@@ -269,20 +270,28 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     [start],
   )
 
+  // a press now would start a long fetch, or a way that may find nothing, while
+  // a stream may still come: it waits on, for as long as the server is asked
+  const soFar = plan.type === 'wait' ? plan.run : undefined
+  const holdOn = plan.type === 'wait' && pending && (soFar ? soFar.offer.start === 'prepare' && soFar !== liveHabit : offering)
+
   const [pressed, setPressed] = useState(false)
+  const [waited, setWaited] = useState<'' | 'long' | 'enough'>('')
   useEffect(() => {
+    setWaited('')
     if (!pressed) return
-    const timer = window.setTimeout(() => {
-      setPressed(false)
-      act(latest.current.plan)
-    }, PLAY_WAITS_MS)
-    return () => window.clearTimeout(timer)
-  }, [pressed, act])
+    const long = window.setTimeout(() => setWaited('long'), PLAY_WAITS_MS)
+    const enough = window.setTimeout(() => setWaited('enough'), ASK_FOR_MS)
+    return () => {
+      window.clearTimeout(long)
+      window.clearTimeout(enough)
+    }
+  }, [pressed])
   useEffect(() => {
-    if (!pressed || plan.type === 'wait') return
+    if (!pressed || (plan.type === 'wait' && (!waited || (holdOn && waited === 'long')))) return
     setPressed(false)
     act(latest.current.plan)
-  }, [pressed, plan.type, act])
+  }, [pressed, waited, holdOn, plan.type, act])
 
   const press = () => {
     if (plan.type !== 'wait') return act(plan)
@@ -309,6 +318,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
       ...words(run.offer),
       checked: shown !== undefined && keyOf(shown) === key,
       onSelect: () => {
+        setPressed(false)
         remember({ offer: offerChoice(run.offer) })
         void start(run, true)
       },
@@ -319,10 +329,13 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     on,
     press,
     busy: pressed || starting,
-    detail: [shown ? offerQuality(shown) : '', lacking, shown ? offerVoice(shown) : ''].filter(Boolean).join(' · '),
+    detail: pressed && waited ? t('comp.offers.searching') : [shown ? offerQuality(shown) : '', lacking, shown ? offerVoice(shown) : ''].filter(Boolean).join(' · '),
     rows,
     forget: () => remember(null),
-    chooseWay: (way) => remember({ way }),
+    chooseWay: (way) => {
+      setPressed(false)
+      remember({ way })
+    },
     way: choice?.way ?? null,
   }
 }

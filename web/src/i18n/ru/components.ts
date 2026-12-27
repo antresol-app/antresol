@@ -44,6 +44,7 @@ export default {
   'comp.offers.prepare': 'нужно подготовить',
   'comp.offers.other': 'Озвучка и качество…',
   'comp.offers.original': 'Оригинал',
+  'comp.offers.searching': 'Ищем лучший вариант…',
   'comp.offers.noHabit': '«{voice}» пока нет',
   'comp.offers.playOnline': 'Включить онлайн',
   'comp.offers.dub': 'Дубляж',
