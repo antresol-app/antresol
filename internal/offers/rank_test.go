@@ -73,6 +73,8 @@ func TestRank(t *testing.T) {
 			"2160 1440 1080 unknown 720 480"},
 		{"classes are capped by the device: equal ones go on to the next step", with(func(v *Viewer) { v.Caps.MaxHeight = 1080 }),
 			[]Ranked{of("1080", bitrate(9000)), of("4k-converted", height(2160), bitrate(8000), server)}, "1080 4k-converted"},
+		{"a picture taller than the screen does not win by its bitrate", with(func(v *Viewer) { v.Caps.MaxHeight = 1080 }),
+			[]Ranked{of("fetch-4k", height(2160), prepare, server, bitrate(30000)), of("fetch-1080", prepare, server, bitrate(9000))}, "fetch-1080 fetch-4k"},
 		{"an unknown class stays below a known one on a small screen", with(func(v *Viewer) { v.Caps.MaxHeight = 720 }),
 			[]Ranked{of("unknown", height(0), bitrate(9000)), of("720", height(720))}, "720 unknown"},
 		{"a Full HD stream before a better picture to fetch", base(),

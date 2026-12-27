@@ -51,7 +51,8 @@ type Ranked struct {
 // that order decides between equals. Compared in turn, each only between
 // equals of the one before: the language; the class the device can show;
 // whether it is sure to play; the studio and the kind of voice-over; HDR; a
-// stream before a fetch, and the bitrate. Then holdFetches moves what has to
+// picture no taller than the device shows; a stream before a fetch, and the
+// bitrate. Then holdFetches moves what has to
 // be fetched behind the Full HD streams of its language.
 func Rank(v Viewer, in []Ranked) []Ranked {
 	list := make([]Ranked, 0, len(in))
@@ -72,6 +73,7 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 			cmp.Compare(v.studioRank(a.Offer), v.studioRank(b.Offer)),
 			v.compareVoices(a.Offer, b.Offer),
 			cmp.Compare(v.hdrRank(a.Offer), v.hdrRank(b.Offer)),
+			cmp.Compare(v.fitRank(a), v.fitRank(b)),
 			cmp.Compare(startRank(a.Offer), startRank(b.Offer)),
 			cmp.Compare(min(b.BitrateKbps, bitrateCap), min(a.BitrateKbps, bitrateCap)),
 		)
@@ -269,6 +271,15 @@ func (v Viewer) hdrRank(o addonkit.Offer) int {
 		return 0
 	}
 	return 1
+}
+
+// fitRank: a picture taller than the device shows comes after one that fits
+// it: it looks the same there and costs a heavier stream or a conversion.
+func (v Viewer) fitRank(r Ranked) int {
+	if v.Caps.MaxHeight > 0 && r.Class > class(v.Caps.MaxHeight) {
+		return 1
+	}
+	return 0
 }
 
 func startRank(o addonkit.Offer) int {

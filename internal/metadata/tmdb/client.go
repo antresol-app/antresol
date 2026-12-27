@@ -733,3 +733,9 @@ func countriesOf(r rawDetails) []string {
 	}
 	return out
 }
+
+// isoLang is the ISO 639-1 code of a TMDB tag ("en-US" -> "en").
+func isoLang(tag string) string {
+	l, _, _ := strings.Cut(strings.ToLower(tag), "-")
+	return l
+}

@@ -2005,8 +2005,8 @@ only between equals of the one before:
    unknown kind last.
 5. HDR (or Dolby Vision) first on a device with `hdr: true`, last with
    `hdr: false`.
-6. `now` before `prepare`; a higher bitrate, up to 40 Mbit/s; then the
-   addons' own order.
+6. A picture no taller than `maxHeight` before a taller one; `now` before
+   `prepare`; a higher bitrate, up to 40 Mbit/s; then the addons' own order.
 
 Last, within a language that has a `now` offer of 1080 or more, every
 `prepare` offer of that language is moved to right after the last of them,
