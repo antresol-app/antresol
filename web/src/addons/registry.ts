@@ -4,7 +4,7 @@
 import { useMemo, useSyncExternalStore, type ReactElement } from 'react'
 import type { IconName } from '../components/Icon'
 import type { SettingsGlyph, SettingsTint } from '../ui/SettingsIcon'
-import type { CardKind, ImportJob, ImportService, ItemDetail, KidRequest, PlayerInput, TitleInfo, User } from '../api/types'
+import type { CardKind, ClientCaps, ImportJob, ImportService, ItemDetail, KidRequest, PlayerInput, TitleInfo, User } from '../api/types'
 import type { EpisodeCtx, EpisodePlay } from '../components/episodes/episodeTypes'
 import type { SearchScope } from '../app/sections'
 import type { Lang } from '../i18n'
@@ -49,6 +49,25 @@ export type ManageGroup = 'family' | 'library' | 'playback' | 'downloads' | 'ser
  * tile glyph of the same meaning, else the puzzle piece.
  */
 export type ManageTile = { label: string; icon: SettingsGlyph | IconName; tint?: SettingsTint; group?: ManageGroup; to: string } & AdminOnly
+/**
+ * A way of a title the server's ranking (or the viewer, in the list behind
+ * «Смотреть») chose: `way` and `ref` as the addon's ways.offers hook gave
+ * them. A watch way that declares `offerWay` gets it in `run` and starts it
+ * without asking anything.
+ */
+export type WayOffer = {
+  way: string
+  ref: string
+  /** The sound track's name, when the offer named one. */
+  voice?: string
+  /** The episode asked about (a series'; absent: the title as a whole, the ref decides). */
+  season?: number
+  episode?: number
+  /** What this browser plays, as a play request sends it. */
+  caps: ClientCaps
+  /** It could not be started: the app goes on to the next offer. Call it instead of `close`. */
+  fail: (error?: unknown) => void
+}
 export type ItemAction = AdminOnly & {
   label: string
   icon: IconName
@@ -69,11 +88,22 @@ export type ItemAction = AdminOnly & {
    */
   useAvailable?: (t: WayTitle) => boolean | null
   /**
+   * The x/app way id of the addon's offers (ways.offers) that this watch way
+   * starts: the title page then ranks them, names the best one under
+   * «Смотреть» and lists them behind the arrow. Without it the way's offers
+   * are not shown.
+   */
+  offerWay?: string
+  /**
    * Text it returns (non-empty) shows in a notice under the item's action
    * row; an element it returns is drawn by the core (a sheet, `ui.Sheet`)
    * until it calls `close`.
+   *
+   * `offer` (a way with `offerWay`): start exactly it. It has failed when the
+   * call throws, a returned promise rejects or `offer.fail` is called; an
+   * element calls `close` once the offer has started (or the viewer gave up).
    */
-  run: (item: ItemDetail, close: () => void) => void | string | ReactElement | Promise<void | string>
+  run: (item: ItemDetail, close: () => void, offer?: WayOffer) => void | string | ReactElement | Promise<void | string>
 }
 /**
  * A panel under the action row of an item's page and of a title's page

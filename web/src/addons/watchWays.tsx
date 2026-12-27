@@ -7,12 +7,14 @@
 // its Hosts and sheets in the shell's AddonWaysOutlet.
 import {
   Fragment,
+  isValidElement,
   memo,
   useCallback,
   useEffect,
   useId,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactElement,
@@ -24,7 +26,7 @@ import type { WatchWay } from '../components/WatchButton'
 import { useLang, useT } from '../i18n'
 import { fromTitle } from '../pages/titleDetail'
 import { showNotice } from '../state/notice'
-import { addonString, useRegistryVersion, type ItemAction, type WayTitle } from './registry'
+import { addonString, useRegistryVersion, type ItemAction, type WayOffer, type WayTitle } from './registry'
 import { AddonBoundary, useAddonSheet, useAddonSlot } from './slots'
 
 type Answer = boolean | null
@@ -60,9 +62,18 @@ function hookId(use: UseAvailable): number {
 /** What a way said: text in a notice, or a failure. */
 export type WaySaid = { text: string; failed: boolean }
 
+/** An addon's way of «Смотреть ▾», and how it starts one of its offers. */
+export interface AddonWay extends WatchWay {
+  addonId: string
+  /** The x/app way of the offers it starts (ItemAction.offerWay); absent: none. */
+  offerWay?: string
+  /** Starts `offer`; resolves when the way is done with it, rejects when it could not start. */
+  start: (offer: Omit<WayOffer, 'fail'>) => Promise<void>
+}
+
 export interface AddonWays {
   /** The ways offered now, in addon id order. */
-  ways: WatchWay[]
+  ways: AddonWay[]
   /** The availability Hosts and the element a way's run drew: draw it always, in one place. */
   node: ReactNode
   /** What the last run said (its text, or its failure). */
@@ -78,7 +89,14 @@ export function useAddonWays(item: ItemDetail): AddonWays {
   const v = useRegistryVersion()
   const actions = useAddonSlot('itemActions')
   const [said, setSaid] = useState<WaySaid | null>(null)
-  const sheet = useAddonSheet(() => setSaid({ text: t('addons.actionFailed'), failed: true }))
+  // an offer being started: its element threw, so it did not start
+  const starting = useRef<((error: unknown) => void) | null>(null)
+  const sheet = useAddonSheet(() => {
+    const failed = starting.current
+    starting.current = null
+    if (failed) failed(new Error('the way failed to draw'))
+    else setSaid({ text: t('addons.actionFailed'), failed: true })
+  })
   const run = sheet.run
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
   const onAnswer = useCallback((key: string, a: Answer) => setAnswers((m) => (m[key] === a ? m : { ...m, [key]: a })), [])
@@ -87,7 +105,7 @@ export function useAddonWays(item: ItemDetail): AddonWays {
   const target = useMemo<WayTitle | null>(() => (kind ? { kind, tmdbId, itemId: item.id } : null), [kind, tmdbId, item.id])
   const { ways, hosts, pending } = useMemo(() => {
     void v
-    const ways: WatchWay[] = []
+    const ways: AddonWay[] = []
     const hosts: ReactElement[] = []
     let pending = 0
     // an entry's place among its addon's entries (another addon coming or going keeps it)
@@ -117,7 +135,48 @@ export function useAddonWays(item: ItemDetail): AddonWays {
       ways.push({
         id: `${a.addonId}:${a.label}`,
         label: addonString(a.addonId, lang, a.label),
+        addonId: a.addonId,
+        ...(typeof a.offerWay === 'string' && a.offerWay ? { offerWay: a.offerWay } : {}),
+        start: (offer) =>
+          new Promise<void>((resolve, reject) => {
+            setSaid(null)
+            const failed = (e: unknown) => {
+              console.warn(`antresol: addon ${a.addonId} watch way could not start an offer`, e)
+              reject(e)
+            }
+            starting.current = failed
+            let answer: unknown
+            try {
+              run(a.addonId, (close) => {
+                answer = a.run(
+                  item,
+                  () => {
+                    close()
+                    resolve()
+                  },
+                  {
+                    ...offer,
+                    fail: (e) => {
+                      close()
+                      failed(e)
+                    },
+                  },
+                )
+                return answer as ReturnType<typeof a.run>
+              })
+            } catch (e) {
+              failed(e)
+              return
+            }
+            // an element says itself when it is done (close, fail)
+            if (isValidElement(answer)) return
+            void Promise.resolve(answer as void | string | Promise<void | string>).then((text) => {
+              if (typeof text === 'string' && text) setSaid({ text, failed: false })
+              resolve()
+            }, failed)
+          }),
         run: () => {
+          starting.current = null
           setSaid(null)
           let answer: ReturnType<typeof a.run> | undefined
           try {

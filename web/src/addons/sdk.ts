@@ -32,6 +32,7 @@ export type {
   SearchBlock,
   StatsBlock,
   TrackActionItem,
+  WayOffer,
   WayTitle,
 } from './registry'
 export { registerAddon } from './registry'
