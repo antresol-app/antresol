@@ -34,9 +34,11 @@ func TestProbeDolbyVisionAndIndex(t *testing.T) {
 }
 
 // lowPowerQSV makes the encoder helpers answer as a machine whose hevc_qsv
-// opens only in low-power mode.
+// opens only in low-power mode. The options are the process's: a parallel test
+// would take them from another, so Setenv, which refuses one, guards them.
 func lowPowerQSV(t *testing.T) {
 	t.Helper()
+	t.Setenv("ANTRESOL_TEST_HW_OPTIONS", "low-power")
 	setHWOpts("", map[string]bool{"hevc_qsv": true})
 	t.Cleanup(func() { setHWOpts("", nil) })
 }
@@ -54,7 +56,6 @@ func argValue(a []string, flag string) string {
 }
 
 func TestOptimizeVideoArgsQSV(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	a, err := OptimizeVideoArgs("/m/in.mkv", "/m/.out.mkv", OptimizeVideo{Index: 1, OutHeight: 720, Rate: RateControl{Mode: RateVBR, Bitrate: 4_000_000}, Src: src}, OptimizeEncoder{Mode: HWQSV})
@@ -107,7 +108,6 @@ func TestOptimizeVideoArgsQSVNoLowPowerAndNoGPUDecode(t *testing.T) {
 }
 
 func TestOptimizeVideoArgs10Bit(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	// an SDR 10-bit source is p010 and Main10 too
 	src := VideoStream{Codec: "hevc", Width: 1920, Height: 1080, PixFmt: "yuv420p10le", BitDepth: 10}
@@ -159,7 +159,6 @@ func TestOptimizeVideoArgs10Bit(t *testing.T) {
 // beside passthrough, not only the QSV one: libx265's output of a source with
 // segments faster than its nominal rate has frames on the same tick too.
 func TestOptimizeVideoArgsTimeBaseEveryEncoder(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	for _, enc := range []OptimizeEncoder{{Mode: HWQSV}, {Mode: HWVAAPI, Device: "/dev/dri/renderD128"}, {}} {
@@ -176,7 +175,6 @@ func TestOptimizeVideoArgsTimeBaseEveryEncoder(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsMovText(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	a, _ := OptimizeVideoArgs("/m/in.mp4", "/m/o.mkv", OptimizeVideo{Index: 0, OutHeight: 1080, Rate: RateControl{Mode: RateVBR, Bitrate: 4e6}, Src: src, MovTextSubs: []int{3, 5}}, OptimizeEncoder{Mode: HWQSV})
@@ -327,7 +325,6 @@ func TestOptimizeEncoderQualityMode(t *testing.T) {
 }
 
 func TestOptimizeVideoArgsStreamIndices(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	src := VideoStream{Codec: "h264", Width: 1920, Height: 1080, PixFmt: "yuv420p", BitDepth: 8}
 	// cover art at 0, the video at 1: the filter is the video's alone
@@ -375,7 +372,6 @@ func TestOptimizeAudioArgsDownmix(t *testing.T) {
 // The VA-API device is opened beside the QSV one only for a resize of frames
 // the iGPU decoded, and before the decoder that uses it.
 func TestOptimizeVideoArgsQSVDevicesOnlyForAGPUResize(t *testing.T) {
-	t.Parallel()
 	lowPowerQSV(t)
 	dev := strings.Join(qsvVAAPIDevices(), " ")
 	hevc8 := VideoStream{Codec: "hevc", Width: 3840, Height: 2160, PixFmt: "yuv420p", BitDepth: 8}
