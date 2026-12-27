@@ -73,6 +73,9 @@ interface Runnable {
 /** How many streams one press tries. */
 const MAX_STARTS = 4
 
+/** How often a press whose streams failed looks for one that has come since. */
+const LOOK_AGAIN_MS = 300
+
 /** How long «Включить онлайн» pressed in the player waits for its title page. */
 const HAND_OVER_MS = 15_000
 
@@ -190,8 +193,8 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   })()
 
   // what the callbacks read when they run, not when they were made
-  const latest = useRef({ plan, runnable, todayFetches, today: a.today, season: a.season, episode: a.episode })
-  latest.current = { plan, runnable, todayFetches, today: a.today, season: a.season, episode: a.episode }
+  const latest = useRef({ plan, runnable, todayFetches, noneOfToday: offering && ofToday.length === 0, pending, today: a.today, season: a.season, episode: a.episode })
+  latest.current = { plan, runnable, todayFetches, noneOfToday: offering && ofToday.length === 0, pending, today: a.today, season: a.season, episode: a.episode }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -232,7 +235,17 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     setStarting(true)
     try {
       const tried: Runnable[] = []
-      for (let run: Runnable | undefined = first; run; run = tried.length < MAX_STARTS ? nextStream(latest.current.runnable, tried) : undefined) {
+      const until = Date.now() + ASK_FOR_MS
+      // the next stream to try: with none left, one may still come
+      const next = async () => {
+        if (tried.length >= MAX_STARTS) return undefined
+        for (;;) {
+          const run = nextStream(latest.current.runnable, tried)
+          if (run || !latest.current.pending || !alive.current || Date.now() >= until) return run
+          await new Promise((done) => window.setTimeout(done, LOOK_AGAIN_MS))
+        }
+      }
+      for (let run: Runnable | undefined = first; run; run = await next()) {
         try {
           return await go(run, byHand)
         } catch {
@@ -240,7 +253,9 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
           tried.push(run)
         }
       }
-      if (first.offer.start === 'now' && latest.current.todayFetches) await go(first, true).catch(() => {}) // says its failure
+      if (!alive.current) return
+      // a way that offered nothing would only start a long search
+      if (first.offer.start === 'now' && (latest.current.todayFetches || latest.current.noneOfToday)) await go(first, true).catch(() => {}) // says its failure
       else latest.current.today()
     } finally {
       if (alive.current) setStarting(false)

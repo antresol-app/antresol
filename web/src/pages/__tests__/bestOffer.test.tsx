@@ -515,6 +515,29 @@ describe('a press', () => {
     ])
   })
 
+  it('streams that fail while the offers still come: the next one is waited for, and the way used last, which offers none, is not run', async () => {
+    writeWatchWay(adult.id, 'alpha:way')
+    behave.beta = (_i, _c, o) => (o?.ref === 'late' ? undefined : Promise.reject(new Error('boom')))
+    const late = offer({ ref: 'late', addonId: 'beta', voice: 'Late' })
+    answers = [{ offers: [second], more: true }, { offers: [second], more: true }, { offers: [second, late], more: false }]
+    await page()
+    await tick(800)
+    await press(main())
+    for (let i = 0; i < 20; i++) await tick(250)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r2', 'late'])
+  })
+
+  it('and when none comes, the failure is said', async () => {
+    writeWatchWay(adult.id, 'alpha:way')
+    behave.beta = () => Promise.reject(new Error('boom'))
+    answers = [{ offers: [second], more: true }, { offers: [second], more: false }]
+    await page()
+    await tick(800)
+    await press(main())
+    for (let i = 0; i < 20; i++) await tick(250)
+    expect(ran.map((r) => r.way)).toEqual(['beta', 'beta'])
+  })
+
   it('every stream fails: today’s run', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const fails: ItemAction['run'] = (_i, _c, o) => (o ? Promise.reject(new Error('boom')) : undefined)
