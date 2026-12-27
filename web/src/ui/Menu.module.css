@@ -177,6 +177,67 @@
 .item[aria-disabled='true'] .detail {
   color: var(--label-3);
 }
+/* rows in columns (an offer: its picture, its sound, its source): the first
+   column as wide as the widest word in it, the whole menu as wide as its
+   longest row needs */
+.menu:has(.columns) {
+  --menu-width-max: var(--menu-width-max-columns);
+  display: grid;
+  grid-template-columns: minmax(calc(var(--menu-inset) + var(--menu-lead) + var(--menu-column)), max-content) minmax(0, 1fr) max-content;
+  align-content: start;
+  column-gap: var(--menu-icon-gap);
+}
+.menu:has(.columns) > * {
+  grid-column: 1 / -1;
+}
+.item.columns {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.column {
+  white-space: nowrap;
+}
+.trail {
+  padding-left: var(--s-4);
+  font: var(--t-subhead);
+  color: var(--menu-label-2);
+  text-align: right;
+  white-space: nowrap;
+}
+.item:hover .trail,
+.item:focus-visible .trail {
+  color: var(--label-on-glass);
+}
+/* one line a row */
+@media (min-width: 600px) {
+  .columns .label {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+/* a phone's menu has no room for three columns: a long name wraps and the
+   source stands under it */
+@media (max-width: 599px) {
+  .menu:has(.columns) {
+    grid-template-columns: minmax(calc(var(--menu-inset) + var(--menu-lead) + var(--menu-column)), max-content) minmax(0, 1fr);
+  }
+  .item.columns {
+    row-gap: 0;
+  }
+  /* level with the check, in the middle of the two lines */
+  .columns .column {
+    grid-row: span 2;
+  }
+  .columns .trail {
+    grid-column: 2;
+    padding-left: 0;
+    line-height: var(--menu-line-2);
+    text-align: left;
+    white-space: normal;
+  }
+}
 /* a key that does the same (a context menu's «⌘I»), at the trailing edge */
 .shortcut {
   flex: none;

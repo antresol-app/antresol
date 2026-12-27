@@ -3,19 +3,20 @@
 // `watchWay` item actions (way id `<addonId>:<label>`, useTitleWays:
 // `useAvailable` applied, `?way=` run once), the one the profile chose last
 // first; the other item actions are the row's round buttons (ActionBar). A
-// series whose episode guide knows the next episode plays it. A kid gets
-// «Попросить» and nothing of an addon.
+// series whose episode guide knows the next episode plays it. With the
+// server's offers (useBestOffer) the button names what it starts and the ▾
+// lists them. A kid gets «Попросить» and nothing of an addon.
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ItemDetail as Detail, KidRequestState, SourceChoice, TitleEpisode } from '../api/types'
 import { useAddonsSettledFor } from '../addons/registry'
 import { useSourceKinds } from '../addons/slots'
-import { useAddonWays } from '../addons/watchWays'
+import { useAddonWays, type AddonWay } from '../addons/watchWays'
 import { ActionBar } from '../components/ActionBar'
 import { episodeCode } from '../components/EpisodeList'
 import { MarkButton } from '../components/MarkButton'
 import { RequestButton } from '../components/RequestButton'
-import { WatchButton, type WatchWay } from '../components/WatchButton'
+import { WatchButton } from '../components/WatchButton'
 import type { EpisodeCtx } from '../components/episodes/episodeTypes'
 import { useEpisodePlayers } from '../components/episodes/useEpisodePlayers'
 import { useT } from '../i18n'
@@ -25,6 +26,7 @@ import { pickWay, useWatchWay, wayId, writeWatchWay } from '../state/watchWay'
 import { Notice } from '../ui/Notice'
 import { InlineError } from '../ui/InlineError'
 import styles from './ItemDetail.module.css'
+import { useBestOffer } from './useBestOffer'
 
 /** The page's episode guide (EpisodeGuide's onLoaded). */
 export type TitleGuide = { episodes: TitleEpisode[]; choice: SourceChoice | null } | null | undefined
@@ -47,7 +49,7 @@ export function nextGuideEpisode(episodes: TitleEpisode[]): TitleEpisode | undef
  * hook still asks is not offered yet, `pending`); `node` draws the hooks'
  * Hosts, what the ways open and what they say. None for a kid.
  */
-export function useAddonWatchWays(item: Detail): { ways: WatchWay[]; node: ReactNode; pending: number } {
+export function useAddonWatchWays(item: Detail): { ways: AddonWay[]; node: ReactNode; pending: number } {
   const addon = useAddonWays(item)
   const said = addon.said
   const node = (
@@ -71,7 +73,7 @@ export function useAddonWatchWays(item: Detail): { ways: WatchWay[]; node: React
  * for the title, so the row never changes its shape. `base`: the ways the
  * button holds before these (a library item's «С сервера»).
  */
-export function useTitleWays(item: Detail, base = 0): { ways: WatchWay[]; node: ReactNode; menu: boolean } {
+export function useTitleWays(item: Detail, base = 0): { ways: AddonWay[]; node: ReactNode; menu: boolean; pending: number } {
   const addon = useAddonWatchWays(item)
   const ways = addon.ways
   const titleKey = `${item.kind}:${item.tmdbId ?? 0}:${item.id}`
@@ -103,7 +105,7 @@ export function useTitleWays(item: Detail, base = 0): { ways: WatchWay[]; node: 
     )
     way?.run()
   }, [want, ways, addon.pending, known, setParams])
-  return { ways, node: addon.node, menu }
+  return { ways, node: addon.node, menu, pending: addon.pending }
 }
 
 export interface TitleActionRowProps {
@@ -147,26 +149,69 @@ function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number;
   const nextSources = nextEp ? players.playable(nextEp.sources) : []
   const next = nextSources.length > 0 ? nextEp : undefined
   const ways = addon.ways
+  const playNext = () => {
+    if (!next || !guidePlay) return
+    const src = pickSource(nextSources, guide?.choice ?? null, guidePlay.prefer, order)
+    if (src) playerFor(src.kind)?.play(next, src)
+  }
+  const ids = ways.map((w) => w.id)
+  const best = useBestOffer({
+    profileId,
+    kind: titleKind,
+    tmdbId,
+    ways,
+    pendingWays: addon.pending,
+    season: next?.season,
+    episode: next?.number,
+    guideLoading: series && guide === undefined,
+    seen: Boolean(series && guide?.episodes.some((e) => e.watched || e.positionSec)),
+    guideChoice: Boolean(guide?.choice),
+    today: () => (next ? playNext() : ways.find((w) => w.id === current)?.run()),
+  })
+  // the way the main part runs without offers: this title's own choice, else the profile's
+  const current = best.way && ids.includes(best.way) ? best.way : ids.length > 0 ? pickWay(remembered, ids) : ''
+  const listed = (other?: () => void) => (best.rows.length > 0 ? { rows: best.rows, other: { label: t('comp.offers.other'), onSelect: other } } : undefined)
+  const pressed = { onPress: best.on ? best.press : undefined, detail: best.detail || undefined, loading: best.busy }
 
   let primary: ReactNode
   if (next && guidePlay) {
     const label = t(next.positionSec ? 'comp.action.resumeEpisode' : 'comp.action.watchEpisode', { code: episodeCode({ seasonNo: next.season, episodeNo: next.number }) })
-    const playNext = () => {
-      const src = pickSource(nextSources, guide?.choice ?? null, guidePlay.prefer, order)
-      if (src) playerFor(src.kind)?.play(next, src)
-    }
     primary = (
-      <WatchButton label={label} ways={[{ id: 'next', label, run: playNext }]} current="next" extra={[{ label: t('episodes.sheet.other'), run: () => guidePlay.other(next) }]} />
+      <WatchButton
+        label={label}
+        ways={[{ id: 'next', label, run: playNext }]}
+        current="next"
+        extra={[{ label: t('episodes.sheet.other'), run: () => guidePlay.other(next) }]}
+        offers={listed(() => {
+          best.forget()
+          guidePlay.other(next)
+        })}
+        {...pressed}
+      />
     )
   } else if (ways.length > 0) {
+    // one way: «Озвучка и качество…» opens it; several: it shows them
+    const only = ways.length === 1 ? ways[0] : undefined
     primary = (
       <WatchButton
         label={t('comp.action.watch')}
         ways={ways}
-        current={pickWay(remembered, ways.map((w) => w.id))}
-        menu={addon.menu}
-        // shared: every other «Смотреть ▾» of the profile follows the choice
-        onChoose={(id) => writeWatchWay(profileId, id)}
+        current={current}
+        // offers bring the ▾: it is there from the start, so the capsule keeps its shape
+        menu={addon.menu || best.on}
+        onChoose={(id) => {
+          // shared: every other «Смотреть ▾» of the profile follows the choice
+          writeWatchWay(profileId, id)
+          if (ways.length > 1) best.chooseWay(id)
+        }}
+        offers={listed(
+          only &&
+            (() => {
+              best.forget()
+              only.run()
+            }),
+        )}
+        {...pressed}
       />
     )
   }

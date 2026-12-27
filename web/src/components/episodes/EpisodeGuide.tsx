@@ -17,6 +17,8 @@ import { clock } from '../../player/timeline'
 import { locale, useLang, useT } from '../../i18n'
 import { useSourceKinds } from '../../addons/slots'
 import { readEpisodeView, writeEpisodeView } from '../../state/episodeView'
+import { useSession } from '../../state/session'
+import { writeTitleChoice } from '../../state/titleChoice'
 import { bestSource, choiceOf, groupSources, pickSource } from '../../state/pickSource'
 import { Badge } from '../../ui/Badge'
 import { IconButton } from '../../ui/IconButton'
@@ -140,6 +142,7 @@ function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, kindLabel, onT
 }
 
 export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
+  const { user } = useSession()
   const t = useT()
   const lang = useLang()
   const navigate = useNavigate()
@@ -254,6 +257,8 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
     setChoice(c)
     loadedRef.current?.({ episodes, choice: c })
     putSourceChoice(kind, tmdbId, c).catch(() => undefined)
+    // the newer choice by hand: the offers' row chosen before gives way
+    if (user) writeTitleChoice(user.id, kind, tmdbId, null)
     setSheet(null)
     run(ep, s)
   }

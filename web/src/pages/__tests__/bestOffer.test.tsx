@@ -1,0 +1,512 @@
+// «Смотреть» of a title outside the library with the server's offers: when
+// they are asked, what the button and its list say, what a press starts (the
+// best one, the viewer's own choice, today's run) and what a failed start
+// leads to.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useEffect } from 'react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import type { EpisodeSource, ItemDetail as Detail, RankedOffer, TitleEpisode, TitleOffers, User } from '../../api/types'
+import type { EpisodePlay } from '../../components/episodes/episodeTypes'
+import { ep, online as onlineSource } from '../../components/episodes/__tests__/fixtures'
+import { registerAddon, resetAddonsForTests, type ItemAction, type WayOffer } from '../../addons/registry'
+import { offerCaps, resetOffersForTests } from '../../state/offers'
+import { session } from '../../state/session'
+import { MAX_TITLE_CHOICES, readTitleChoice, writeTitleChoice } from '../../state/titleChoice'
+import { ItemDetail } from '../ItemDetail'
+import { fromTitle } from '../titleDetail'
+import { TitleActionRow, type TitleGuide } from '../TitleActionRow'
+
+const adult: User = { id: 2, name: 'Мама', avatar: 'grad-3', hasPassword: false, isAdmin: false, isKid: false, maxRating: null }
+const kid: User = { ...adult, id: 3, name: 'Вася', isKid: true, canRequest: true }
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
+
+const meta = (kind: 'movie' | 'series', tmdbId: number) =>
+  fromTitle({ tmdbId, kind, title: kind === 'movie' ? 'Дюна' : 'Сёгун', year: 2021, poster: '', backdrop: '', overview: '', inLibrary: false, libraryItemId: null, genres: [], seasons: [] }, false)
+
+const offer = (o: Partial<RankedOffer>): RankedOffer => ({
+  addonId: 'alpha', label: 'Провайдер', way: 'watch', ref: 'r1', class: 2160, plays: 'yes', start: 'now', hdr: true, voice: 'Дубляж', ...o,
+})
+const best = offer({})
+const second = offer({ addonId: 'beta', label: 'Онлайн', ref: 'r2', class: 1080, hdr: false })
+
+/** The server: each POST takes the next answer (the last one again). */
+let answers: (TitleOffers | 'never' | 'fail')[] = []
+let asked: { url: string; body: { caps: unknown; season?: number; episode?: number } }[] = []
+let continues: { tmdbKind: string; tmdbId: number }[] = []
+let holdBack: ((r: Response) => void)[] = []
+
+function stubServer(user: User) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/api/login')) return json(user)
+      if (url.includes('/offers')) {
+        asked.push({ url, body: JSON.parse(String(init?.body)) })
+        const a = answers[Math.min(asked.length, answers.length) - 1] ?? { offers: [], more: false }
+        if (a === 'never') return new Promise<Response>((r) => holdBack.push(r))
+        if (a === 'fail') return json({ error: 'нет' }, 500)
+        return json(a)
+      }
+      if (url.startsWith('/api/home')) return json({ hero: [], shelves: [{ id: 'continue', title: 'Продолжить', cards: continues }] })
+      return json({})
+    }),
+  )
+}
+
+/** What the two addons' ways were run with. */
+let ran: { way: string; offer?: WayOffer }[] = []
+/** How a way takes an offer; default: it starts. */
+let behave: Record<string, ItemAction['run']> = {}
+
+function registerWays(o: { offers?: boolean } = {}) {
+  for (const [id, name] of [
+    ['alpha', 'Провайдер'],
+    ['beta', 'Онлайн'],
+  ] as const)
+    registerAddon(id, {
+      strings: { ru: { way: name }, en: {} },
+      itemActions: [
+        {
+          label: 'way',
+          icon: 'play',
+          watchWay: true,
+          ...(o.offers === false ? {} : { offerWay: 'watch' }),
+          run: (item, close, wayOffer) => {
+            ran.push({ way: id, offer: wayOffer })
+            return behave[id]?.(item, close, wayOffer)
+          },
+        },
+      ],
+    })
+}
+
+const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+
+async function page(o: { user?: User; guide?: TitleGuide; kind?: 'movie' | 'series'; ways?: boolean } = {}) {
+  const user = o.user ?? adult
+  stubServer(user)
+  if (o.ways !== false) registerWays()
+  await session.login(user.id)
+  const kind = o.kind ?? 'movie'
+  const tmdbId = kind === 'movie' ? 42 : 77
+  const view = render(
+    <MemoryRouter>
+      <TitleActionRow item={meta(kind, tmdbId)} tmdbId={tmdbId} guide={o.guide} kidRequest={user.isKid ? { key: 'tmdb:42', allowed: true, request: null } : undefined} />
+    </MemoryRouter>,
+  )
+  await tick(0)
+  return view
+}
+
+const main = () => screen.getByRole('button', { name: /^(Смотреть|Продолжить)/ })
+const press = async (el: HTMLElement) => {
+  fireEvent.click(el)
+  await tick(0)
+}
+const openList = () => press(screen.getByRole('button', { name: 'Другие способы просмотра' }))
+const rowNames = () => screen.getAllByRole('menuitemradio').map((m) => m.getAttribute('aria-label') ?? m.textContent)
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  session.reset()
+  resetAddonsForTests()
+  resetOffersForTests()
+  localStorage.clear()
+  answers = []
+  asked = []
+  continues = []
+  holdBack = []
+  ran = []
+  behave = {}
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('asking for offers', () => {
+  it('asks 0.8 s after the page opened, with the device’s caps; the button names the best offer', async () => {
+    answers = [{ offers: [best, second], more: false }]
+    await page()
+    expect(main()).toHaveTextContent(/^Смотреть$/)
+    await tick(700)
+    expect(asked).toHaveLength(0)
+    await tick(200)
+    expect(asked).toEqual([{ url: '/api/title/movie/42/offers', body: { caps: offerCaps() } }])
+    expect(main()).toHaveTextContent('Смотреть4K HDR · Дубляж')
+    await tick(5000)
+    expect(asked).toHaveLength(1)
+    // nothing was started or stored by itself
+    expect(ran).toEqual([])
+    expect(readTitleChoice(adult.id, 'movie', 42)).toBeNull()
+  })
+
+  it('asks again every 1.5 s while more is coming, for at most 20 s', async () => {
+    answers = [{ offers: [second], more: true }]
+    await page()
+    await tick(800)
+    expect(asked).toHaveLength(1)
+    await tick(1500)
+    expect(asked).toHaveLength(2)
+    await tick(60_000)
+    expect(asked.length).toBeGreaterThan(12)
+    expect(asked.length).toBeLessThan(17)
+  })
+
+  it('does not ask while the page is hidden', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    answers = [{ offers: [best], more: false }]
+    await page()
+    await tick(5000)
+    expect(asked).toHaveLength(0)
+    hidden.mockReturnValue(false)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    await tick(0)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('keeps the answer 5 minutes', async () => {
+    answers = [{ offers: [best], more: false }]
+    const first = await page()
+    await tick(900)
+    first.unmount()
+    const again = await page()
+    expect(main()).toHaveTextContent('4K HDR · Дубляж')
+    await tick(2000)
+    expect(asked).toHaveLength(1)
+    again.unmount()
+    await tick(5 * 60_000)
+    await page()
+    await tick(900)
+    expect(asked).toHaveLength(2)
+  })
+
+  it('a kid gets no list and nothing is asked', async () => {
+    await page({ user: kid })
+    await tick(3000)
+    expect(asked).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Другие способы просмотра' })).toBeNull()
+  })
+
+  it('ways without offerWay (an older bundle): nothing is asked, the button is as it was', async () => {
+    stubServer(adult)
+    registerWays({ offers: false })
+    await page({ ways: false })
+    await tick(3000)
+    expect(asked).toHaveLength(0)
+    await press(main())
+    expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+    await openList()
+    expect(rowNames()).toEqual(['Провайдер', 'Онлайн'])
+  })
+
+  it('a title of the library is untouched: nothing is asked', async () => {
+    const item: Partial<Detail> = { ...meta('movie', 42), id: 5, onServer: true, files: [], actions: { play: true, toDevice: false, watchNow: false, toServer: false } }
+    stubServer(adult)
+    const f = vi.mocked(fetch)
+    const server = f.getMockImplementation()!
+    f.mockImplementation(async (input, init) => (String(input).endsWith('/api/items/5') ? json(item) : server(input, init)))
+    registerWays()
+    await session.login(adult.id)
+    render(
+      <MemoryRouter initialEntries={['/item/5']}>
+        <Routes>
+          <Route path="/item/:id" element={<ItemDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await tick(3000)
+    expect(main()).toHaveTextContent(/^Смотреть$/)
+    expect(asked).toHaveLength(0)
+  })
+})
+
+describe('the list behind the arrow', () => {
+  it('one row an offer: picture, sound, source; a fetch says so; then «Озвучка и качество…»', async () => {
+    answers = [
+      {
+        offers: [best, offer({ ref: 'r3', voice: undefined, dub: 'multi', hdr: false, start: 'prepare', label: 'Загрузки' }), second, offer({ ref: 'r4', addonId: 'beta', label: 'Онлайн', class: 0, voice: undefined, original: true, hdr: false }), offer({ ref: 'r5', addonId: 'none', label: 'Чужое' })],
+        more: false,
+      },
+    ]
+    await page()
+    await tick(900)
+    await openList()
+    // the offer of an addon with no way here is left out
+    expect(rowNames()).toEqual(['4K HDR, Дубляж, Провайдер', '4K, Многоголосый, нужно подготовить', '1080p, Дубляж, Онлайн', 'Оригинал, Онлайн'])
+    expect(screen.getAllByRole('menuitemradio').map((m) => m.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false'])
+    expect(screen.getByRole('menuitem', { name: 'Озвучка и качество…' })).toBeInTheDocument()
+  })
+
+  it('offers that come while it is open are added below and nothing moves; reopened, it is in rank order', async () => {
+    answers = [
+      { offers: [second], more: true },
+      { offers: [best, second], more: false },
+    ]
+    await page()
+    await tick(800)
+    await openList()
+    expect(rowNames()).toEqual(['1080p, Дубляж, Онлайн'])
+    await tick(1600)
+    expect(rowNames()).toEqual(['1080p, Дубляж, Онлайн', '4K HDR, Дубляж, Провайдер'])
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' })
+    await tick(300)
+    await openList()
+    expect(rowNames()).toEqual(['4K HDR, Дубляж, Провайдер', '1080p, Дубляж, Онлайн'])
+  })
+
+  it('a menu opened before any offer stays as it was until closed', async () => {
+    answers = [{ offers: [best], more: false }]
+    await page()
+    await openList()
+    expect(rowNames()).toEqual(['Провайдер', 'Онлайн'])
+    await tick(900)
+    expect(rowNames()).toEqual(['Провайдер', 'Онлайн'])
+  })
+
+  it('shows six rows at most', async () => {
+    answers = [{ offers: Array.from({ length: 8 }, (_, i) => offer({ ref: `r${i}`, voice: `Голос ${i}` })), more: false }]
+    await page()
+    await tick(900)
+    await openList()
+    expect(rowNames()).toHaveLength(6)
+  })
+
+  it('a row plays that offer and is the choice for the title from then on', async () => {
+    answers = [{ offers: [best, second], more: false }]
+    const first = await page()
+    await tick(900)
+    await openList()
+    await press(screen.getByRole('menuitemradio', { name: '1080p, Дубляж, Онлайн' }))
+    expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ way: 'watch', ref: 'r2', voice: 'Дубляж' }) }])
+    expect(readTitleChoice(adult.id, 'movie', 42)).toEqual({ offer: { addonId: 'beta', way: 'watch', voice: 'Дубляж', class: 1080, dynamic: '' } })
+    expect(main()).toHaveTextContent('1080p · Дубляж')
+    first.unmount()
+
+    // the next visit: the ref is another, the row is the same
+    resetOffersForTests()
+    resetAddonsForTests()
+    ran = []
+    asked = []
+    answers = [{ offers: [best, { ...second, ref: 'r2-new' }], more: false }]
+    await page()
+    await tick(900)
+    expect(main()).toHaveTextContent('1080p · Дубляж')
+    await press(main())
+    expect(ran[0]).toMatchObject({ way: 'beta', offer: { ref: 'r2-new' } })
+  })
+
+  it('«Озвучка и качество…» shows the ways; one chosen there is the title’s choice', async () => {
+    answers = [{ offers: [best, second], more: false }]
+    await page()
+    await tick(900)
+    await openList()
+    await press(screen.getByRole('menuitem', { name: 'Озвучка и качество…' }))
+    expect(rowNames()).toEqual(['Провайдер', 'Онлайн'])
+    await press(screen.getByRole('menuitemradio', { name: 'Онлайн' }))
+    expect(ran).toEqual([{ way: 'beta', offer: undefined }])
+    expect(readTitleChoice(adult.id, 'movie', 42)).toEqual({ way: 'beta:way' })
+    // Play now runs that way, not the ranking, and names nothing
+    expect(main()).toHaveTextContent(/^Смотреть$/)
+    ran = []
+    await press(main())
+    expect(ran).toEqual([{ way: 'beta', offer: undefined }])
+  })
+})
+
+describe('a press', () => {
+  it('starts the best offer through the way of its addon', async () => {
+    answers = [{ offers: [second, best], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ way: 'watch', ref: 'r2', caps: expect.objectContaining({ videoCodecs: expect.any(Array) }), fail: expect.any(Function) }) }])
+    expect(readTitleChoice(adult.id, 'movie', 42)).toBeNull()
+  })
+
+  it('before the answer it asks at once and waits for it', async () => {
+    answers = ['never']
+    await page()
+    await press(main())
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual([])
+    expect(main()).toBeDisabled()
+    await act(async () => holdBack[0]!(json({ offers: [best], more: false })))
+    await tick(0)
+    expect(ran[0]).toMatchObject({ way: 'alpha', offer: { ref: 'r1' } })
+  })
+
+  it('waits at most 2.5 s, then does today’s run', async () => {
+    answers = ['never']
+    await page()
+    await press(main())
+    await tick(2400)
+    expect(ran).toEqual([])
+    await tick(200)
+    expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+  })
+
+  it('does not start a fetch while a stream may still come, but does at the end of the wait', async () => {
+    const fetchFirst = offer({ ref: 'p', start: 'prepare' })
+    answers = [
+      { offers: [fetchFirst], more: true },
+      { offers: [second, fetchFirst], more: false },
+    ]
+    await page()
+    await tick(800)
+    await press(main())
+    expect(ran).toEqual([])
+    await tick(1600)
+    expect(ran[0]).toMatchObject({ offer: { ref: 'r2' } })
+  })
+
+  it('a fetch that stays the only answer starts after the wait', async () => {
+    answers = [{ offers: [offer({ ref: 'p', start: 'prepare' })], more: true }]
+    await page()
+    await tick(800)
+    await press(main())
+    await tick(2600)
+    expect(ran[0]).toMatchObject({ offer: { ref: 'p' } })
+  })
+
+  it('a title in «Продолжить» goes on with today’s run and names no offer', async () => {
+    continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+    answers = [{ offers: [second], more: false }]
+    await page()
+    await tick(900)
+    expect(main()).toHaveTextContent(/^Смотреть$/)
+    await press(main())
+    expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+  })
+
+  const failures: [string, ItemAction['run']][] = [
+    ['throws', () => {
+      throw new Error('boom')
+    }],
+    ['rejects', () => Promise.reject(new Error('boom'))],
+    ['calls fail', (_i, _c, o) => {
+      function Failing() {
+        useEffect(() => o!.fail(new Error('boom')), [])
+        return null
+      }
+      return <Failing />
+    }],
+    ['draws an element that throws', () => {
+      function Broken(): null {
+        throw new Error('boom')
+      }
+      return <Broken />
+    }],
+  ]
+  it.each(failures)('an offer whose way %s gives way to the next one', async (_name, run) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    behave.alpha = run
+    answers = [{ offers: [best, second], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    await tick(50)
+    expect(ran.map((r) => [r.way, r.offer?.ref])).toEqual([
+      ['alpha', 'r1'],
+      ['beta', 'r2'],
+    ])
+  })
+
+  it('two failures: today’s run', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fails: ItemAction['run'] = (_i, _c, o) => (o ? Promise.reject(new Error('boom')) : undefined)
+    behave = { alpha: fails, beta: fails }
+    answers = [{ offers: [best, second, offer({ ref: 'r9', class: 720 })], more: false }]
+    await page()
+    await tick(900)
+    await press(main())
+    await tick(50)
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['r1', 'r2', undefined])
+    expect(main()).toBeEnabled()
+  })
+
+  it('no offers, or a failed ask: today’s run at once', async () => {
+    answers = ['fail']
+    await page()
+    await tick(900)
+    await press(main())
+    expect(ran).toEqual([{ way: 'alpha', offer: undefined }])
+  })
+})
+
+describe('a series’ next episode', () => {
+  const own = fakePlayer()
+  function fakePlayer(): EpisodePlay & { play: ReturnType<typeof vi.fn>; other: ReturnType<typeof vi.fn> } {
+    return { play: vi.fn(), other: vi.fn(), node: null } as never
+  }
+  const source = (kind: string): EpisodeSource => ({ ...onlineSource('p', 'Voice'), kind: kind as EpisodeSource['kind'] })
+  const guide = (episodes: TitleEpisode[], choice: NonNullable<TitleGuide>['choice'] = null): TitleGuide => ({ episodes, choice })
+
+  beforeEach(() => {
+    own.play.mockReset()
+    own.other.mockReset()
+  })
+  const player = () => registerAddon('gamma', { episodeActions: [{ kinds: ['online'], use: () => own }] })
+
+  it('asks for that episode and starts its offer', async () => {
+    player()
+    answers = [{ offers: [best], more: false }]
+    await page({ kind: 'series', guide: guide([ep(2, { sources: [source('online')] })]) })
+    await tick(900)
+    expect(asked[0]!.body).toMatchObject({ season: 1, episode: 2 })
+    expect(main()).toHaveTextContent('Смотреть С1, Э24K HDR · Дубляж')
+    await press(main())
+    expect(ran[0]).toMatchObject({ way: 'alpha', offer: { season: 1, episode: 2 } })
+    expect(own.play).not.toHaveBeenCalled()
+    await openList()
+    await press(screen.getByRole('menuitem', { name: 'Озвучка и качество…' }))
+    expect(own.other).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the guide before asking', async () => {
+    answers = [{ offers: [best], more: false }]
+    await page({ kind: 'series' })
+    await tick(3000)
+    expect(asked).toHaveLength(0)
+  })
+
+  it('a series already watched in goes on with today’s run', async () => {
+    player()
+    answers = [{ offers: [best], more: false }]
+    await page({ kind: 'series', guide: guide([ep(1, { watched: true, sources: [source('online')] }), ep(2, { sources: [source('online')] })]) })
+    await tick(900)
+    expect(main()).toHaveTextContent(/^Смотреть С1, Э2$/)
+    await press(main())
+    expect(own.play).toHaveBeenCalledTimes(1)
+    expect(ran).toEqual([])
+  })
+
+  it('a source chosen in the guide wins over the ranking', async () => {
+    player()
+    answers = [{ offers: [best], more: false }]
+    await page({ kind: 'series', guide: guide([ep(2, { sources: [source('online')] })], { kind: 'online' }) })
+    await tick(900)
+    expect(main()).toHaveTextContent(/^Смотреть С1, Э2$/)
+    await press(main())
+    expect(own.play).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the caps and the stored choices', () => {
+  it('the quality menu and the data saver limit the height; HDR and TS stay unsaid', () => {
+    const player = { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: [], dvProfiles: [] }
+    expect(offerCaps(player, 'auto')).toEqual({ videoCodecs: ['h264'], dvProfiles: [] })
+    expect(offerCaps(player, '720')).toEqual({ videoCodecs: ['h264'], dvProfiles: [], maxHeight: 720 })
+    expect(offerCaps({ ...player, maxHeight: 480 }, '1080').maxHeight).toBe(480)
+  })
+
+  it('keeps the newest choices only', () => {
+    for (let i = 0; i <= MAX_TITLE_CHOICES; i++) writeTitleChoice(2, 'movie', i, { way: 'a:way' })
+    expect(readTitleChoice(2, 'movie', 0)).toBeNull()
+    expect(readTitleChoice(2, 'movie', MAX_TITLE_CHOICES)).toEqual({ way: 'a:way' })
+    expect(readTitleChoice(3, 'movie', 1)).toBeNull()
+  })
+})

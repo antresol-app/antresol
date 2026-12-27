@@ -603,6 +603,51 @@ export interface ClientCaps {
   dvProfiles?: number[]
 }
 
+/** What a device plays, as ways.offers is told (addonkit.OfferCaps); an absent field is unknown. */
+export interface OfferCaps {
+  videoCodecs?: string[]
+  maxHeight?: number
+  maxHeights?: Record<string, number>
+  hdr?: boolean
+  dvProfiles?: number[]
+  hevcTS?: boolean
+}
+
+/** One way an addon can play a title, as the server ranked it (POST /api/title/{kind}/{tmdbId}/offers). */
+export interface RankedOffer {
+  addonId: string
+  /** The addon's name in the viewer's language. */
+  label: string
+  /** The way of the addon's x/app and its ref: opaque to the app. */
+  way: string
+  ref: string
+  /** The resolution class: 2160, 1440, 1080, 720, 480, or 0 when unknown. */
+  class: number
+  plays: 'yes' | 'maybe'
+  /** «now»: a stream; «prepare»: the server has to fetch the title first. */
+  start: 'now' | 'prepare'
+  height?: number
+  codec?: string
+  hdr?: boolean
+  dv?: boolean
+  ts?: boolean
+  bitrateKbps?: number
+  sizeBytes?: number
+  voice?: string
+  voiceLang?: string
+  dub?: 'dub' | 'multi' | 'single'
+  original?: boolean
+  studio?: string
+  server?: boolean
+  note?: string
+}
+
+/** `more`: an addon is still looking, ask again. */
+export interface TitleOffers {
+  offers: RankedOffer[]
+  more: boolean
+}
+
 /** The player's quality menu. */
 export type Quality = 'auto' | 'original' | '1080' | '720' | '480'
 

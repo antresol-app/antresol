@@ -86,6 +86,8 @@
   --label-4: rgba(235, 235, 245, 0.18);
   /* text on a white control («Смотреть», the selected segment) */
   --label-inverse: var(--black);
+  /* a second line on the white capsule (what «Смотреть» starts) */
+  --label-inverse-2: rgba(0, 0, 0, 0.58);
   /* text on a tinted fill (accent, destructive) */
   --label-on-tint: var(--white);
   /* an unselected item on a glass bar (the top pill): brighter than label-2 */
@@ -555,6 +557,10 @@
      stays on one line */
   --menu-width-max: 420px;
   --menu-width-max-phone: 280px;
+  /* a menu of rows in columns (the offers behind «Смотреть»): its widest, and
+     the narrowest its first column gets */
+  --menu-width-max-columns: 660px;
+  --menu-column: 66px;
   --menu-pad: 10px;
   --menu-row-h: 42px;
   --r-menu: calc(var(--menu-row-h) / 2 + var(--menu-pad));

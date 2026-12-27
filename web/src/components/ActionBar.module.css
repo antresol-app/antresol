@@ -55,6 +55,9 @@
 @media (max-width: 699px) {
   .bar {
     flex-direction: column;
+    /* a wrapping column is as wide as its widest unbroken text: a long second
+       line under «Смотреть» would push the row off the page */
+    flex-wrap: nowrap;
     align-items: stretch;
     gap: var(--s-2h);
   }

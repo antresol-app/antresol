@@ -11,7 +11,7 @@
 // action sheet across a phone's bottom.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { pointBox, portalHost, positionFloating, revealChosen, type Placement } from './floating'
+import { FLOAT_MARGIN, pointBox, portalHost, positionFloating, revealChosen, type Placement } from './floating'
 import { usePresence } from './presence'
 import styles from './Menu.module.css'
 import { useT } from '../i18n'
@@ -46,6 +46,13 @@ export interface MenuProps {
   maxHeight?: number
   /** A pick list (default): it opens on its checked item. false: on its first item, scrolled to the top (an app menu with a few radio groups). */
   pickList?: boolean
+  /** The open menu's page, when its content is swapped in place: it is placed and focused anew for each. */
+  page?: string
+  /**
+   * Rows may be added while it is open: it keeps its top, so no row moves
+   * under the pointer (it is placed anew only when it would leave the window).
+   */
+  steady?: boolean
 }
 
 const ITEMS = '[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]'
@@ -73,7 +80,7 @@ export function recentMenuTrigger(): HTMLElement | null {
   return c && performance.now() - c.at < 1000 && c.trigger.isConnected ? c.trigger : null
 }
 
-export function Menu({ label, trigger, children, placement = 'bottom-start', anchor, fit = false, className, onOpenChange, focusItem = true, maxHeight, pickList = true }: MenuProps) {
+export function Menu({ label, trigger, children, placement = 'bottom-start', anchor, fit = false, className, onOpenChange, focusItem = true, maxHeight, pickList = true, page, steady = false }: MenuProps) {
   const [open, setOpenState] = useState(false)
   const id = useId()
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -143,7 +150,11 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
     window.addEventListener('scroll', again, true)
     // its own content changes size (a filtered list, a footer): placed again
     // at once, so a shorter menu above its trigger stays against it
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => place()) : null
+    const resized = () => {
+      if (steady && parseFloat(m.style.top) + m.offsetHeight <= window.innerHeight - FLOAT_MARGIN) return
+      place()
+    }
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(resized) : null
     ro?.observe(m)
     if (fit) ro?.observe(hung)
     return () => {
@@ -152,7 +163,7 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
       window.removeEventListener('resize', again)
       window.removeEventListener('scroll', again, true)
     }
-  }, [open, placement, anchor, fit, maxHeight, pickList])
+  }, [open, placement, anchor, fit, maxHeight, pickList, page, steady])
 
   useEffect(() => {
     if (!open || !focusItem) return
@@ -161,7 +172,7 @@ export function Menu({ label, trigger, children, placement = 'bottom-start', anc
     // an item marked data-menu-aside (a button in the menu's head: «Сменить
     // профиль») is reached with the arrows but never focused first
     ;(checked ?? els.find((el) => !el.hasAttribute('data-menu-aside')) ?? els[0])?.focus({ preventScroll: true })
-  }, [open, focusItem, pickList])
+  }, [open, focusItem, pickList, page])
 
   const onKey = useMenuKeys(menuRef, close)
   // kept a moment after it closes, shrinking back into the trigger (not
@@ -330,6 +341,10 @@ export function PointMenu({ x, y, label, onClose, children, className }: PointMe
 
 export interface MenuItemProps {
   label: string
+  /** A first column before the label (an offer's picture: «4K HDR»), aligned across the rows that have one ('': an empty cell). */
+  column?: string
+  /** Quiet text at the row's end (an offer's source); unlike `shortcut` it is part of the row and shows on phones. */
+  trail?: string
   /** A second line under the label (a profile's role); several: one line each. */
   detail?: string | string[]
   checked?: boolean
@@ -356,7 +371,7 @@ export interface MenuItemProps {
 }
 
 /** One row of a Menu. With `checked` defined it is a radio item (`multi`: a checkbox item) with a check mark. */
-export function MenuItem({ label, detail, checked, disabled, icon, href, download, destructive, ariaLabel, badge, multi, lang, shortcut, aside, onSelect }: MenuItemProps) {
+export function MenuItem({ label, column, trail, detail, checked, disabled, icon, href, download, destructive, ariaLabel, badge, multi, lang, shortcut, aside, onSelect }: MenuItemProps) {
   const role = checked === undefined ? 'menuitem' : multi ? 'menuitemcheckbox' : 'menuitemradio'
   const content = (
     <>
@@ -370,6 +385,7 @@ export function MenuItem({ label, detail, checked, disabled, icon, href, downloa
         </span>
       )}
       {icon && <span className={styles.icon}>{icon}</span>}
+      {column !== undefined && <span className={styles.column}>{column}</span>}
       <span className={styles.text}>
         {badge ? (
           <span className={styles.labelRow}>
@@ -391,6 +407,7 @@ export function MenuItem({ label, detail, checked, disabled, icon, href, downloa
           </span>
         ))}
       </span>
+      {trail !== undefined && <span className={styles.trail}>{trail}</span>}
       {shortcut && (
         <span className={styles.shortcut} aria-hidden>
           {shortcut}
@@ -410,7 +427,7 @@ export function MenuItem({ label, detail, checked, disabled, icon, href, downloa
       type="button"
       role={role}
       tabIndex={-1}
-      className={destructive ? `${styles.item} ${styles.destructive}` : styles.item}
+      className={[styles.item, destructive && styles.destructive, column !== undefined && styles.columns].filter(Boolean).join(' ')}
       aria-checked={checked}
       aria-label={ariaLabel}
       aria-disabled={disabled || undefined}

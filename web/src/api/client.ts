@@ -80,6 +80,8 @@ import type {
   StorageReport,
   DiskBreakdown,
   TitleInfo,
+  TitleOffers,
+  OfferCaps,
   Device,
   DeviceHistory,
   ManagedAccount,
@@ -436,6 +438,13 @@ export const downloadUrl = (fileId: number) => `/api/download/${fileId}`
 // --- The core title page: a TMDB title that may not be in the library (a kid's carries its «Попросить») ---
 export const getTitle = (kind: string, tmdbId: number, signal?: AbortSignal) =>
   request<TitleInfo>('GET', `/api/title/${encodeURIComponent(kind)}/${tmdbId}`, undefined, signal)
+
+/**
+ * The ways the addons can play a title (a series': an episode) on this
+ * device, best first; asking changes nothing. Asked again while `more`.
+ */
+export const getTitleOffers = (kind: string, tmdbId: number, body: { caps: OfferCaps; season?: number; episode?: number }, signal?: AbortSignal) =>
+  request<TitleOffers>('POST', `/api/title/${encodeURIComponent(kind)}/${tmdbId}/offers`, body, signal)
 
 // --- Ongoing tracking: a title's episodes with sources, and the profile's source choice ---
 const trackingPath = (kind: string, tmdbId: number, tail: string) => `/api/tracking/${encodeURIComponent(kind)}/${tmdbId}/${tail}`
