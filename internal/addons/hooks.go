@@ -75,6 +75,12 @@ type Hooks struct {
 // (StatusChanged).
 const hookDownFor = 60 * time.Second
 
+// countsAsDown: whether running out of its deadline puts hook name in a
+// down period. Not ways.offers: its page asks again a moment later, while
+// the addon that was late is still looking in the background, and a down
+// period would hide its answer for all the time the page asks.
+func countsAsDown(name string) bool { return name != "ways.offers" }
+
 // downKey is what a timeout of hook name of addon id puts in a down
 // period: that hook of that addon alone. Every key of addon id starts with
 // id + " " (StatusChanged).
@@ -206,6 +212,7 @@ var hookTimeouts = map[string]time.Duration{
 	"family.adopt":        3 * time.Second,
 	"family.of":           3 * time.Second,
 	"family.recent":       500 * time.Millisecond,
+	"ways.offers":         3 * time.Second,
 }
 
 // HookTimeout is the hook's own timeout. files.* other than files.plan
@@ -483,7 +490,7 @@ func (h *Hooks) do(parent, ctx context.Context, id, name string, user *addonkit.
 	}
 	timedOut := func(err error) error {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			if parent.Err() == nil {
+			if parent.Err() == nil && countsAsDown(name) {
 				h.markDown(id, name)
 			}
 			return fail(ErrHookTimeout, err)

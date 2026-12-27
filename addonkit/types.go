@@ -555,6 +555,87 @@ type ContinueCard struct {
 	UID       string    `json:"uid,omitempty"`
 }
 
+// OffersRequest is the ways.offers hook's body: what the addon could play
+// of a title for the profile of the X-Antresol-User header, on the device
+// that asks. Kind is "movie" or "series"; Season and Episode name the
+// episode when one is meant (both absent: the title as a whole). Caps is
+// what the device plays; Langs the profile's audio languages, best first.
+type OffersRequest struct {
+	Kind    string    `json:"kind"`
+	TMDBID  int64     `json:"tmdbId"`
+	Season  int       `json:"season,omitempty"`
+	Episode int       `json:"episode,omitempty"`
+	Caps    OfferCaps `json:"caps"`
+	Langs   []string  `json:"langs"`
+}
+
+// OfferCaps is what a device plays; every field may be absent (unknown).
+// VideoCodecs are "h264", "hevc", "av1", "vp9"…; MaxHeight is the tallest
+// picture the device is worth sending, MaxHeights the decoder's limit for
+// a codec. HDR says whether it shows HDR; DVProfiles are the Dolby Vision
+// profiles it shows right (empty: none, absent: not said); HevcTS whether
+// it plays HEVC in MPEG-TS segments.
+type OfferCaps struct {
+	VideoCodecs []string       `json:"videoCodecs,omitempty"`
+	MaxHeight   int            `json:"maxHeight,omitempty"`
+	MaxHeights  map[string]int `json:"maxHeights,omitempty"`
+	HDR         *bool          `json:"hdr,omitempty"`
+	DVProfiles  []int          `json:"dvProfiles,omitzero"`
+	HevcTS      *bool          `json:"hevcTS,omitempty"`
+}
+
+// The values of Offer.Start: a stream plays at once, else the server has
+// to fetch the title first.
+const (
+	OfferNow     = "now"
+	OfferPrepare = "prepare"
+)
+
+// The values of Offer.Dub, the kind of a voice-over: a full dub, several
+// voices or one voice over the original sound.
+const (
+	OfferDub         = "dub"
+	OfferMultiVoice  = "multi"
+	OfferSingleVoice = "single"
+)
+
+// Offer is one way an addon can play a title. Way (of its x/app) and Ref
+// go as they are into POST x/app/run. Only they and Start are required: what
+// is not known is left out, never guessed.
+type Offer struct {
+	Way string `json:"way"`
+	Ref string `json:"ref"`
+	// Height is the resolution's nominal height (1080 for 1920×800).
+	Height int `json:"height,omitempty"`
+	// Codec is "h264", "hevc", "av1", "vp9", "vp8", "mpeg2", "mpeg4" or "vc1".
+	Codec       string `json:"codec,omitempty"`
+	HDR         bool   `json:"hdr,omitempty"`
+	DV          bool   `json:"dv,omitempty"`
+	BitrateKbps int    `json:"bitrateKbps,omitempty"`
+	SizeBytes   int64  `json:"sizeBytes,omitempty"`
+	// Voice is the sound track's name, VoiceLang its language (ISO 639-1),
+	// Dub the kind of a voice-over, Original that it is the original sound,
+	// Studio who voiced it.
+	Voice     string `json:"voice,omitempty"`
+	VoiceLang string `json:"voiceLang,omitempty"`
+	Dub       string `json:"dub,omitempty"`
+	Original  bool   `json:"original,omitempty"`
+	Studio    string `json:"studio,omitempty"`
+	Start     string `json:"start"`
+	// Server: the server's player serves it, and can remux or transcode, so
+	// a codec or a height the device lacks is a cost and not a wall.
+	Server bool `json:"server,omitempty"`
+	// Note is one short line for a list, in the viewer's language.
+	Note string `json:"note,omitempty"`
+}
+
+// OffersAnswer answers ways.offers: the offers, the addon's best first. More:
+// it is still looking, ask again.
+type OffersAnswer struct {
+	Offers []Offer `json:"offers"`
+	More   bool    `json:"more,omitempty"`
+}
+
 // ChannelReady answers channels.ready (its body is {}): whether the addon
 // can find and play titles outside the library for «ТВ» channels now.
 type ChannelReady struct {
