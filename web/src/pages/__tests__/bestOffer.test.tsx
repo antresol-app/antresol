@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useEffect } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { ApiError } from '../../api/client'
 import type { EpisodeSource, ItemDetail as Detail, RankedOffer, TitleEpisode, TitleOffers, User } from '../../api/types'
 import type { EpisodePlay } from '../../components/episodes/episodeTypes'
@@ -682,5 +682,109 @@ describe('the series’ habitual voice', () => {
     await openList()
     await press(screen.getByRole('menuitemradio', { name: '1080p, Дубляж, Онлайн' }))
     expect(ran[1]!.offer!.byHand).toBe(true)
+  })
+})
+
+// A live offer in the habit's voice plays while it downloads: «Смотреть» starts
+// it, and the waiting screen offers the best stream instead.
+describe('a live offer in the habit’s voice', () => {
+  const habit = { voice: 'LostFilm', here: true }
+  const mine = offer({ ref: 'live', start: 'prepare', live: true, habit: true, voice: 'LostFilm' })
+  const online = offer({ addonId: 'beta', label: 'Онлайн', ref: 'net', class: 1080, hdr: false, voice: 'NewStudio' })
+  const guide: TitleGuide = { episodes: [], choice: null }
+  const begun = async (offers: RankedOffer[], o: { habit?: TitleOffers['habit']; more?: boolean } = {}) => {
+    continues = [{ tmdbKind: 'series', tmdbId: 77 }]
+    answers = [{ offers, more: o.more ?? false, habit: 'habit' in o ? o.habit : habit }]
+    writeWatchWay(adult.id, 'beta:way') // today's run is the online way
+    await page({ kind: 'series', guide })
+    await tick(900)
+  }
+
+  it('starts by «Смотреть» even for a begun series whose way streams another voice', async () => {
+    await begun([mine, online])
+    expect(main()).toHaveTextContent('Смотреть4K HDR · LostFilm')
+    await press(main())
+    expect(ran).toHaveLength(1)
+    expect(ran[0]).toMatchObject({ way: 'alpha', offer: { ref: 'live', byHand: false, instead: { label: 'Включить онлайн · NewStudio', voice: 'NewStudio' } } })
+  })
+
+  it('not live: today’s run goes on, and the line says the voice is not there', async () => {
+    await begun([online, offer({ ref: 'slow', start: 'prepare', habit: true, voice: 'LostFilm' })], { habit: { voice: 'LostFilm', here: false } })
+    expect(main()).toHaveTextContent(/^Смотреть«LostFilm» пока нет$/)
+    await press(main())
+    expect(ran).toEqual([{ way: 'beta', offer: undefined }])
+  })
+
+  it('a stream in that voice too: today’s run, as before', async () => {
+    await begun([mine, { ...online, habit: true, voice: 'LostFilm' }])
+    await press(main())
+    expect(ran).toEqual([{ way: 'beta', offer: undefined }])
+  })
+
+  it('a server that says nothing of live or habit: today’s run', async () => {
+    await begun([offer({ ref: 'old', start: 'prepare' }), online], { habit: undefined })
+    await press(main())
+    expect(ran).toEqual([{ way: 'beta', offer: undefined }])
+  })
+
+  it('waits for a stream to offer before it starts, at most 2.5 s', async () => {
+    await begun([mine], { more: true })
+    await press(main())
+    expect(ran).toEqual([])
+    await tick(2500)
+    expect(ran[0]).toMatchObject({ way: 'alpha', offer: { ref: 'live' } })
+    expect(ran[0]!.offer).not.toHaveProperty('instead')
+  })
+
+  it('a start that fails goes on to the streams', async () => {
+    behave.alpha = () => Promise.reject(new Error('нет'))
+    await begun([mine, online])
+    await press(main())
+    expect(ran.map((r) => r.offer?.ref)).toEqual(['live', 'net'])
+  })
+
+  it('«Включить онлайн» on the title page starts the stream; nothing switches by itself', async () => {
+    await begun([mine, online])
+    await press(main())
+    await tick(60_000)
+    expect(ran).toHaveLength(1)
+    await act(async () => ran[0]!.offer!.instead!.start())
+    expect(ran[1]).toMatchObject({ way: 'beta', offer: { ref: 'net', byHand: true } })
+    expect(ran[1]!.offer).not.toHaveProperty('instead')
+    expect(readTitleChoice(adult.id, 'series', 77)).toBeNull()
+  })
+
+  it('pressed in the player, it goes back and the title page starts the stream', async () => {
+    function ToPlayer() {
+      const navigate = useNavigate()
+      useEffect(() => void navigate('/player'), [navigate])
+      return null
+    }
+    behave.alpha = () => <ToPlayer />
+    continues = [{ tmdbKind: 'series', tmdbId: 77 }]
+    answers = [{ offers: [mine, online], more: false, habit }]
+    stubServer(adult)
+    registerWays()
+    await session.login(adult.id)
+    render(
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<TitleActionRow item={meta('series', 77)} tmdbId={77} guide={guide} />} />
+          <Route path="/player" element={<p>плеер</p>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await tick(900)
+    await press(main())
+    expect(screen.getByText('плеер')).toBeInTheDocument()
+    await act(async () => ran[0]!.offer!.instead!.start())
+    await tick(0)
+    expect(screen.queryByText('плеер')).toBeNull()
+    expect(ran.map((r) => [r.way, r.offer?.ref])).toEqual([
+      ['alpha', 'live'],
+      ['beta', 'net'],
+    ])
+    await tick(5000)
+    expect(ran).toHaveLength(2)
   })
 })

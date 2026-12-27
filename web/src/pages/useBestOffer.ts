@@ -6,12 +6,15 @@
 // A press before the answer waits at most 2.5 s, then does today's run; an
 // offer the app started that does not start gives way to another stream
 // (`now`) once, then to today's. A row picked by hand says its failure. A series
-// whose habitual voice no offer has says so under the label, before the voice
-// that will play (when the press starts a known offer).
+// whose habitual voice no stream or live offer has says so under the label,
+// before the voice that will play (when the press starts a known offer). A
+// live offer in that voice (it plays while it downloads) starts even for a
+// begun title, and its waiting screen offers a stream instead.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { getHome } from '../api/client'
 import type { RankedOffer } from '../api/types'
-import { useContributions } from '../addons/registry'
+import { useContributions, type WayOffer } from '../addons/registry'
 import type { AddonWay } from '../addons/watchWays'
 import type { OfferRow } from '../components/WatchButton'
 import { useT } from '../i18n'
@@ -68,6 +71,20 @@ interface Runnable {
 
 /** How many streams one press tries. */
 const MAX_STARTS = 4
+
+/** How long «Включить онлайн» pressed in the player waits for its title page. */
+const HAND_OVER_MS = 15_000
+
+interface HandOver {
+  key: string
+  offer: RankedOffer
+  season?: number
+  episode?: number
+  at: number
+}
+
+/** The stream asked for from the player, for the title page it goes back to. */
+let handOver: HandOver | null = null
 
 const sameOffer = (a: RankedOffer, b: RankedOffer) => a.addonId === b.addonId && a.ref === b.ref
 
@@ -138,6 +155,10 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   const unsure = offering && ofToday.length === 0 && pending
   const todayFetches = ofToday.length > 0 ? ofToday.every((r) => r.offer.start === 'prepare') : offering && !pending
 
+  // the habit's voice as it downloads: unless a stream has that voice too
+  const first = runnable[0]
+  const liveHabit = first?.offer.habit && first.offer.live && !runnable.some((r) => r.offer.habit && r.offer.start === 'now') ? first : undefined
+
   const plan = ((): Plan => {
     if (!on) return { type: 'today' }
     if (choice?.offer) {
@@ -153,6 +174,10 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     if (started === undefined) return { type: 'wait' }
     if (started) {
       const stream = runnable.find((r) => r.offer.start === 'now')
+      // while no stream is known, one may still come: the waiting screen's way out
+      if (liveHabit) return !stream && pending ? { type: 'wait', run: liveHabit } : { type: 'offer', run: liveHabit }
+      // the habit's voice may still come
+      if (habit?.here && pending && !runnable.some((r) => r.offer.habit)) return { type: 'wait' }
       if (stream && todayFetches) return { type: 'offer', run: stream }
       return unsure ? { type: 'wait' } : { type: 'today' }
     }
@@ -175,11 +200,34 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   }, [])
 
   const [starting, setStarting] = useState(false)
+  const navigate = useNavigate()
+  const titleKey = `${a.profileId}:${a.kind}:${a.tmdbId}`
   // byHand: the row the viewer picked, which says its failure; a start the app
   // made gives way to the other streams by itself, never to a long fetch
-  const start = useCallback(async (first: Runnable, byHand = false) => {
-    const go = ({ offer, way }: Runnable, report?: boolean) =>
-      way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season: latest.current.season, episode: latest.current.episode, caps: playerCaps(), byHand }, report)
+  const start = useCallback(async (first: Runnable, byHand = false, at?: { season?: number; episode?: number }) => {
+    const { season, episode } = at ?? latest.current
+    // a slow start in the habit's voice: the best stream is offered beside it
+    const instead = (run: Runnable): WayOffer['instead'] => {
+      if (run.offer.start !== 'prepare' || !run.offer.live || !run.offer.habit) return undefined
+      const other = latest.current.runnable.find((r) => r.offer.start === 'now')
+      if (!other) return undefined
+      const voice = offerVoice(other.offer)
+      return {
+        label: [t('comp.offers.playOnline'), voice].filter(Boolean).join(' · '),
+        ...(voice ? { voice } : {}),
+        start: () => {
+          if (alive.current) return void start(other, true, { season, episode })
+          // pressed in the player: the title page starts it
+          handOver = { key: titleKey, offer: other.offer, season, episode, at: Date.now() }
+          navigate(-1)
+        },
+      }
+    }
+    const go = (run: Runnable, report?: boolean) => {
+      const { offer, way } = run
+      const out = instead(run)
+      return way.start({ way: offer.way, ref: offer.ref, voice: offer.voice, season, episode, caps: playerCaps(), byHand, ...(out ? { instead: out } : {}) }, report)
+    }
     setStarting(true)
     try {
       const tried: Runnable[] = []
@@ -196,7 +244,21 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
     } finally {
       if (alive.current) setStarting(false)
     }
-  }, [])
+  }, [t, titleKey, navigate])
+
+  // back from the player with «Включить онлайн»: start it once its way is here
+  useEffect(() => {
+    const h = handOver
+    if (!h || h.key !== titleKey) return
+    if (Date.now() - h.at > HAND_OVER_MS) {
+      handOver = null
+      return
+    }
+    const way = a.ways.find((w) => w.addonId === h.offer.addonId && w.offerWay === h.offer.way)
+    if (!way) return
+    handOver = null
+    void start({ offer: h.offer, way }, true, h)
+  })
 
   const act = useCallback(
     (p: Plan) => {
@@ -230,7 +292,7 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
 
   const shown = plan.type === 'offer' || plan.type === 'wait' ? plan.run?.offer : undefined
   // the habit is not here: said in the sound's place, with the sound that will play
-  const lacking = habit && !habit.here ? t('comp.offers.noHabit', { voice: habit.voice }) : ''
+  const lacking = habit && !habit.here && !shown?.habit ? t('comp.offers.noHabit', { voice: habit.voice }) : ''
   const words = (o: RankedOffer) => ({
     quality: offerQuality(o),
     sound: offerVoice(o),

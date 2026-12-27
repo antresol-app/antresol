@@ -45,6 +45,7 @@ export default {
   'comp.offers.other': 'Озвучка и качество…',
   'comp.offers.original': 'Оригинал',
   'comp.offers.noHabit': '«{voice}» пока нет',
+  'comp.offers.playOnline': 'Включить онлайн',
   'comp.offers.dub': 'Дубляж',
   'comp.offers.multi': 'Многоголосый',
   'comp.offers.single': 'Одноголосый',

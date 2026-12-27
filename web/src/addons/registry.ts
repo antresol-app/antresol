@@ -67,6 +67,12 @@ export type WayOffer = {
   caps: ClientCaps
   /** The viewer picked this row; absent or false: the app chose it. */
   byHand?: boolean
+  /**
+   * A stream to play in place of this slow start: a button on the waiting
+   * screen (`label`, ready to show), the main one after a while. `start` works
+   * from the player too; call it once, after closing what the start drew.
+   */
+  instead?: { label: string; voice?: string; start: () => void }
   /** It could not be started: the app goes on to the next offer. Call it instead of `close`. */
   fail: (error?: unknown) => void
 }

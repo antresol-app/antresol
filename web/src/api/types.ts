@@ -640,6 +640,10 @@ export interface RankedOffer {
   studio?: string
   server?: boolean
   note?: string
+  /** A «prepare» offer that plays while it downloads and starts within seconds. */
+  live?: boolean
+  /** In the series' habitual voice. */
+  habit?: boolean
 }
 
 /** `more`: an addon is still looking, ask again. */
@@ -652,7 +656,7 @@ export interface TitleOffers {
 
 export interface VoiceHabit {
   voice: string
-  /** An offer is in it, or an addon still looks. */
+  /** A stream or a live offer is in it, or an addon still looks. */
   here: boolean
 }
 
