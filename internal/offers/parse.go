@@ -72,6 +72,7 @@ func clean(o *addonkit.Offer) bool {
 	if o.Start != addonkit.OfferNow && o.Start != addonkit.OfferPrepare {
 		return false
 	}
+	o.Live = o.Live && o.Start == addonkit.OfferPrepare
 	if o.Codec = strings.ToLower(o.Codec); !slices.Contains(codecs, o.Codec) {
 		o.Codec = ""
 	}

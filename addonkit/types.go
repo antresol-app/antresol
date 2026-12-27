@@ -629,6 +629,10 @@ type Offer struct {
 	Original  bool   `json:"original,omitempty"`
 	Studio    string `json:"studio,omitempty"`
 	Start     string `json:"start"`
+	// Live, of a "prepare" offer only: it plays while it downloads and starts
+	// within seconds as far as the addon can tell. Said only from what the
+	// addon knows without starting anything.
+	Live bool `json:"live,omitempty"`
 	// Server: the server's player serves it, and can remux or transcode, so
 	// a codec or a height the device lacks is a cost and not a wall.
 	Server bool `json:"server,omitempty"`

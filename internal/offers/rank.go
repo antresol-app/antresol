@@ -47,13 +47,16 @@ type Ranked struct {
 	// when its height is unknown.
 	Class int    `json:"class"`
 	Plays string `json:"plays"`
+	// Habit: the offer is in the series' habitual voice.
+	Habit bool `json:"habit,omitempty"`
 }
 
 // Rank orders in for v, best first, without what the device cannot play, at
 // most MaxRanked. in is in the addons' order, each addon's offers in its own:
 // that order decides between equals. Compared in turn, each only between
-// equals of the one before: the language; the series' habitual voice; the
-// class the device can show;
+// equals of the one before: the language; the series' habitual voice (a
+// stream or a live offer in it before one that takes long); the class the
+// device can show;
 // whether it is sure to play; the studio and the kind of voice-over; HDR; a
 // picture no taller than the device shows; a stream before a fetch, and the
 // bitrate. Then holdFetches moves what has to
@@ -61,7 +64,7 @@ type Ranked struct {
 func Rank(v Viewer, in []Ranked) []Ranked {
 	list := make([]Ranked, 0, len(in))
 	for _, r := range in {
-		r.Class, r.Plays = class(r.Height), v.plays(r.Offer)
+		r.Class, r.Plays, r.Habit = class(r.Height), v.plays(r.Offer), v.InHabit(r.Offer)
 		if r.Plays == PlaysNo {
 			continue
 		}
@@ -97,8 +100,10 @@ func Rank(v Viewer, in []Ranked) []Ranked {
 // not say its picture is taken for one: most are Full HD, and a fetch may be
 // tens of gigabytes. A fetch that leads by the habitual voice is held behind
 // any stream. The fetches stay ahead of the lesser streams that follow, and the
-// streams keep their own order.
+// streams keep their own order. A live offer in the habitual voice is no
+// fetch here: it starts within seconds.
 func (v Viewer) holdFetches(list []Ranked) {
+	held := func(r Ranked) bool { return r.Start == addonkit.OfferPrepare && !(r.Live && r.Habit) }
 	last, unknown := -1, -1
 	for i, r := range list {
 		switch {
@@ -112,16 +117,22 @@ func (v Viewer) holdFetches(list []Ranked) {
 	if last < 0 {
 		last = unknown
 	}
-	if last < 0 && len(list) > 0 && list[0].Start == addonkit.OfferPrepare && v.InHabit(list[0].Offer) {
+	if last < 0 && len(list) > 0 && list[0].Habit && held(list[0]) {
 		last = slices.IndexFunc(list, func(r Ranked) bool { return r.Start == addonkit.OfferNow })
 	}
 	if last < 0 {
 		return
 	}
+	// nor does a fetch come before it
+	for i, r := range list {
+		if r.Start == addonkit.OfferPrepare && !held(r) {
+			last = max(last, i)
+		}
+	}
 	var head, fetches, tail []Ranked
 	for i, r := range list {
 		switch {
-		case r.Start == addonkit.OfferPrepare:
+		case held(r):
 			fetches = append(fetches, r)
 		case i <= last:
 			head = append(head, r)
@@ -294,8 +305,13 @@ func (v Viewer) InHabit(o addonkit.Offer) bool {
 		(o.Studio != "" && voices.Same(*v.Habit, voices.Of(o.Studio, o.VoiceLang, kind)))
 }
 
+// habitRank: in the habitual voice and starting soon, then in it, then the
+// rest.
 func (v Viewer) habitRank(o addonkit.Offer) int {
-	if v.InHabit(o) {
+	switch {
+	case !v.InHabit(o):
+		return 2
+	case o.Start == addonkit.OfferNow || o.Live:
 		return 0
 	}
 	return 1

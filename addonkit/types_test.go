@@ -217,9 +217,9 @@ func TestTrackingHookTypesJSON(t *testing.T) {
 			`{"kind":"movie","tmdbId":603,"caps":{},"langs":["en"]}`},
 		{"OffersAnswer", &OffersAnswer{Offers: []Offer{{Way: "watch", Ref: "r", Height: 2160, Codec: "hevc", HDR: true, DV: true, TS: true,
 			BitrateKbps: 18000, SizeBytes: 5, Voice: "v", VoiceLang: "ru", Dub: OfferMultiVoice, Original: true, Studio: "s",
-			Start: OfferPrepare, Server: true, Note: "n"}, {Way: "watch", Ref: "q", Start: OfferNow}}, More: true},
+			Start: OfferPrepare, Live: true, Server: true, Note: "n"}, {Way: "watch", Ref: "q", Start: OfferNow}}, More: true},
 			`{"offers":[{"way":"watch","ref":"r","height":2160,"codec":"hevc","hdr":true,"dv":true,"ts":true,"bitrateKbps":18000,"sizeBytes":5,` +
-				`"voice":"v","voiceLang":"ru","dub":"multi","original":true,"studio":"s","start":"prepare","server":true,"note":"n"},` +
+				`"voice":"v","voiceLang":"ru","dub":"multi","original":true,"studio":"s","start":"prepare","live":true,"server":true,"note":"n"},` +
 				`{"way":"watch","ref":"q","start":"now"}],"more":true}`},
 		{"ChannelReady", &ChannelReady{Ready: true}, `{"ready":true}`},
 		{"ChannelCandidates", &ChannelCandidates{Rules: ChannelRules{Genres: []string{"Драма"}, YearFrom: 1990, YearTo: 1999,

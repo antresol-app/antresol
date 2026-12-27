@@ -23,7 +23,7 @@ import (
 // looking, ask again. Asking changes nothing. Empty for a kid; 404 for a
 // title over the profile's limit. A series the profile has a habitual voice in
 // says it: "habit": {"voice", "here"}, here false when the addons are done and
-// none offers it.
+// none has it in a stream or a live offer.
 func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 	kind, id, ok := titleRoute(w, r)
 	if !ok {
@@ -101,7 +101,7 @@ func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			viewer.Habit = &v
 			habit = &offerHabit{Voice: voices.Label(v.Name), Here: more || slices.ContainsFunc(all, func(o offers.Ranked) bool {
-				return viewer.InHabit(o.Offer) && viewer.Plays(o.Offer)
+				return viewer.InHabit(o.Offer) && viewer.Plays(o.Offer) && (o.Start == addonkit.OfferNow || o.Live)
 			})}
 		}
 	}
@@ -112,7 +112,7 @@ func (h *lib) titleOffers(w http.ResponseWriter, r *http.Request) {
 // offerHabit is the voice the profile goes on with in the series.
 type offerHabit struct {
 	Voice string `json:"voice"`
-	// Here: an offer is in it, or an addon still looks.
+	// Here: a stream or a live offer is in it, or an addon still looks.
 	Here bool `json:"here"`
 }
 

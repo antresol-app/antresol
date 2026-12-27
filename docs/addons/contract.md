@@ -2005,6 +2005,7 @@ show 2160 needs the 1080 offer).
 | --- | --- |
 | `way`, `ref` | required: the `x/app` way (at most 64 characters, no spaces) and the ref `run` takes (at most 16 KB) |
 | `start` | required: `now` (a stream) or `prepare` (the server has to fetch the title first) |
+| `live` | of a `prepare` offer only: `true` when it plays while it downloads and starts within seconds as far as the addon can tell (people share it now, its bitrate is within what comes in). Say it only from what is known without starting anything; unknown is not live. It matters for a series with a [habitual voice](#the-voice-over-of-a-series); an older server ignores it |
 | `height` | the resolution's nominal height (1080 for a 1920×800 picture) |
 | `codec` | `h264`, `hevc`, `av1`, `vp9`, `vp8`, `mpeg2`, `mpeg4` or `vc1` |
 | `hdr` | the picture is HDR, a Dolby Vision one by its HDR10 base layer too |
@@ -2026,8 +2027,9 @@ unknown counts as absent, long texts are cut (`voice` 80 characters, `studio`
 256 KiB is left out.
 
 The app gets the offers of all addons together, each with `addonId`, `label`
-(the addon's name), `class` (2160, 1440, 1080, 720, 480, or 0 for unknown)
-and `plays` (`yes` or `maybe`), at most 6, best first.
+(the addon's name), `class` (2160, 1440, 1080, 720, 480, or 0 for unknown),
+`plays` (`yes` or `maybe`) and, when it is in the series' habitual voice,
+`habit: true`, at most 6, best first.
 
 What cannot play is left out, unless `server`: a codec the device
 does not list, a height over its limit for the codec (`maxHeights`), `dv`
@@ -2040,7 +2042,8 @@ only between equals of the one before:
 1. The language: the profile's in their order, then unknown, then a foreign
    one.
 2. For a series, the [voice the profile goes on with](#the-voice-over-of-a-series)
-   (its `voice` or `studio`) first.
+   (its `voice` or `studio`) first: a `now` or a `live` offer in it, then one
+   that takes long.
 3. The class, no higher than the device shows; unknown is between 1080 and
    720.
 4. `yes` before `maybe`.
@@ -2057,12 +2060,16 @@ Last, within a language that has a `now` offer of 1080 or more, every
 ahead of the lesser streams that follow. So Play does not start a fetch by
 itself while such a stream is there. With no such stream, the first `now`
 offer of unknown height counts as one. A `prepare` offer that leads because it
-is in the habitual voice moves behind a stream of any height.
+is in the habitual voice moves behind a stream of any height. A `live` offer
+in the habitual voice is not moved: it starts within seconds.
 
 The answer to the app of a series the profile has a habitual voice in also
-says `"habit": {"voice": "…", "here": false}`: the voice's name, and whether an
-offer is in it (`true` while an addon still looks). The web app then says
-«“…” not yet» under «Смотреть».
+says `"habit": {"voice": "…", "here": false}`: the voice's name, and whether a
+`now` or a `live` offer is in it (`true` while an addon still looks). The web
+app then says «“…” not yet» under «Смотреть».
+
+The web app starts a `live` offer in the habitual voice by «Play» even for a
+title already begun, unless a stream is in that voice too.
 
 #### Starting an offer in the web part
 
@@ -2092,6 +2099,11 @@ type WayOffer = {
   episode?: number
   caps: PlayRequest['caps']   // what this browser plays
   byHand?: boolean            // the viewer picked this row (absent: an older app)
+  instead?: {                 // a stream to play in place of this slow start
+    label: string             // «Play online · <voice>», ready to show
+    voice?: string
+    start: () => void         // works from the player too
+  }
   fail: (error?: unknown) => void
 }
 ```
@@ -2105,6 +2117,11 @@ type WayOffer = {
   the viewer picked shows the error and nothing else starts. An element calls
   `close()` once the offer has started (or the viewer cancelled it). Open the
   stream before leaving the title page, so that a failure can still be told.
+- `instead` comes with a `live` offer in the habitual voice when another offer
+  streams at once. While the start waits for its first picture (the addon's
+  element, then its player note), show the progress and a button with `label`;
+  after 25 s without a picture make it the main button. Nothing switches by
+  itself. Call `instead.start()` once, after closing what the start drew.
 - A start the app made by itself is no choice by hand: store nothing for it
   beyond what every play stores (the watch position).
 

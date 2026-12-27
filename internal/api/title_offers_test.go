@@ -11,6 +11,7 @@ import (
 	"github.com/antresol-app/antresol/addonkit"
 	"github.com/antresol-app/antresol/internal/addons"
 	"github.com/antresol-app/antresol/internal/library"
+	"github.com/antresol-app/antresol/internal/offers"
 	"github.com/antresol-app/antresol/internal/releaseprefs"
 	"github.com/antresol-app/antresol/internal/voices"
 )
@@ -217,5 +218,52 @@ func TestTitleOffersHabit(t *testing.T) {
 	e.fake.mu.Unlock()
 	if _, habit := ask("series/42"); habit == nil || *habit != (offerHabit{"NewStudio", false}) {
 		t.Fatal(habit)
+	}
+}
+
+// A live offer in the habitual voice is there and goes before a stream in
+// another voice; one that takes long is not, and stays behind. Movies and an
+// addon that says nothing of live rank as before.
+func TestTitleOffersHabitLive(t *testing.T) {
+	t.Parallel()
+	e := newFamEnvWith(t, newTitleTMDB(t, "12", false), nil)
+	mine, other := offer("mine", 1080), offer("other", 1080)
+	mine.Voice, other.Voice = "LostFilm", "NewStudio"
+	mine.Start = addonkit.OfferPrepare
+	keep := voices.Of("LostFilm", "ru", "")
+	if err := e.repo.KeepSeriesVoice(context.Background(), 1, 42, library.VoicePick{Voice: keep, Source: "online"}, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(path string) (string, bool) {
+		t.Helper()
+		body := e.do("POST", "/api/title/"+path+"/offers", offerCaps, e.admin).Body.Bytes()
+		w := decodeJSON[struct {
+			Offers []offers.Ranked `json:"offers"`
+			Habit  *offerHabit     `json:"habit"`
+		}](t, body)
+		var refs []string
+		for _, o := range w.Offers {
+			s := o.Ref
+			if o.Live {
+				s += "+live"
+			}
+			if o.Habit {
+				s += "+habit"
+			}
+			refs = append(refs, s)
+		}
+		return strings.Join(refs, " "), w.Habit != nil && w.Habit.Here
+	}
+	e.addon("alpha", "adults", map[string]hookReply{"ways.offers": offersReply(false, other, mine)})
+	if refs, here := ask("series/42"); refs != "other mine+habit" || here {
+		t.Fatal(refs, here)
+	}
+	mine.Live = true
+	e.addon("alpha", "adults", map[string]hookReply{"ways.offers": offersReply(false, other, mine)})
+	if refs, here := ask("series/42"); refs != "mine+live+habit other" || !here {
+		t.Fatal(refs, here)
+	}
+	if refs, _ := ask("movie/42"); refs != "other mine+live" {
+		t.Fatal(refs)
 	}
 }

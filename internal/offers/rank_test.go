@@ -191,7 +191,7 @@ func TestParse(t *testing.T) {
 	good := `{"way":"watch","ref":"r","start":"now"}`
 	long := strings.Repeat("я", 500)
 	got, err := Parse([]byte(`{"more":true,"offers":[
-		{"way":"watch","ref":"r1","start":"now","codec":"HEVC","height":99999,"bitrateKbps":-5,"sizeBytes":-1,
+		{"way":"watch","ref":"r1","start":"now","live":true,"codec":"HEVC","height":99999,"bitrateKbps":-5,"sizeBytes":-1,
 		 "voiceLang":"ru-RU","dub":"dubbed","voice":"a\nb","studio":"` + long + `","note":"` + long + `"},
 		{"way":"","ref":"r","start":"now"},
 		{"way":"two words","ref":"r","start":"now"},
@@ -201,7 +201,7 @@ func TestParse(t *testing.T) {
 		{"way":"watch","ref":"r","start":"later"},
 		{"way":"watch","ref":"r","start":"now","height":"tall"},
 		17,
-		{"way":"keep","ref":"r2","start":"prepare","codec":"xyz","voiceLang":"russian","dub":"multi"},
+		{"way":"keep","ref":"r2","start":"prepare","codec":"xyz","voiceLang":"russian","dub":"multi","live":true},
 		` + strings.Join([]string{good, good, good, good}, ",") + `]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestParse(t *testing.T) {
 	if got.Offers[0] != want {
 		t.Errorf("first %+v", got.Offers[0])
 	}
-	if o := got.Offers[1]; o.Ref != "r2" || o.Codec != "" || o.VoiceLang != "" || o.Dub != "multi" {
+	if o := got.Offers[1]; o.Ref != "r2" || o.Codec != "" || o.VoiceLang != "" || o.Dub != "multi" || !o.Live {
 		t.Errorf("second %+v", o)
 	}
 	if refs := []string{got.Offers[2].Ref, got.Offers[4].Ref}; !slices.Equal(refs, []string{"r", "r"}) {
@@ -223,6 +223,54 @@ func TestParse(t *testing.T) {
 	for _, bad := range []string{`[]`, `{"offers":{}}`, `{"offers":[],"x":"` + strings.Repeat("x", maxAnswer) + `"}`} {
 		if _, err := Parse([]byte(bad)); err == nil {
 			t.Errorf("%.40s is read", bad)
+		}
+	}
+}
+
+func live(o *addonkit.Offer) { o.Start, o.Live = addonkit.OfferPrepare, true }
+
+// A live offer in the habitual voice plays while it downloads: it is not held
+// behind the streams. Without the habit, or for another voice, it is a fetch
+// like any.
+func TestRankLive(t *testing.T) {
+	habit := voices.Of("Кубик в Кубе", "ru", addonkit.OfferMultiVoice)
+	v := Viewer{Caps: addonkit.OfferCaps{VideoCodecs: []string{"h264"}, MaxHeight: 2160}, Langs: []string{"ru", "en"}, Habit: &habit}
+	none := v
+	none.Habit = nil
+	mine, other := voice("Кубик в Кубе"), voice("LostFilm")
+	for _, c := range []struct {
+		name string
+		v    Viewer
+		in   []Ranked
+		want string
+	}{
+		{"before a stream in another voice", v,
+			[]Ranked{of("other", other), of("mine-live", mine, live)}, "mine-live other"},
+		{"a taller stream too", v,
+			[]Ranked{of("other-4k", height(2160), other), of("mine-live", mine, live, height(720))}, "mine-live other-4k"},
+		{"not live stays behind", v,
+			[]Ranked{of("mine-fetch", mine, prepare), of("other", other)}, "other mine-fetch"},
+		{"live before a longer fetch of the habit", v,
+			[]Ranked{of("mine-fetch", mine, prepare, height(2160)), of("mine-live", mine, live), of("other", other)}, "mine-live other mine-fetch"},
+		{"with no stream the live one leads the longer fetch", v,
+			[]Ranked{of("mine-fetch", mine, prepare, height(2160)), of("mine-live", mine, live)}, "mine-live mine-fetch"},
+		{"the habit's taller stream leads its live offer, other fetches stay behind it", v,
+			[]Ranked{of("other-fetch", other, prepare, height(2160)), of("other", other), of("mine-live", mine, live, height(720)), of("mine", mine)},
+			"mine mine-live other other-fetch"},
+		{"a live offer in another voice is a fetch", v,
+			[]Ranked{of("other-live", other, live, height(2160)), of("third", voice("NewStudio"))}, "third other-live"},
+		{"no habit: as before", none,
+			[]Ranked{of("mine-live", mine, live), of("other", other)}, "other mine-live"},
+	} {
+		var refs []string
+		for _, r := range Rank(c.v, c.in) {
+			refs = append(refs, r.Ref)
+			if r.Habit != c.v.InHabit(r.Offer) {
+				t.Errorf("%s: %s says habit %v", c.name, r.Ref, r.Habit)
+			}
+		}
+		if got := strings.Join(refs, " "); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
 }
