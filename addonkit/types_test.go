@@ -152,6 +152,7 @@ func TestRequestTypesJSON(t *testing.T) {
 // The tracking.*, notify.interest and voiceover.origLang hooks' bodies and
 // answers round-trip as the contract writes them.
 func TestTrackingHookTypesJSON(t *testing.T) {
+	yes, no := true, false
 	cases := []struct {
 		name string
 		v    any
@@ -208,6 +209,18 @@ func TestTrackingHookTypesJSON(t *testing.T) {
 			`{"cards":[{"key":"s-3","kind":"series","tmdbId":1399,"title":"T","subtitle":"S1 E2","year":2011,"poster":"p.jpg",` +
 				`"rating":"18+","progress":0.25,"resumeSec":600,"season":1,"episode":2,"href":"/addons/x/w?t=600","updatedAt":"2026-11-17T10:00:00Z"}]}`},
 		{"ContinueAnswerEmpty", &ContinueAnswer{Cards: []ContinueCard{}}, `{"cards":[]}`},
+		{"OffersRequest", &OffersRequest{Kind: "series", TMDBID: 1399, Season: 1, Episode: 2, Caps: OfferCaps{VideoCodecs: []string{"h264"},
+			MaxHeight: 2160, MaxHeights: map[string]int{"h264": 1080}, HDR: &no, DVProfiles: []int{}, HevcTS: &yes}, Langs: []string{"ru"}},
+			`{"kind":"series","tmdbId":1399,"season":1,"episode":2,"caps":{"videoCodecs":["h264"],"maxHeight":2160,` +
+				`"maxHeights":{"h264":1080},"hdr":false,"dvProfiles":[],"hevcTS":true},"langs":["ru"]}`},
+		{"OffersRequestUnknownDevice", &OffersRequest{Kind: "movie", TMDBID: 603, Langs: []string{"en"}},
+			`{"kind":"movie","tmdbId":603,"caps":{},"langs":["en"]}`},
+		{"OffersAnswer", &OffersAnswer{Offers: []Offer{{Way: "watch", Ref: "r", Height: 2160, Codec: "hevc", HDR: true, DV: true,
+			BitrateKbps: 18000, SizeBytes: 5, Voice: "v", VoiceLang: "ru", Dub: OfferMultiVoice, Original: true, Studio: "s",
+			Start: OfferPrepare, Server: true, Note: "n"}, {Way: "watch", Ref: "q", Start: OfferNow}}, More: true},
+			`{"offers":[{"way":"watch","ref":"r","height":2160,"codec":"hevc","hdr":true,"dv":true,"bitrateKbps":18000,"sizeBytes":5,` +
+				`"voice":"v","voiceLang":"ru","dub":"multi","original":true,"studio":"s","start":"prepare","server":true,"note":"n"},` +
+				`{"way":"watch","ref":"q","start":"now"}],"more":true}`},
 		{"ChannelReady", &ChannelReady{Ready: true}, `{"ready":true}`},
 		{"ChannelCandidates", &ChannelCandidates{Rules: ChannelRules{Genres: []string{"Драма"}, YearFrom: 1990, YearTo: 1999,
 			Countries: []string{"FR"}, Languages: []string{"fr"}, Keywords: []string{"heist"}, MaxRating: "16+"}, Limit: 12},
