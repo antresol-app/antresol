@@ -459,6 +459,29 @@ describe('a press', () => {
       expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
     })
 
+    it('a started title takes the stream there is, while its way offers nothing and more may come', async () => {
+      continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
+      answers = [{ offers: [], more: true }, { offers: [second], more: true }]
+      await page()
+      await press(main())
+      await tick(1000)
+      expect(ran).toEqual([])
+      for (let i = 0; i < 8; i++) await tick(250) // 3 s after the press
+      expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
+    })
+
+    it('a wait for the habit’s voice that never comes ends with the stream there is', async () => {
+      continues = [{ tmdbKind: 'series', tmdbId: 77 }]
+      answers = [{ offers: [second], more: true, habit: { voice: 'LostFilm', here: true } }]
+      await page({ kind: 'series', guide: { episodes: [], choice: null } })
+      await tick(900)
+      await press(main())
+      await tick(5000)
+      expect(ran).toEqual([])
+      for (let i = 0; i < 70; i++) await tick(250)
+      expect(ran).toEqual([{ way: 'beta', offer: expect.objectContaining({ ref: 'r2' }) }])
+    })
+
     it('a started title with nothing that streams goes on with it', async () => {
       continues = [{ tmdbKind: 'movie', tmdbId: 42 }]
       answers = [{ offers: [fetch], more: false }]

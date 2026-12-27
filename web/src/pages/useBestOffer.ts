@@ -183,7 +183,8 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
       // the habit's voice may still come
       if (habit?.here && pending && !runnable.some((r) => r.offer.habit)) return { type: 'wait' }
       if (stream && todayFetches) return { type: 'offer', run: stream }
-      return unsure ? { type: 'wait' } : { type: 'today' }
+      // its way may still offer a stream; what streams already is not lost
+      return unsure ? { type: 'wait', run: stream } : { type: 'today' }
     }
     const best = runnable[0]
     if (!best) return pending ? { type: 'wait' } : { type: 'today' }
@@ -279,8 +280,13 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
   const act = useCallback(
     (p: Plan) => {
       if (p.type === 'today') latest.current.today()
-      else if (p.run) void start(p.run)
-      else latest.current.today()
+      else {
+        // a wait that ended with nothing to start: today's run, unless that would only fetch while something streams
+        const { runnable, todayFetches, noneOfToday } = latest.current
+        const run = p.run ?? (todayFetches || noneOfToday ? runnable.find((r) => r.offer.start === 'now') : undefined)
+        if (run) void start(run)
+        else latest.current.today()
+      }
     },
     [start],
   )
