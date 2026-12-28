@@ -401,8 +401,8 @@ func TestWatched_Merge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[[2]int]tracking.WatchState{{1, 1}: {Watched: true, PositionSec: 90}, {1, 2}: {Watched: true, PositionSec: 5},
-		{1, 3}: {PositionSec: 50}}
+	want := map[[2]int]tracking.WatchState{{1, 1}: {Watched: true, PositionSec: 90, From: "b"},
+		{1, 2}: {Watched: true, PositionSec: 5, From: "a"}, {1, 3}: {PositionSec: 50, From: "b"}}
 	if !maps.Equal(st, want) {
 		t.Fatalf("states %v, want %v", st, want)
 	}

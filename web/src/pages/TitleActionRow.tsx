@@ -144,9 +144,9 @@ export function TitleActionRow({ item, tmdbId, kidRequest, guide, tapped, onStar
 }
 
 /** Presses «Смотреть» for the tapped episode, once; it stays for what the start leads to (the next stream, «Включить онлайн»). */
-function EpisodeStart({ tapped, onStarting, ...offers }: Omit<BestOfferArgs, 'season' | 'episode' | 'today' | 'todayWay' | 'fresh'> & { tapped: TappedEpisode; onStarting?: (busy: boolean) => void }) {
+function EpisodeStart({ tapped, onStarting, ...offers }: Omit<BestOfferArgs, 'season' | 'episode' | 'today' | 'todayWay' | 'fresh' | 'begunIn'> & { tapped: TappedEpisode; onStarting?: (busy: boolean) => void }) {
   const { episode, byGuide } = tapped
-  const { press, busy } = useBestOffer({ ...offers, season: episode.season, episode: episode.number, fresh: !episode.positionSec, today: byGuide })
+  const { press, busy } = useBestOffer({ ...offers, season: episode.season, episode: episode.number, fresh: !episode.positionSec, begunIn: episode.positionFrom, today: byGuide })
   const pressed = useRef(false)
   useEffect(() => {
     if (pressed.current) return
@@ -203,6 +203,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
     season: next?.season,
     episode: next?.number,
     fresh: Boolean(next && !next.positionSec),
+    begunIn: next?.positionFrom,
     todayWay: next ? undefined : ids.length > 0 ? pickWay(remembered, ids) : undefined,
     today: () => (next ? playNext() : ways.find((w) => w.id === current)?.run()),
   })

@@ -187,13 +187,10 @@ func (h *Hooks) ExtraTracked(ensure func(ctx context.Context, kind string, tmdbI
 func (h *Hooks) watchStates(ctx context.Context, userID int64, kind string, tmdbID int64) map[[2]int]tracking.WatchState {
 	out := map[[2]int]tracking.WatchState{}
 	req := addonkit.WatchedRequest{UserID: userID, Kind: kind, TMDBID: tmdbID}
-	eachAnswer(h, ctx, "tracking.watched", nil, req, func(_ string, a addonkit.WatchedAnswer) {
+	eachAnswer(h, ctx, "tracking.watched", nil, req, func(id string, a addonkit.WatchedAnswer) {
 		for _, e := range a.Episodes {
 			k := [2]int{e.Season, e.Number}
-			st := out[k]
-			st.Watched = st.Watched || e.Watched
-			st.PositionSec = max(st.PositionSec, e.PositionSec)
-			out[k] = st
+			out[k] = out[k].Merge(tracking.WatchState{Watched: e.Watched, PositionSec: e.PositionSec, From: id})
 		}
 	})
 	return out

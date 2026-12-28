@@ -254,9 +254,9 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
     p.play(ep, s)
     return true
   }
+  const byPage = (ep: TitleEpisode) => Boolean(onStart) && !choice && !ep.sources.some((s) => s.kind === 'library')
   const tap = (ep: TitleEpisode) => {
-    const here = ep.sources.some((s) => s.kind === 'library')
-    if (onStart && !here && !choice && ep.sources.some((s) => playerFor(s.kind))) onStart(ep, () => byGuide(ep))
+    if (onStart && byPage(ep) && ep.sources.some((s) => playerFor(s.kind))) onStart(ep, () => byGuide(ep))
     else byGuide(ep)
   }
   const byGuide = (ep: TitleEpisode) => {
@@ -310,7 +310,8 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
           <SourceSheet
             episode={{ number: openNo, name: open.name }}
             groups={groupSources(open.sources, lang, kinds.order)}
-            current={pickSource(open.sources, choice, prefer, kinds.order)}
+            // what the page would start is not known here: nothing is checked rather than the wrong row
+            current={byPage(open) ? null : pickSource(open.sources, choice, prefer, kinds.order)}
             onPick={(s) => choose(open, s)}
             onOther={anyPlay ? () => (setSheet(null), anyPlay.other(open)) : undefined}
             onDownload={canDownload ? (s) => (setSheet(null), playerFor(s.kind)?.download?.(open, s)) : undefined}

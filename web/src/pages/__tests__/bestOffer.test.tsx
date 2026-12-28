@@ -682,6 +682,33 @@ describe('a series’ next episode', () => {
       expect(own.play).not.toHaveBeenCalled()
     })
 
+    it('an episode begun in an addon goes on with that addon’s stream', async () => {
+      player()
+      answers = [{ offers: [best, inVoice], more: false }]
+      const g = begun(20)!
+      g.episodes[1]!.positionFrom = 'beta'
+      await page({ kind: 'series', guide: g })
+      await tick(900)
+      await press(main())
+      expect(ran).toMatchObject([{ way: 'beta', offer: { ref: 'mine' } }])
+      expect(own.play).not.toHaveBeenCalled()
+    })
+
+    it('pressed before that addon answered: it is waited for, 2.5 s at most', async () => {
+      player()
+      answers = [{ offers: [best], more: true }]
+      const g = begun(20)!
+      g.episodes[1]!.positionFrom = 'beta'
+      await page({ kind: 'series', guide: g })
+      await tick(900)
+      await press(main())
+      await tick(2000)
+      expect(own.play).not.toHaveBeenCalled()
+      await tick(700)
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(ran).toEqual([])
+    })
+
     it('an episode already begun goes on where it was', async () => {
       player()
       answers = [{ offers: [best, inVoice], more: false, habit: { voice: 'Amedia', here: true } }]

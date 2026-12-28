@@ -225,6 +225,25 @@ describe('EpisodeGuide', () => {
     expect(await screen.findByRole('dialog', { name: 'Серия 1 · Name 1' })).toBeInTheDocument()
   })
 
+  it('checks no source while the page picks what an episode starts', async () => {
+    onlineAddon(fakePlay())
+    const a = online('alpha', 'Voice A')
+    const checked = async (props: Parameters<typeof mount>[0], g: Parameters<typeof serve>[0], choice?: Parameters<typeof serve>[1]) => {
+      serve(g, choice)
+      const r = mount(props)
+      await userEvent.click(await screen.findByRole('button', { name: 'Выбрать источник' }))
+      const n = within(await screen.findByRole('dialog')).queryAllByRole('button', { pressed: true }).length
+      r.unmount()
+      return n
+    }
+    const onStart = vi.fn()
+    expect(await checked({ onStart }, guide([ep(1, { sources: [a] })]))).toBe(0)
+    // the guide's own pick is what plays: without the page, from the library, after a choice
+    expect(await checked({}, guide([ep(1, { sources: [a] })]))).toBe(1)
+    expect(await checked({ onStart }, guide([ep(1, { sources: [lib(), a] })]))).toBe(1)
+    expect(await checked({ onStart }, guide([ep(1, { sources: [a] })]), choiceOf(a))).toBe(1)
+  })
+
   it('picking in the sheet saves the choice and plays', async () => {
     const play = fakePlay()
     onlineAddon(play)

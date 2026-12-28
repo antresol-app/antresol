@@ -2337,6 +2337,8 @@ export interface TitleEpisode {
   airDate: string
   watched: boolean
   positionSec?: number
+  /** The addon that holds the position (none: the library). */
+  positionFrom?: string
   new: boolean
   sources: EpisodeSource[]
 }

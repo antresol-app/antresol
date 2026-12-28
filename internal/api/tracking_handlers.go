@@ -722,22 +722,24 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	type epOut struct {
-		Season      int         `json:"season"`
-		Number      int         `json:"number"`
-		Name        string      `json:"name"`
-		AirDate     string      `json:"airDate"`
-		Still       string      `json:"still,omitempty"` // the episode's TMDB picture
-		Watched     bool        `json:"watched"`
-		PositionSec int         `json:"positionSec,omitempty"`
-		New         bool        `json:"new"`
-		Sources     []sourceOut `json:"sources"`
+		Season      int    `json:"season"`
+		Number      int    `json:"number"`
+		Name        string `json:"name"`
+		AirDate     string `json:"airDate"`
+		Still       string `json:"still,omitempty"` // the episode's TMDB picture
+		Watched     bool   `json:"watched"`
+		PositionSec int    `json:"positionSec,omitempty"`
+		// PositionFrom is the addon that holds the position; not said of the library
+		PositionFrom string      `json:"positionFrom,omitempty"`
+		New          bool        `json:"new"`
+		Sources      []sourceOut `json:"sources"`
 	}
 	byKey := map[[2]int]*epOut{}
 	out := make([]*epOut, 0, len(eps))
 	add := func(season, number int, name, airDate string) *epOut {
 		st := states[[2]int{season, number}]
 		e := &epOut{Season: season, Number: number, Name: name, AirDate: airDate,
-			Watched: st.Watched, PositionSec: st.PositionSec, Sources: []sourceOut{}}
+			Watched: st.Watched, PositionSec: st.PositionSec, PositionFrom: st.From, Sources: []sourceOut{}}
 		out = append(out, e)
 		byKey[[2]int{season, number}] = e
 		return e

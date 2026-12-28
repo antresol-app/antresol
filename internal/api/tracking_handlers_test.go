@@ -841,14 +841,15 @@ func TestEpisodeGuideKindsFromAddons(t *testing.T) {
 // episodesOut is the episodes endpoint's answer, as the apps read it.
 type episodesOut struct {
 	Episodes []struct {
-		Season      int    `json:"season"`
-		Number      int    `json:"number"`
-		Name        string `json:"name"`
-		AirDate     string `json:"airDate"`
-		Watched     bool   `json:"watched"`
-		PositionSec int    `json:"positionSec"`
-		New         bool   `json:"new"`
-		Sources     []struct {
+		Season       int    `json:"season"`
+		Number       int    `json:"number"`
+		Name         string `json:"name"`
+		AirDate      string `json:"airDate"`
+		Watched      bool   `json:"watched"`
+		PositionSec  int    `json:"positionSec"`
+		PositionFrom string `json:"positionFrom"`
+		New          bool   `json:"new"`
+		Sources      []struct {
 			Kind    string              `json:"kind"`
 			Ref     string              `json:"ref"`
 			Quality string              `json:"quality"`
@@ -941,11 +942,11 @@ func TestEpisodesWatchedMerged(t *testing.T) {
 			return map[[2]int]tracking.WatchState{{1, 1}: {PositionSec: 30}, {1, 2}: {Watched: true, PositionSec: 5}}, nil
 		},
 		func(context.Context, int64, string, int64) (map[[2]int]tracking.WatchState, error) {
-			return map[[2]int]tracking.WatchState{{1, 1}: {Watched: true, PositionSec: 90}, {1, 2}: {PositionSec: 50}}, nil
+			return map[[2]int]tracking.WatchState{{1, 1}: {Watched: true, PositionSec: 90}, {1, 2}: {PositionSec: 50, From: "online"}}, nil
 		}}
 	out := e.episodes(42, e.admin)
 	a, b := out.Episodes[0], out.Episodes[1]
-	if !a.Watched || a.PositionSec != 90 || !b.Watched || b.PositionSec != 50 {
+	if !a.Watched || a.PositionSec != 90 || !b.Watched || b.PositionSec != 50 || a.PositionFrom != "" || b.PositionFrom != "online" {
 		t.Fatalf("%+v %+v", a, b)
 	}
 }

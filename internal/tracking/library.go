@@ -168,6 +168,17 @@ func libraryKeys(ctx context.Context, l WatchedLibrary, titleKind string, tmdbID
 type WatchState struct {
 	Watched     bool
 	PositionSec int // where the unfinished viewing stopped, 0 when none
+	// From is the addon that holds the position; "": the library, or none.
+	From string
+}
+
+// Merge is both states: watched if either says so, the furthest position.
+func (s WatchState) Merge(x WatchState) WatchState {
+	s.Watched = s.Watched || x.Watched
+	if x.PositionSec > s.PositionSec {
+		s.PositionSec, s.From = x.PositionSec, x.From
+	}
+	return s
 }
 
 // WatchStateFunc reports a profile's WatchState per {season, episode} of a
@@ -221,10 +232,7 @@ func MergeWatchStates(ctx context.Context, fns []WatchStateFunc, userID int64, k
 			return nil, err
 		}
 		for k, v := range m {
-			cur := out[k]
-			cur.Watched = cur.Watched || v.Watched
-			cur.PositionSec = max(cur.PositionSec, v.PositionSec)
-			out[k] = cur
+			out[k] = out[k].Merge(v)
 		}
 	}
 	return out, nil
