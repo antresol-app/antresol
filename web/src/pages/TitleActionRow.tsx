@@ -18,6 +18,7 @@ import { MarkButton } from '../components/MarkButton'
 import { RequestButton } from '../components/RequestButton'
 import { WatchButton } from '../components/WatchButton'
 import type { EpisodeCtx } from '../components/episodes/episodeTypes'
+import { useSourceStart } from '../components/episodes/useSourceStart'
 import { useEpisodePlayers } from '../components/episodes/useEpisodePlayers'
 import { useT } from '../i18n'
 import { pickSource } from '../state/pickSource'
@@ -175,6 +176,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   const ctx = useMemo<EpisodeCtx>(() => ({ kind: titleKind, tmdbId, title: item.title, poster: item.poster, episodes, choice }), [titleKind, tmdbId, item.title, item.poster, episodes, choice])
   const players = useEpisodePlayers(ctx)
   const { playerFor, anyPlay } = players
+  const { start, starting } = useSourceStart(playerFor)
   const { order } = useSourceKinds()
   const guidePlay = anyPlay ? { prefer: players.prefer, other: anyPlay.other } : null
   const nextEp = series && guide && guidePlay ? nextGuideEpisode(guide.episodes) : undefined
@@ -185,7 +187,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   const playNext = () => {
     if (!next || !guidePlay) return
     const src = pickSource(nextSources, guide?.choice ?? null, guidePlay.prefer, order)
-    if (src) playerFor(src.kind)?.play(next, src)
+    if (src) void start(next, src, false)
   }
   const ids = ways.map((w) => w.id)
   const asked = {
@@ -210,7 +212,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   // the way the main part runs without offers: this title's own choice, else the profile's
   const current = best.way && ids.includes(best.way) ? best.way : ids.length > 0 ? pickWay(remembered, ids) : ''
   const listed = (other?: () => void) => (best.rows.length > 0 ? { rows: best.rows, other: { label: t('comp.offers.other'), onSelect: other } } : undefined)
-  const pressed = { onPress: best.on ? best.press : undefined, detail: best.detail || undefined, loading: best.busy }
+  const pressed = { onPress: best.on ? best.press : undefined, detail: best.detail || undefined, loading: best.busy || starting !== null }
 
   let primary: ReactNode
   if (next && guidePlay) {

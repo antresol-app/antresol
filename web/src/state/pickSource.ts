@@ -55,6 +55,17 @@ function bestQuality(sources: EpisodeSource[]): EpisodeSource | null {
   return best
 }
 
+/** The source to try after the ones that did not start: of their kind and voice, of another provider when there is one. */
+export function nextSource(sources: EpisodeSource[], tried: EpisodeSource[]): EpisodeSource | null {
+  const last = tried[tried.length - 1]
+  if (!last) return null
+  const left = sources.filter((s) => s.kind === last.kind && dubOf(s) === dubOf(last) && langOf(s) === langOf(last) && !tried.some((x) => x.ref === s.ref))
+  const others = left.filter((s) => !tried.some((x) => providerOf(x) === providerOf(s)))
+  // an unknown quality is mostly Full HD: below a known 1080p, above 720p
+  const rank = (s: EpisodeSource) => qualityRank(s.quality) || 2.5
+  return (others.length > 0 ? others : left).reduce<EpisodeSource | null>((best, s) => (!best || rank(s) > rank(best) ? s : best), null)
+}
+
 /**
  * The nearest source to the profile's choice: exact, same dub, same language,
  * else the best. With no choice, `prefer` (the kinds the profile tends to

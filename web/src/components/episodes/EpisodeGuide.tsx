@@ -19,6 +19,7 @@ import { useSourceKinds } from '../../addons/slots'
 import { readEpisodeView, writeEpisodeView } from '../../state/episodeView'
 import { useSession } from '../../state/session'
 import { writeTitleChoice } from '../../state/titleChoice'
+import { useSourceStart } from './useSourceStart'
 import { bestSource, choiceOf, groupSources, pickSource } from '../../state/pickSource'
 import { Badge } from '../../ui/Badge'
 import { IconButton } from '../../ui/IconButton'
@@ -203,6 +204,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   const players = useEpisodePlayers(ctx)
   const { playerFor, anyPlay, prefer, canDownload, downloadOf } = players
   const addonHosts = players.hosts
+  const { start, starting: own } = useSourceStart(playerFor)
   // how the kinds sort and what they are called (the core's, and the addons' entries')
   const kinds = useSourceKinds()
   const animeSeasons = data?.animeSeasons
@@ -249,9 +251,8 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   /** Plays src; false when this build cannot. */
   const run = (ep: TitleEpisode, s: EpisodeSource): boolean => {
     if (s.kind === 'library') return playLibrary(s)
-    const p = playerFor(s.kind)
-    if (!p) return false
-    p.play(ep, s)
+    if (!playerFor(s.kind)) return false
+    void start(ep, s, false)
     return true
   }
   const byPage = (ep: TitleEpisode) => Boolean(onStart) && !choice && !ep.sources.some((s) => s.kind === 'library')
@@ -267,14 +268,22 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
     if (!(lib && playLibrary(lib))) setSheet(ep)
   }
   const choose = (ep: TitleEpisode, s: EpisodeSource) => {
-    const c = choiceOf(s)
-    setChoice(c)
-    loadedRef.current?.({ episodes, choice: c })
-    putSourceChoice(kind, tmdbId, c).catch(() => undefined)
-    // the newer choice by hand: the offers' row chosen before gives way
-    if (user) writeTitleChoice(user.id, kind, tmdbId, null)
+    const remember = () => {
+      const c = choiceOf(s)
+      setChoice(c)
+      loadedRef.current?.({ episodes, choice: c })
+      putSourceChoice(kind, tmdbId, c).catch(() => undefined)
+      // the newer choice by hand: the offers' row chosen before gives way
+      if (user) writeTitleChoice(user.id, kind, tmdbId, null)
+    }
     setSheet(null)
-    run(ep, s)
+    if (s.kind === 'library' || !playerFor(s.kind)) {
+      remember()
+      run(ep, s)
+      return
+    }
+    // one that does not play is not what every next episode should start with
+    void start(ep, s, true).then((plays) => plays && remember())
   }
 
   const open = sheet ? (episodes.find((e) => e.season === sheet.season && e.number === sheet.number) ?? sheet) : null
@@ -303,7 +312,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
         )}
         <GroupedSection title={seasons.length > 1 ? undefined : seasonName(current)}>
           {current.rows.map(({ ep: e, no, tmdbNo }) => (
-            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} starting={starting?.season === e.season && starting.number === e.number} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
+            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} starting={[starting, own].some((x) => x?.season === e.season && x.number === e.number)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
           ))}
         </GroupedSection>
         {open && (

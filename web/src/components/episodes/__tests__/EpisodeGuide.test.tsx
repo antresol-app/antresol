@@ -256,6 +256,67 @@ describe('EpisodeGuide', () => {
     expect(play.play.mock.calls[0]![1]).toMatchObject({ ref: a.ref })
   })
 
+  it('a pick that does not start is not remembered; one that does is', async () => {
+    const play = fakePlay()
+    play.play.mockRejectedValueOnce(new Error('no')).mockResolvedValueOnce(undefined)
+    onlineAddon(play)
+    const [a, b] = [online('alpha', 'Voice A'), online('beta', 'Voice A')]
+    const puts = serve(guide([ep(1, { sources: [a, b] })]))
+    mount()
+    const pick = async (name: RegExp) => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Выбрать источник' }))
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name }))
+    }
+    await pick(/alpha/)
+    await act(() => new Promise((done) => setTimeout(done, 0)))
+    expect(play.play.mock.calls[0]![2]).toMatchObject({ byHand: true })
+    // its player has shown the failure: nothing else is tried
+    expect(play.play).toHaveBeenCalledTimes(1)
+    expect(puts).toEqual([])
+    await pick(/beta/)
+    await waitFor(() => expect(puts).toEqual([choiceOf(b)]))
+  })
+
+  it('a tap whose source does not start goes on with the next in the same voice', async () => {
+    const play = fakePlay()
+    play.play.mockRejectedValueOnce(new Error('no')).mockResolvedValueOnce(undefined)
+    onlineAddon(play)
+    const a = online('alpha', 'Voice A')
+    const list = [a, online('alpha', 'Voice A', { ref: 'a2' }), online('gamma', 'Voice B'), online('beta', 'Voice A')]
+    const puts = serve(guide([ep(1, { sources: list })]), choiceOf(a))
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: /Name 1/ }))
+    await waitFor(() => expect(play.play).toHaveBeenCalledTimes(2))
+    expect(play.play.mock.calls.map((c) => [c[1].provider ?? c[1].meta.providerId, c[2].byHand])).toEqual([['alpha', false], ['beta', false]])
+    expect(puts).toEqual([])
+  })
+
+  it('a tap with nothing left to try shows the failure of its own source', async () => {
+    const play = fakePlay()
+    play.play.mockRejectedValue(new Error('no'))
+    onlineAddon(play)
+    const a = online('alpha', 'Voice A')
+    serve(guide([ep(1, { sources: [a, online('gamma', 'Voice B')] })]), choiceOf(a))
+    mount()
+    await userEvent.click(await screen.findByRole('button', { name: /Name 1/ }))
+    await waitFor(() => expect(play.play).toHaveBeenCalledTimes(2))
+    expect(play.play.mock.calls[1]!.slice(1)).toEqual([expect.objectContaining({ ref: a.ref }), expect.objectContaining({ byHand: true })])
+  })
+
+  it('leaving the page ends the search for another source', async () => {
+    let fail = (_: Error) => {}
+    const play = fakePlay()
+    play.play.mockImplementation(() => new Promise<void>((_, no) => (fail = no)))
+    onlineAddon(play)
+    serve(guide([ep(1, { sources: [online('alpha', 'Voice A'), online('beta', 'Voice A')] })]))
+    const r = mount()
+    await userEvent.click(await screen.findByRole('button', { name: /Name 1/ }))
+    r.unmount()
+    fail(new Error('no'))
+    await act(() => new Promise((done) => setTimeout(done, 0)))
+    expect(play.play).toHaveBeenCalledTimes(1)
+  })
+
   it('library source offers «На устройство» with its item and file', async () => {
     const onDownloadLibrary = vi.fn()
     serve(guide([ep(1, { sources: [lib()] })]))
