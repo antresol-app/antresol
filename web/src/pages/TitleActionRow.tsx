@@ -6,7 +6,7 @@
 // series whose episode guide knows the next episode plays it. With the
 // server's offers (useBestOffer) the button names what it starts and the ▾
 // lists them. A kid gets «Попросить» and nothing of an addon.
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import type { ItemDetail as Detail, KidRequestState, SourceChoice, TitleEpisode } from '../api/types'
 import { useAddonsSettledFor } from '../addons/registry'
@@ -41,6 +41,8 @@ export interface TappedEpisode {
   byGuide: () => void
   /** Counts the taps: each one starts anew. */
   n: number
+  /** The source the profile chose did not start (BestOfferArgs.past). */
+  past?: boolean
 }
 
 const begun = (episodes: TitleEpisode[]) => episodes.some((e) => e.watched || e.positionSec)
@@ -145,9 +147,9 @@ export function TitleActionRow({ item, tmdbId, kidRequest, guide, tapped, onStar
 }
 
 /** Presses «Смотреть» for the tapped episode, once; it stays for what the start leads to (the next stream, «Включить онлайн»). */
-function EpisodeStart({ tapped, onStarting, ...offers }: Omit<BestOfferArgs, 'season' | 'episode' | 'today' | 'todayWay' | 'fresh' | 'begunIn'> & { tapped: TappedEpisode; onStarting?: (busy: boolean) => void }) {
+function EpisodeStart({ tapped, onStarting, ...offers }: Omit<BestOfferArgs, 'season' | 'episode' | 'today' | 'todayWay' | 'fresh' | 'begunIn' | 'past'> & { tapped: TappedEpisode; onStarting?: (busy: boolean) => void }) {
   const { episode, byGuide } = tapped
-  const { press, busy } = useBestOffer({ ...offers, season: episode.season, episode: episode.number, fresh: !episode.positionSec, begunIn: episode.positionFrom, today: byGuide })
+  const { press, busy } = useBestOffer({ ...offers, season: episode.season, episode: episode.number, fresh: !episode.positionSec, begunIn: episode.positionFrom, past: tapped.past, today: byGuide })
   const pressed = useRef(false)
   useEffect(() => {
     if (pressed.current) return
@@ -177,6 +179,8 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   const players = useEpisodePlayers(ctx)
   const { playerFor, anyPlay } = players
   const { start, starting } = useSourceStart(playerFor)
+  const [past, setPast] = useState<TappedEpisode | null>(null)
+  const [pastBusy, setPastBusy] = useState(false)
   const { order } = useSourceKinds()
   const guidePlay = anyPlay ? { prefer: players.prefer, other: anyPlay.other } : null
   const nextEp = series && guide && guidePlay ? nextGuideEpisode(guide.episodes) : undefined
@@ -187,7 +191,10 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   const playNext = () => {
     if (!next || !guidePlay) return
     const src = pickSource(nextSources, guide?.choice ?? null, guidePlay.prefer, order)
-    if (src) void start(next, src, false)
+    if (!src) return
+    // none in the chosen voice plays: the best stream, before a failure is shown
+    const none = () => setPast((was) => ({ episode: next, byGuide: () => void start(next, src, true), n: (was?.n ?? 0) + 1, past: true }))
+    void start(next, src, false, guide?.choice ? none : undefined)
   }
   const ids = ways.map((w) => w.id)
   const asked = {
@@ -212,7 +219,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
   // the way the main part runs without offers: this title's own choice, else the profile's
   const current = best.way && ids.includes(best.way) ? best.way : ids.length > 0 ? pickWay(remembered, ids) : ''
   const listed = (other?: () => void) => (best.rows.length > 0 ? { rows: best.rows, other: { label: t('comp.offers.other'), onSelect: other } } : undefined)
-  const pressed = { onPress: best.on ? best.press : undefined, detail: best.detail || undefined, loading: best.busy || starting !== null }
+  const pressed = { onPress: best.on ? best.press : undefined, detail: best.detail || undefined, loading: best.busy || starting !== null || pastBusy }
 
   let primary: ReactNode
   if (next && guidePlay) {
@@ -270,6 +277,7 @@ function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleA
       {addon.node}
       {/* the addons' episode players (each Host draws its own sheets) */}
       {players.hosts}
+      {past && <EpisodeStart key={`past-${past.n}`} {...asked} tapped={past} onStarting={setPastBusy} />}
       {tapped && <EpisodeStart key={tapped.n} {...asked} tapped={tapped} onStarting={onStarting} />}
     </div>
   )

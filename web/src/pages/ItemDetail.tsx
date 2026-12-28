@@ -481,7 +481,7 @@ export function ItemDetail() {
         )}
         {guideTmdb > 0 && (
           <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} stamp={it} onLoaded={setGuide}
-            onStart={isTitle && !user?.isKid ? (episode, byGuide) => setTapped((was) => ({ episode, byGuide, n: (was?.n ?? 0) + 1 })) : undefined}
+            onStart={isTitle && !user?.isKid ? (episode, byGuide, past) => setTapped((was) => ({ episode, byGuide, past, n: (was?.n ?? 0) + 1 })) : undefined}
             starting={starting ? tapped?.episode : undefined}
             // a kid whose video is limited does not download («Экранное время»)
             onDownloadLibrary={

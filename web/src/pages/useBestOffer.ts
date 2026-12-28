@@ -49,6 +49,8 @@ export interface BestOfferArgs {
   seen: boolean
   /** The profile chose a source of the title in the guide. */
   guideChoice: boolean
+  /** The source chosen in the guide did not start, nor another in its voice: any stream does. */
+  past?: boolean
   /** What «Смотреть» does without offers. */
   today: () => void
   /** The way `today` runs (none: it plays an episode the guide knows). */
@@ -172,6 +174,10 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
 
   const plan = ((): Plan => {
     if (!on) return { type: 'today' }
+    if (a.past) {
+      const stream = runnable.find((r) => r.offer.start === 'now')
+      return stream ? { type: 'offer', run: stream } : pending ? { type: 'wait' } : { type: 'today' }
+    }
     if (choice?.offer) {
       const found = findOffer(
         runnable.map((r) => r.offer),

@@ -791,6 +791,47 @@ describe('a series’ next episode', () => {
       expect(own.play).toHaveBeenCalledTimes(1)
       expect(ran).toEqual([])
     })
+
+    it('one chosen by hand that does not start gives way to the best stream', async () => {
+      own.play.mockRejectedValue(new Error('no'))
+      answers = [{ offers: [inVoice], more: false }]
+      await whole(three, { kind: 'online' })
+      await press(row(3))
+      await tick(1000)
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(ran).toMatchObject([{ way: 'beta', offer: { ref: 'mine', season: 1, episode: 3 } }])
+    })
+  })
+
+  describe('the source chosen in the guide does not start, nor another in its voice', () => {
+    const now = offer({ addonId: 'beta', label: 'Онлайн', ref: 'other', class: 1080, hdr: false, start: 'now' })
+    const chosen = () => guide([ep(1, { watched: true, sources: [source('online')] }), ep(2, { sources: [source('online')] })], { kind: 'online' })
+    beforeEach(() => {
+      own.play.mockRejectedValue(new Error('no'))
+    })
+
+    it('the best stream starts, whatever its voice', async () => {
+      player()
+      answers = [{ offers: [now], more: false }]
+      await page({ kind: 'series', guide: chosen() })
+      await tick(900)
+      await press(main())
+      await tick(1000)
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(ran).toMatchObject([{ way: 'beta', offer: { ref: 'other', season: 1, episode: 2, byHand: false } }])
+    })
+
+    it('with no stream the failure is shown, once', async () => {
+      player()
+      answers = [{ offers: [], more: false }]
+      await page({ kind: 'series', guide: chosen() })
+      await tick(900)
+      await press(main())
+      await tick(3000)
+      expect(own.play.mock.calls.map((c) => c[2].byHand)).toEqual([false, true])
+      expect(ran).toEqual([])
+      expect(main()).not.toHaveAttribute('aria-busy', 'true')
+    })
   })
 
   it('a source chosen in the guide wins over the ranking', async () => {

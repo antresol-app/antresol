@@ -15,9 +15,9 @@ const TRY_FOR_MS = 20_000
 export interface SourceStart {
   /**
    * Whether src, or for a tap one like it, started (true too when its player does not say). A tap that
-   * started nothing shows src's failure; so does the player of one picked by hand.
+   * started nothing goes to `none`, else shows src's failure; the player of one picked by hand shows it itself.
    */
-  start: (ep: TitleEpisode, src: EpisodeSource, byHand: boolean) => Promise<boolean>
+  start: (ep: TitleEpisode, src: EpisodeSource, byHand: boolean, none?: () => void) => Promise<boolean>
   /** The episode being started. */
   starting: TitleEpisode | null
 }
@@ -34,7 +34,7 @@ export function useSourceStart(playerFor: (kind: SourceKind) => EpisodePlay | nu
     },
     [],
   )
-  const start = useCallback(async (ep: TitleEpisode, src: EpisodeSource, byHand: boolean) => {
+  const start = useCallback(async (ep: TitleEpisode, src: EpisodeSource, byHand: boolean, none?: () => void) => {
     const mine = ++turn.current
     const play = (s: EpisodeSource, hand: boolean) => players.current(s.kind)?.play(ep, s, { byHand: hand, caps: playerCaps() })
     setStarting(null)
@@ -55,7 +55,8 @@ export function useSourceStart(playerFor: (kind: SourceKind) => EpisodePlay | nu
         s = tried.length < MAX_TRIES && Date.now() < until ? nextSource(ep.sources, tried) : null
         if (s) going = play(s, false)
       }
-      await play(src, true)?.catch(() => undefined)
+      if (none) none()
+      else await play(src, true)?.catch(() => undefined)
       return false
     } finally {
       if (mine === turn.current) setStarting(null)

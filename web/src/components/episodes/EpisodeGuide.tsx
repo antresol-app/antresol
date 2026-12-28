@@ -43,9 +43,10 @@ export interface EpisodeGuideProps {
   /**
    * The page starts a tapped episode itself (the server's best offer, the
    * habitual voice); `byGuide` is the guide's own pick. Asked for an episode
-   * that has no file here, while the profile has chosen no source by hand.
+   * that has no file here, while the profile has chosen no source by hand;
+   * and, with `past`, when the chosen one did not start: any other does.
    */
-  onStart?: (ep: TitleEpisode, byGuide: () => void) => void
+  onStart?: (ep: TitleEpisode, byGuide: () => void, past?: boolean) => void
   /** That episode is on its way: its row says so. */
   starting?: TitleEpisode
   onPlayLibrary?: (itemId: number, fileId: number) => void
@@ -252,7 +253,8 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   const run = (ep: TitleEpisode, s: EpisodeSource): boolean => {
     if (s.kind === 'library') return playLibrary(s)
     if (!playerFor(s.kind)) return false
-    void start(ep, s, false)
+    // none in the chosen voice plays: the page's best stream, before a failure is shown
+    void start(ep, s, false, onStart && choice ? () => onStart(ep, () => void start(ep, s, true), true) : undefined)
     return true
   }
   const byPage = (ep: TitleEpisode) => Boolean(onStart) && !choice && !ep.sources.some((s) => s.kind === 'library')
