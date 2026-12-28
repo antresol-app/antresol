@@ -35,4 +35,11 @@ describe('the video bars’ tools', () => {
     expect(css).toMatch(/button\.airplay\[data-active\]\s*\{\s*color: var\(--accent\)/)
     for (const f of ['../TrackMenu.module.css', '../SkipControls.module.css', '../VolumeControl.module.css']) expect(read(f), f).not.toMatch(/composes:\s*tool/)
   })
+
+  it('the close button lies above the failure that covers the picture', () => {
+    const css = read('../VideoPlayer.module.css')
+    const z = (rule: RegExp) => Number(css.match(rule)?.[1])
+    expect(z(/\.top\.overError\s*\{\s*z-index: (\d+)/)).toBeGreaterThan(z(/\.errorWrap\s*\{[^}]*z-index: (\d+)/))
+    expect(read('../VideoPlayer.tsx')).toMatch(/<header className=\{\[styles\.top, failed \? styles\.overError/)
+  })
 })

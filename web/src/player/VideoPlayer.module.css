@@ -347,6 +347,10 @@ button.airplay[data-active] {
   transform: translate(-50%, -50%);
   box-shadow: var(--shadow-pop);
 }
+/* the close button stays within reach while the failure is shown */
+.top.overError {
+  z-index: 6;
+}
 .errorWrap {
   position: absolute;
   z-index: 5;

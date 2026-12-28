@@ -412,6 +412,9 @@ export function VideoPlayer({
   const shown =
     visible || !p.playing || menuOpen || scrubbing || Boolean(p.error) || p.needsTap || findingSubs || trackSheetOpen || overlayOpen || Boolean(ret.back) || togetherSheet !== null
 
+  // the failure is on screen (a kid's time that ran out says so itself)
+  const failed = Boolean(p.error) && !screenGuard.over
+
   // ---------- volume ----------
   const { volume, muted, changeVolume, toggleMute, apply: applyVolume } = useVolume(videoRef, gainRef)
 
@@ -801,7 +804,7 @@ export function VideoPlayer({
         </div>
       )}
 
-      <header className={styles.top}>
+      <header className={[styles.top, failed ? styles.overError : ''].filter(Boolean).join(' ')}>
         <IconButton
           icon={<Icon name="close" size={22} strokeWidth={2.2} />}
           label={t('player.video.close')}
@@ -1048,7 +1051,7 @@ export function VideoPlayer({
 
       <ScreenStop guard={screenGuard} onClose={() => void close()} />
 
-      {p.error && !screenGuard.over && (
+      {failed && (
         <div className={styles.errorWrap}>
           <div className={`${styles.error} glass-strong`} role="alert">
             <Icon name="warning" size={36} strokeWidth={1.6} />
