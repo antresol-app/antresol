@@ -10,7 +10,9 @@
 // whose habitual voice no stream or live offer has says so under the label,
 // before the voice that will play (when the press starts a known offer). A
 // live offer in that voice (it plays while it downloads) starts even for a
-// begun title, and its waiting screen offers a stream instead.
+// begun title, and its waiting screen offers a stream instead. An episode of a
+// begun series that is not begun itself takes the stream in that voice: the
+// guide's own pick knows nothing of it.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getHome } from '../api/client'
@@ -38,6 +40,8 @@ export interface BestOfferArgs {
   episode?: number
   /** A series' guide is not there yet, so the episode is not known. */
   guideLoading: boolean
+  /** The guide plays the episode, and the profile has no place in it yet. */
+  fresh?: boolean
   /** The guide says the profile has watched in this series. */
   seen: boolean
   /** The profile chose a source of the title in the guide. */
@@ -180,6 +184,10 @@ export function useBestOffer(a: BestOfferArgs): BestOffer {
       const stream = runnable.find((r) => r.offer.start === 'now')
       // while no stream is known, one may still come: the waiting screen's way out
       if (liveHabit) return !stream && pending ? { type: 'wait', run: liveHabit } : { type: 'offer', run: liveHabit }
+      const inVoice = a.fresh ? runnable.find((r) => r.offer.habit && r.offer.start === 'now') : undefined
+      if (inVoice) return { type: 'offer', run: inVoice }
+      // no answer yet: whether there is a habit is not known
+      if (a.fresh && pending && !habit && offers.length === 0) return { type: 'wait' }
       // the habit's voice may still come
       if (habit?.here && pending && !runnable.some((r) => r.offer.habit)) return { type: 'wait' }
       if (stream && todayFetches) return { type: 'offer', run: stream }

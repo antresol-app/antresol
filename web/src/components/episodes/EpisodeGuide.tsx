@@ -39,6 +39,14 @@ export interface EpisodeGuideProps {
   initialSeason?: number
   /** Changes when the page read the title again: the guide asks again, what it shows staying meanwhile. */
   stamp?: unknown
+  /**
+   * The page starts a tapped episode itself (the server's best offer, the
+   * habitual voice); `byGuide` is the guide's own pick. Asked for an episode
+   * that has no file here, while the profile has chosen no source by hand.
+   */
+  onStart?: (ep: TitleEpisode, byGuide: () => void) => void
+  /** That episode is on its way: its row says so. */
+  starting?: TitleEpisode
   onPlayLibrary?: (itemId: number, fileId: number) => void
   /** «На устройство» of a library source (fileId 0: the item's file); no row without it. */
   onDownloadLibrary?: (itemId: number, fileId: number) => void
@@ -84,12 +92,13 @@ interface EpisodeRowProps {
   /** The released view: every row keeps room for the second number, so the first ones line up. */
   paired: boolean
   canOther: boolean
+  starting: boolean
   kindLabel: (kind: string) => string
   onTap: () => void
   onSheet: () => void
 }
 
-function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, kindLabel, onTap, onSheet }: EpisodeRowProps) {
+function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, starting, kindLabel, onTap, onSheet }: EpisodeRowProps) {
   const t = useT()
   const press = useLongPress(onSheet)
   const name = episodeTitle({ title: ep.name, episodeNo: no })
@@ -132,16 +141,16 @@ function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, kindLabel, onT
       {inert ? (
         <div className={`${styles.main} ${styles.static} ${styles.muted}`}>{body}</div>
       ) : (
-        <button type="button" className={`${styles.main} ${ep.sources.length === 0 ? styles.muted : ''}`} onClick={onTap} {...press}>
+        <button type="button" className={`${styles.main} ${ep.sources.length === 0 ? styles.muted : ''}`} aria-busy={starting || undefined} onClick={onTap} {...press}>
           {body}
         </button>
       )}
-      {!inert && <IconButton icon="chevronDown" size="xs" variant="plain" label={t('episodes.choose')} onClick={onSheet} />}
+      {!inert && <IconButton icon="chevronDown" size="xs" variant="plain" label={t('episodes.choose')} loading={starting} onClick={onSheet} />}
     </li>
   )
 }
 
-export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
+export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp, onStart, starting, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
   const { user } = useSession()
   const t = useT()
   const lang = useLang()
@@ -246,6 +255,11 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
     return true
   }
   const tap = (ep: TitleEpisode) => {
+    const here = ep.sources.some((s) => s.kind === 'library')
+    if (onStart && !here && !choice && ep.sources.some((s) => playerFor(s.kind))) onStart(ep, () => byGuide(ep))
+    else byGuide(ep)
+  }
+  const byGuide = (ep: TitleEpisode) => {
     // only among what plays here: a kind with no live player never takes the tap
     const picked = pickSource(ep.sources.filter((s) => s.kind === 'library' || playerFor(s.kind)), choice, prefer, kinds.order)
     if (picked && run(ep, picked)) return
@@ -289,7 +303,7 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
         )}
         <GroupedSection title={seasons.length > 1 ? undefined : seasonName(current)}>
           {current.rows.map(({ ep: e, no, tmdbNo }) => (
-            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
+            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} starting={starting?.season === e.season && starting.number === e.number} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
           ))}
         </GroupedSection>
         {open && (

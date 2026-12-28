@@ -18,7 +18,7 @@ import { ButtonLink, Button } from '../ui/Button'
 import { itemHref } from '../components/Card'
 import { SubtitleSearchSheet } from '../player/SubtitleSearchSheet'
 import { fromTitle } from './titleDetail'
-import { TitleActionRow, useTitleWays } from './TitleActionRow'
+import { TitleActionRow, useTitleWays, type TappedEpisode } from './TitleActionRow'
 import { EpisodeList, episodesCount } from '../components/EpisodeList'
 import { EpisodeGuide } from '../components/episodes/EpisodeGuide'
 import { FamilyProgress, TitleFamily, useFamily, useTitleFamily, type FamilyKind, type TitleKind } from '../components/FamilyProgress'
@@ -143,6 +143,9 @@ export function ItemDetail() {
   const [optimizeNote, setOptimizeNote] = useState('')
   const [undoable, setUndoable] = useState<OptimizeJob[]>([])
   const [guide, setGuide] = useState<Guide>(undefined)
+  // an episode tapped in the guide, which the action row starts
+  const [tapped, setTapped] = useState<TappedEpisode>()
+  const [starting, setStarting] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
   const autoplay = params.get('play') === '1'
 
@@ -190,7 +193,10 @@ export function ItemDetail() {
   )
 
   // a new title: its guide is not known yet
-  useEffect(() => setGuide(undefined), [id, tmdbKind, tmdbId])
+  useEffect(() => {
+    setGuide(undefined)
+    setTapped(undefined)
+  }, [id, tmdbKind, tmdbId])
 
   useEffect(() => {
     if (autoplay) return
@@ -438,7 +444,7 @@ export function ItemDetail() {
           )}
           {isTitle ? (
             <>
-              <TitleActionRow item={it} tmdbId={tmdbId} kidRequest={title?.kidRequest} guide={guide} />
+              <TitleActionRow item={it} tmdbId={tmdbId} kidRequest={title?.kidRequest} guide={guide} tapped={tapped} onStarting={setStarting} />
               {titleKind && <TitleFamily kind={titleKind} tmdbId={tmdbId} members={titleFamily} />}
               <ItemPanels item={it} title={title} />
             </>
@@ -475,6 +481,8 @@ export function ItemDetail() {
         )}
         {guideTmdb > 0 && (
           <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} stamp={it} onLoaded={setGuide}
+            onStart={isTitle && !user?.isKid ? (episode, byGuide) => setTapped((was) => ({ episode, byGuide, n: (was?.n ?? 0) + 1 })) : undefined}
+            starting={starting ? tapped?.episode : undefined}
             // a kid whose video is limited does not download («Экранное время»)
             onDownloadLibrary={
               limits.video

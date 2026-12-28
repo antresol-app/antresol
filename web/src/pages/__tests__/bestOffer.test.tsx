@@ -668,6 +668,104 @@ describe('a series’ next episode', () => {
     expect(ran).toEqual([])
   })
 
+  describe('a begun series with a habitual voice', () => {
+    const inVoice = offer({ addonId: 'beta', label: 'Онлайн', ref: 'mine', class: 720, hdr: false, voice: 'Amedia', habit: true })
+    const begun = (place?: number) => guide([ep(1, { watched: true, sources: [source('online')] }), ep(2, { positionSec: place, sources: [source('online')] })])
+
+    it('the next episode starts in that voice, not with the guide’s pick', async () => {
+      player()
+      answers = [{ offers: [best, inVoice], more: false, habit: { voice: 'Amedia', here: true } }]
+      await page({ kind: 'series', guide: begun() })
+      await tick(900)
+      await press(main())
+      expect(ran).toMatchObject([{ way: 'beta', offer: { ref: 'mine', season: 1, episode: 2, byHand: false } }])
+      expect(own.play).not.toHaveBeenCalled()
+    })
+
+    it('an episode already begun goes on where it was', async () => {
+      player()
+      answers = [{ offers: [best, inVoice], more: false, habit: { voice: 'Amedia', here: true } }]
+      await page({ kind: 'series', guide: begun(300) })
+      await tick(900)
+      await press(main())
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(ran).toEqual([])
+    })
+  })
+
+  describe('an episode tapped in the guide', () => {
+    const inVoice = offer({ addonId: 'beta', label: 'Онлайн', ref: 'mine', class: 720, hdr: false, voice: 'Amedia', habit: true })
+    /** The title page itself, with the guide under the row. */
+    async function whole(episodes: TitleEpisode[], choice: unknown = null) {
+      stubServer(adult)
+      const rest = globalThis.fetch
+      vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url.endsWith('/episodes')) return json({ title: { tmdbId: 77, kind: 'series', title: 'Сёгун' }, episodes })
+        if (url.endsWith('/choice')) return json({ choice })
+        if (url.endsWith('/api/title/series/77')) return json({ tmdbId: 77, kind: 'series', title: 'Сёгун', year: 2021, poster: '', backdrop: '', overview: '', inLibrary: false, libraryItemId: null, genres: [], seasons: [] })
+        return rest(input, init)
+      }))
+      registerWays()
+      player()
+      await session.login(adult.id)
+      render(
+        <MemoryRouter initialEntries={['/title/series/77']}>
+          <Routes>
+            <Route path="/title/:kind/:tmdbId" element={<ItemDetail />} />
+          </Routes>
+        </MemoryRouter>,
+      )
+      await tick(50)
+      await tick(50)
+    }
+    const row = (n: number) => screen.getByRole('button', { name: new RegExp(`^${n}\\D`) })
+    const three = [ep(1, { watched: true, sources: [source('online')] }), ep(2, { sources: [source('online')] }), ep(3, { sources: [source('online')] })]
+
+    it('starts in the habitual voice, asked for that very episode', async () => {
+      answers = [{ offers: [best, inVoice], more: false, habit: { voice: 'Amedia', here: true } }]
+      await whole(three)
+      await press(row(3))
+      await tick(100)
+      expect(asked.at(-1)!.body).toMatchObject({ season: 1, episode: 3 })
+      expect(ran).toMatchObject([{ way: 'beta', offer: { ref: 'mine', season: 1, episode: 3 } }])
+      expect(own.play).not.toHaveBeenCalled()
+    })
+
+    it('waits for the answer at most 2.5 s, its row saying so, then the guide plays its own pick', async () => {
+      answers = ['never']
+      await whole(three)
+      await press(row(3))
+      expect(row(3)).toHaveAttribute('aria-busy', 'true')
+      expect(row(2)).not.toHaveAttribute('aria-busy')
+      await tick(2400)
+      expect(own.play).not.toHaveBeenCalled()
+      await tick(200)
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(own.play.mock.calls[0]![0]).toMatchObject({ number: 3 })
+      expect(row(3)).not.toHaveAttribute('aria-busy')
+    })
+
+    it('a second tap on another episode takes the place of the first', async () => {
+      answers = ['never']
+      await whole(three)
+      await press(row(3))
+      await tick(1000)
+      await press(row(2))
+      await tick(2600)
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(own.play.mock.calls[0]![0]).toMatchObject({ number: 2 })
+    })
+
+    it('a source chosen by hand plays at once', async () => {
+      answers = [{ offers: [best, inVoice], more: false, habit: { voice: 'Amedia', here: true } }]
+      await whole(three, { kind: 'online' })
+      await press(row(3))
+      expect(own.play).toHaveBeenCalledTimes(1)
+      expect(ran).toEqual([])
+    })
+  })
+
   it('a source chosen in the guide wins over the ranking', async () => {
     player()
     answers = [{ offers: [best], more: false }]

@@ -26,12 +26,23 @@ import { pickWay, useWatchWay, wayId, writeWatchWay } from '../state/watchWay'
 import { Notice } from '../ui/Notice'
 import { InlineError } from '../ui/InlineError'
 import styles from './ItemDetail.module.css'
-import { useBestOffer } from './useBestOffer'
+import { useBestOffer, type BestOfferArgs } from './useBestOffer'
 
 /** The page's episode guide (EpisodeGuide's onLoaded). */
 export type TitleGuide = { episodes: TitleEpisode[]; choice: SourceChoice | null } | null | undefined
 
 const NO_EPISODES: TitleEpisode[] = []
+
+/** An episode tapped in the guide, to start as «Смотреть» would. */
+export interface TappedEpisode {
+  episode: TitleEpisode
+  /** What the guide does with it by itself. */
+  byGuide: () => void
+  /** Counts the taps: each one starts anew. */
+  n: number
+}
+
+const begun = (episodes: TitleEpisode[]) => episodes.some((e) => e.watched || e.positionSec)
 
 /**
  * The episode «Смотреть» plays when the guide is known: the first unwatched
@@ -115,9 +126,12 @@ export interface TitleActionRowProps {
   /** A kid's title page: «Попросить» in place of every other action. */
   kidRequest?: KidRequestState
   guide?: TitleGuide
+  tapped?: TappedEpisode
+  /** The tapped episode is being started (its offers are waited for), or no longer is. */
+  onStarting?: (busy: boolean) => void
 }
 
-export function TitleActionRow({ item, tmdbId, kidRequest, guide }: TitleActionRowProps) {
+export function TitleActionRow({ item, tmdbId, kidRequest, guide, tapped, onStarting }: TitleActionRowProps) {
   const { user } = useSession()
   if (!user) return null
   if (user.isKid)
@@ -126,10 +140,29 @@ export function TitleActionRow({ item, tmdbId, kidRequest, guide }: TitleActionR
         <RequestButton ask={{ kind: item.kind, tmdbId, title: item.title }} state={kidRequest} size="large" />
       </div>
     ) : null
-  return <Row item={item} tmdbId={tmdbId} guide={guide} profileId={user.id} />
+  return <Row item={item} tmdbId={tmdbId} guide={guide} profileId={user.id} tapped={tapped} onStarting={onStarting} />
 }
 
-function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number; guide?: TitleGuide; profileId: number }) {
+/** Presses «Смотреть» for the tapped episode, once; it stays for what the start leads to (the next stream, «Включить онлайн»). */
+function EpisodeStart({ tapped, onStarting, ...offers }: Omit<BestOfferArgs, 'season' | 'episode' | 'today' | 'todayWay' | 'fresh'> & { tapped: TappedEpisode; onStarting?: (busy: boolean) => void }) {
+  const { episode, byGuide } = tapped
+  const { press, busy } = useBestOffer({ ...offers, season: episode.season, episode: episode.number, fresh: !episode.positionSec, today: byGuide })
+  const pressed = useRef(false)
+  useEffect(() => {
+    if (pressed.current) return
+    pressed.current = true
+    press()
+  })
+  const told = useRef(onStarting)
+  told.current = onStarting
+  useEffect(() => {
+    told.current?.(busy)
+    return () => told.current?.(false)
+  }, [busy])
+  return null
+}
+
+function Row({ item, tmdbId, guide, profileId, tapped, onStarting }: Omit<TitleActionRowProps, 'kidRequest'> & { profileId: number }) {
   const t = useT()
   const addon = useTitleWays(item)
   const remembered = useWatchWay(profileId)
@@ -155,17 +188,21 @@ function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number;
     if (src) playerFor(src.kind)?.play(next, src)
   }
   const ids = ways.map((w) => w.id)
-  const best = useBestOffer({
+  const asked = {
     profileId,
     kind: titleKind,
     tmdbId,
     ways,
     pendingWays: addon.pending,
+    guideLoading: series && guide === undefined,
+    seen: Boolean(series && guide && begun(guide.episodes)),
+    guideChoice: Boolean(guide?.choice),
+  }
+  const best = useBestOffer({
+    ...asked,
     season: next?.season,
     episode: next?.number,
-    guideLoading: series && guide === undefined,
-    seen: Boolean(series && guide?.episodes.some((e) => e.watched || e.positionSec)),
-    guideChoice: Boolean(guide?.choice),
+    fresh: Boolean(next && !next.positionSec),
     todayWay: next ? undefined : ids.length > 0 ? pickWay(remembered, ids) : undefined,
     today: () => (next ? playNext() : ways.find((w) => w.id === current)?.run()),
   })
@@ -230,6 +267,7 @@ function Row({ item, tmdbId, guide, profileId }: { item: Detail; tmdbId: number;
       {addon.node}
       {/* the addons' episode players (each Host draws its own sheets) */}
       {players.hosts}
+      {tapped && <EpisodeStart key={tapped.n} {...asked} tapped={tapped} onStarting={onStarting} />}
     </div>
   )
 }
