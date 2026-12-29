@@ -1,12 +1,13 @@
 // Signed-in layout: floating navigation, page content, mini player (none
 // around an addon's fullWindow route, which covers the window). The
 // audio engine is a module singleton, so music keeps playing across routes.
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { TopNav } from '../components/TopNav'
 import { MiniPlayer } from '../player/MiniPlayer'
 import { AudioScreenStop } from '../player/AudioScreenStop'
 import { NowPlaying } from '../player/NowPlaying'
+import { useFullPlayer } from '../player/useFullPlayer'
 import { WritePrompt } from '../components/accounts/WritePrompt'
 import { ToastHost } from '../components/ToastHost'
 import { UpdateBanner } from '../components/UpdateBanner'
@@ -22,9 +23,7 @@ import appStyles from './App.module.css'
 
 export function Shell() {
   // «Сейчас играет», opened from the mini player.
-  const [full, setFull] = useState(false)
-  const openFull = useCallback(() => setFull(true), [])
-  const closeFull = useCallback(() => setFull(false), [])
+  const { full, openFull, closeFull } = useFullPlayer()
   const { user } = useSession()
   const { pathname } = useLocation()
   // The mini player floats over the bottom of the page: keep it clear.
@@ -34,10 +33,9 @@ export function Shell() {
   // Accept-Language); the player and the navigation stay as they are.
   const lang = useLang()
 
-  // New page starts at the top; back or a link from the queue closes «Сейчас играет» first.
+  // New page starts at the top.
   useEffect(() => {
     window.scrollTo(0, 0)
-    setFull(false)
   }, [pathname])
 
   // the other sections' chunks, once this page is up

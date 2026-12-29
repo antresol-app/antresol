@@ -278,7 +278,8 @@ function Player({ item: it, onClose, leaving }: { item: QueueItem; onClose: () =
   const artist = book ? (
     <span className={styles.artist}>{ch?.chapter.title ?? it.artist}</span>
   ) : it.artistId && it.artistId > 0 ? (
-    <Link to={`/music/artist/${it.artistId}`} className={styles.artist} onClick={onClose}>
+    // in the player's own place in the history: «Назад» from the artist is the page it was opened over
+    <Link to={`/music/artist/${it.artistId}`} replace className={styles.artist}>
       {it.artist}
     </Link>
   ) : (

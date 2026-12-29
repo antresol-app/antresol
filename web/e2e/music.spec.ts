@@ -113,7 +113,7 @@ test('now playing opens, shows queue and lyrics', async ({ page }) => {
   await expect(mini).toContainText(MUSIC.tracks[1]!)
 })
 
-test('back closes «Сейчас играет» together with the page under it', async ({ page }) => {
+test('«Назад» closes «Сейчас играет» and stays on the page', async ({ page }) => {
   const mini = await playAlbum(page)
   const album = page.url()
   await page.getByRole('link', { name: MUSIC.artist }).first().click()
@@ -126,6 +126,13 @@ test('back closes «Сейчас играет» together with the page under it'
   await expect(full).toHaveCount(0)
   expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
   await expect(mini).toContainText(MUSIC.tracks[0]!)
+
+  // its own «Свернуть» leaves no dead step behind: the next «Назад» is the page before the album
+  await mini.getByRole('button', { name: /Открыть плеер/ }).click()
+  await full.getByRole('button', { name: 'Свернуть' }).click()
+  await expect(full).toHaveCount(0)
+  await page.goBack()
+  await expect(page).toHaveURL(/\/music$/)
 })
 
 test('create playlist from track menu and play it', async ({ page }) => {

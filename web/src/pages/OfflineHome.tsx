@@ -4,7 +4,7 @@
 // volumes open in the reader. With the server it is /offline, the list of
 // downloads with the space they take.
 import { APP_NAME } from '../brand'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError, getAlbum, getBook } from '../api/client'
 import { formatSize } from '../state/format'
@@ -15,6 +15,7 @@ import { OfflineShelf } from '../offline/OfflineShelf'
 import { offlineBytes, savedBytes, useOfflineList, type OfflineEntry } from '../offline/store'
 import { MiniPlayer } from '../player/MiniPlayer'
 import { NowPlaying } from '../player/NowPlaying'
+import { useFullPlayer } from '../player/useFullPlayer'
 import { playBook } from '../player/audio/audiobook'
 import { audio } from '../player/audio/engine'
 import { songItems } from '../player/audio/queue'
@@ -41,8 +42,7 @@ export function OfflineHome() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [retrying, setRetrying] = useState(false)
-  const [full, setFull] = useState(false)
-  const closeFull = useCallback(() => setFull(false), [])
+  const { full, openFull, closeFull } = useFullPlayer()
 
   useEffect(() => {
     let live = true
@@ -139,7 +139,7 @@ export function OfflineHome() {
         )}
         {used && <p className={styles.used}>{used}</p>}
       </div>
-      <MiniPlayer onExpand={() => setFull(true)} />
+      <MiniPlayer onExpand={openFull} />
       <NowPlaying open={full} onClose={closeFull} />
     </div>
   )
