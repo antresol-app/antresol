@@ -95,13 +95,15 @@ A server that never chose shows a one-time notice about this section on **Health
 
 TMDB is asked only when `VAULT_TMDB_KEY` is set. The sources for albums and books need no key and
 have no switch in the interface; they are turned off here. Instead of `off`, each variable takes
-the address of your own mirror.
+the address of your own mirror. Covers have an address of their own: with a mirror of MusicBrainz or
+Open Library alone, they still come from the public one.
 
 | Variable | With `off` |
 | --- | --- |
 | `VAULT_MUSICBRAINZ_BASEURL` | MusicBrainz and the Cover Art Archive are not asked: albums show what their tags say. |
 | `VAULT_COVERART_BASEURL` | Only the Cover Art Archive is not asked: no album covers from it. |
 | `VAULT_OPENLIBRARY_BASEURL` | Open Library is not asked, covers included: books show what their files say. |
+| `VAULT_OPENLIBRARY_COVERS_BASEURL` | Only Open Library's covers are not asked for: no book covers from it. |
 
 Shikimori's application can be set here instead of **Settings → Server → Accounts & sync**
 ([Accounts](accounts.md)): `VAULT_SHIKIMORI_CLIENT_ID` and `VAULT_SHIKIMORI_CLIENT_SECRET`. The
@@ -173,7 +175,8 @@ its settings page wins ([Helper services](addon-services.md)).
 
 ## Without Docker
 
-`compose.yml` and the image set these. Set them yourself when you run the program directly.
+In Docker the folders are set by `compose.yml` and the image. When you run the program directly,
+change these where the default does not fit.
 
 | Variable | Default | What it does |
 | --- | --- | --- |

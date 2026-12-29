@@ -11,8 +11,9 @@ import (
 )
 
 // undocumentedVars are read by the server and left out of the settings
-// reference on purpose: the addresses tests point at fakes, and paths the
-// image sets for its own helper.
+// reference on purpose: addresses of services, changed only to point tests
+// at fakes; where the audio helper and its library are, when not in their
+// usual place; the version the Jellyfin API reports.
 var undocumentedVars = []string{
 	"VAULT_ANIME_MAP_URL",
 	"VAULT_AUDIOML",
@@ -20,7 +21,6 @@ var undocumentedVars = []string{
 	"VAULT_JELLYFIN_VERSION",
 	"VAULT_MYSHOWS_URL",
 	"VAULT_ONNXRUNTIME",
-	"VAULT_OPENLIBRARY_COVERS_BASEURL",
 	"VAULT_OPENSUBTITLES_BASEURL",
 	"VAULT_SHIKIMORI_URL",
 	"VAULT_TMDB_BASEURL",
