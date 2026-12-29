@@ -134,7 +134,8 @@ type Store struct {
 	// OnWatchedChange, when set, is called after a write that may have
 	// changed whether an item counts as watched: a position reaching the
 	// watched mark for the first time, and every «watched» / «unwatched»
-	// mark. Any caller, any client.
+	// mark (once per series for a mark of many, MarkManyWatchedAt). Any
+	// caller, any client.
 	OnWatchedChange func(ctx context.Context, userID, itemID int64)
 	// OnPlayed, when set, is called after a player's report (PlayedAt,
 	// ListenedAt) that is under heavy.PlayingFor old: the item is playing
@@ -431,6 +432,15 @@ func (s *Store) MarkWatched(ctx context.Context, userID, itemID int64, watched b
 // reaches its members, and its «unwatched» takes back the rows it wrote
 // there (unwatchFanned).
 func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched bool, at time.Time) error {
+	return s.MarkManyWatchedAt(ctx, userID, []int64{itemID}, watched, at)
+}
+
+// MarkManyWatchedAt is MarkWatchedAt for all the items or, on an error, for
+// none. OnWatchedChange is called for one of the items of each series.
+func (s *Store) MarkManyWatchedAt(ctx context.Context, userID int64, itemIDs []int64, watched bool, at time.Time) error {
+	if len(itemIDs) == 0 {
+		return nil
+	}
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
@@ -445,8 +455,51 @@ func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched
 	if err != nil {
 		return err
 	}
+	for _, id := range itemIDs {
+		if err := markWatched(ctx, tx, role, userID, id, watched, ts); err != nil {
+			return err
+		}
+	}
+	notify := itemIDs
+	if s.OnWatchedChange != nil && len(itemIDs) > 1 {
+		if notify, err = onePerSeries(ctx, tx, itemIDs); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.OnWatchedChange != nil {
+		for _, id := range notify {
+			s.OnWatchedChange(ctx, userID, id)
+		}
+	}
+	return nil
+}
+
+// onePerSeries leaves the first of the items of each series (or comic); an
+// item of none stays.
+func onePerSeries(ctx context.Context, q querier, itemIDs []int64) ([]int64, error) {
+	var out []int64
+	seen := map[int64]bool{}
+	for _, id := range itemIDs {
+		series, _, err := seriesOfItem(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		if series != 0 && seen[series] {
+			continue
+		}
+		seen[series] = true
+		out = append(out, id)
+	}
+	return out, nil
+}
+
+// markWatched is MarkWatchedAt of one item in tx, as of ts.
+func markWatched(ctx context.Context, tx *sql.Tx, role famRole, userID, itemID int64, watched bool, ts string) error {
 	if watched {
-		if _, err := fanWrite(ctx, tx, role, userID, itemID, ts, ownRow{played: 1, watched: true}, func(uid, via int64) (int64, error) {
+		_, err := fanWrite(ctx, tx, role, userID, itemID, ts, ownRow{played: 1, watched: true}, func(uid, via int64) (int64, error) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO progress(user_id,item_id,position_ms,duration_ms,finished,updated_at,via_family)
 			  SELECT ?,?,0,0,1,?,? WHERE NOT EXISTS (SELECT 1 FROM progress_cleared WHERE user_id=? AND item_id=? AND cleared_at>?)
 			  ON CONFLICT(user_id,item_id) DO UPDATE SET position_ms=progress.duration_ms, finished=1, updated_at=excluded.updated_at,
@@ -456,34 +509,24 @@ func (s *Store) MarkWatchedAt(ctx context.Context, userID, itemID int64, watched
 				return 0, err
 			}
 			return res.RowsAffected()
-		}); err != nil {
-			return err
-		}
-	} else {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=? AND updated_at<=?`, userID, itemID, ts); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO progress_cleared(user_id,item_id,cleared_at) VALUES(?,?,?)
-		  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_cleared.cleared_at < excluded.cleared_at`,
-			userID, itemID, ts); err != nil {
-			return err
-		}
-		if role.member {
-			if err := unwatchOwn(ctx, tx, userID, itemID, ts); err != nil {
-				return err
-			}
-		}
-		if role.family {
-			if err := unwatchFanned(ctx, tx, userID, itemID, ts); err != nil {
-				return err
-			}
-		}
-	}
-	if err := tx.Commit(); err != nil {
+		})
 		return err
 	}
-	if s.OnWatchedChange != nil {
-		s.OnWatchedChange(ctx, userID, itemID)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM progress WHERE user_id=? AND item_id=? AND updated_at<=?`, userID, itemID, ts); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO progress_cleared(user_id,item_id,cleared_at) VALUES(?,?,?)
+	  ON CONFLICT(user_id,item_id) DO UPDATE SET cleared_at=excluded.cleared_at WHERE progress_cleared.cleared_at < excluded.cleared_at`,
+		userID, itemID, ts); err != nil {
+		return err
+	}
+	if role.member {
+		if err := unwatchOwn(ctx, tx, userID, itemID, ts); err != nil {
+			return err
+		}
+	}
+	if role.family {
+		return unwatchFanned(ctx, tx, userID, itemID, ts)
 	}
 	return nil
 }

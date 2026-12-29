@@ -213,11 +213,9 @@ func (s *Server) markPlayed(played bool) http.HandlerFunc {
 				}
 			}
 		}
-		for _, id := range ids {
-			if err := s.Progress.MarkWatchedAt(r.Context(), auth.HistoryID(r.Context()), id, played, at); err != nil {
-				s.internal(w, r, "played", err)
-				return
-			}
+		if err := s.Progress.MarkManyWatchedAt(r.Context(), auth.HistoryID(r.Context()), ids, played, at); err != nil {
+			s.internal(w, r, "played", err)
+			return
 		}
 		s.writeUserData(w, r, it)
 	}

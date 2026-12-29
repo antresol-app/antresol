@@ -1018,11 +1018,9 @@ func (h *lib) watched(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "watched", err)
 		return
 	}
-	for _, id := range ids {
-		if err := h.Progress.MarkWatchedAt(r.Context(), auth.HistoryID(r.Context()), id, in.Watched, at); err != nil {
-			internalErr(w, r, "watched", err)
-			return
-		}
+	if err := h.Progress.MarkManyWatchedAt(r.Context(), auth.HistoryID(r.Context()), ids, in.Watched, at); err != nil {
+		internalErr(w, r, "watched", err)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
