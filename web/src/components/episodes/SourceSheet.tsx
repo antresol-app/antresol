@@ -7,7 +7,7 @@ import type { SourceGroup } from '../../state/pickSource'
 import { Badge } from '../../ui/Badge'
 import { GroupedSection, ListSelectRow } from '../../ui/List'
 import { Sheet } from '../../ui/Sheet'
-import { episodeTitle } from '../EpisodeList'
+import { episodeTitle } from './episodeText'
 import styles from './episodes.module.css'
 
 export interface SourceSheetProps {

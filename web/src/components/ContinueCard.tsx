@@ -13,7 +13,7 @@ import { humanMinutes } from '../player/timeline'
 import { IconButton } from '../ui/IconButton'
 import { Menu, MenuItem, MenuSeparator } from '../ui/Menu'
 import { useCardLink } from './Card'
-import { episodeCode } from './EpisodeList'
+import { episodeCode } from './episodes/episodeText'
 import { Icon } from './Icon'
 import styles from './ContinueCard.module.css'
 

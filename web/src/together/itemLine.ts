@@ -1,7 +1,7 @@
 // What the invitation sheet names under its title: the episode «С1, Э5 · Хорошая жизнь · Миллиарды», or the movie's
 // title. The episode's code and name come first (what the player shows under the series title), the series last.
 import type { Episode } from '../api/types'
-import { episodeCode, episodeTitle } from '../components/EpisodeList'
+import { episodeCode, episodeTitle } from '../components/episodes/episodeText'
 
 /**
  * The line for the title a session is on. `ep` is the episode when it is known (the page's «Смотреть» of a series,

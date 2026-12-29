@@ -10,7 +10,7 @@ import { ApiError, getItem, getProgress, getTrackPrefs, joinTogether, restoreOwn
 import type { Episode, ItemDetail, ItemProgress, TogetherJoin, TrackPrefs } from '../api/types'
 import type { TrackActionItem } from '../addons/registry'
 import { episodeToPlay, ownPlace } from '../components/ActionBar'
-import { episodeCode, episodeTitle } from '../components/EpisodeList'
+import { episodeCode, episodeTitle } from '../components/episodes/episodeText'
 import { Icon } from '../components/Icon'
 import { clock, durationSec, playbackParts, resumeSec } from '../player/timeline'
 import { VideoPlayer, type UpNext } from '../player/VideoPlayer'

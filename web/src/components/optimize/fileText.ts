@@ -3,7 +3,7 @@
 // Мбит/с») and what it would become, and why a file is left out.
 import type { OptimizeSkippedFile, OptimizeSuggestion } from '../../api/optimize'
 import type { Key, TFunction } from '../../i18n'
-import { episodeCode } from '../EpisodeList'
+import { episodeCode } from '../episodes/episodeText'
 import { bitrateText, codecName, reasonText } from './format'
 
 /** A file's name: a movie's title, or «Сериал · С2 Э6 · Серия». */
