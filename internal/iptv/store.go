@@ -153,6 +153,12 @@ func b2i(b bool) int {
 
 // Sources returns every source by position.
 func (s *Store) Sources(ctx context.Context) ([]Source, error) {
+	// before the rows are open: they hold a connection of the pool, and
+	// viewers holding one each while asking for a second would wait for ever
+	adultBy, err := s.adultGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, kind, url_enc, xtream_server, xtream_user, xtream_pass_enc,
 		default_shown, hide_urls, preset_timeshift, preset_adult, preset_variants, refresh_hours, refresh_on_open, position,
 		profiles_json, last_ok_ms, last_try_ms, last_err, pending_drop, langs_json
@@ -161,10 +167,6 @@ func (s *Store) Sources(ctx context.Context) ([]Source, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	adultBy, err := s.adultGroups(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var out []Source
 	for rows.Next() {
 		var src Source
@@ -250,6 +252,40 @@ func (s *Store) SaveSource(ctx context.Context, src Source) (Source, error) {
 		return src, sql.ErrNoRows
 	}
 	return src, nil
+}
+
+// SaveSourceRefresh writes what a refresh found out about src and nothing
+// else: an admin may have edited the source while its playlist was coming.
+// The name is written only over was, the one the refresh read, and
+// DefaultShown only where there is none.
+func (s *Store) SaveSourceRefresh(ctx context.Context, src Source, was string) error {
+	defer s.Changed()
+	var def any
+	if src.DefaultShown != nil {
+		def = b2i(*src.DefaultShown)
+	}
+	return oneRow(s.DB.ExecContext(ctx, `UPDATE iptv_sources SET last_ok_ms=?, last_try_ms=?, last_err=?, pending_drop=?,
+		name=CASE WHEN name=? THEN ? ELSE name END, default_shown=COALESCE(default_shown, ?) WHERE id=?`,
+		ms(src.LastOK), ms(src.LastTry), src.LastErr, src.PendingDrop, was, src.Name, def, src.ID))
+}
+
+// SaveEPGRefresh writes what a refresh found out about guide URL e and
+// nothing else (see SaveSourceRefresh).
+func (s *Store) SaveEPGRefresh(ctx context.Context, e EPGURL) error {
+	defer s.Changed()
+	return oneRow(s.DB.ExecContext(ctx, `UPDATE iptv_epg_urls SET last_ok_ms=?, last_try_ms=?, last_err=? WHERE id=?`,
+		ms(e.LastOK), ms(e.LastTry), e.LastErr, e.ID))
+}
+
+// oneRow is sql.ErrNoRows for an update that found no row.
+func oneRow(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // DeleteSource removes a source with its guide URLs, programmes and

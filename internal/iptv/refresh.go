@@ -175,9 +175,16 @@ func (s *Service) PlaylistURL(ctx context.Context, src Source) (string, error) {
 // empty answer, HTML, a cut file or a parse error leave the stored
 // playlist as it was (LastErr says why); losing more than MaxDropShare of
 // the present entries stores nothing and sets PendingDrop, unless force.
+// A source whose address was changed meanwhile is fetched again from the
+// new one.
 func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Result, error) {
 	s.srcMu.Lock()
 	defer s.srcMu.Unlock()
+	return s.refreshSource(ctx, id, force)
+}
+
+// refreshSource is RefreshSource under srcMu.
+func (s *Service) refreshSource(ctx context.Context, id int64, force bool) (Result, error) {
 	src, err := s.Store.Source(ctx, id)
 	if err != nil {
 		return Result{}, err
@@ -186,7 +193,7 @@ func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Resu
 	src.LastTry = now
 	fail := func(err error) (Result, error) {
 		src.LastErr = ErrText(err)
-		if _, serr := s.Store.SaveSource(ctx, src); serr != nil {
+		if serr := s.Store.SaveSourceRefresh(ctx, src, src.Name); serr != nil {
 			return Result{}, serr
 		}
 		return Result{}, err
@@ -195,14 +202,16 @@ func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Resu
 	if err != nil {
 		return fail(err)
 	}
-	fctx, cancel := context.WithTimeout(ctx, M3UTimeout)
-	defer cancel()
-	rc, err := s.Fetch.Open(fctx, raw, "")
-	if err != nil {
-		return fail(err)
+	pl, err := s.fetchM3U(ctx, raw)
+	// the source as it is after the download: an admin may have edited it
+	cur, serr := s.Store.Source(ctx, id)
+	if serr != nil {
+		return Result{}, serr
 	}
-	pl, err := ParseM3U(rc, MaxEntries)
-	rc.Close()
+	src, src.LastTry = cur, now
+	if again, aerr := s.PlaylistURL(ctx, src); aerr != nil || again != raw {
+		return s.refreshSource(ctx, id, force)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -237,11 +246,12 @@ func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Resu
 	if !force && present > 0 && float64(res.Lost) > MaxDropShare*float64(present) {
 		src.PendingDrop, src.LastErr = res.Lost, ""
 		res.PendingDrop = res.Lost
-		if _, err := s.Store.SaveSource(ctx, src); err != nil {
+		if err := s.Store.SaveSourceRefresh(ctx, src, src.Name); err != nil {
 			return Result{}, err
 		}
 		return res, nil
 	}
+	was := src.Name
 	if src.LastOK.IsZero() && pl.Title != "" && src.Name == sourceDefaultName(src, raw) {
 		// a source added without a name is named by its host until the
 		// first good refresh, then by the playlist's own title
@@ -260,17 +270,17 @@ func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Resu
 		return Result{}, err
 	}
 	src.LastOK, src.LastErr, src.PendingDrop = now, "", 0
-	if _, err := s.Store.SaveSource(ctx, src); err != nil {
+	if err := s.Store.SaveSourceRefresh(ctx, src, was); err != nil {
 		return Result{}, err
 	}
 	if err := s.Sync(ctx); err != nil {
 		return Result{}, err
 	}
-	cur, err := s.Store.Members(ctx, src.ID)
+	stored, err := s.Store.Members(ctx, src.ID)
 	if err != nil {
 		return Result{}, err
 	}
-	for _, m := range cur {
+	for _, m := range stored {
 		if !m.Present {
 			continue
 		}
@@ -284,6 +294,18 @@ func (s *Service) RefreshSource(ctx context.Context, id int64, force bool) (Resu
 		s.kickVariants() // the AI helper's look at the new playlist, after it
 	}
 	return res, nil
+}
+
+// fetchM3U downloads and parses the playlist at raw.
+func (s *Service) fetchM3U(ctx context.Context, raw string) (Playlist, error) {
+	ctx, cancel := context.WithTimeout(ctx, M3UTimeout)
+	defer cancel()
+	rc, err := s.Fetch.Open(ctx, raw, "")
+	if err != nil {
+		return Playlist{}, err
+	}
+	defer rc.Close()
+	return ParseM3U(rc, MaxEntries)
 }
 
 // ConfirmDrop refreshes a source accepting what it loses.
@@ -826,10 +848,16 @@ func (s *Service) DeleteSource(ctx context.Context, id int64) error {
 // replaces its programmes in one transaction: those of the channels its
 // source's entries match (tvg-id, then names; spec goal 3) and those bound
 // to it by hand, within [now − EPGBefore, now + EPGAfter). A guide that
-// fails to parse leaves the stored programmes as they were.
+// fails to parse leaves the stored programmes as they were; one whose
+// address was changed meanwhile is fetched again from the new one.
 func (s *Service) RefreshEPG(ctx context.Context, epgURLID int64) error {
 	s.epgMu.Lock()
 	defer s.epgMu.Unlock()
+	return s.refreshEPG(ctx, epgURLID)
+}
+
+// refreshEPG is RefreshEPG under epgMu.
+func (s *Service) refreshEPG(ctx context.Context, epgURLID int64) error {
 	e, err := s.Store.EPGURL(ctx, epgURLID)
 	if err != nil {
 		return err
@@ -838,7 +866,7 @@ func (s *Service) RefreshEPG(ctx context.Context, epgURLID int64) error {
 	e.LastTry = now
 	fail := func(err error) error {
 		e.LastErr = ErrText(err)
-		if _, serr := s.Store.SaveEPGURL(ctx, e); serr != nil {
+		if serr := s.Store.SaveEPGRefresh(ctx, e); serr != nil {
 			return serr
 		}
 		return err
@@ -864,12 +892,6 @@ func (s *Service) RefreshEPG(ctx context.Context, epgURLID int64) error {
 			own = append(own, m)
 		}
 	}
-	fctx, cancel := context.WithTimeout(ctx, EPGTimeout)
-	defer cancel()
-	rc, err := s.Fetch.OpenVia(fctx, raw, "", s.lanOf(ctx, e, raw))
-	if err != nil {
-		return fail(err)
-	}
 	var chans []XMLChannel
 	var keepIDs map[string]bool
 	var matched []MatchResult
@@ -893,10 +915,27 @@ func (s *Service) RefreshEPG(ctx context.Context, epgURLID int64) error {
 		}
 	}
 	var progs []XMLProgramme
-	err = ParseXMLTV(rc, func(id string) bool { build(); return keepIDs[id] }, now.Add(-EPGBefore), now.Add(EPGAfter),
-		func(c XMLChannel) { chans = append(chans, c) },
-		func(p XMLProgramme) { progs = append(progs, p) })
-	rc.Close()
+	fetch := func() error {
+		fctx, cancel := context.WithTimeout(ctx, EPGTimeout)
+		defer cancel()
+		rc, err := s.Fetch.OpenVia(fctx, raw, "", s.lanOf(ctx, e, raw))
+		if err != nil {
+			return err
+		}
+		defer rc.Close()
+		return ParseXMLTV(rc, func(id string) bool { build(); return keepIDs[id] }, now.Add(-EPGBefore), now.Add(EPGAfter),
+			func(c XMLChannel) { chans = append(chans, c) },
+			func(p XMLProgramme) { progs = append(progs, p) })
+	}
+	err = fetch()
+	// the address as it is after the download: an admin may have changed it
+	cur, serr := s.Store.EPGURL(ctx, epgURLID)
+	if serr != nil {
+		return serr
+	}
+	if again, aerr := s.Seal.Open(cur.URLEnc); aerr != nil || again != raw {
+		return s.refreshEPG(ctx, epgURLID)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -906,8 +945,7 @@ func (s *Service) RefreshEPG(ctx context.Context, epgURLID int64) error {
 		return err
 	}
 	e.LastOK, e.LastErr = now, ""
-	_, err = s.Store.SaveEPGURL(ctx, e)
-	return err
+	return s.Store.SaveEPGRefresh(ctx, e)
 }
 
 // guidePriority ranks every guide URL: its source's position, then its own.
@@ -1165,7 +1203,7 @@ func (s *Service) RejectDrop(ctx context.Context, id int64) (Source, error) {
 		return src, err
 	}
 	src.PendingDrop = 0
-	return s.Store.SaveSource(ctx, src)
+	return src, s.Store.SaveSourceRefresh(ctx, src, src.Name)
 }
 
 // GuideChannel is a channel of a stored guide (iptv_xml_channels).
