@@ -432,6 +432,23 @@ func TestPendingDropRejectAndConfirm(t *testing.T) {
 	}
 }
 
+// No API key reads the addresses of the IPTV links, an administrator's
+// included: they work on after the key is revoked.
+func TestAPIKeyGetsNoIPTVLinks(t *testing.T) {
+	t.Parallel()
+	e := newTVEnv(t)
+	if w := e.do("POST", "/api/tv/links", `{"userId":1,"setId":0,"name":"Кухня"}`, e.admin); w.Code != 201 {
+		t.Fatalf("create %d %s", w.Code, w.Body)
+	}
+	key := e.newKey(e.admin, auth.ScopeAdmin)
+	if w := e.do("GET", "/api/tv/devices", "", nil, bearer(key)...); w.Code != 403 || strings.Contains(w.Body.String(), "/iptv/") {
+		t.Errorf("devices with a key: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/tv/sources", "", nil, bearer(key)...); w.Code != 200 {
+		t.Errorf("sources with a key: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestDeleteIPTVLink(t *testing.T) {
 	t.Parallel()
 	e := newTVEnv(t)

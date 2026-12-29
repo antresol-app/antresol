@@ -344,9 +344,10 @@ const MCPPath = "/mcp"
 // credentials (other keys, app passwords, sign-ins and devices, an app's
 // push device and its platform included) or profiles, or reach the TVs of
 // the house («Продолжить на TV», /api/sendto: a signed-in app's alone, its
-// reads too) or a profile's watching together (/api/me/together, which
-// hands out voice tokens). A key is for using the library, not for minting
-// access.
+// reads too), a profile's watching together (/api/me/together, which hands
+// out voice tokens) or the profiles' IPTV links (/api/tv/devices lists their
+// addresses, /api/tv/links makes and ends them: a link works on after the key
+// is revoked). A key is for using the library, not for minting access.
 func keyForbidden(r *http.Request) bool {
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/api/me/api-keys") || strings.HasPrefix(p, "/api/auth/") || slices.Contains(strings.Split(p, "/"), "app-password") {
@@ -356,6 +357,9 @@ func keyForbidden(r *http.Request) bool {
 		return true
 	}
 	if p == "/api/me/together" || strings.HasPrefix(p, "/api/me/together/") {
+		return true
+	}
+	if p == "/api/tv/devices" || strings.HasPrefix(p, "/api/tv/devices/") || p == "/api/tv/links" || strings.HasPrefix(p, "/api/tv/links/") {
 		return true
 	}
 	write := r.Method != http.MethodGet && r.Method != http.MethodHead

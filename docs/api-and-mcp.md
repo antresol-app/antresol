@@ -20,10 +20,10 @@ name and choose what it may do:
 The key is shown once; copy it then. The page lists your keys with when
 each was last used, revokes a key at once, and shows the last changes made
 with keys. A key never has more rights than its profile, and no key can
-create keys, change passwords or sign devices in. A new password (or removing it) ends all of the profile's keys, as it
-ends its sign-ins: create new ones afterwards. Kid profiles have no
-keys. A profile without a password can use its keys only from the home
-network.
+create keys, change passwords, sign devices in or get IPTV links. A new
+password (or removing it) ends all of the profile's keys, as it ends its
+sign-ins: create new ones afterwards. Kid profiles have no keys. A profile
+without a password can use its keys only from the home network.
 
 ## Connect an assistant
 
@@ -61,13 +61,14 @@ anything.
 The same key works with the server's HTTP API: send
 `Authorization: Bearer YOUR_KEY` to the `/api/…` routes the web app uses.
 A Read Only key gets `GET` requests only. An Administration key reads
-whatever its admin reads, but writes with admin rights only to scan the
-library, enable or disable an addon and call an addon's `acquire` (what the
-tools above do): changing the settings, installing, updating or removing an
-addon, and the file manager need the signed-in web app, so a leaked key
-cannot install code or redirect mail. A key may make about 120 requests
-a minute (`429` with `Retry-After` beyond that). A batch sent to `/mcp` counts
-as one request and may hold up to 20 messages.
+whatever its admin reads, except what no key can get (above), but writes with
+admin rights only to scan the library, enable or disable an addon and call an
+addon's `acquire` (what the tools above do): changing the settings,
+installing, updating or removing an addon, and the file manager need the
+signed-in web app, so a leaked key cannot install code or redirect mail. A
+key may make about 120 requests a minute (`429` with `Retry-After` beyond
+that). A batch sent to `/mcp` counts as one request and may hold up to 20
+messages.
 
 A request with a key and no cookie is accepted from any origin, a browser
 extension's background requests (which carry their own `Origin`) included;
