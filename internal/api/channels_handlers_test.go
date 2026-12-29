@@ -50,8 +50,9 @@ func (e *libEnv) withDuration() {
 
 type iptvLinks struct{ Playlist, Guide string }
 
-// iptvLink is an IPTV link of c's profile, as an admin makes one
-// (/api/tv/links).
+// iptvLink is an IPTV link of c's profile. The token is issued here: the
+// route that makes links (POST /api/tv/links, iptv_admin_test.go) needs the
+// external channels, which this server has none of.
 func (e *libEnv) iptvLink(c *http.Cookie) iptvLinks {
 	e.t.Helper()
 	me := decodeJSON[struct{ ID int64 }](e.t, e.do("GET", "/api/me", "", c).Body.Bytes())

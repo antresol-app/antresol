@@ -323,8 +323,8 @@ type Deps struct {
 	Channels *channels.Service
 	// IPTV opens the channels to IPTV players (VAULT_IPTV=on): an M3U
 	// playlist and an XMLTV guide on per-profile token URLs
-	// (/iptv/{token}/…; an admin makes the links, /api/tv/links). Off by default: channels are
-	// watched in Antresol's own apps.
+	// (/iptv/{token}/…; an admin makes the links, /api/tv/links). Off by
+	// default: channels are watched in Antresol's own apps.
 	IPTV bool
 	// ExtIPTV: external IPTV playlists and guides in «ТВ» (admin editor
 	// /api/tv/…, external channels in the lists, guides and IPTV links);
@@ -618,9 +618,6 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 				deps.Channels.SetWarm((&guideWarmer{h: h, svc: deps.Channels}).warm)
 			}
 			mountChannels(r, ca)
-			if deps.IPTV {
-				mountIPTVLinks(r, ca)
-			}
 			if deps.ExtIPTV != nil {
 				mountIPTVAdmin(r, &iptvAdmin{ca: ca, svc: deps.ExtIPTV, sessions: deps.Sessions, links: deps.IPTV})
 			}

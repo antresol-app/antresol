@@ -124,10 +124,6 @@ func mountChannels(r chi.Router, a *channelsAPI) {
 	}
 }
 
-// mountIPTVLinks: the profile's IPTV addresses (Deps.IPTV only).
-func mountIPTVLinks(r chi.Router, a *channelsAPI) {
-}
-
 // mountIPTV: the IPTV players' routes (Deps.IPTV only) (a token in the path, no session).
 func mountIPTV(r chi.Router, a *channelsAPI) {
 	r.Get("/iptv/{token}/playlist.m3u", a.m3u)

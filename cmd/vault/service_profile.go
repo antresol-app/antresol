@@ -14,8 +14,8 @@ import (
 )
 
 // serviceProfileCommand is `vault service-profile`: the only way to make,
-// list, re-key or remove a service profile, a machine's profile that is in no list
-// of people and keeps no history (auth.Store.CreateService). It opens the
+// list, re-key or remove a service profile, a machine's profile that is in no
+// list of people and keeps no history (auth.Store.CreateService). It opens the
 // server's database (VAULT_DATA_DIR, which must already hold one) and starts
 // nothing else: run it only with a build that has it, as any other command
 // of this binary starts a whole server.

@@ -11,9 +11,7 @@ import (
 )
 
 type nameList []struct {
-	ID      int64  `json:"id"`
-	Name    string `json:"name"`
-	Service bool   `json:"service"`
+	Name string `json:"name"`
 }
 
 func (l nameList) has(name string) bool {
@@ -54,8 +52,8 @@ func (e *libEnv) serviceProfile(name string) (auth.User, *http.Cookie) {
 }
 
 // A service profile is in the sign-in picker for no one and not in the
-// administrator's list of people; the administrator finds it in its own
-// list, and cannot change or remove it there.
+// administrator's list of people, and the administrator cannot change or
+// remove it by its id (`vault service-profile` does).
 func TestServiceProfileIsHiddenFromThePeopleLists(t *testing.T) {
 	t.Parallel()
 	e := newLibEnv(t)
