@@ -37,6 +37,9 @@ Russian.
 
 - Extension updates are in **Settings → Server → Health → Versions and Updates** (see
   [Health and updates](updates.html)).
+- With **Extensions → Update Extensions Automatically** on (off by default), the server installs
+  the updates by itself, while nothing is playing. Disabled extensions, pinned ones and ones
+  installed from a local folder are left alone.
 - An extension can ask for a newer Antresol than yours. Then it is not installed or updated, and
   the page says "Server version X or newer is needed — update the server". Update the server first
   (see [Health and updates](updates.html)); the extension you have keeps working until then. If you

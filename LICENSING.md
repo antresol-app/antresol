@@ -65,7 +65,7 @@ Rules for the zones:
    and fails when any module in it, or any file one of them imports (type-only
    imports included), is not in an MPL-2.0, MIT or BSD row, when
    a listed file is missing or lacks its header, and when a file outside the
-   table claims MPL-2.0. CI and `make apple-store-check` run it.
+   table claims MPL-2.0. CI runs it.
 
 The header of an MPL-2.0 file:
 
