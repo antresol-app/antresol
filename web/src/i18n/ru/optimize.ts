@@ -25,7 +25,6 @@ export default {
   'optimize.quality.high.short': 'Высокое',
   'optimize.quality.balanced.short': 'Баланс',
   'optimize.quality.compact.short': 'Компактное',
-  // the floor is the mean likeness of the checked scenes, each scene allowed .5 % under it (internal/optimize/quality.go: floors, windowSlack)
   'optimize.lossless': 'Музыку без потерь — в MP3',
   'optimize.mp3': 'Битрейт MP3',
   'optimize.mp3.320': '320 кбит/с',

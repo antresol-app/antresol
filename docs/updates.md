@@ -120,15 +120,26 @@ Assistant**.
 
 Before it compresses a video, the server encodes a few short stretches of it (the heaviest, the
 darkest and an ordinary one) at several settings and compares them with the source. The quality
-you pick says how alike they must be: for **Balanced**, at least 98% on average over the checked
-stretches, and no single stretch under 97.5% (**High**: 98.5% and 98%; **Compact**: 97% and
-96.5%). A file is left as it is when the picture would lose more than that at every setting the
-encoder allows; the compression page lists it as **The quality would drop at every allowed
-setting**.
+you pick says how alike they must be. The usual limits, on average over the checked stretches and
+for any single one:
+
+| Quality | Usual average | Usual single stretch | Lowest average for a grainy source |
+| --- | --- | --- | --- |
+| **High** | 98.5% | 98% | 97.5% |
+| **Balanced** | 98% | 97.5% | 96% |
+| **Compact** | 97% | 96.5% | 93% |
+
+Film grain and noise never come out that alike, even at the encoder's best setting. Such a source
+is measured against what the best setting gives, so its limits are lower: down to the last column on
+average, and half a percent less for a single stretch. In dark stretches the shadows are checked
+separately.
+
+A file is left as it is when the picture would lose more than that at every setting the encoder
+allows; the compression page lists it as **The quality would drop at every allowed setting**.
 
 When an update changes how the picture is judged, the files skipped under the old rule are looked
 at again by themselves: the skips go with the update, so they are offered again, and with
-**Compress the Library Automatically** on, the next window queues them.
+**Existing Library** on, the next window queues them.
 
 ## Go back
 

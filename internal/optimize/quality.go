@@ -125,9 +125,9 @@ func (f Floor) meanFloor(probes []ProbeResult) float64 {
 const windowSlack = 0.005
 
 // floors are the tiers of Params.Quality. A tier that is not here is judged
-// as balanced (floorFor). The web hint of each tier repeats its SSIM figure
-// and that figure less windowSlack (optimize.quality.<tier>.hint in
-// web/src/i18n/{ru,en}/optimize.ts): a change here is made there too.
+// as balanced (floorFor). docs/updates.md and docs/ru/updates.md state each
+// tier's SSIM, that figure less windowSlack, and SSIM less twice SSIMDelta:
+// a change here is made there too.
 var floors = map[string]Floor{
 	"high":     {SSIM: .985, SSIMP5: .975, Lift: .975, LiftDelta: .010, Slack: windowSlack, SSIMDelta: .005},
 	"balanced": {SSIM: .980, SSIMP5: .968, Lift: .965, LiftDelta: .020, Slack: windowSlack, SSIMDelta: .010},
