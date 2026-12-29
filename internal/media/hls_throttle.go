@@ -130,11 +130,16 @@ func (m *HLSManager) throttle(now time.Time) {
 	if m.MaxBytes <= 0 || total <= m.MaxBytes {
 		return
 	}
+	type idleSession struct {
+		id       string
+		lastData time.Time
+		bytes    int64
+	}
 	m.mu.Lock()
-	var idle []*session
+	var idle []idleSession
 	for _, s := range m.sessions {
 		if now.Sub(s.lastData) > m.EvictIdle {
-			idle = append(idle, s)
+			idle = append(idle, idleSession{s.id, s.lastData, s.bytes})
 		}
 	}
 	m.mu.Unlock()
@@ -143,9 +148,11 @@ func (m *HLSManager) throttle(now time.Time) {
 		if total <= m.MaxBytes {
 			return
 		}
-		log.Printf("media: hls sessions hold %d MB (limit %d MB): stopping %s, unwatched for %s",
+		if !m.stopIdle(s.id) {
+			continue // watched again meanwhile
+		}
+		log.Printf("media: hls sessions held %d MB (limit %d MB): stopped %s, unwatched for %s",
 			total>>20, m.MaxBytes>>20, s.id, now.Sub(s.lastData).Round(time.Second))
-		m.Stop(s.id)
 		total -= s.bytes
 	}
 }

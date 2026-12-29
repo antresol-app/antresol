@@ -224,6 +224,43 @@ func TestHLSByteBudgetEvictsOldestIdleSession(t *testing.T) {
 	}
 }
 
+// A session watched again while the eviction stops the ones before it stays.
+func TestHLSEvictionSparesASessionWatchedAgain(t *testing.T) {
+	t.Parallel()
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	var back *session // asked for a segment whenever the eviction looks at the clock
+	m := &HLSManager{FFmpeg: fakeFFmpeg(t), WorkDir: t.TempDir(), HW: "none", MaxBytes: 1,
+		IdleTimeout: time.Hour, SweepInterval: time.Hour}
+	m.Now = func() time.Time { // called under m.mu
+		if back != nil {
+			back.lastData = clk.Now()
+		}
+		return clk.Now()
+	}
+	defer m.Close()
+	oldest := start(t, m, 1)
+	clk.Add(time.Minute)
+	watched := start(t, m, 2)
+	clk.Add(10 * time.Minute)
+	m.mu.Lock()
+	for _, id := range []string{oldest, watched} {
+		if err := os.WriteFile(filepath.Join(m.sessions[id].dir, "seg00000.ts"), make([]byte, 1000), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	back = m.sessions[watched]
+	m.mu.Unlock()
+	m.throttle(clk.Now())
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.sessions[oldest] != nil {
+		t.Error("the oldest idle session was not stopped")
+	}
+	if m.sessions[watched] == nil {
+		t.Error("a session watched again was stopped")
+	}
+}
+
 func TestHLSTouchKeepsPausedSessionAlive(t *testing.T) {
 	t.Parallel()
 	clk := &fakeClock{t: time.Unix(1000, 0)}

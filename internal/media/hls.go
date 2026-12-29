@@ -744,18 +744,28 @@ func (m *HLSManager) Segment(ctx context.Context, id, name string, complete bool
 }
 
 // Stop kills the session's ffmpeg, waits for it to exit and removes its files.
-func (m *HLSManager) Stop(id string) {
+func (m *HLSManager) Stop(id string) { m.stopIf(id, func(*session) bool { return true }) }
+
+// stopIdle is Stop for a session unwatched for more than EvictIdle at this
+// moment; false: it is watched, or gone.
+func (m *HLSManager) stopIdle(id string) bool {
+	return m.stopIf(id, func(s *session) bool { return m.Now().Sub(s.lastData) > m.EvictIdle })
+}
+
+// stopIf is Stop when ok (called under the lock) says so of the session.
+func (m *HLSManager) stopIf(id string, ok func(*session) bool) bool {
 	m.init()
 	m.mu.Lock()
 	s := m.sessions[id]
+	if s == nil || !ok(s) {
+		m.mu.Unlock()
+		return false
+	}
 	delete(m.sessions, id)
-	if s != nil {
-		s.cancel()
-	}
+	s.cancel()
 	m.mu.Unlock()
-	if s != nil {
-		reap([]*session{s}, 5*time.Second)
-	}
+	reap([]*session{s}, 5*time.Second)
+	return true
 }
 
 // reap waits (up to wait in total) for the killed sessions' ffmpeg to exit
