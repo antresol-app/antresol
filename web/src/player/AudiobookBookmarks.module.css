@@ -65,5 +65,5 @@
 
 .failed {
   font: var(--t-footnote);
-  color: var(--red);
+  color: var(--destructive-text);
 }

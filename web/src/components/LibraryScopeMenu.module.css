@@ -6,6 +6,10 @@
   min-width: 0;
   max-width: 100%;
 }
+/* nothing to pick and no controls: no box, so no gap in the header's row */
+.tools:empty {
+  display: none;
+}
 /* Same height and pill as the SegmentedControl track beside it (--control-h). */
 .trigger {
   display: inline-flex;

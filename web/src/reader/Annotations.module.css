@@ -94,7 +94,7 @@
 }
 .failed {
   font: var(--t-footnote);
-  color: var(--red);
+  color: var(--destructive-text);
 }
 /* the row's own buttons (IconButton) start a little under its top */
 .icon {

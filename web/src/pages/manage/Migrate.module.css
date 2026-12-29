@@ -90,7 +90,7 @@
 .sourceDetail {
   margin-top: var(--s-1);
   font: var(--t-footnote);
-  color: var(--label-3);
+  color: var(--label-2);
   overflow-wrap: anywhere;
 }
 .sourceError {

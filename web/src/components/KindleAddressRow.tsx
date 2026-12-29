@@ -10,6 +10,7 @@ import { useT } from '../i18n'
 import { session } from '../state/session'
 import { ListRow } from '../ui/List'
 import { TextField } from '../ui/TextField'
+import styles from '../pages/manage/Settings.module.css'
 
 export function KindleAddressRow({ user }: { user: User }) {
   const t = useT()
@@ -33,24 +34,26 @@ export function KindleAddressRow({ user }: { user: User }) {
   }
   return (
     <ListRow wide label={t('prefs.kindle')} hint={t('prefs.kindle.hint')} status={saved ? t('prefs.kindle.saved') : undefined}>
-      <TextField
-        label={t('prefs.kindle')}
-        hideLabel
-        type="email"
-        value={value}
-        placeholder="name_123@kindle.com"
-        onChange={(e) => {
-          setValue(e.target.value)
-          setError('')
-          setSaved(false)
-        }}
-        onBlur={save}
-        onKeyDown={(e) => e.key === 'Enter' && save()}
-        error={error || null}
-        autoComplete="off"
-        spellCheck={false}
-        autoCapitalize="off"
-      />
+      <div className={styles.aiFields}>
+        <TextField
+          label={t('prefs.kindle')}
+          hideLabel
+          type="email"
+          value={value}
+          placeholder="name_123@kindle.com"
+          onChange={(e) => {
+            setValue(e.target.value)
+            setError('')
+            setSaved(false)
+          }}
+          onBlur={save}
+          onKeyDown={(e) => e.key === 'Enter' && save()}
+          error={error || null}
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="off"
+        />
+      </div>
     </ListRow>
   )
 }
