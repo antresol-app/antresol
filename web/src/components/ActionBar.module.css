@@ -76,7 +76,9 @@
     flex: 1;
     min-width: 0;
   }
-  .lead :global(button):first-child {
+  /* only that button: the ▾ keeps the padding that centres its chevron */
+  .play > :global(button):first-child,
+  .play > div:first-child > :global(button):first-child {
     padding-inline: var(--s-3);
   }
   .progressRow,

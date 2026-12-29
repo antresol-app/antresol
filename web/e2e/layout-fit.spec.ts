@@ -6,6 +6,7 @@
 // - a page's header buttons and a row's field start and end where the rest does;
 // - a finger's targets are 44 pt though the control looks smaller, and a pill
 //   that takes its line's whole width still starts and ends where the line does;
+// - the ▾ of «Смотреть ▾» keeps its chevron centred beside the tighter main part;
 // - a book's facts are read, not guessed: 4.5:1 on the page;
 // - the home skeleton is as tall as the hero it stands for.
 import type { Page } from '@playwright/test'
@@ -168,6 +169,25 @@ test('a small pill as wide as its line starts and ends where the line does', asy
   await page.route(/\/api\/channels(\?|$)/, (r) => r.fulfill({ json: { channels: [channel], lastChannel: 1, canManage: true, canCreate: true } }))
   await page.goto('/tv')
   expect(await pillInsets(page, 'Вид')).toEqual([0, 0])
+})
+
+test('«Смотреть ▾»: the main part is tight, the chevron stays in the middle of its segment', async ({ page }) => {
+  await mock(page)
+  // an addon with a way of its own brings the ▾
+  await page.route(/\/api\/me$/, async (r) => {
+    const res = await r.fetch()
+    await r.fulfill({ response: res, json: { ...(await res.json()), addons: true } })
+  })
+  await page.route(/\/api\/addons\/web$/, (r) => r.fulfill({ json: [{ id: 'demo', entry: '/api/addons/demo/ui/index.js' }] }))
+  await page.route('**/api/addons/demo/ui/index.js', (r) =>
+    r.fulfill({ contentType: 'text/javascript', body: "__antresol.register('demo', { itemActions: [{ label: 'Иначе', icon: 'play', watchWay: true, run() {} }] })" }),
+  )
+  await page.goto('/item/9')
+  const more = page.getByRole('button', { name: 'Другие способы просмотра' })
+  await expect(more).toBeVisible()
+  const padding = (e: Element) => [getComputedStyle(e).paddingLeft, getComputedStyle(e).paddingRight]
+  expect(await more.evaluate(padding)).toEqual(['12px', '14px'])
+  expect(await page.getByRole('button', { name: 'Смотреть', exact: true }).evaluate(padding)).toEqual(['12px', '12px'])
 })
 
 test('the line of facts under a title has the contrast of small text', async ({ page }) => {
