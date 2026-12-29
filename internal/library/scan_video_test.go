@@ -12,7 +12,7 @@ import (
 	"github.com/antresol-app/antresol/internal/db/dbtest"
 )
 
-func newRepo(t *testing.T) *Repo {
+func newRepo(t testing.TB) *Repo {
 	t.Helper()
 	d, err := dbtest.Open(filepath.Join(t.TempDir(), "v.db"))
 	if err != nil {

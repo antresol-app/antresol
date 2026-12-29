@@ -263,7 +263,7 @@ func (c *call) artistCover(id int64) (*library.Item, error) {
 	if it.Poster != "" {
 		return it, nil
 	}
-	as, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit()})
+	as, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit(), NoTotal: true})
 	if err != nil {
 		return nil, err
 	}

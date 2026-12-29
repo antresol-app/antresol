@@ -307,7 +307,7 @@ func (h *lib) musicHome(w http.ResponseWriter, r *http.Request) {
 	// ?scope=mine: the profile's own albums and artists (plays and
 	// playlists are the profile's already)
 	owner := scopeOwner(r, u)
-	recent, _, err := h.Library.Albums(ctx, library.AlbumQuery{Sort: "added", Limit: shelfSize, MaxRating: ratingLimit(u), Owner: owner})
+	recent, _, err := h.Library.Albums(ctx, library.AlbumQuery{Sort: "added", Limit: shelfSize, MaxRating: ratingLimit(u), Owner: owner, NoTotal: true})
 	if err != nil {
 		internalErr(w, r, "music home albums", err)
 		return
@@ -712,7 +712,7 @@ func (h *lib) artistDetail(w http.ResponseWriter, r *http.Request) {
 		internalErr(w, r, "artist", err)
 		return
 	}
-	albums, _, err := h.Library.Albums(ctx, library.AlbumQuery{ArtistID: it.ID, Sort: "year", MaxRating: ratingLimit(u)})
+	albums, _, err := h.Library.Albums(ctx, library.AlbumQuery{ArtistID: it.ID, Sort: "year", MaxRating: ratingLimit(u), NoTotal: true})
 	if err != nil {
 		internalErr(w, r, "artist albums", err)
 		return

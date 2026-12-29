@@ -697,6 +697,7 @@ type AlbumQuery struct {
 	Limit, Offset    int
 	MaxRating        string
 	Owner            int64
+	NoTotal          bool // the caller has no use for the total: not counted, 0
 }
 
 // Album is an album item with its artist and track summary.
@@ -815,8 +816,10 @@ func (r *Repo) Albums(ctx context.Context, q AlbumQuery) ([]Album, int, error) {
 	w := " WHERE " + strings.Join(where, " AND ")
 	all := append(append([]any{}, joinArgs...), args...)
 	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from+w, all...).Scan(&total); err != nil {
-		return nil, 0, err
+	if !q.NoTotal {
+		if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*)`+from+w, all...).Scan(&total); err != nil {
+			return nil, 0, err
+		}
 	}
 	order := "i.added_at DESC, i.id DESC"
 	switch q.Sort {
@@ -924,8 +927,8 @@ func (r *Repo) Tracks(ctx context.Context, ids []int64) ([]Track, error) {
 
 // Songs returns a page of all visible tracks by title and the total.
 func (r *Repo) Songs(ctx context.Context, limit, offset int) ([]Track, int, error) {
-	var total int
-	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM items i JOIN tracks t ON t.item_id=i.id WHERE i.kind='track' AND i.missing_since IS NULL`).Scan(&total); err != nil {
+	total, err := r.SongCount(ctx)
+	if err != nil {
 		return nil, 0, err
 	}
 	if limit <= 0 {
@@ -934,6 +937,18 @@ func (r *Repo) Songs(ctx context.Context, limit, offset int) ([]Track, int, erro
 	out, err := r.queryTracks(ctx, trackSelect+` WHERE i.kind='track' AND i.missing_since IS NULL ORDER BY i.sort_title, i.id LIMIT ? OFFSET ?`, limit, max(offset, 0))
 	return nonNil(out), total, err
 }
+
+// SongCount is the number of visible tracks: all of them less the missing
+// ones, both counted in an index. Counting the visible ones reads every
+// track's row.
+func (r *Repo) SongCount(ctx context.Context) (int, error) {
+	var n int
+	err := r.db.QueryRowContext(ctx, songCountSQL).Scan(&n)
+	return n, err
+}
+
+const songCountSQL = `SELECT (SELECT COUNT(*) FROM tracks)
+  - (SELECT COUNT(*) FROM items i JOIN tracks t ON t.item_id=i.id WHERE i.missing_since IS NOT NULL)`
 
 // Artists returns a page of the artists that have visible albums, by
 // name, and the total.

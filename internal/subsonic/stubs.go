@@ -5,7 +5,7 @@ package subsonic
 // going where "not supported" would show an error.
 
 func (c *call) getScanStatus() *response {
-	_, total, err := c.s.Library.Songs(c.ctx, 1, 0)
+	total, err := c.s.Library.SongCount(c.ctx)
 	if err != nil {
 		return c.internal("getScanStatus", err)
 	}

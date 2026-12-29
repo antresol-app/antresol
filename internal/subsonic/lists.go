@@ -64,6 +64,7 @@ func (c *call) albumListAlbums() ([]library.Album, *response) {
 	if q.Limit == 0 {
 		return []library.Album{}, nil
 	}
+	q.NoTotal = true
 	as, _, err := c.s.Library.Albums(c.ctx, q) // MaxRating applies before LIMIT/OFFSET
 	if err != nil {
 		return nil, c.internal("getAlbumList", err)
@@ -206,7 +207,7 @@ func (c *call) listAll(res searchResult, arN, arOff, alN, alOff, soN, soOff int)
 		}
 	}
 	if alN > 0 {
-		as, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{Sort: "title", Limit: alN, Offset: alOff, MaxRating: c.limit()})
+		as, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{Sort: "title", Limit: alN, Offset: alOff, MaxRating: c.limit(), NoTotal: true})
 		if err != nil {
 			return res, c.internal("search", err)
 		}

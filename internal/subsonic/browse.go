@@ -131,7 +131,7 @@ func (c *call) getArtist() *response {
 	if err != nil {
 		return c.internal("getArtist", err)
 	}
-	albums, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit()})
+	albums, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit(), NoTotal: true})
 	if err != nil {
 		return c.internal("getArtist", err)
 	}
@@ -257,7 +257,7 @@ func (c *call) getMusicDirectory() *response {
 	}
 	dir := &directory{ID: sid(it.ID), Name: c.loc(it.Title), Child: []child{}}
 	if it.Kind == library.KindArtist {
-		albums, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit()})
+		albums, _, err := c.s.Library.Albums(c.ctx, library.AlbumQuery{ArtistID: id, Sort: "year", MaxRating: c.limit(), NoTotal: true})
 		if err != nil {
 			return c.internal("getMusicDirectory", err)
 		}
