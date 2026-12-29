@@ -844,3 +844,59 @@ func TestLateFamilyReportAfterRestore(t *testing.T) {
 		t.Fatalf("Anna after a newer Family report: %+v", g)
 	}
 }
+
+// A device's history merged into its person is the person's own watching: a
+// row it takes over from a Family is the person's, and stays when the
+// Family marks the item unwatched.
+func TestMergeTakesTheRowFromTheFamily(t *testing.T) {
+	e := newFamilyEnv(t)
+	tv := e.user("TV")
+	m := e.movie("Film")
+	e.must(e.s.SaveAt(ctx, e.f, m, 100_000, 600_000, e.at(10)))
+	e.must(e.s.SaveAt(ctx, tv, m, 300_000, 600_000, e.at(100)))
+	e.must(e.s.MergeInto(ctx, tv, e.d))
+	if g := e.get(e.d, m); g.PositionMs != 300_000 || g.ViaFamily != 0 {
+		t.Fatalf("merged: %+v", g)
+	}
+	e.must(e.s.MarkWatchedAt(ctx, e.f, m, false, e.at(200)))
+	if g := e.get(e.d, m); g.PositionMs != 300_000 {
+		t.Fatalf("after the Family's «unwatched»: %+v", g)
+	}
+	e.none(e.p, m)
+}
+
+// The own marks of a member follow a merge as they follow its own writes: an
+// older mark is not offered over the merged place, the merged place is kept
+// where the Family has gone on since, and a merged «unwatched» takes the
+// mark away.
+func TestMergeMovesOwnMarks(t *testing.T) {
+	e := newFamilyEnv(t)
+	tv := e.user("TV")
+	a, b, c, ep := e.movie("A"), e.movie("B"), e.movie("C"), e.ep("Show", 1, 1)
+	for _, m := range []int64{a, b, c} {
+		e.must(e.s.SaveAt(ctx, e.d, m, 50_000, 600_000, e.at(1)))
+		e.must(e.s.SaveAt(ctx, e.f, m, 100_000, 600_000, e.at(10)))
+	}
+	e.must(e.s.SaveAt(ctx, tv, a, 300_000, 600_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, tv, b, 300_000, 600_000, e.at(100)))
+	e.must(e.s.SaveAt(ctx, e.f, b, 400_000, 600_000, e.at(200)))
+	e.must(e.s.MarkWatchedAt(ctx, tv, c, false, e.at(100)))
+	e.must(e.s.SaveAt(ctx, tv, ep, 70_000, 600_000, e.at(100)))
+	e.must(e.s.MergeInto(ctx, tv, e.d))
+	if m, ok := e.own(e.d, a); ok {
+		t.Errorf("a: an older place is offered over the merged one: %+v", m)
+	}
+	e.must(e.s.SaveAt(ctx, e.f, a, 350_000, 600_000, e.at(300)))
+	if m, ok := e.own(e.d, a); !ok || m.PositionMs != 300_000 {
+		t.Errorf("a: own place after the Family went on: %+v %v", m, ok)
+	}
+	if m, ok := e.own(e.d, b); !ok || m.PositionMs != 300_000 {
+		t.Errorf("b: own place %+v %v, want the merged 300000", m, ok)
+	}
+	if got := e.markPos(e.d, c); got != -1 {
+		t.Errorf("c: a mark is left after a merged «unwatched»: %d", got)
+	}
+	if n := e.count(`SELECT COUNT(*) FROM progress_own_last WHERE user_id=? AND item_id=?`, e.d, ep); n != 1 {
+		t.Errorf("the merged episode is not the member's last own one")
+	}
+}
