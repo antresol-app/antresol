@@ -179,7 +179,7 @@ export async function keepPdfReader(): Promise<void> {
 /**
  * Drops the kept files that neither this build nor the one before names
  * (`list`: what it precaches and what it fetches on demand: hls.js, mpegts.js,
- * pdf.js and its worker). A tab opened before the deploy runs the previous
+ * livekit, pdf.js and its worker). A tab opened before the deploy runs the previous
  * build: its lazy chunks stay until the build after this one, by when it has
  * reloaded.
  */

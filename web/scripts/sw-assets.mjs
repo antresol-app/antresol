@@ -36,7 +36,8 @@ walk(dist)
 
 // Big files few people need are not precached: hls.js (a browser without
 // native HLS, player/hlsSupport.ts: Safari and iOS must never download it),
-// mpegts.js (a raw MPEG-TS channel, which needs the network anyway) and pdf.js
+// mpegts.js (a raw MPEG-TS channel, which needs the network anyway), livekit with
+// the call that imports it («Смотреть вместе», which is the network) and pdf.js
 // with its worker (the PDF reader's own code stays precached; pdf.js is a chunk
 // of its own, vite.config.ts, so its name outlives the app's builds). They go in
 // a list of their own (self.__VAULT_ON_DEMAND): a browser that needs one fetches
@@ -49,6 +50,7 @@ walk(dist)
 const ON_DEMAND = {
   'hls.js': (src) => /(^|\/)node_modules\/hls\.js\//.test(src),
   'mpegts.js': (src) => /(^|\/)node_modules\/mpegts\.js\//.test(src),
+  livekit: (src) => /(^|\/)src\/together\/roomClient\.ts$/.test(src),
   'pdf.js': (src, chunk) => /(^|\/)node_modules\/pdfjs-dist\//.test(src) || chunk.name === 'pdfjs',
 }
 const onDemand = new Set()
