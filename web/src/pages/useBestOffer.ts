@@ -5,8 +5,9 @@
 // has no stream while another one does; else the best offer.
 // A press before the answer waits at most 2.5 s, then does today's run (longer,
 // while that would start a long fetch and a stream may still come); an
-// offer the app started that does not start gives way to another stream
-// (`now`) once, then to today's. A row picked by hand says its failure. A series
+// offer the app started that does not start gives way to the other streams
+// (`now`), up to four starts in all, waiting for new ones while answers are
+// pending, then to today's run. A row picked by hand says its failure. A series
 // whose habitual voice no stream or live offer has says so under the label,
 // before the voice that will play (when the press starts a known offer). A
 // live offer in that voice (it plays while it downloads) starts even for a

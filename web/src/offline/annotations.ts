@@ -152,7 +152,7 @@ function keep(userId: number, itemId: number, list: Annotation[]) {
   write(cacheKey(userId, itemId), mergeAnnotations(read<Annotation>(cacheKey(userId, itemId)), list))
 }
 
-/** Changes lost to the queue's cap since the page loaded (a warning, never a delete). */
+/** Changes lost to the queue's cap since the page loaded (a warning, never a delete); read by the tests. */
 let lost = 0
 export const lostAnnotationChanges = () => lost
 
@@ -268,7 +268,7 @@ export function sendPendingAnnotations(): Promise<void> {
   return sending
 }
 
-/** The profile's queued changes not refused yet (tests, the «not sent» note). */
+/** The profile's queued changes not refused yet; read by the tests. */
 export const pendingAnnotations = (): number => {
   const userId = owner()
   return read<PendingAnnotation>(PENDING_KEY).filter((p) => p.userId === userId && !p.failed).length

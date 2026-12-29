@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { session } from '../../state/session'
 import { warmPdfReader } from '../warm'
-import { LOCK_PATH, OFFLINE_CACHE, findSaved } from '../saved'
+import { LOCK_PATH, OFFLINE_CACHE } from '../saved'
 import {
   bindOfflineToSession,
   discardProgress,
@@ -201,15 +201,6 @@ describe('offline store', () => {
       throw new DOMException('denied', 'SecurityError')
     })
     expect(listOffline()).toEqual([])
-  })
-
-  it('engine URL with accept and t hits the cached raw track', async () => {
-    const c = await caches.open(OFFLINE_CACHE)
-    await c.put('/api/tracks/5/stream', new Response('flac'))
-    const hit = await findSaved('/api/tracks/5/stream?accept=flac,aac&t=0')
-    expect(hit).toBeDefined()
-    expect(await hit!.text()).toBe('flac')
-    expect(await findSaved('/api/tracks/6/stream?accept=flac')).toBeUndefined()
   })
 
   it('pending progress is sent with its capture time', async () => {

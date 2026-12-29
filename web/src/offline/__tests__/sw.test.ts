@@ -229,6 +229,13 @@ describe('service worker handlers', () => {
     expect(await (await (await caches.open(OFFLINE_CACHE)).match('/api/books/9'))!.text()).toBe('{"fresh":true}')
   })
 
+  it('the engine\'s URL (accept, t) gets the saved raw track; a track that is not saved, the network', async () => {
+    await (await caches.open(OFFLINE_CACHE)).put('/api/tracks/5/stream', new Response('flac'))
+    net = async () => new Response('from the network')
+    expect(await (await media(new Request(`${ORIGIN}/api/tracks/5/stream?accept=flac,aac&t=0`))).text()).toBe('flac')
+    expect(await (await media(new Request(`${ORIGIN}/api/tracks/6/stream?accept=flac`))).text()).toBe('from the network')
+  })
+
   it('a Range request to a saved track gets 206 from the whole file', async () => {
     const body = new NodeBlob([new Uint8Array(1000)]) as unknown as Blob
     await (await caches.open(OFFLINE_CACHE)).put(

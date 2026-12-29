@@ -6,8 +6,6 @@ import { audio } from '../../player/audio/engine'
 import { songItems } from '../../player/audio/queue'
 import { t } from '../../i18n'
 
-export { shuffleQuery } from '../../api/client'
-
 const shuffleFailed = () => t('music.shuffleFailed')
 
 /** Plays the source shuffled; returns null, or the text to show when it failed (the queue is then untouched). */

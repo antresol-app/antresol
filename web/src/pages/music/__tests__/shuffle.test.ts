@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shuffleQuery } from '../../../api/client'
 import { audio, resetAudioForTests } from '../../../player/audio/engine'
-import { playShuffled, shuffleQuery } from '../shuffle'
+import { playShuffled } from '../shuffle'
 import { json, song } from './fixtures'
 
 beforeEach(() => {
