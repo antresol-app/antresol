@@ -22,8 +22,9 @@ you between devices, and a player that works at home and away.
 - **Films and series** with posters, descriptions, cast and seasons. Plays
   in the browser: the original file when the browser can, otherwise a
   remux or a transcode, with hardware decoding where the host's ffmpeg has
-  it (Intel Quick Sync, VideoToolbox). Audio tracks, subtitles, skip intro
-  and credits, a quality limit for viewers away from home.
+  it (Intel Quick Sync, VA-API, NVIDIA, VideoToolbox). Audio tracks,
+  subtitles, skip intro and credits, a quality limit for viewers away from
+  home.
 - **Music**: albums, artists, playlists, CUE images, synced lyrics,
   near-gapless playback, loudness levelling. Subsonic API for music apps.
 - **Books, audiobooks, manga and comics**: an EPUB, FB2 and PDF reader with
@@ -91,9 +92,12 @@ the binary, the `VAULT_*` variables and the database file.
 
 ## Apps
 
-- **iPhone, iPad and Mac**: the Antresol app on the App Store. It is closed
-  source for now and uses the server's public API. (Its book reader is built
-  from the MPL-2.0 files of this repository; see [LICENSING.md](LICENSING.md).)
+- **iPhone, iPad, Mac and Apple TV**: the Antresol app, in beta in
+  TestFlight. For an invitation, open an
+  [issue](https://github.com/antresol-app/antresol/issues/new) with your
+  Apple ID's e-mail address. It is closed source for now and uses the
+  server's public API. (Its book reader is built from the MPL-2.0
+  files of this repository; see [LICENSING.md](LICENSING.md).)
 - **Android phone and Android TV**: one app, in closed testing on Google
   Play. Join the [antresol-test](https://groups.google.com/g/antresol-test)
   group, then [become a tester](https://play.google.com/apps/testing/app.antresol.mobile)
