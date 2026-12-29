@@ -43,6 +43,7 @@ export default {
   "tv.empty": "No channels yet",
   "tv.emptyAdmin": "Make your own channel, or wait until the library is big enough for automatic ones.",
   "tv.emptyOthers": "Make your own channel from the library’s movies and series.",
+  "tv.emptyKid": "Channels that suit your age appear here.",
   "tv.newChannel": "New Channel",
   "tv.manage": "Manage Channels",
   "tv.manageTitle": "Manage Channels",

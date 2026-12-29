@@ -92,7 +92,7 @@ export function Browse({ kind, title, emptyTitle, tools }: BrowseProps) {
         <EmptyState
           icon={<Icon name={kind === 'movie' ? 'film' : 'tv'} size={48} strokeWidth={1.4} />}
           title={emptyTitle}
-          hint={user?.isAdmin ? t('browse.emptyAdmin') : t('browse.emptyOthers')}
+          hint={user?.isKid ? t('browse.emptyKid') : user?.isAdmin ? t('browse.emptyAdmin') : t('browse.emptyOthers')}
           actions={
             user?.isAdmin && (
               <>

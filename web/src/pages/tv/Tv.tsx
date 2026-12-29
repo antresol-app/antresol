@@ -297,7 +297,7 @@ export function Tv() {
             <EmptyState
               icon={<Icon name="broadcast" size={48} strokeWidth={1.4} />}
               title={t('tv.empty')}
-              hint={data.canCreate ? (data.canManage ? t('tv.emptyAdmin') : t('tv.emptyOthers')) : undefined}
+              hint={data.canCreate ? (data.canManage ? t('tv.emptyAdmin') : t('tv.emptyOthers')) : user?.isKid ? t('tv.emptyKid') : undefined}
               actions={
                 data.canCreate && (
                   <ButtonLink to={`${managePath}?new=1`} icon="plus">

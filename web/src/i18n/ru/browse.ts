@@ -17,6 +17,9 @@ export default {
   'browse.home.empty': 'Медиатека пока пуста',
   'browse.home.emptyAdmin': 'Положите фильмы и сериалы в папки медиатеки на сервере — они появятся здесь.',
   'browse.home.emptyOthers': 'Фильмы и сериалы появятся здесь, когда их добавят на сервер.',
+  // a kid's profile: what is over its age is hidden, the library need not be empty
+  'browse.home.emptyKid': 'Пока нечего посмотреть',
+  'browse.emptyKid': 'Здесь появится то, что подходит по возрасту.',
   // Search
   'search.documentTitle': 'Поиск — {app}',
   'search.failed': 'Не удалось найти',

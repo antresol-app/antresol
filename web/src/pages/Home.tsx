@@ -137,8 +137,8 @@ export function Home() {
         as="h1"
         inset
         icon={<Icon name="film" size={48} strokeWidth={1.4} />}
-        title={t('browse.home.empty')}
-        hint={user?.isAdmin ? t('browse.home.emptyAdmin') : t('browse.home.emptyOthers')}
+        title={user?.isKid ? t('browse.home.emptyKid') : t('browse.home.empty')}
+        hint={user?.isKid ? t('browse.emptyKid') : user?.isAdmin ? t('browse.home.emptyAdmin') : t('browse.home.emptyOthers')}
         actions={
           user?.isAdmin && (
             <>

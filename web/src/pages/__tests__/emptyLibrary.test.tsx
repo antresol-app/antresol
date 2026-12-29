@@ -83,3 +83,16 @@ describe('an empty library with an addon', () => {
     expect(screen.getAllByRole('link').map((a) => a.textContent)).toEqual(['Найти и добавить'])
   })
 })
+
+// A kid's library looks empty when everything on it is over the profile's age
+// (or has no rating): the page must not say there is nothing on the server.
+describe('an empty library on a kid profile', () => {
+  const kid = { ...adult, id: 3, name: 'Соня', isKid: true, maxRating: '6+' }
+
+  it.each(['home', 'movies'] as Page[])('%s: says what will appear, not that the server is empty', async (page) => {
+    await renderEmpty(page, kid)
+    expect(await screen.findByText('Здесь появится то, что подходит по возрасту.')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent(/добавят на сервер|Медиатека пока пуста/)
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+})

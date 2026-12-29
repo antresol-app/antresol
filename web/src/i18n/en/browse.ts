@@ -19,6 +19,8 @@ export default {
   'browse.home.empty': 'Your library is empty',
   'browse.home.emptyAdmin': 'Put movies and shows in the library folders on the server — they’ll appear here.',
   'browse.home.emptyOthers': 'Movies and shows appear here once they’re added to the server.',
+  'browse.home.emptyKid': 'Nothing to watch yet',
+  'browse.emptyKid': 'What suits your age appears here.',
   // Search
   'search.documentTitle': 'Search — {app}',
   'search.failed': 'Search failed',
