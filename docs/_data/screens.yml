@@ -1,0 +1,318 @@
+# What can be pressed on the TV and the phone of the home page. Each button is
+# [what it does, its label, left, top, width, height], in per cent of the
+# picture. "go:" opens another screen, "play:" a clip, "tick:" switches.
+tv:
+  - name: home
+    section: home
+    buttons:
+      - ["menu:side", "Menu", 1.7, 4.1, 9.8, 6.5]
+      - ["play:caminandes", "Resume S1, E3", 3.6, 66.3, 17.5, 7.4]
+      - ["flip:plus", "Watchlist", 21.5, 66.3, 4.1, 7.4]
+      - ["go:series", "About Caminandes", 26.5, 66.3, 4.1, 7.4]
+      - ["go:home-2", "Next", 31.5, 66.3, 4.1, 7.4]
+      - ["go:movie", "Sintel", 4.2, 90.6, 26, 9.4]
+      - ["play:bunny", "Big Buck Bunny", 32.3, 90.6, 26, 9.4]
+      - ["go:series", "Caminandes", 60.5, 90.6, 26, 9.4]
+  - name: home-2
+    section: home
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 9.6, 6.2]
+      - ["play:tears", "Play", 3.8, 66.2, 10.2, 7.6]
+      - ["flip:plus", "Watchlist", 14.5, 66.2, 4.2, 7.6]
+      - ["play:tears", "About Tears of Steel", 19.5, 66.2, 4.2, 7.6]
+      - ["go:home-3", "Next", 24.5, 66.2, 4.2, 7.6]
+      - ["go:movie", "Sintel", 4.1, 90.4, 26, 9.6]
+      - ["play:bunny", "Big Buck Bunny", 32.2, 90.4, 26, 9.6]
+      - ["go:series", "Caminandes", 60.5, 90.4, 26, 9.6]
+  - name: home-3
+    section: home
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 9.6, 6.2]
+      - ["play:spring", "Play", 3.8, 66.2, 10.2, 7.6]
+      - ["flip:plus", "Watchlist", 14.5, 66.2, 4.2, 7.6]
+      - ["play:spring", "About Spring", 19.5, 66.2, 4.2, 7.6]
+      - ["go:home", "Next", 24.5, 66.2, 4.2, 7.6]
+      - ["go:movie", "Sintel", 4.1, 90.4, 26, 9.6]
+      - ["play:bunny", "Big Buck Bunny", 32.2, 90.4, 26, 9.6]
+      - ["go:series", "Caminandes", 60.5, 90.4, 26, 9.6]
+  - name: shows
+    section: shows
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 10.1, 6.2]
+      - ["go:series", "Caminandes", 4.1, 21.8, 13, 34.4]
+  - name: live
+    section: live
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 7.4, 6.2]
+      - ["play:sintel", "All Movies", 4.6, 25.1, 40, 11.1]
+      - ["play:spring", "Animation", 4.6, 37.2, 40, 11.1]
+      - ["play:tears", "Science Fiction", 4.6, 49.2, 40, 11.1]
+      - ["play:elephants", "Short Films", 4.6, 61.2, 40, 11.1]
+      - ["play:bunny", "Kids", 4.6, 73.3, 40, 11.1]
+      - ["play:caminandes", "Caminandes", 4.6, 85.3, 40, 6.2]
+      - ["play:spring", "Watch Spring", 47.8, 23.1, 48.1, 69.1]
+  - name: search
+    section: search
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 11.2, 6.2]
+      - ["go:movies", "Movies", 27.9, 42.2, 13.6, 14.9]
+      - ["go:shows", "Shows", 43.1, 42.2, 13.6, 14.9]
+      - ["go:album", "Music", 58.5, 42.2, 13.6, 14.9]
+  - name: settings
+    section: settings
+    buttons:
+      - ["menu:side", "Menu", 1.8, 4.2, 11.4, 6.2]
+      - ["go:profiles", "Switch Profile", 9.4, 63.3, 25, 7.6]
+      - ["go:profiles", "Sign Out", 10.1, 72.7, 23.4, 7.3]
+  - name: profiles
+    section: profiles
+    buttons:
+      - ["go:home", "Family", 32.4, 36.4, 12, 28.4]
+      - ["go:home", "Alex", 48.1, 36.4, 12, 28.4]
+      - ["go:home", "Kids", 64, 36.4, 12, 28.4]
+  - name: series
+    back: home
+    buttons:
+      - ["play:caminandes", "Resume S1, E3", 3.6, 52.4, 17.5, 7.7]
+      - ["flip:list", "Watchlist", 21.7, 52.8, 13.2, 7.1]
+      - ["tick:Watched", "Mark as Watched", 36.1, 52.8, 18.5, 7.1]
+      - ["play:caminandes", "Episode 1", 4.1, 88.7, 21.9, 11.3]
+      - ["play:caminandes", "Episode 2", 28.1, 88.7, 21.9, 11.3]
+      - ["play:caminandes", "Episode 3", 52, 88.7, 22, 11.3]
+  - name: movies
+    section: movies
+    buttons:
+      - ["menu:side", "Menu", 1.7, 4.1, 10.4, 6.5]
+      - ["go:movies", "Recently Added", 66.8, 11.9, 12.7, 5.7]
+      - ["go:movies-title", "By Title", 79.6, 11.9, 8.2, 5.7]
+      - ["go:movies-year", "By Year", 87.9, 11.9, 7.6, 5.7]
+      - ["play:tears", "Tears of Steel", 4.1, 21.9, 13, 34.4]
+      - ["play:spring", "Spring", 19.8, 21.9, 13, 34.4]
+      - ["go:movie", "Sintel", 35.6, 21.9, 13, 34.4]
+      - ["play:elephants", "Elephants Dream", 51.4, 21.9, 13, 34.4]
+      - ["play:bunny", "Big Buck Bunny", 67.2, 21.9, 13, 34.4]
+  - name: movies-title
+    section: movies
+    buttons:
+      - ["menu:side", "Menu", 1.7, 4.1, 10.4, 6.5]
+      - ["go:movies", "Recently Added", 66.8, 11.9, 12.7, 5.7]
+      - ["go:movies-title", "By Title", 79.6, 11.9, 8.2, 5.7]
+      - ["go:movies-year", "By Year", 87.9, 11.9, 7.6, 5.7]
+      - ["play:bunny", "Big Buck Bunny", 4.1, 21.9, 13, 34.4]
+      - ["play:elephants", "Elephants Dream", 19.8, 21.9, 13, 34.4]
+      - ["go:movie", "Sintel", 35.6, 21.9, 13, 34.4]
+      - ["play:spring", "Spring", 51.4, 21.9, 13, 34.4]
+      - ["play:tears", "Tears of Steel", 67.2, 21.9, 13, 34.4]
+  - name: movies-year
+    section: movies
+    buttons:
+      - ["menu:side", "Menu", 1.7, 4.1, 10.4, 6.5]
+      - ["go:movies", "Recently Added", 66.8, 11.9, 12.7, 5.7]
+      - ["go:movies-title", "By Title", 79.6, 11.9, 8.2, 5.7]
+      - ["go:movies-year", "By Year", 87.9, 11.9, 7.6, 5.7]
+      - ["play:spring", "Spring", 4.1, 21.9, 13, 34.4]
+      - ["play:tears", "Tears of Steel", 19.8, 21.9, 13, 34.4]
+      - ["go:movie", "Sintel", 35.6, 21.9, 13, 34.4]
+      - ["play:bunny", "Big Buck Bunny", 51.4, 21.9, 13, 34.4]
+      - ["play:elephants", "Elephants Dream", 67.2, 21.9, 13, 34.4]
+  - name: movie
+    back: home
+    buttons:
+      - ["play:sintel", "Resume", 3.8, 61.7, 12.9, 7.6]
+      - ["start:sintel", "Restart", 17.6, 61.9, 11.6, 7.1]
+      - ["start:sintel", "Trailer", 30.4, 61.9, 11.5, 7.1]
+      - ["flip:list", "Watchlist", 43.2, 61.9, 13.1, 7.1]
+      - ["tick:Watched", "Mark as Watched", 57.7, 61.9, 18.4, 7.1]
+  - name: album
+    section: music
+    back: home
+    buttons:
+      - ["go:playing", "Play", 34.2, 63, 10.3, 7.6]
+      - ["go:playing", "Shuffle", 45.4, 63.3, 12.2, 7.1]
+      - ["flip:unstar", "Favorite", 58.8, 63.3, 6.5, 7.1]
+      - ["go:playing", "Here Lies", 4.1, 82, 91.5, 7.5]
+      - ["go:playing", "Half-Life", 4.1, 90.2, 91.5, 7.5]
+  - name: playing
+    section: music
+    back: album
+    song: true
+    buttons:
+      - ["song:start", "Previous", 13.4, 82.7, 4, 7.2]
+      - ["song:toggle", "Pause or play", 18.3, 80.9, 6.3, 11.1]
+      - ["song:start", "Next", 25.4, 82.7, 4, 7.2]
+phone:
+  - name: sintel
+    tabs: true
+    buttons:
+      - ["go:films", "Back", 8.4, 8.3, 9.4, 4.7]
+      - ["play:sintel", "Resume", 9.1, 59.6, 55.5, 5.2]
+      - ["flip:plus", "Watchlist", 67, 59.6, 10.5, 5.1]
+      - ["menu:more", "More", 80.3, 59.6, 10.5, 5.1]
+  - name: films
+    top: true
+    tabs: true
+    buttons:
+      - ["menu:sort", "Sort", 59, 8.5, 8.7, 4.3]
+      - ["play:caminandes", "Caminandes", 9.2, 19.4, 39.2, 28.8]
+      - ["play:tears", "Tears of Steel", 51.6, 19.4, 39.2, 28.8]
+      - ["play:spring", "Spring", 9.2, 54.6, 39.2, 28.8]
+      - ["go:sintel", "Sintel", 51.6, 54.6, 39.2, 28.8]
+  - name: films-title
+    top: true
+    tabs: true
+    buttons:
+      - ["menu:sort", "Sort", 59, 8.5, 8.7, 4.3]
+      - ["play:bunny", "Big Buck Bunny", 9.2, 19.4, 39.2, 28.8]
+      - ["play:caminandes", "Caminandes", 51.6, 19.4, 39.2, 28.8]
+      - ["play:elephants", "Elephants Dream", 9.2, 54.6, 39.2, 28.8]
+      - ["go:sintel", "Sintel", 51.6, 54.6, 39.2, 28.8]
+  - name: films-year
+    top: true
+    tabs: true
+    buttons:
+      - ["menu:sort", "Sort", 59, 8.5, 8.7, 4.3]
+      - ["play:spring", "Spring", 9.2, 19.4, 39.2, 28.8]
+      - ["play:caminandes", "Caminandes", 51.6, 19.4, 39.2, 28.8]
+      - ["play:tears", "Tears of Steel", 9.2, 54.6, 39.2, 28.8]
+      - ["go:sintel", "Sintel", 51.6, 54.6, 39.2, 28.8]
+  - name: search
+    tabs: true
+    buttons:
+      - ["go:home", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["go:films", "Movies", 9.2, 25.9, 25.9, 18.5]
+      - ["play:caminandes", "Shows", 37.2, 25.9, 25.9, 18.5]
+      - ["go:films", "Animation", 65.2, 25.9, 25.9, 18.5]
+      - ["play:bunny", "Comedy", 9.2, 45.6, 25.9, 18.5]
+      - ["play:elephants", "Science Fiction", 37.2, 45.6, 25.9, 18.5]
+      - ["play:spring", "Fantasy", 65.2, 45.6, 25.9, 18.5]
+      - ["go:sintel", "Adventure", 9.2, 65.3, 25.9, 18.5]
+      - ["play:bunny", "Family", 37.2, 65.3, 25.9, 18.5]
+  - name: live
+    top: true
+    tabs: true
+    buttons:
+      - ["play:sintel", "All Movies", 7.3, 25.4, 83.5, 6.3]
+      - ["play:elephants", "Animation", 7.3, 32, 83.5, 6.3]
+      - ["play:tears", "Science Fiction", 7.3, 38.5, 83.5, 6.3]
+      - ["play:spring", "Short Films", 7.3, 45.1, 83.5, 6.3]
+      - ["play:bunny", "Kids", 7.3, 51.6, 83.5, 6.3]
+      - ["play:caminandes", "Caminandes", 7.3, 58.2, 83.5, 6.3]
+  - name: profiles
+    buttons:
+      - ["go:home", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["go:home", "Alex", 12.4, 48.7, 19.6, 12.9]
+      - ["go:home", "Sam", 40.2, 48.7, 19.6, 12.9]
+      - ["go:home", "Kids", 68, 48.7, 19.6, 12.9]
+  - name: settings
+    buttons:
+      - ["go:home", "Close", 9.2, 10.5, 8.7, 4.3]
+      - ["flip:on", "Data Saver", 74.5, 31.4, 12.8, 3.1]
+      - ["flip:off", "Prefer cleaned voice-overs", 74.5, 67.3, 12.8, 3.1]
+      - ["flip:off", "Favorite channels first", 74.5, 78.2, 12.8, 3.1]
+  - name: book
+    tabs: true
+    buttons:
+      - ["go:books", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["go:reader", "Read", 9.2, 57.8, 81.6, 4.9]
+      - ["go:offline", "Save", 37.2, 63.9, 25.6, 8.3]
+  - name: reader
+    buttons:
+      - ["go:book", "Close", 8.4, 8.9, 8.7, 4.3]
+  - name: audiobook
+    tabs: true
+    buttons:
+      - ["go:books", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["flip:check", "Want to Read", 81.8, 8.5, 8.7, 4.3]
+      - ["flip:pause", "Play", 24.1, 42.3, 38.9, 5.1]
+      - ["go:offline", "Save", 65.2, 42.3, 10.6, 5.2]
+  - name: comic
+    tabs: true
+    buttons:
+      - ["go:books", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["go:page", "Continue", 9.2, 56.2, 81.6, 5.1]
+      - ["go:offline", "Save", 51.1, 62.3, 39.7, 8.3]
+      - ["go:page", "Volume 1", 9.2, 77.8, 25, 11.7]
+  - name: page
+    buttons:
+      - ["go:comic", "Close", 9.2, 8.5, 8.7, 4.3]
+  - name: albums
+    top: true
+    tabs: true
+    buttons:
+      - ["go:album", "Artists", 9.2, 26.7, 81.6, 4.7]
+      - ["go:album", "All Albums", 9.2, 31.5, 81.6, 4.7]
+      - ["go:album", "Songs", 9.2, 36.3, 81.6, 4.7]
+      - ["go:playing", "Shuffle All", 9.2, 47.7, 26.1, 3.2]
+      - ["go:album", "The Shade from Our Trees", 9.2, 58.5, 39.2, 24]
+  - name: offline
+    tabs: true
+    buttons:
+      - ["go:home", "Back", 9.2, 8.5, 8.7, 4.3]
+      - ["flip:off", "Download over Wi-Fi Only", 75, 34.5, 12.8, 3.1]
+      - ["go:sintel", "Sintel", 9.2, 44.9, 69.4, 9.3]
+      - ["play:caminandes", "Llamigos", 9.2, 61.5, 81.6, 9.3]
+      - ["go:album", "The Shade from Our Trees", 9.2, 85.5, 81.6, 3.7]
+  - name: home
+    top: true
+    tabs: true
+    buttons:
+      - ["play:tears", "Play", 27.6, 62.4, 32.4, 5]
+      - ["flip:check", "Watchlist", 62.7, 62.4, 9.7, 4.8]
+      - ["play:bunny", "Big Buck Bunny", 9, 79, 50.6, 10]
+      - ["play:caminandes", "Caminandes", 62, 79, 32, 10]
+  - name: album
+    tabs: true
+    buttons:
+      - ["go:albums", "Back", 8.4, 8.3, 9.4, 4.7]
+      - ["go:offline", "Save to the phone", 81.6, 8.3, 9, 4.7]
+      - ["go:playing", "Play", 9.1, 56.3, 39.7, 5.1]
+      - ["go:playing", "Shuffle", 51.2, 56.3, 39.7, 5.1]
+      - ["go:playing", "Here Lies", 9.1, 63.9, 81.8, 4.6]
+  - name: playing
+    song: true
+    buttons:
+      - ["song:start", "Previous", 20, 74.5, 13, 6.3]
+      - ["song:toggle", "Pause or play", 42.5, 74.5, 15, 6.3]
+      - ["song:start", "Next", 67, 74.5, 13, 6.3]
+      - ["go:album", "Close the player", 35, 7, 30, 5]
+  - name: books
+    top: true
+    tabs: true
+    buttons:
+      - ["go:audiobook", "Audiobooks", 29.2, 22.5, 22, 3.1]
+      - ["go:comic", "Manga & Comics", 53, 22.5, 29.2, 3.1]
+      - ["go:audiobook", "Alice's Adventures in Wonderland", 9.2, 33.3, 33.2, 22.7]
+      - ["go:comic", "Little Nemo in Slumberland", 45.8, 33.3, 33.2, 20.8]
+      - ["go:book", "The Adventures of Sherlock Holmes", 9.2, 63.1, 33.2, 26.2]
+tabs:
+  - ["go:home", "Home", 10.9, 89.4, 15.5, 6.6]
+  - ["go:films", "Movies", 26.4, 89.4, 15.5, 6.6]
+  - ["go:live", "TV", 41.9, 89.4, 15.5, 6.6]
+  - ["go:albums", "Music", 57.4, 89.4, 15.5, 6.6]
+  - ["go:books", "Books", 72.9, 89.4, 15.5, 6.6]
+# the phone's own bar: search and the avatar's menu
+top:
+  - ["go:search", "Search", 70.4, 8.3, 9.4, 4.7]
+  - ["menu:account", "Profile", 81.6, 8.3, 9.4, 4.7]
+# the TV's sidebar: what it does, its section, its name, its sign
+sidebar:
+  - ["go:search", "search", "Search", '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>']
+  - ["go:home", "home", "Home", '<path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10M10 20v-5.5h4V20"/>']
+  - ["go:movies", "movies", "Movies", '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M7.5 4.5v15M16.5 4.5v15M7.5 12h9M3 8.3h4.5M3 12h4.5M3 15.7h4.5M16.5 8.3H21M16.5 12H21M16.5 15.7H21"/>']
+  - ["go:shows", "shows", "Shows", '<rect x="2.5" y="4.5" width="19" height="13" rx="2"/><path d="M8.5 20.5h7"/>']
+  - ["go:live", "live", "TV", '<circle cx="12" cy="11" r="1.4"/><path d="M12 12.5V20M8.7 14.3a4.7 4.7 0 0 1 0-6.6M15.3 14.3a4.7 4.7 0 0 0 0-6.6M5.9 17a8.6 8.6 0 0 1 0-12M18.1 17a8.6 8.6 0 0 0 0-12"/>']
+  - ["go:album", "music", "Music", '<path d="M9.5 17.5V5l8-1.8v11.3"/><ellipse cx="7.3" cy="17.7" rx="2.3" ry="1.9"/><ellipse cx="15.3" cy="14.7" rx="2.3" ry="1.9"/>']
+  - ["go:settings", "settings", "Settings", '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>']
+# the phone's profile menu, and the orders of its films
+account:
+  - ["go:offline", "Downloads", '<circle cx="12" cy="12" r="9"/><path d="M12 7v9M8.5 12.7 12 16.2l3.5-3.5"/>']
+  - ["go:settings", "Settings", '<circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>']
+  - ["tv:profiles", "Sign In on a TV", '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M8.5 8.5h2v2h-2zM13.5 8.5h2v2h-2zM8.5 13.5h2v2h-2zM13.5 13.5h2v2"/>']
+  - ["go:profiles", "Switch Profile", '<circle cx="9" cy="8.5" r="3.3"/><path d="M2.8 19c.5-3.5 2.9-5.3 6.2-5.3s5.7 1.8 6.2 5.3zM15.5 5.5a3.2 3.2 0 0 1 0 6M17.5 14.2c2.1.7 3.4 2.3 3.7 4.8"/>']
+sort:
+  - ["films", "Recently Added"]
+  - ["films-title", "By Title"]
+  - ["films-year", "By Year"]
+more:
+  - ["start:sintel", "Play from Beginning", '<path d="M4.5 12a7.5 7.5 0 1 0 2.3-5.4M4.5 4v3.8h3.8"/>']
+  - ["go:offline", "Save", '<circle cx="12" cy="12" r="9"/><path d="M12 7v9M8.5 12.7 12 16.2l3.5-3.5"/>']

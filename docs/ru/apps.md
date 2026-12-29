@@ -17,7 +17,16 @@ Google Play:
    [play.google.com/apps/testing/app.antresol.mobile](https://play.google.com/apps/testing/app.antresol.mobile).
 3. Установите Antresol из Google Play. Обновления приходят оттуда же.
 
-## iPhone, iPad, Mac и Apple TV
+<a href="https://play.google.com/apps/testing/app.antresol.mobile"><img class="badge" src="../images/site/badge-play-ru.png" alt="Доступно в Google Play" height="54" style="height:54px"></a>
+
+Без Google Play возьмите APK: [для телефона и планшета](https://github.com/antresol-app/antresol-android/releases/latest/download/antresol-mobile-1.0.0.apk),
+[для Android TV](https://github.com/antresol-app/antresol-android/releases/latest/download/antresol-tv-1.0.0.apk).
+
+## iPhone, iPad и Apple TV
+
+<a href="https://apps.apple.com/app/id6828607235"><img class="badge" src="../images/site/badge-appstore-ru.svg" alt="Загрузите в App Store" height="54" style="height:54px"></a>
+
+## Mac
 
 Бета в TestFlight. Чтобы получить приглашение, откройте
 [issue](https://github.com/antresol-app/antresol/issues/new) с адресом своего Apple ID.

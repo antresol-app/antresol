@@ -1,0 +1,111 @@
+# The words of the home page (_layouts/home.html), in both languages.
+en:
+  title: "The films, music and books you already have, on every screen at home"
+  lead: "Antresol is a home media server. Point it at your folders and it becomes the family's library."
+  install: "Install"
+  source: "Source code"
+  pause: "Pause the video"
+  play: "Play the video"
+  tv: "Your own library on the TV"
+  resume: "Stop on the TV, carry on from the phone"
+  hint: "Go ahead, the buttons work"
+  aerials: "The Grand Canyon and the Earth from orbit:"
+  alt_tv: "Antresol on a TV"
+  alt_phone: "The same film on an iPhone, with a Resume button"
+  wall: "Films, series, music, books, audiobooks, manga and comics in one place"
+  chapters:
+    - { id: films, title: "Films and series", text: "Descriptions, cast and artwork from TMDB. Audio tracks and subtitles. Recaps, intros and credits can be skipped. If a device can't play the original file, the server converts it on the fly, on your graphics card if there is one." }
+    - { id: music, title: "Music", text: "Playlists, synced lyrics and near-gapless playback, with CUE images split into tracks. Any Subsonic app can connect too." }
+    - { id: books, title: "Books and comics", text: "A reader for EPUB, FB2 and PDF with highlights and notes. Audiobooks with chapters and a sleep timer. Manga that reads right to left. E-readers connect over OPDS." }
+    - { id: offline, title: "On the plane, too", text: "Save films, episodes, albums and books to an iPhone or iPad and open them without a connection. Your place goes back to the server when you are online again." }
+  runs_on: "iPhone, iPad, Apple TV, Android, Android TV and any browser. The server runs on Linux or a NAS."
+  apps:
+    title: "Where it runs"
+    ios: "iPhone, iPad and Apple TV"
+    ios_text: "One app on the App Store. On the iPhone and iPad it also saves films, music and books for offline."
+    appstore: "Download on the App Store"
+    android: "Android and Android TV"
+    android_text: "In closed testing. Join the test group first, then install from Google Play with the same account. Or take the APK."
+    play: "Get it on Google Play"
+    join: "Join the beta test"
+    apk: "APK for phones and tablets"
+    apk_tv: "APK for Android TV"
+    web: "Mac, Windows, Linux"
+    web_text: "Open it in the browser, nothing to install."
+    server: "Server"
+    server_text: "Docker on any Linux computer or NAS."
+  more:
+    - { name: "TV channels", text: "Round-the-clock channels made from your own library, next to your IPTV playlist, in one guide.", url: "tv.html" }
+    - { name: "Watching together", text: "Up to four profiles watch one film in step and talk over it. Voice needs one more container.", url: "together.html" }
+    - { name: "Profiles", text: "Everyone keeps their own place. Children get an age limit and screen time.", url: "first-setup.html" }
+    - { name: "Moving in", text: "Watched marks and progress come over from Jellyfin, Kavita and Audiobookshelf.", url: "migrate.html" }
+  setup:
+    title: "Five lines to install"
+    text: "You need Linux, Docker and a folder with your media. Then open port 8420 in a browser."
+    copy: "Copy"
+    copied: "Copied"
+    edit: "# set MEDIA_DIR, VAULT_TMDB_KEY and TZ"
+    guide: "Read the full guide"
+  facts:
+    title: "Before you decide"
+    rows:
+      - { name: "Who makes it", text: "One person, with the help of AI tools. The first public version came out in autumn 2026, so expect frequent updates." }
+      - { name: "Licence", text: "The server and the web interface are AGPL-3.0. The Android and Apple TV apps' source is public. The iPhone and iPad app is closed source." }
+      - { name: "Your data", text: "It stays on your server, and nothing is sent to the developer. Descriptions and covers come from services such as TMDB and MusicBrainz; each can be switched off." }
+      - { name: "Content", text: "None is included. Antresol plays the files you put in your folders." }
+  credits: "Pictured:"
+ru:
+  title: "Ваши фильмы, музыка и книги на всех экранах дома"
+  lead: "Antresol — домашний медиасервер. Укажите ему свои папки, и они станут медиатекой всей семьи."
+  install: "Установить"
+  source: "Исходный код"
+  pause: "Остановить видео"
+  play: "Включить видео"
+  tv: "Ваша медиатека на телевизоре"
+  resume: "Начали на телевизоре, досмотрели с телефона"
+  hint: "Нажимайте, кнопки работают"
+  aerials: "Гранд-Каньон и Земля с орбиты:"
+  alt_tv: "Antresol на телевизоре"
+  alt_phone: "Тот же фильм на iPhone, с кнопкой продолжения"
+  wall: "Фильмы, сериалы, музыка, книги, аудиокниги, манга и комиксы в одном месте"
+  chapters:
+    - { id: films, title: "Фильмы и сериалы", text: "Описания, актёры и обложки из TMDB. Звуковые дорожки и субтитры. Пересказы, заставки и титры можно пропускать. Если устройство не умеет играть исходный файл, сервер перекодирует его на лету, а при наличии видеокарты — на ней." }
+    - { id: music, title: "Музыка", text: "Плейлисты, синхронные тексты и почти бесшовное воспроизведение, образы CUE разбиты на дорожки. Можно подключить и любое приложение Subsonic." }
+    - { id: books, title: "Книги и комиксы", text: "Читалка для EPUB, FB2 и PDF с выделениями и заметками. Аудиокниги с главами и таймером сна. Манга справа налево. Электронные читалки подключаются по OPDS." }
+    - { id: offline, title: "И в самолёте тоже", text: "Сохраните на iPhone или iPad фильмы, серии, альбомы и книги и открывайте их без связи. Когда интернет вернётся, сервер узнает, где вы остановились." }
+  runs_on: "iPhone, iPad, Apple TV, Android, Android TV и любой браузер. Сервер работает на Linux или NAS."
+  apps:
+    title: "Где работает"
+    ios: "iPhone, iPad и Apple TV"
+    ios_text: "Одно приложение в App Store. На iPhone и iPad фильмы, музыку и книги можно сохранить офлайн."
+    appstore: "Загрузите в App Store"
+    android: "Android и Android TV"
+    android_text: "Идёт закрытый тест. Сначала вступите в группу, затем установите из Google Play с тем же аккаунтом. Или возьмите APK."
+    play: "Доступно в Google Play"
+    join: "Вступить в бета-тест"
+    apk: "APK для телефона и планшета"
+    apk_tv: "APK для Android TV"
+    web: "Mac, Windows, Linux"
+    web_text: "В браузере, ставить ничего не нужно."
+    server: "Сервер"
+    server_text: "Docker на любом компьютере с Linux или NAS."
+  more:
+    - { name: "ТВ-каналы", text: "Круглосуточные каналы из вашей медиатеки рядом с вашим плейлистом IPTV, в одной программе передач.", url: "tv.html" }
+    - { name: "Смотреть вместе", text: "До четырёх профилей смотрят один фильм одновременно и разговаривают. Для голоса нужен ещё один контейнер.", url: "together.html" }
+    - { name: "Профили", text: "У каждого своё место в фильме и книге. У детей возрастное ограничение и экранное время.", url: "first-setup.html" }
+    - { name: "Переезд", text: "Просмотренное и прогресс переносятся из Jellyfin, Kavita и Audiobookshelf.", url: "migrate.html" }
+  setup:
+    title: "Установка в пять строк"
+    text: "Нужны Linux, Docker и папка с медиафайлами. Затем откройте в браузере порт 8420."
+    copy: "Скопировать"
+    copied: "Скопировано"
+    edit: "# впишите MEDIA_DIR, VAULT_TMDB_KEY и TZ"
+    guide: "Подробная инструкция"
+  facts:
+    title: "Что стоит знать заранее"
+    rows:
+      - { name: "Кто делает", text: "Один человек, с помощью ИИ-инструментов. Первая публичная версия вышла осенью 2026 года, обновления выходят часто." }
+      - { name: "Лицензия", text: "Сервер и веб-интерфейс — AGPL-3.0. Исходный код приложений для Android и Apple TV открыт. Приложение для iPhone и iPad — с закрытым кодом." }
+      - { name: "Ваши данные", text: "Остаются на вашем сервере, разработчику ничего не отправляется. Описания и обложки приходят из TMDB, MusicBrainz и других служб; каждую можно выключить." }
+      - { name: "Контент", text: "Не предоставляется. Antresol играет файлы из ваших папок." }
+  credits: "На картинках:"

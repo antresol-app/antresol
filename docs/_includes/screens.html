@@ -1,0 +1,15 @@
+{% comment %} The screens of one device (_data/screens.yml) with the buttons that work on them. {% endcomment %}
+{% for s in include.screens %}<div class="view" data-view="{{ s.name }}"{% if s.section %} data-section="{{ s.section }}"{% endif %}>
+<img {% if forloop.first %}src{% else %}data-src{% endif %}="{{ include.img }}{{ include.prefix }}-{{ s.name }}{% if s.name == 'offline' and page.lang == 'ru' %}-ru{% endif %}.webp" width="{{ include.w }}" height="{{ include.h }}" alt="{{ include.alt }}">
+{% if s.back %}<button type="button" class="back" data-do="go:{{ s.back }}" aria-label="Back"></button>{% endif %}
+{% if s.song %}<div class="song"><i><u></u></i><span><time>0:06</time><time>-3:29</time></span></div>
+{% endif %}{% for b in s.buttons %}<button type="button" data-do="{{ b[0] }}" aria-label="{{ b[1] }}" style="left:{{ b[2] }}%;top:{{ b[3] }}%;width:{{ b[4] }}%;height:{{ b[5] }}%"></button>
+{% endfor %}{% if s.top %}{% for b in site.data.screens.top %}<button type="button" data-do="{{ b[0] }}" aria-label="{{ b[1] }}" style="left:{{ b[2] }}%;top:{{ b[3] }}%;width:{{ b[4] }}%;height:{{ b[5] }}%"></button>
+{% endfor %}{% endif %}{% if s.tabs %}{% for b in site.data.screens.tabs %}<button type="button" data-do="{{ b[0] }}" aria-label="{{ b[1] }}" style="left:{{ b[2] }}%;top:{{ b[3] }}%;width:{{ b[4] }}%;height:{{ b[5] }}%"></button>
+{% endfor %}{% endif %}</div>
+{% endfor %}<div class="view player" data-view="player">
+<video muted loop playsinline preload="none"></video>
+<button type="button" class="whole" aria-label="Pause or play"></button>
+<button type="button" class="back" aria-label="Back"></button>
+<div class="bar"><b></b><i><u></u></i><span><time></time><time></time></span></div>
+</div>

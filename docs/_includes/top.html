@@ -1,0 +1,38 @@
+<html lang="{{ page.lang | default: site.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% if page.title and page.url != home %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+<meta name="description" content="{{ description }}">
+<link rel="icon" href="{{ '/images/site/icon.svg' | relative_url }}" type="image/svg+xml">
+<meta property="og:title" content="{% if page.title and page.url != home %}{{ page.title }} · {% endif %}{{ site.title }}">
+<meta property="og:description" content="{{ description }}">
+<meta property="og:image" content="{{ '/images/site/og.png' | absolute_url }}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+{% if page.layout == 'home' %}<link rel="stylesheet" href="{{ '/assets/glass/glass.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/home.css' | relative_url }}">
+{% endif %}</head>
+<body{% if page.layout == 'home' %} class="home-page"{% endif %}>
+<header{% if page.layout == 'home' %} class="lg-glass"{% endif %}>
+  <a class="brand" href="{{ home | relative_url }}"><img src="{{ '/images/site/icon.svg' | relative_url }}" alt="" width="28" height="28">Antresol</a>
+  {% if page.lang == 'ru' %}
+  <nav>
+    <a href="{{ '/ru/install.html' | relative_url }}">Установка</a>
+    <a href="{{ '/ru/docs.html' | relative_url }}">Документация</a>
+    <a href="{{ '/ru/apps.html' | relative_url }}">Приложения</a>
+    <a href="{{ '/releases.html' | relative_url }}">Релизы</a>
+    <a href="https://github.com/antresol-app/antresol">GitHub</a>
+    <a class="lang" href="{{ other_url | relative_url }}" hreflang="{{ other_lang }}" lang="{{ other_lang }}">{{ other_name }}</a>
+  </nav>
+  {% else %}
+  <nav>
+    <a href="{{ '/install.html' | relative_url }}">Install</a>
+    <a href="{{ '/docs.html' | relative_url }}">Docs</a>
+    <a href="{{ '/apps.html' | relative_url }}">Apps</a>
+    <a href="{{ '/releases.html' | relative_url }}">Releases</a>
+    <a href="https://github.com/antresol-app/antresol">GitHub</a>
+    <a class="lang" href="{{ other_url | relative_url }}" hreflang="{{ other_lang }}" lang="{{ other_lang }}">{{ other_name }}</a>
+  </nav>
+  {% endif %}
+</header>

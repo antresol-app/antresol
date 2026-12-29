@@ -1,0 +1,15 @@
+{% comment %} The TV app's sidebar and the phone's profile menu: they open over the screen of their device. {% endcomment %}
+{% if include.of == "tv" %}<nav class="side" data-menu="side" aria-label="Sidebar" inert>
+<p><i class="face">F</i><b>Family</b><time>9:41 PM</time></p>
+{% for r in site.data.screens.sidebar %}<button type="button" data-do="{{ r[0] }}" data-section="{{ r[1] }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ r[3] }}</svg>{{ r[2] }}</button>
+{% endfor %}<button type="button" data-do="go:profiles" data-section="profiles"><i class="face">F</i>Family</button>
+</nav>{% else %}<div class="pop account" data-menu="account" inert>
+<button type="button" class="who" data-do="go:settings"><i class="face">A</i><span>Alex<small>Administrator</small></span></button>
+{% for r in site.data.screens.account %}<button type="button" data-do="{{ r[0] }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ r[2] }}</svg>{{ r[1] }}</button>
+{% endfor %}</div>
+<div class="pop sort" data-menu="sort" inert>
+{% for r in site.data.screens.sort %}<button type="button" data-do="go:{{ r[0] }}" data-order="{{ r[0] }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7"/></svg>{{ r[1] }}</button>
+{% endfor %}</div>
+<div class="pop extra" data-menu="more" inert>
+{% for r in site.data.screens.more %}<button type="button" data-do="{{ r[0] }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ r[2] }}</svg>{{ r[1] }}</button>
+{% endfor %}</div>{% endif %}

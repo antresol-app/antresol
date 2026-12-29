@@ -1,0 +1,144 @@
+/*! Glisse 1.0.3 (the glass alone, dark), MIT, Copyright (c) Kelvin Zhang. See LICENSE. https://github.com/0kzh/glisse */
+:root {
+  --lg-glass: rgb(40 40 40 / 0.62);
+  --lg-glass-active: rgb(70 70 70 / 0.62);
+  --lg-glass-clear: rgb(255 255 255 / 0.12);
+  --lg-glass-clear-active: rgb(255 255 255 / 0.24);
+  --lg-edge: rgb(255 255 255 / 0.08);
+  --lg-drop: transparent;
+  --lg-within: rgb(255 255 255 / 0.09);
+  --lg-within-active: rgb(255 255 255 / 0.17);
+  --lg-lens-shine: 1;
+  --lg-rim-shine: 0.13;
+}
+
+/* Glass */
+
+.lg-glass {
+  position: relative;
+  background-color: var(--lg-glass);
+  background-image: var(--lg-rim, none);
+  background-size: 100% 100%;
+  --lg-finish: brightness(var(--lg-gain, 1)) saturate(var(--lg-saturate, 1.5));
+  -webkit-backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
+  backdrop-filter: blur(var(--lg-blur, 2px)) var(--lg-filter, var(--lg-finish));
+  box-shadow:
+    inset 0 0 0 0.5px var(--lg-edge),
+    0 1px 3px var(--lg-drop);
+}
+
+/* Glass that paints its rim (see refraction.ts) draws its edge line there,
+   under the light, which an inset shadow would cover. */
+.lg-glass[data-rim] {
+  box-shadow: 0 1px 3px var(--lg-drop);
+}
+
+/* Glass that draws its own bent rim (see drawn.ts) keeps the drawing under
+   everything else it holds, and its lit rim over the drawing. */
+.lg-glass[data-drawn] {
+  isolation: isolate;
+}
+
+/* Glass that draws its whole face has nothing left to frost or tint. */
+.lg-glass[data-drawn="whole"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.lg-drawn {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.lg-drawn > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lg-drawn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--lg-rim, none) 0 0 / 100% 100%;
+}
+
+.lg-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle 240px at var(--lg-x, 50%) var(--lg-y, 50%),
+    rgb(255 255 255 / 0.035),
+    rgb(255 255 255 / 0.025) 50%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 220ms ease-in-out;
+}
+
+.lg-glass[data-pressed]::after {
+  opacity: 1;
+  transition-duration: 0s;
+}
+
+/* Apple's two glasses, as SwiftUI names them. Regular frosts what's behind
+   it, so anything reads on it; clear lets it through, bent at the rim but
+   hardly softened or tinted. */
+.lg-glass[data-variant="regular"] {
+  --lg-blur: 16px;
+}
+
+.lg-glass[data-variant="clear"] {
+  --lg-blur: 0.5px;
+  background-color: var(--lg-glass-clear);
+}
+
+/* Tinted, the glass takes the colour and still shows what's behind it. */
+/* As SwiftUI's tinted glass: nearly the colour itself on regular glass, and
+   a little more of what's behind it on clear. */
+.lg-glass[data-tint] {
+  background-color: color-mix(in srgb, var(--lg-tint) 86%, transparent);
+}
+
+.lg-glass[data-tint][data-variant="clear"] {
+  background-color: color-mix(in srgb, var(--lg-tint) 70%, transparent);
+}
+
+/* Interactive glass answers a press as a control's does: lit under the
+   pointer, and (see usePress) grown and pulled after a drag. */
+.lg-glass[data-interactive] {
+  cursor: default;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 200ms ease;
+}
+
+.lg-glass[data-interactive]::after {
+  background: radial-gradient(
+    circle 180px at var(--lg-x, 50%) var(--lg-y, 50%),
+    rgb(255 255 255 / 0.2),
+    rgb(255 255 255 / 0.07) 55%,
+    transparent
+  );
+}
+
+.lg-glass[data-interactive][data-pressed]:not([data-tint]) {
+  background-color: var(--lg-glass-active);
+  transition-duration: 0s;
+}
+
+.lg-glass[data-interactive][data-pressed][data-variant="clear"]:not([data-tint]) {
+  background-color: var(--lg-glass-clear-active);
+}

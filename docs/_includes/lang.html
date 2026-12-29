@@ -1,0 +1,19 @@
+{% if page.lang == 'ru' %}
+  {% assign home = '/ru/' %}
+  {% assign guide = site.data.guide.ru %}
+  {% assign other_url = page.url | remove_first: '/ru' %}
+  {% assign other_name = 'English' %}
+  {% assign other_lang = 'en' %}
+  {% assign toc_name = 'Содержание' %}
+  {% assign description = page.description | default: 'Домашний медиасервер для ваших фильмов, сериалов, музыки, аудиокниг, книг и комиксов.' %}
+{% else %}
+  {% assign home = '/' %}
+  {% assign guide = site.data.guide.en %}
+  {% assign ru_url = '/ru' | append: page.url %}
+  {% assign ru_page = site.pages | where: 'url', ru_url | first %}
+  {% if ru_page %}{% assign other_url = ru_url %}{% else %}{% assign other_url = '/ru/' %}{% endif %}
+  {% assign other_name = 'Русский' %}
+  {% assign other_lang = 'ru' %}
+  {% assign toc_name = 'Contents' %}
+  {% assign description = page.description | default: site.description %}
+{% endif %}

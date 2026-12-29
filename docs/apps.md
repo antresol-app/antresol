@@ -20,7 +20,16 @@ One app for phones, tablets and TVs. It is in closed testing on Google Play:
    [play.google.com/apps/testing/app.antresol.mobile](https://play.google.com/apps/testing/app.antresol.mobile).
 3. Install Antresol from Google Play. Updates come from there too.
 
-## iPhone, iPad, Mac and Apple TV
+<a href="https://play.google.com/apps/testing/app.antresol.mobile"><img class="badge" src="images/site/badge-play-en.png" alt="Get it on Google Play" height="54" style="height:54px"></a>
+
+Without Google Play, take the APK: [for phones and tablets](https://github.com/antresol-app/antresol-android/releases/latest/download/antresol-mobile-1.0.0.apk),
+[for Android TV](https://github.com/antresol-app/antresol-android/releases/latest/download/antresol-tv-1.0.0.apk).
+
+## iPhone, iPad and Apple TV
+
+<a href="https://apps.apple.com/app/id6828607235"><img class="badge" src="images/site/badge-appstore-en.svg" alt="Download on the App Store" height="54" style="height:54px"></a>
+
+## Mac
 
 Beta in TestFlight. For an invitation, open an
 [issue](https://github.com/antresol-app/antresol/issues/new) with your Apple ID's e-mail address.
