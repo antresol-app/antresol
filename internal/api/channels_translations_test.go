@@ -267,10 +267,10 @@ func TestIPTVGuideInTheProfilesLanguage(t *testing.T) {
 		}
 		return false
 	}
-	if d := read("ru"); !has(d, "ru", "Волк с Уолл-стрит", "", "Брокер") || !has(d, "ru", "Семь миров, одна планета", "S1 E6 · Города", "О городах") {
+	if d := read("ru"); !has(d, "ru", "Волк с Уолл-стрит", "", "Брокер") || !has(d, "ru", "Семь миров, одна планета", "С1, Э6 · Города", "О городах") {
 		t.Fatalf("ru: %+v", d)
 	}
-	if d := read("en"); !has(d, "en", "The Wolf of Wall Street", "", "A broker") || !has(d, "en", "Seven Worlds, One Planet", "S1 E6 · Cities", "") {
+	if d := read("en"); !has(d, "en", "The Wolf of Wall Street", "", "A broker") || !has(d, "en", "Seven Worlds, One Planet", "S1, E6 · Cities", "") {
 		t.Fatalf("en: %+v", d)
 	}
 }
