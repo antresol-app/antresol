@@ -44,6 +44,13 @@ describe('Profiles on a phone', () => {
     expect(items.map((i) => i.textContent)).toEqual(['Изменить', 'Звук и субтитры', 'Уведомления на почту', 'Экранное время', 'Удалить…'])
   })
 
+  it.each([744, 768])('a narrow tablet (%i) has the sidebar beside the list, so the same «⋯»', async (w) => {
+    setViewport(w)
+    show()
+    expect(await screen.findByRole('button', { name: 'Действия: Миша' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Экранное время/ })).toBeNull()
+  })
+
   it('a wide screen keeps the buttons in the row', async () => {
     show()
     await screen.findByRole('button', { name: 'Изменить' }, {}).catch(() => null)

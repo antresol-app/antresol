@@ -35,7 +35,7 @@ import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu'
 import { Select } from '../../ui/Select'
 import { Toggle } from '../../ui/Toggle'
 import { session, useSession } from '../../state/session'
-import { useIsCompact } from '../../state/useMediaQuery'
+import { useMediaQuery } from '../../state/useMediaQuery'
 import { t, useT } from '../../i18n'
 import { Spinner } from '../../ui/Spinner'
 import m from './Manage.module.css'
@@ -81,7 +81,8 @@ type Edit = { user: User | null; family?: boolean } | null
 export function Profiles() {
   const t = useT()
   const { user: me } = useSession()
-  const compact = useIsCompact()
+  // five round buttons in a row leave a profile's name no room beside the sidebar of a narrow tablet
+  const compact = useMediaQuery('(max-width: 799px)')
   const [list, setList] = useState<User[] | null>(null)
   const [error, setError] = useState('')
   const [edit, setEdit] = useState<Edit>(null)
