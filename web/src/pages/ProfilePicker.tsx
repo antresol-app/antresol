@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { getProfiles, errorText } from '../api/client'
+import { APP_NAME } from '../brand'
 import type { Profile } from '../api/types'
 import { Avatar } from '../components/Avatar'
 import { Button } from '../ui/Button'
@@ -50,6 +51,9 @@ export function ProfilePicker() {
       )
   }
   useEffect(fetchProfiles, [])
+  useEffect(() => {
+    document.title = `${t('app.profiles.whoIsWatching')} — ${APP_NAME}`
+  }, [t])
 
   const done = () => navigate(destination(location.state), { replace: true })
   // back where «Сменить профиль» was pressed (its history entry when there is one)

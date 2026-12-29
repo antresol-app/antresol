@@ -9,6 +9,7 @@
 //            poster; with the names where the cell is wide enough). A tap picks the day: its covers as a row
 //            under the month.
 import { useEffect, useState } from 'react'
+import { APP_NAME } from '../brand'
 import { errorText, getTrackingCalendar } from '../api/client'
 import type { CalendarDay, TrackingItem } from '../api/types'
 import { Shelf } from '../components/Shelf'
@@ -66,7 +67,7 @@ export function Calendar() {
   const today = ymd(new Date())
 
   useEffect(() => {
-    document.title = t('tracking.calendar.title')
+    document.title = `${t('tracking.calendar.title')} — ${APP_NAME}`
   }, [t])
 
   useEffect(() => {

@@ -90,6 +90,7 @@ describe('Календарь: неделя', () => {
     // the cover is drawn
     expect(lib.querySelector('img')?.getAttribute('src')).toContain('/t/12.jpg')
     expect(screen.getAllByText('доступно')).toHaveLength(1)
+    expect(document.title).toBe('Календарь — Antresol')
   })
 
   it('an episode with a still shows it, one without the poster', async () => {

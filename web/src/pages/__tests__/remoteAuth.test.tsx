@@ -47,6 +47,7 @@ describe('outside the home network', () => {
       </MemoryRouter>,
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Маша' }))
+    expect(document.title).toBe('Кто смотрит? — Antresol')
     expect(await screen.findByRole('alert')).toHaveTextContent(remotePasswordless())
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/api/login'))).toBe(false)
     // the profile stays in the picker; a protected one still asks for its password

@@ -84,6 +84,7 @@ describe('«Запросы» (admin)', () => {
     const f = stub([req({ id: 1 })])
     await show()
     const toggle = await screen.findByRole('switch', { name: 'Дети могут просить' })
+    expect(document.title).toBe('Запросы — Antresol')
     expect(toggle).toHaveAttribute('aria-checked', 'true')
     await userEvent.click(toggle)
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Дети могут просить' })).toHaveAttribute('aria-checked', 'false'))

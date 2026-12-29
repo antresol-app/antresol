@@ -9,6 +9,7 @@
 // means, and the kid sees «Уже в медиатеке» once the library has it. «Отказать» takes an
 // optional reason the kid sees. Updates live (request.changed, library.updated).
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { APP_NAME } from '../../brand'
 import { approveRequest, declineRequest, getRequests, getSettings, setKidRequests, errorText } from '../../api/client'
 import { useEventReload } from '../../state/useEventReload'
 import type { KidRequest } from '../../api/types'
@@ -90,6 +91,9 @@ function RequestsSwitch() {
 export function Requests() {
   const t = useT()
   const actions = useAddonSlot('requestActions')
+  useEffect(() => {
+    document.title = `${t('manage.section.requests')} — ${APP_NAME}`
+  }, [t])
   const [state, setState] = useState<State>({ status: 'loading' })
   const [approving, setApproving] = useState<{ request: KidRequest; action: Action } | null>(null)
   const [declining, setDeclining] = useState<KidRequest | null>(null)
