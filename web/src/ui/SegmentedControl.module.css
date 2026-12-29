@@ -57,7 +57,8 @@
   }
   /* The track clips what reaches past it, so its box is 44 pt too: a smaller
      one takes the missing height as padding, with an equal negative margin and
-     its fill in the content box, and looks the same. */
+     its fill in the content box, and looks the same. To make one as wide as
+     its container, let it grow: `width: 100%` leaves the margins out. */
   .track:not(.inRow) {
     --grow: calc((var(--touch-target) - var(--track-h)) / 2);
     align-items: center;

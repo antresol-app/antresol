@@ -4,7 +4,8 @@
 // - «Управление → Файлы»: a row's title has room at every width;
 // - badges stand clear of the line above them and of the buttons below;
 // - a page's header buttons and a row's field start and end where the rest does;
-// - a finger's targets are 44 pt though the control looks smaller;
+// - a finger's targets are 44 pt though the control looks smaller, and a pill
+//   that takes its line's whole width still starts and ends where the line does;
 // - a book's facts are read, not guessed: 4.5:1 on the page;
 // - the home skeleton is as tall as the hero it stands for.
 import type { Page } from '@playwright/test'
@@ -149,6 +150,24 @@ test('a finger’s targets are 44 pt', async ({ page }) => {
   await expect(page.getByTestId('storage-item')).toHaveCount(2)
   const box = await reach(page, '[data-testid="storage-item"] label')
   expect(Math.min(box.w, box.h)).toBeGreaterThanOrEqual(43.5)
+})
+
+/** How far a pill's painted edges stand from its parent's content, left and right (`background-clip` leaves out a finger's extra room). */
+const pillInsets = (page: Page, name: string) =>
+  page.getByRole('radiogroup', { name, exact: true }).evaluate((e) => {
+    const [cs, box, parent] = [getComputedStyle(e), e.getBoundingClientRect(), e.parentElement!.getBoundingClientRect()]
+    const pad = (side: string) => (cs.backgroundClip === 'content-box' ? parseFloat(cs.getPropertyValue(`padding-${side}`)) : 0)
+    return [box.left + pad('left') - parent.left, parent.right - (box.right - pad('right'))]
+  })
+
+test('a small pill as wide as its line starts and ends where the line does', async ({ page }) => {
+  await mock(page)
+  await page.goto('/manage/channels?new=1')
+  for (const name of ['Что показывать', 'Кто видит', 'Порядок']) expect(await pillInsets(page, name), name).toEqual([0, 0])
+  const channel = { id: 1, number: 1, name: 'Все фильмы', category: 'Кино', personal: false, auto: true, enabled: true, canEdit: false, favorite: false }
+  await page.route(/\/api\/channels(\?|$)/, (r) => r.fulfill({ json: { channels: [channel], lastChannel: 1, canManage: true, canCreate: true } }))
+  await page.goto('/tv')
+  expect(await pillInsets(page, 'Вид')).toEqual([0, 0])
 })
 
 test('the line of facts under a title has the contrast of small text', async ({ page }) => {

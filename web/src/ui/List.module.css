@@ -223,9 +223,11 @@
   .line > .control:has(> [role='radiogroup']) {
     flex: 1 0 100%;
   }
+  /* it grows into the line, not `width: 100%`: a small one's margins are
+     negative under a finger (SegmentedControl.module.css) */
   .line > .control > [role='radiogroup'] {
     display: flex;
-    width: 100%;
+    flex: 1 1 0;
   }
   .line > .control > [role='radiogroup'] > [role='radio'] {
     flex: 1 1 0;

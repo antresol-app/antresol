@@ -201,9 +201,10 @@
   .viewSwitch {
     order: 3;
     flex: 1 0 100%;
+    display: flex;
   }
   .viewSwitch > * {
-    width: 100%;
+    flex: 1;
   }
   .filters {
     margin-bottom: var(--s-4);
