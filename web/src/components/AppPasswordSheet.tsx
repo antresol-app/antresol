@@ -236,7 +236,7 @@ export function AppPasswordSheet({ userName, passwordless, managed, onClose }: A
           message={t('comp.appPassword.revokeMessage')}
           onCancel={() => setConfirm(null)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setConfirm(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setConfirm(null) },
             { label: t('comp.appPassword.revoke'), kind: 'destructive', run: revoke },
           ]}
         />
@@ -247,7 +247,7 @@ export function AppPasswordSheet({ userName, passwordless, managed, onClose }: A
           message={t('comp.appPassword.replaceMessage')}
           onCancel={() => setConfirm(null)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setConfirm(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setConfirm(null) },
             { label: t('common.create'), kind: 'primary', run: create },
           ]}
         />

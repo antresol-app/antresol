@@ -146,7 +146,7 @@ describe('Playlist', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Удалить плейлист' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить плейлист «Вечер»?' })
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Отменить' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Отмена' }))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
     fireEvent.click(screen.getByRole('button', { name: 'Удалить плейлист' }))

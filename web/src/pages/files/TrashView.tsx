@@ -312,7 +312,7 @@ export function TrashView({ roots, compact, onChanged, toolbar }: TrashViewProps
           busy={busy}
           onCancel={() => setConfirm(null)}
           actions={[
-            { label: tr('common.cancelAction'), kind: 'cancel', run: () => setConfirm(null) },
+            { label: tr('common.cancel'), kind: 'cancel', run: () => setConfirm(null) },
             {
               label: confirm.kind === 'empty' ? tr('files.trash.empty') : tr('common.delete'),
               kind: 'destructive',

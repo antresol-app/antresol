@@ -113,7 +113,7 @@ export function FileOps({ op, root, dir, roots, names, onClose, onDone, onChange
       busy={busy}
       onCancel={cancel}
       actions={[
-        { label: t('common.cancelAction'), kind: 'cancel', run: cancel },
+        { label: t('common.cancel'), kind: 'cancel', run: cancel },
         { label: t('files.op.continue'), kind: 'destructive', run: () => void wrap(() => submit(true)) },
       ]}
     >
@@ -220,7 +220,7 @@ export function FileOps({ op, root, dir, roots, names, onClose, onDone, onChange
           busy={busy}
           onCancel={onClose}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: onClose },
+            { label: t('common.cancel'), kind: 'cancel', run: onClose },
             {
               label: op.type === 'rename' ? t('common.rename') : t('common.create'),
               kind: 'primary',
@@ -243,7 +243,7 @@ export function FileOps({ op, root, dir, roots, names, onClose, onDone, onChange
           busy={busy}
           onCancel={cancel}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: cancel },
+            { label: t('common.cancel'), kind: 'cancel', run: cancel },
             { label: t('files.op.move'), kind: 'primary', disabled: here, run: () => void wrap(() => submit(false)) },
           ]}
         >
@@ -267,7 +267,7 @@ export function FileOps({ op, root, dir, roots, names, onClose, onDone, onChange
           busy={busy}
           onCancel={onClose}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: onClose },
+            { label: t('common.cancel'), kind: 'cancel', run: onClose },
             { label: permanent ? t('common.delete') : t('files.op.toTrash'), kind: 'destructive', run: () => void wrap(() => submit(false)) },
           ]}
         >

@@ -245,7 +245,7 @@ export function ApiKeysSettings() {
           message={t('apikeys.revokeMessage')}
           onCancel={() => setRevoking(null)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setRevoking(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setRevoking(null) },
             { label: t('apikeys.revoke'), kind: 'destructive', run: () => revoke(revoking) },
           ]}
         />
@@ -278,7 +278,7 @@ function CreateKeySheet({ canAdmin, onClose, onCreated }: { canAdmin: boolean; o
       busy={busy}
       onCancel={onClose}
       actions={[
-        { label: t('common.cancelAction'), kind: 'cancel', run: onClose },
+        { label: t('common.cancel'), kind: 'cancel', run: onClose },
         { label: t('common.create'), kind: 'primary', disabled: !name.trim() || busy, run: create },
       ]}
     >

@@ -330,7 +330,7 @@ export function Playlist() {
           busy={busy}
           onCancel={() => setConfirmDelete(false)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setConfirmDelete(false) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setConfirmDelete(false) },
             { label: t('common.delete'), kind: 'destructive', run: doDelete },
           ]}
         />

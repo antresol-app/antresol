@@ -214,7 +214,7 @@ export function DevicesSheet({ onClose, all = false }: DevicesSheetProps) {
           title={t('comp.devices.signOutTitle', { name: deviceName(confirm) })}
           onCancel={() => setConfirm(null)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setConfirm(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setConfirm(null) },
             { label: t('comp.devices.signOutAction'), kind: 'destructive', run: () => signOut(confirm) },
           ]}
         />
@@ -226,7 +226,7 @@ export function DevicesSheet({ onClose, all = false }: DevicesSheetProps) {
           message={t('comp.devices.offText')}
           onCancel={() => setTurnOff(null)}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: () => setTurnOff(null) },
+            { label: t('common.cancel'), kind: 'cancel', run: () => setTurnOff(null) },
             { label: t('comp.devices.offKeep'), run: () => switchHistory(turnOff, { separate: false, merge: false }) },
             { label: t('comp.devices.offMerge'), kind: 'primary', run: () => switchHistory(turnOff, { separate: false, merge: true }) },
           ]}

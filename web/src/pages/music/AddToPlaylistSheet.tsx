@@ -81,7 +81,7 @@ export function AddToPlaylistSheet({ trackIds, onClose, onDone }: AddToPlaylistS
         busy={busy}
         onCancel={onClose}
         actions={[
-          { label: t('common.cancelAction'), kind: 'cancel', run: onClose },
+          { label: t('common.cancel'), kind: 'cancel', run: onClose },
           { label: t('common.create'), kind: 'primary', run: create },
         ]}
       >
@@ -105,7 +105,7 @@ export function AddToPlaylistSheet({ trackIds, onClose, onDone }: AddToPlaylistS
       size="wide"
       dismissOnOutside
       onCancel={onClose}
-      actions={[{ label: t('common.cancelAction'), kind: 'cancel', run: onClose }]}
+      actions={[{ label: t('common.cancel'), kind: 'cancel', run: onClose }]}
     >
       <ul className={styles.list}>
         <li>

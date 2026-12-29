@@ -111,7 +111,7 @@ export function Playlists() {
           busy={busy}
           onCancel={closeSheet}
           actions={[
-            { label: t('common.cancelAction'), kind: 'cancel', run: closeSheet },
+            { label: t('common.cancel'), kind: 'cancel', run: closeSheet },
             { label: t('common.create'), kind: 'primary', run: create },
           ]}
         >

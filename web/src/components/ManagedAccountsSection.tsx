@@ -172,7 +172,7 @@ export function ManagedAccountsSection({ items, me, onChanged }: ManagedAccounts
           onCancel={() => setAsk(null)}
           actions={[
             {
-              label: t('common.cancelAction'),
+              label: t('common.cancel'),
               kind: 'cancel',
               run: () => setAsk(null),
             },
@@ -191,7 +191,7 @@ export function ManagedAccountsSection({ items, me, onChanged }: ManagedAccounts
           onCancel={() => setAsk(null)}
           actions={[
             {
-              label: t('common.cancelAction'),
+              label: t('common.cancel'),
               kind: 'cancel',
               run: () => setAsk(null),
             },
@@ -210,7 +210,7 @@ export function ManagedAccountsSection({ items, me, onChanged }: ManagedAccounts
           onCancel={() => setAsk(null)}
           actions={[
             {
-              label: t('common.cancelAction'),
+              label: t('common.cancel'),
               kind: 'cancel',
               run: () => setAsk(null),
             },
