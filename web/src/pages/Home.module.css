@@ -19,9 +19,9 @@
 
 /* ---- Skeleton (static: no shimmer) ---- */
 .heroSkeleton {
-  height: 70svh;
-  min-height: 520px;
-  max-height: 920px;
+  height: var(--hero-h);
+  min-height: var(--hero-min-h);
+  max-height: var(--hero-max-h);
   background: linear-gradient(180deg, var(--bg-raised) 60%, var(--bg));
 }
 .skeletonShelf {

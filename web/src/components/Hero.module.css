@@ -2,10 +2,9 @@
   /* Space under the buttons; with the shelf's -8px this leaves ≥ 40px of air. */
   --hero-pad-bottom: clamp(52px, 7vh, 84px);
   position: relative;
-  height: 70vh;
-  height: 70svh;
-  min-height: 520px;
-  max-height: 920px;
+  height: var(--hero-h);
+  min-height: var(--hero-min-h);
+  max-height: var(--hero-max-h);
   overflow: hidden;
   isolation: isolate;
   background: var(--bg-raised);
@@ -176,8 +175,6 @@
 @media (max-width: 699px) {
   .hero {
     --hero-pad-bottom: 48px;
-    height: 68svh;
-    min-height: 480px;
   }
   .backdrop img {
     object-position: 50% 30%;

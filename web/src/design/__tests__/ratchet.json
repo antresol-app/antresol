@@ -53,7 +53,7 @@
     "web/src/design/motion.css": {"spinKeyframes":1},
     "web/src/pages/Auth.module.css": {"space":5,"type":3},
     "web/src/pages/Calendar.module.css": {"space":1},
-    "web/src/pages/ItemDetail.module.css": {"space":6,"type":3},
+    "web/src/pages/ItemDetail.module.css": {"space":3,"type":3},
     "web/src/pages/OfflineHome.module.css": {"space":1},
     "web/src/pages/books/ComicSeries.module.css": {"type":2},
     "web/src/pages/files/ColumnView.module.css": {"space":1},

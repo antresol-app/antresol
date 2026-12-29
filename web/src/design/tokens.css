@@ -481,6 +481,10 @@
   --page-end: calc(var(--s-16) + var(--bottom-bar-space));
   /* where a page's content starts under the navigation */
   --page-top: calc(var(--nav-height) + var(--s-6));
+  /* the home hero and the skeleton that keeps its place while it loads */
+  --hero-h: 70svh;
+  --hero-min-h: 520px;
+  --hero-max-h: 920px;
 
   /* ---------- Sheets (ui/Sheet) ---------- */
   /* the round window a profile's photo is framed in (components/PhotoCropSheet) */
@@ -730,6 +734,8 @@
     --bottom-bar-space: calc(var(--tabbar-height) + var(--tabbar-bottom));
     --page-end: calc(var(--bottom-bar-space) + var(--s-10));
     --page-top: calc(var(--nav-height-compact) + var(--s-4));
+    --hero-h: 68svh;
+    --hero-min-h: 480px;
     --list-row-h: 52px;
     --r-list: 26px;
     --t-list-row: 400 17px / 22px var(--font-text);
