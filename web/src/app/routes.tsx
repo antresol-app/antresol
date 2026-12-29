@@ -388,4 +388,16 @@ export const routes: RouteObject[] = [
   },
 ]
 
-export const createRouter = () => createBrowserRouter(routes)
+export function createRouter() {
+  const router = createBrowserRouter(routes)
+  const navigate = router.navigate.bind(router)
+  // A second press can land before the first one's page is drawn (a player's chunk on its way): the
+  // browser is already there, so that entry is replaced, not doubled, or «Назад» would seem to do nothing.
+  router.navigate = ((to: Parameters<typeof navigate>[0], opts?: Parameters<typeof navigate>[1]) => {
+    const here = window.location.pathname + window.location.search
+    const state = (window.history.state as { usr?: unknown } | null)?.usr
+    const twin = to === here && JSON.stringify(opts && 'state' in opts ? opts.state : null) === JSON.stringify(state ?? null)
+    return navigate(to as string, twin ? { ...opts, replace: true } : opts)
+  }) as typeof router.navigate
+  return router
+}
