@@ -6,7 +6,7 @@ func init() {
 		"Попросить могут только детские профили":                           "Only kid profiles can ask for titles",
 		"Запросы здесь не принимаются":                                     "Requests are not accepted here",
 		"Возраст не указан, поэтому попросить нельзя":                      "It has no age rating, so you can’t ask for it",
-		"Это %s, а в твоём профиле можно до %s":                            "This is rated %s, and your profile allows up to %s",
+		"Это %s, а в вашем профиле можно до %s":                            "This is rated %s, and your profile allows up to %s",
 		"Не указано название":                                              "No title given",
 		"Подождите пару секунд и попросите ещё раз":                        "Wait a couple of seconds and ask again",
 		"Уже много запросов ждут ответа. Подождите, пока родители ответят": "Lots of requests are already waiting. Wait until your parents answer",

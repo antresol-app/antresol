@@ -79,7 +79,7 @@ describe('«Попросить» (kid)', () => {
   it('a movie above the age limit: the button is disabled and says why', async () => {
     stub(kid, (url, init) => {
       if (url.includes('/api/requests/search')) return json(dune({ key: 'tmdb:1', allowed: true, request: null }))
-      if (url.endsWith('/api/requests') && init?.method === 'POST') return json({ error: 'Это 18+, а в твоём профиле можно до 12+', code: 'rating' }, 403)
+      if (url.endsWith('/api/requests') && init?.method === 'POST') return json({ error: 'Это 18+, а в вашем профиле можно до 12+', code: 'rating' }, 403)
     })
     await session.login(3)
     render(
@@ -91,7 +91,7 @@ describe('«Попросить» (kid)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Попросить «Дюна»' }, { timeout: 3000 }))
     const button = await screen.findByRole('button', { name: 'Попросить «Дюна»' })
     await waitFor(() => expect(button).toBeDisabled())
-    expect(button).toHaveAccessibleDescription('Это 18+, а в твоём профиле можно до 12+')
+    expect(button).toHaveAccessibleDescription('Это 18+, а в вашем профиле можно до 12+')
   })
 
   it('«Мои запросы» lists every answer, a refusal with its reason', async () => {

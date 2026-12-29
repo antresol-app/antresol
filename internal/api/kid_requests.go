@@ -188,7 +188,7 @@ func ratingBlock(ctx context.Context, u auth.User, rating string) string {
 	case !ok || !rok:
 		return i18n.T(ctx, "Возраст не указан, поэтому попросить нельзя")
 	case r > max:
-		return i18n.T(ctx, "Это %s, а в твоём профиле можно до %s", library.NormalizeRating(rating), library.NormalizeRating(limit))
+		return i18n.T(ctx, "Это %s, а в вашем профиле можно до %s", library.NormalizeRating(rating), library.NormalizeRating(limit))
 	}
 	return ""
 }
