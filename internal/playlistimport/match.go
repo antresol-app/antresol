@@ -14,7 +14,7 @@ import (
 // Review reasons (shown as is).
 const (
 	ReasonNoExact   = "Нет точного совпадения"
-	ReasonAmbiguous = "Несколько исполнителей с таким именем"
+	ReasonAmbiguous = "Несколько артистов с таким именем"
 	ReasonNotInMB   = "Не найдено в MusicBrainz"
 )
 

@@ -51,7 +51,7 @@ export default {
   'acct.goodreads.file': 'Файл экспорта (CSV)',
   'acct.goodreads.file.hint': 'На Goodreads: My Books → Import and export → Export Library.',
   'acct.goodreads.pick': 'Выбрать файл',
-  'acct.goodreads.imported': { one: 'Файл прочитан: {count} книга, в библиотеке нашлось {inLibrary}.', few: 'Файл прочитан: {count} книги, в библиотеке нашлось {inLibrary}.', many: 'Файл прочитан: {count} книг, в библиотеке нашлось {inLibrary}.' },
+  'acct.goodreads.imported': { one: 'Файл прочитан: {count} книга, в медиатеке нашлось {inLibrary}.', few: 'Файл прочитан: {count} книги, в медиатеке нашлось {inLibrary}.', many: 'Файл прочитан: {count} книг, в медиатеке нашлось {inLibrary}.' },
   'acct.goodreads.tooLarge': 'Файл больше 24 МБ.',
   'acct.goodreads.summary': 'Книг из Goodreads: {total}, в медиатеке: {inLibrary}',
   'acct.goodreads.forget': 'Забыть список',

@@ -27,7 +27,7 @@ func init() {
 		"видео":                                                                         "videos",
 		"музыка":                                                                        "music",
 		"альбомы":                                                                       "albums",
-		"исполнители":                                                                   "artists",
+		"артисты":                                                                       "artists",
 		"клипы":                                                                         "music videos",
 		"сезоны":                                                                        "seasons",
 		"серии":                                                                         "episodes",

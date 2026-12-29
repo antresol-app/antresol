@@ -255,7 +255,7 @@ func TestMatchAmbiguousArtistGoesToReview(t *testing.T) {
 		"rg-other-kino", "Кино", "Album", "1995")
 	mb, _ := mbServer(t, file("recordings-kino-gruppa-krovi.json"), other)
 	d := match(t, NewMatcher(mb), Track{Key: "a", Artist: "Кино", Title: "Группа крови"})
-	if d.State != TrackReview || d.Reason != "Несколько исполнителей с таким именем" {
+	if d.State != TrackReview || d.Reason != "Несколько артистов с таким именем" {
 		t.Fatalf("%+v", d)
 	}
 }

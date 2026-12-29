@@ -146,7 +146,7 @@ describe('GoodreadsAccount', () => {
     await open()
     const input = await screen.findByTestId('goodreads-file')
     fireEvent.change(input, { target: { files: [csv()] } })
-    expect(await screen.findByText('Файл прочитан: 12 книг, в библиотеке нашлось 5.')).toBeInTheDocument()
+    expect(await screen.findByText('Файл прочитан: 12 книг, в медиатеке нашлось 5.')).toBeInTheDocument()
     expect(calls).toContain('POST /api/accounts/goodreads/import {"csv":"Title,Author,Exclusive Shelf\\nDune,Frank Herbert,read\\n"}')
     // the books stay listed, with a way to forget them (nothing is linked)
     expect(screen.getByText(/Книг из Goodreads: 12/)).toBeInTheDocument()

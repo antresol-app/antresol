@@ -2038,7 +2038,7 @@ export interface ReviewTrack {
   artist: string
   title: string
   album: string
-  /** Russian: «Нет точного совпадения», «Несколько исполнителей с таким именем», «Не найдено в MusicBrainz». */
+  /** Russian: «Нет точного совпадения», «Несколько артистов с таким именем», «Не найдено в MusicBrainz». */
   reason: string
   candidates: Candidate[]
 }

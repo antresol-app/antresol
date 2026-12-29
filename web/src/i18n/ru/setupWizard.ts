@@ -98,7 +98,7 @@ export default {
   'storage.folderMenu': 'Действия с папкой {path}',
   'storage.makePrimary': 'Сюда новые загрузки',
   'storage.removeFolder': 'Убрать из медиатеки',
-  'storage.removeFolder.only': 'Это единственная папка библиотеки',
+  'storage.removeFolder.only': 'Это единственная папка медиатеки',
   'storage.addFolder': 'Добавить папку…',
   'storage.browse.title': 'Папка: {kind}',
   'storage.browse.place': 'Где искать',

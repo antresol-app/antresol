@@ -61,7 +61,7 @@ type jfData struct {
 // jfOtherKinds names Jellyfin types in the warning about marks not
 // carried over.
 var jfOtherKinds = map[string]string{
-	"Video": "видео", "Audio": "музыка", "MusicAlbum": "альбомы", "MusicArtist": "исполнители",
+	"Video": "видео", "Audio": "музыка", "MusicAlbum": "альбомы", "MusicArtist": "артисты",
 	"MusicVideo": "клипы", "Season": "сезоны", "Episode": "серии", "Series": "сериалы", "Movie": "фильмы",
 	"Person": "люди", "BoxSet": "коллекции", "Folder": "папки", "CollectionFolder": "папки",
 	"Book": "книги", "AudioBook": "аудиокниги", "Photo": "фото", "Trailer": "трейлеры",

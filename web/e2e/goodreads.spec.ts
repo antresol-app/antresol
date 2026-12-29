@@ -70,7 +70,7 @@ test('a profile is linked, its shelves and an export land in «Книги»', as
 
   // the export: whole history, no link needed
   await gr.getByTestId('goodreads-file').setInputFiles({ name: 'goodreads_library_export.csv', mimeType: 'text/csv', buffer: Buffer.from(exportCSV) })
-  await expect(gr.getByText('Файл прочитан: 4 книги, в библиотеке нашлось 2.')).toBeVisible()
+  await expect(gr.getByText('Файл прочитан: 4 книги, в медиатеке нашлось 2.')).toBeVisible()
 
   // a file that is not an export
   await gr.getByTestId('goodreads-file').setInputFiles({ name: 'other.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') })
