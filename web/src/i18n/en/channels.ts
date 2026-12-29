@@ -166,7 +166,7 @@ export default {
     "The provider doesn’t allow playing the stream on websites (CORS), or the stream is down.",
   // the editor's tags and «Describe the channel» (ChannelTags.tsx, ChannelPrompt.tsx)
   "tv.ai.label": "Describe the channel",
-  "tv.ai.placeholder": "For example: Soviet comedies of the 70s",
+  "tv.ai.placeholder": "For example: 70s comedies",
   "tv.ai.build": "Build",
   "tv.ai.building": "Building…",
   "tv.ai.done": "Done — check the tags below",

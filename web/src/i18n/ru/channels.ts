@@ -177,7 +177,7 @@ export default {
     "Провайдер не разрешает смотреть поток на сайтах (CORS), или поток недоступен.",
   // the editor's tags and «Опишите канал» (ChannelTags.tsx, ChannelPrompt.tsx)
   "tv.ai.label": "Опишите канал",
-  "tv.ai.placeholder": "Например: советские комедии 70-х",
+  "tv.ai.placeholder": "Например: комедии 70-х",
   "tv.ai.build": "Собрать",
   "tv.ai.building": "Собираем…",
   "tv.ai.done": "Готово — проверьте теги ниже",
