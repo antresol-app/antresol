@@ -9,9 +9,14 @@ After editing `.env`, run `docker compose up -d`.
 | Variable | Example | What it does |
 | --- | --- | --- |
 | `MEDIA_DIR` | `/srv/media` | Media folder on the host; `compose.yml` mounts it at `/media` (read-write). |
-| `CONFIG_DIR` | the `antresol-config` volume | Folder on the host for the database and caches, best on an SSD: [the server on an SSD](library.html#the-server-on-an-ssd-the-media-on-another-disk). |
 | `VAULT_TMDB_KEY` | | TMDB API key for film and series metadata. |
 | `TZ` | `Europe/Berlin` | Time zone of the server (TV guide, schedules). |
+
+## Database and caches
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `CONFIG_DIR` | the `antresol-config` volume | Folder on the host for the database and caches, best on an SSD: [the server on an SSD](library.html#the-server-on-an-ssd-the-media-on-another-disk). |
 
 ## Media folders
 
@@ -29,6 +34,10 @@ reset.
 | `EBOOKS_DIR` | `books/ebooks` |
 | `AUDIOBOOKS_DIR` | `books/audiobooks` |
 | `COMICS_DIR` | `books/manga` |
+
+`VAULT_EXTRA_ROOTS` adds folders to **Files** in the settings, for administrators only:
+`id=/folder`, several separated by `;`, for example `scratch=/scratch;backup=/backup`. The paths
+are inside the container, so mount the folders in `compose.override.yml` too.
 
 ## Transcoding
 
@@ -56,6 +65,7 @@ reset.
 | `VAULT_SERVER_NAME` | `Antresol` | Name the apps show when they find the server. |
 | `VAULT_PUSH_RELAY_URL` | | Address of the push relay, an `http(s)` address: the small service that passes the apps' notifications to Apple's and Google's push services, which only it can reach. The server sends it a device's address and a message encrypted for that device, so it sees no titles. Empty or `off`: push notifications are off, and the phones that get them that way are not told. An address that is not `http(s)` is refused with a line in the log and push stays off. Apps that fetch their messages from the server themselves (Android without Google services) do not need the relay. |
 | `VAULT_TOGETHER_RTC_URL` | | Address of the voice service of [Watch Together](together.md) as the server reaches it, an `http(s)` address, for example `http://host.docker.internal:7880` with `extra_hosts` for a service on the host network (the block an administrator is shown in **Settings → Server → External Services → Watch Together** has both). Empty or `off` (the default): Watch Together is off, and nothing of it shows or runs: no button, no notification setting, no checks of the voice service. The button appears only while this address answers. |
+| `VAULT_JELLYFIN_LISTEN` | `:8096` | A second port where the server answers in Jellyfin's API; `off` closes it. A port that is already taken is skipped. In Docker it stays inside the container unless you publish it. |
 | `VAULT_DISCOVERY` | on | `off` turns off both mDNS and the UDP probe the apps use to find the server. |
 | `VAULT_MDNS` | on | `off` turns off mDNS only, and with it the name `antresol.local` (`antresol-2.local`, … when a server on another computer holds it) a browser at home opens. |
 | `VAULT_DISCOVERY_PORT` | `8420` | UDP probe port in the container; publish it as `8420:8420/udp` (`compose.yml` does, on the host port `HTTP_PORT`). |
@@ -81,6 +91,22 @@ IMDb ratings and song lyrics are off until you turn them on, because you accept 
 IMDb dataset is licensed for personal, non-commercial use, and lyrics belong to their authors.
 A server that never chose shows a one-time notice about this section on **Health**.
 
+### Descriptions and covers
+
+TMDB is asked only when `VAULT_TMDB_KEY` is set. The sources for albums and books need no key and
+have no switch in the interface; they are turned off here. Instead of `off`, each variable takes
+the address of your own mirror.
+
+| Variable | With `off` |
+| --- | --- |
+| `VAULT_MUSICBRAINZ_BASEURL` | MusicBrainz and the Cover Art Archive are not asked: albums show what their tags say. |
+| `VAULT_COVERART_BASEURL` | Only the Cover Art Archive is not asked: no album covers from it. |
+| `VAULT_OPENLIBRARY_BASEURL` | Open Library is not asked, covers included: books show what their files say. |
+
+Shikimori's application can be set here instead of **Settings → Server → Accounts & sync**
+([Accounts](accounts.md)): `VAULT_SHIKIMORI_CLIENT_ID` and `VAULT_SHIKIMORI_CLIENT_SECRET`. The
+variables win over what is saved in the interface.
+
 ## Subtitles
 
 | Variable | What it does |
@@ -92,6 +118,23 @@ A server that never chose shows a one-time notice about this section on **Health
 ## Mail and Telegram
 
 Set up in the interface, not in `.env`: see [Mail, Kindle and Telegram](mail.md).
+
+## AI assistant
+
+Models are usually added in **Settings → Server → AI Assistant**. A model set here appears in that
+list as the server's own.
+
+| Variable | What it does |
+| --- | --- |
+| `VAULT_LLM_URL` | Address of the language model: Ollama (`http://host:11434`), a service with the OpenAI API (an address ending in `/v1`) or `https://api.anthropic.com`. Works only together with `VAULT_LLM_MODEL`. |
+| `VAULT_LLM_MODEL` | The model's name. |
+| `VAULT_LLM_KEY` | API key, if the service needs one. |
+| `VAULT_LLM_TIMEOUT` | How many seconds to wait for an answer; 45 by default. |
+| `VAULT_LLM_THREADS` | Processor threads for Ollama; by default Ollama decides. |
+| `VAULT_STT_PROVIDER` | The service that turns audiobooks into text: `groq`, `openai`, `gemini` or `custom`. |
+| `VAULT_STT_KEY` | Its API key. |
+| `VAULT_STT_MODEL` | The model's name; needed for `custom`, the others have a default. |
+| `VAULT_STT_URL` | The service's address, for `custom` only. |
 
 ## TV channels
 
@@ -105,6 +148,7 @@ Set up in the interface, not in `.env`: see [Mail, Kindle and Telegram](mail.md)
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `VAULT_IMPORT_DIR` | `/import` | Where to look for the Jellyfin, Kavita and Audiobookshelf databases. See [Migration](migrate.md). |
+| `VAULT_IMPORT_PATHS` | the usual folders of Kavita and Audiobookshelf | How the old service's folders are called here: `old=new`, comma separated, for example `/data/books=/media/books/ebooks`. Needed when the report says the files were not found. Replaces the default list. |
 
 ## Addons
 
@@ -125,4 +169,17 @@ its settings page wins ([Helper services](addon-services.md)).
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `VAULT_DB_MMAP_BYTES` | `0` (off) | How much of the database SQLite maps into memory. Reads get faster, but a read error on the disk holding `/config` then stops the whole server: use it only on a reliable disk. |
-| `VAULT_SOURCE_URL` | this repository | Link of «Source code · AGPL» (AGPL §13). Set it when you run a modified server for others; set but empty hides the link. |
+| `VAULT_SOURCE_URL` | the release's tag in official builds; none in your own build | Link of «Source code · AGPL» (AGPL §13). Set it when you run a modified server for others; set but empty hides the link. |
+
+## Without Docker
+
+`compose.yml` and the image set these. Set them yourself when you run the program directly.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `VAULT_DATA_DIR` | `./data` | Folder for the database and caches. |
+| `VAULT_MEDIA_ROOT` | `/media` if it exists, else `./media` | The media folder. |
+| `VAULT_MOVIES_DIR`, `VAULT_SERIES_DIR`, `VAULT_MUSIC_DIR`, `VAULT_BOOKS_DIR` | `media/movies`, `media/series`, `media/music`, `media/books` | Folders inside the media folder. |
+| `VAULT_EBOOKS_DIR`, `VAULT_AUDIOBOOKS_DIR`, `VAULT_COMICS_DIR` | `ebooks`, `audiobooks`, `manga` in the books folder | Folders inside the media folder. |
+| `VAULT_LISTEN` | `:8420` | Address and port of the server. |
+| `VAULT_FFMPEG`, `VAULT_FFPROBE` | `ffmpeg`, `ffprobe` | The programs, when they are not on the `PATH`. |
