@@ -75,7 +75,7 @@ to write a higher number; `force` is for a file that moved).
 
 | Role | Tokens | Use |
 | --- | --- | --- |
-| Backgrounds | `--bg`, `--bg-raised`, `--bg-elevated`, `--bg-elevated-2` | the window; a page's own opaque panel; opaque surfaces over content (a dragged row, glass without transparency); one step more |
+| Backgrounds | `--bg`, `--bg-raised`, `--bg-elevated` | the window; a page's own opaque panel; opaque surfaces over content (a dragged row, glass without transparency) |
 | Materials | `--glass-fill`, `--glass-fill-float`, `--glass-blur-float`, `--glass-fill-hover`, `--glass-fill-strong`, `--glass-fill-menu`, `--glass-fill-clear`, `--glass-dim`, `--glass-border`, `--glass-rim`, `--glass-edge`, `--glass-shadow`, `--glass-saturate`, `--glass-saturate-float` | Liquid Glass (`design/glass.css`), only on the navigation and control layer that floats over content, never on content and never glass on glass: `.glass` (the top pill, sidebars, a rail's pagers), `.glass-float` (the phone's tab bar and its search, the player bar: bars over scrolling content, blurred hard enough that titles sliding under the labels are colour, not words, as on iOS 26) with `.glass-liquid` on those three (Liquid Glass's lens, `--liquid-*`, iOS 26 frosted: a translucent frost with a slight dim of what is behind (`--glass-brightness-float`) and a milder colour boost (`--glass-saturate-float`, so one coloured icon under a tab never spreads into a vivid blob), a thin specular edge lit from the top left that fades along the sides — never a grey outline: no hairline border, no outer edge line —, a soft inner light and a soft shadow (`--liquid-shadow`) in every engine — the whole look in iOS Safari; in Chromium `ui/liquidGlass.ts` also refracts the backdrop in a band along the rim, pulled inward and barely blurred, from an SVG displacement map made for the element's size and radius — WebKit and Gecko accept `backdrop-filter: url()` and draw nothing, and `@supports` says yes, so the engine is told by name; `.liquid-lens` gives the selected tab's lens the same rim), `.glass-strong` (menus, sheets, toasts), `.glass-clear` (over video and artwork: the player's chrome, buttons on a title's art), `.glass-bar` (an edge-to-edge bar: the reader's), `.scroll-edge` (a bar's scroll edge effect: once the page scrolls, the bar is the page's black, opaque down to its bottom edge, then a `--scroll-edge-fade` fade — WebKit draws no blur on a fixed bar, so nothing may rely on the blur to hide what scrolls under it). A tint, a blur with a saturation boost, a lit rim, a 0.5 px edge and a soft shadow; a component that lifts higher sets `--glass-lift`, never its own box-shadow. Reduce transparency makes them opaque (and bends nothing); Increase contrast raises the edge (the floating bars: a denser frost, still glass, an even defined edge, nothing bent). Judge glass only on screenshots from the `visual` Playwright project (new-headless Chrome): the default headless shell and Playwright's WebKit drop `backdrop-filter` on a fixed bar once the page scrolls and show crisp text through it. No other stylesheet writes `backdrop-filter` (`design/__tests__/glassOnly.test.ts`). |
 | Surfaces | `--surface-grouped`, `--surface-grouped-hover`, `--surface-grouped-border` | content: a `Card`, a `GroupedSection`, a page's panel of rows — solid, as iOS 26 Settings |
 | Over artwork | `--artwork-outline`, `--scrim-art`, `--scrim-art-strong`, `--text-shadow-art`, `--label-over-art`, `--progress-track-art`, `--watched-dim`, `--watched-dim-lift` | a poster's inset edge; the dark disc or band behind a badge or text on a picture; its shadow and white; a progress track on art; the brightness of a watched title's picture at rest and under the pointer or focus (`A watched title`, Patterns) |
@@ -85,7 +85,7 @@ to write a higher number; `force` is for a file that moved).
 | Tints | `--accent`, `--destructive`, `--success`, `--warning`, `--destructive-text` | meaning, never decoration: links, plain buttons, progress; delete and errors; done and on; problems that need attention; error text in small type |
 | Tinted grounds | `--accent-fill`, `--destructive-fill`, `--success-fill`, `--warning-fill` | a notice or a status badge |
 | Full player | `--player-label*`, `--player-wash*`, `--player-line`, `--player-on-*` | the words, tools and pills of the full player on its blurred cover (lyrics, the queue, speed and quality); full white is `--label-over-art` |
-| Art | `--identity-*`, `--grad-1..8`, `--file-*`, `--folder-*` | the identity tile; avatar gradients; the file browser's Finder-like icons (a white paper document with a kind colour, a two-tone folder: deeper hues than the palette, for white paper) |
+| Art | `--identity-*`, `--grad-1..8`, `--file-*`, `--folder-*` | the identity tile's colours, as a record (the mark itself is `components/logoArt.ts`, made by docs/identity/make-icon.py); avatar gradients; the file browser's Finder-like icons (a white paper document with a kind colour, a two-tone folder: deeper hues than the palette, for white paper) |
 | Palette | `--blue`, `--green`, `--indigo`, `--orange`, `--pink`, `--purple`, `--red`, `--teal`, `--cyan`, `--yellow`, `--gray`… | data (the disk meter's categories) and art (avatar gradients, the coloured icon tiles of the Manage sidebar and the import services) only |
 
 ### Type
@@ -144,12 +144,12 @@ bar's sections and the library menu. Numbers that change
 - Focus: `--focus-ring`, `--focus-ring-width`, `--focus-ring-offset`; inside
   a control's own shape `box-shadow: var(--focus-ring-inset)`. Keyboard
   focus is always visible; pointer focus never draws a ring.
-- Layout chrome (phones): the tab bar is `--tabbar-item-h` 54 tall inside
-  a `--tabbar-pad` capsule (`--tabbar-height` 62) floating `--tabbar-bottom`
+- Layout chrome (phones): the tab bar is `--tabbar-item-h` 50 tall inside
+  a `--tabbar-pad` capsule (`--tabbar-height` 58) floating `--tabbar-bottom`
   over the screen's edge (`--tabbar-margin` 26, clear of the home
   indicator); `--bottom-bar-space` is the band it covers
   (only the home indicator on wide screens). Above it: the player bar
-  (`--playerbar-h` 60 at `--playerbar-bottom`) and toasts (`--toast-bottom`,
+  (`--playerbar-h` 48 at `--playerbar-bottom`) and toasts (`--toast-bottom`,
   above the player bar while music plays). A page starts at `--page-top`
   and leaves `--page-end` under its content. `--safe-top/right/bottom/left`
   are the insets for script; `--keyboard-inset` (set by `ui/keyboard.ts`)
@@ -162,8 +162,8 @@ bar's sections and the library menu. Numbers that change
   starts at the text; every hairline stops 16 short of the trailing edge),
   `--r-list` 26 on a phone (14 wide; cards and notices take it too),
   `--list-section-gap` 35, `--list-head-gap` 7, `--t-list-row` (17/22 on a
-  phone, 16/22 wide), `--t-list-head` (13 pt, in capitals, the secondary
-  label). A page of settings beside the sidebar is one column of
+  phone, 16/22 wide), `--t-list-head` (15/20, 17/22 on a phone, as written,
+  the secondary label). A page of settings beside the sidebar is one column of
   `--column-settings` 760, never the window's width; a long text in a row is
   `ui/ClampedText` (two lines, «Подробнее» opens the rest), and a page's own
   actions are rows of a group (a link row, a destructive `ListSelectRow`), not
@@ -211,7 +211,7 @@ bar's sections and the library menu. Numbers that change
 | `Badge`, `Badges` | a small fact or status capsule | tones `default`, `strong`, `outline` (over artwork), `warning`, `accent`, `success`, `destructive`; `round` for a status; `size="status"` a status that stands where a small button stood («Ждёт ответа» in place of «Попросить»: that button's height and type, a glyph before the word). Other modules `composes: badge … from '../ui/Badge.module.css'`. |
 | `SegmentedControl` | 2–5 mutually exclusive options shown at once | the toolbar height (`size="small"`: the small height, in a toolbar); a segment may be an `icon` (its label is the name and tooltip); arrow keys move; scrolls sideways on phones. `row`: a page's filter under its title (Поиск, up to 7 segments) — centred in its column; when it does not fit, the whole pill scrolls out to the window's edges (`--segmented-bleed`, the page's gutter) and the edge with more segments past it fades. `fill`: the pill takes its container's whole width and the segments share it equally (the first control of a sheet: the kind of a new model). `align="start"`: the row starts at its column's edge instead of centring (a filter over a list that starts there — «ТВ»). |
 | `Toggle` | on/off that applies at once | the iOS switch, green when on; the row's label names it. `size="small"` (40×24) for a column of switches in a table (the source's «Показ»); a finger still gets 44 — a hit area around the switch (`::after`), the switch keeps its 31 pt in the layout. |
-| `Checkbox` | a choice that changes what an action will do (a confirmation's «Удалить навсегда, минуя корзину»), never a setting that applies at once (that is a `Toggle`) | the native box in `--accent`, the label beside it, the whole row the target (a finger’s 44 pt on touch); `tone="destructive"` turns the label red while checked. Unchecked by default when it makes an action irreversible. `description` is a footnote line under the label; `indeterminate` is a group's box over its rows (the dash; a press makes it checked, the caller decides); with no `label` a box in a table's row is named by `aria-label`. |
+| `Checkbox` | a choice that changes what an action will do (a confirmation's «Удалить навсегда, минуя корзину»), never a setting that applies at once (that is a `Toggle`) | the native box in `--accent`, the label beside it, the whole row the target (a finger’s 44 pt on touch, both ways for a box alone); `tone="destructive"` turns the label red while checked. Unchecked by default when it makes an action irreversible. `description` is a footnote line under the label; `indeterminate` is a group's box over its rows (the dash; a press makes it checked, the caller decides); with no `label` a box in a table's row is named by `aria-label`. |
 | `SelectionBar` | select mode over a list: rows to act on several at once («Отпустить», «Сжать принудительно») | iOS Mail's «Выбрать»: at rest a secondary «Выбрать» (and the group's `action` for all of them); picking, the rows get a `Checkbox` as `leading`, this bar stands where «Выбрать» stood — «Выбрать все (N)» (the dash for some) and «Готово» (a link) that leaves — and what is done with the picked rows is one primary button at the bottom (a large `Sheet`'s action, «Отпустить (3)»), asked about in an alert that says what will happen. |
 | `FileInput` | the chooser behind a button of the screen's own (a tile, «Загрузить», a photo's «Выбрать») | the file input, `hidden` (a field kept in the layout passes `hidden={false}` and its own hiding class); the button opens it with `ref.current.click()`; nothing is drawn. |
 | `Chips` | one choice of many, each with a count (a playlist's groups), or several on at once (a channel's genres) | capsules of the small control height on `--fill-2`, the chosen ones white with the inverse label (as SegmentedControl's thumb), the count tabular in `--label-2`. One choice (default): radio buttons, arrow keys and Home/End move, a wide window wraps them and a phone keeps one line that scrolls sideways out to the window's edges (`--chips-bleed`, the page's gutter). `multiple`: toggles (`aria-pressed`) that always wrap, `onChange(value, on)`, `children` after them (a «Ещё…» pop-up). `FilterChips` and `ToggleChips` are the same component under the names older callers use. Two to five fixed words are a `SegmentedControl`, not chips. (`components/Chips`, the accent-filled pill an addon radio group draws, is the SDK's older `Chip`/`Chips`, a different thing from `ui.Chips`.) |
@@ -352,8 +352,10 @@ Text a person needs with a screen reader stays in the control's `label`.
   `--page-end`; the `PlayerBar` and toasts float above the tab bar. A row
   keeps one trailing control — «⋯» with every action — and a `SwipeRow`
   for the frequent ones; a header's tools share one row and its links
-  scroll sideways edge to edge; two equal capsules at most per row («Слушать», «Перемешать»),
-  everything else in a «⋯» — a destructive action always there. A page's
+  scroll sideways edge to edge; two equal capsules at most per row («Слушать», «Перемешать»;
+  `ActionPair.module.css`: one under the other where a half would cut a word),
+  everything else in a «⋯» at the header's corner (`HeaderMenu`) — a
+  destructive action always there. A page's
   main action («Смотреть», «Продолжить») is whole on the first screen, above
   the tab bar. Sheets come from the bottom; menus float by their trigger.
 - **Anything absolute inside a scroller** (a rail's cells) takes a
@@ -376,18 +378,19 @@ Text a person needs with a screen reader stays in the control's `label`.
 - **Live TV** (`pages/tv`): a channel is its **number** (tabular, tertiary
   label) and its **name**; its picture is the programme on air
   (`ChannelArt`: backdrop 16:9, else the poster whole on `--fill-3`, else
-  `--fill-3` with the `tv` glyph) — never a coloured tile with the name on
-  it. An uploaded logo (`logoUrl`) is shown small beside the name
-  (`ChannelLogo`: the picture fitted whole in a neutral `--fill-3` box with
-  a hairline, `--r-sm`, one height per place — xs 24 the list row and the
-  player's channel strip, sm 30 the guide's column and the details pane,
-  md 36 the player's header, lg 44 the editor); without one the number and
-  the name stand alone (no generated tile); in a list where some channel
-  has a logo the logo is a column of its own (the list and the player's
-  strip: after the still; /tv/manage: after the number; the guide: before
-  the name, the column widened by it) and a row without one keeps the
-  empty slot, so names and programme lines start at one place (phones:
-  the list's logo at 20). The editor's «Состав канала»
+  `--fill-3` with the `tv` glyph). Beside the name stands the channel's own
+  small tile (`ChannelLogo`, 16:10, `--r-sm`, one height per place: sm 30 the
+  list row, 24 on a phone, the guide's column (xs on a phone), the details
+  pane, the player's header and /tv/manage; xs 24 the player's channel strip
+  and a source's channels; lg 44 the editor). An uploaded logo (`logoUrl`),
+  else the guide's icon, is fitted whole on `--fill-2`. Without one the tile
+  is generated: the initials of the name's first two words, quality marks
+  («HD», «4K») left out, in white on one of `--grad-1…7`, picked by the name,
+  so a channel keeps its colour on every screen — in the list row, the guide
+  (whose column is there once some channel has a logo), the details pane and
+  the player. Where the tile only says which channels have a logo
+  (/tv/manage and a source's channels, `reserve`) a channel without one keeps
+  an empty slot, so names start at one place. The editor's «Состав канала»
   is a `SortableList` of picks (`SortableRowText`: kind glyph, name, kind ·
   year · path) in a `ListRow wide`, with «Добавить в состав» under it —
   a `SegmentedControl` (Поиск · Папки), a search field and result rows

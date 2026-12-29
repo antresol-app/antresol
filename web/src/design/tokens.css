@@ -50,7 +50,6 @@
   --file-text: #6e6e76;
   --file-book: #e5484d;
   --file-comic: #ff8a00;
-  --file-download: #28a745;
   --folder-back: #1f86e0;
   --folder-front: #48a9f6;
   --folder-sheen: rgba(255, 255, 255, 0.35);
@@ -58,12 +57,10 @@
 
   /* ---------- Backgrounds ----------
      bg: the window. raised: a page's own opaque panels. elevated: opaque
-     surfaces over content (a dragged row, glass without transparency).
-     elevated-2: one more step (HIG tertiary). */
+     surfaces over content (a dragged row, glass without transparency). */
   --bg: var(--black);
   --bg-raised: #121214;
   --bg-elevated: var(--gray-6);
-  --bg-elevated-2: var(--gray-5);
 
   /* ---------- Fills (controls on a surface) ----------
      fill-1: a pressed or hovered control; fill-2: a control at rest (fields,
@@ -101,7 +98,6 @@
 
   /* ---------- Tints (meaning, never decoration) ---------- */
   --accent: var(--blue);
-  --accent-pressed: #0071e3;
   --destructive: var(--red);
   --success: var(--green);
   --warning: var(--orange);
@@ -115,9 +111,8 @@
   /* error text on dark: HIG red is too dark for small type */
   --destructive-text: #ff6961;
 
-  /* selected text; a dragged-over drop target's ring */
+  /* selected text */
   --selection: rgba(10, 132, 255, 0.45);
-  --accent-ring: rgba(10, 132, 255, 0.4);
   /* a list's chosen row (Finder), the row under it when the list is not focused, every other row's tint */
   --selection-row: #0a63d8;
   --selection-row-inactive: rgba(255, 255, 255, 0.15);

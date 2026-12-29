@@ -46,7 +46,7 @@ import { VirtualList } from '../VirtualList'
 import styles from './Gallery.module.css'
 
 const COLORS: [string, string[]][] = [
-  ['Backgrounds', ['--bg', '--bg-raised', '--bg-elevated', '--bg-elevated-2']],
+  ['Backgrounds', ['--bg', '--bg-raised', '--bg-elevated']],
   ['Materials', ['--glass-fill', '--glass-fill-hover', '--glass-fill-strong', '--glass-fill-menu', '--glass-fill-clear', '--glass-dim']],
   ['Surfaces', ['--surface-grouped', '--surface-grouped-hover', '--surface-grouped-border', '--scrim-art', '--scrim-art-strong']],
   ['Fills', ['--fill-1', '--fill-2', '--fill-3', '--fill-4', '--fill-hover']],
