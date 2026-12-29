@@ -37,14 +37,19 @@ jobs:
           ffmpeg -version | head -1 | grep -E '^ffmpeg version ([^0-9]*)7\.1'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The container's Go has no cache of its own: modules and compiled
-      # packages, one entry per job and go.sum.
+      # packages, one entry per job, go.sum and week. An entry is never
+      # rewritten, so the week in the key is what keeps it near the code.
+      - id: week
+        run: date -u +week=%G-%V >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /tmp/go-mod
             /tmp/go-build
-          key: go-checks-1.27.5-${{ hashFiles('go.sum') }}
-          restore-keys: go-checks-1.27.5-
+          key: go-checks-1.27.5-${{ hashFiles('go.sum') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            go-checks-1.27.5-${{ hashFiles('go.sum') }}-
+            go-checks-1.27.5-
       # The tests of permission errors cannot fail as root, so they run as a
       # plain user, as a contributor would run them.
       - name: Create a plain user
@@ -100,14 +105,19 @@ jobs:
           ffmpeg -version | head -1 | grep -E '^ffmpeg version ([^0-9]*)7\.1'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The container's Go has no cache of its own: modules and compiled
-      # packages, one entry per job and go.sum.
+      # packages, one entry per job, go.sum and week. An entry is never
+      # rewritten, so the week in the key is what keeps it near the code.
+      - id: week
+        run: date -u +week=%G-%V >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /tmp/go-mod
             /tmp/go-build
-          key: go-test-${{ matrix.shard }}-1.27.5-${{ hashFiles('go.sum') }}
-          restore-keys: go-test-${{ matrix.shard }}-1.27.5-
+          key: go-test-${{ matrix.shard }}-1.27.5-${{ hashFiles('go.sum') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            go-test-${{ matrix.shard }}-1.27.5-${{ hashFiles('go.sum') }}-
+            go-test-${{ matrix.shard }}-1.27.5-
       # The tests of permission errors cannot fail as root, so they run as a
       # plain user, as a contributor would run them.
       - name: Create a plain user
@@ -221,14 +231,19 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       # The container's Go has no cache of its own: modules and compiled
-      # packages, one entry per job and go.sum.
+      # packages, one entry per job, go.sum and week. An entry is never
+      # rewritten, so the week in the key is what keeps it near the code.
+      - id: week
+        run: date -u +week=%G-%V >>"$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /tmp/go-mod
             /tmp/go-build
-          key: go-e2e-1.27.5-${{ hashFiles('go.sum') }}
-          restore-keys: go-e2e-1.27.5-
+          key: go-e2e-1.27.5-${{ hashFiles('go.sum') }}-${{ steps.week.outputs.week }}
+          restore-keys: |
+            go-e2e-1.27.5-${{ hashFiles('go.sum') }}-
+            go-e2e-1.27.5-
       - name: Build the server
         run: |
           npm --prefix web ci
