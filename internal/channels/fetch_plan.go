@@ -139,7 +139,7 @@ func sumUsage(rows []fetchRow) (map[int64]int64, int64) {
 func newFetchPlan(ctx context.Context, st *Store, c Channel) (*fetchPlan, error) {
 	now := st.now()
 	p := &fetchPlan{now: now, speed: st.fetchSpeed(ctx), chanBudget: c.Rules.Fetch.budget(),
-		allBudget: int64(st.FetchGlobalGB(ctx) * (1 << 30)), reserved: map[int64]bool{}, eta: map[int64]int64{}}
+		allBudget: gbBytes(st.FetchGlobalGB(ctx)), reserved: map[int64]bool{}, eta: map[int64]int64{}}
 	rows, err := fetchUsageRows(ctx, st.DB, now)
 	if err != nil {
 		return nil, err

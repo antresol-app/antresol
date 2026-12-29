@@ -117,8 +117,12 @@ func (f *FetchRules) budget() int64 {
 	if f != nil && f.BudgetGB > 0 {
 		gb = f.BudgetGB
 	}
-	return int64(gb * (1 << 30))
+	return gbBytes(gb)
 }
+
+// gbBytes is a limit typed in «ГБ» in bytes: decimal, as every size is
+// shown, so it reads back as typed.
+func gbBytes(gb float64) int64 { return int64(gb * 1e9) }
 
 func (f *FetchRules) grace() time.Duration {
 	h := DefaultFetchGraceHours

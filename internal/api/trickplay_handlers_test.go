@@ -180,7 +180,7 @@ func TestSettingsTrickplay(t *testing.T) {
 	}
 
 	// «Место для превью»: 10 GB by default, 1…1000 GB
-	if s.TrickplayBudgetBytes() != 10<<30 || all["trickplayBudgetGB"] != 10.0 {
+	if s.TrickplayBudgetBytes() != 10_000_000_000 || trickplay.DefaultBudget != 10_000_000_000 || all["trickplayBudgetGB"] != 10.0 {
 		t.Fatalf("default budget %d / %v", s.TrickplayBudgetBytes(), all["trickplayBudgetGB"])
 	}
 	all["trickplayBudgetGB"] = 0.5
@@ -198,7 +198,7 @@ func TestSettingsTrickplay(t *testing.T) {
 	if w := e.do("PUT", "/api/settings", string(body), e.admin); w.Code != 200 {
 		t.Fatalf("20 GB: %d %s", w.Code, w.Body)
 	}
-	if s, _ := LoadAppSettings(context.Background(), e.db, AppSettings{}); s.TrickplayBudgetBytes() != 20<<30 {
+	if s, _ := LoadAppSettings(context.Background(), e.db, AppSettings{}); s.TrickplayBudgetBytes() != 20_000_000_000 {
 		t.Fatalf("stored budget %d", s.TrickplayBudgetBytes())
 	}
 }

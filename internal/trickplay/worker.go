@@ -41,7 +41,7 @@ const (
 	// viewedEvery: a view marks the previews as used at most this often
 	viewedEvery = time.Hour
 	// DefaultBudget is «Место для превью» when unset.
-	DefaultBudget = 10 << 30
+	DefaultBudget = 10e9
 )
 
 // Worker makes the scrub previews of the library's films and episodes in

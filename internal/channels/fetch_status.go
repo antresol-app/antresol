@@ -44,7 +44,7 @@ func (s *Service) FetchStatusOf(ctx context.Context, c Channel) (FetchStatus, er
 	}
 	by, all := sumUsage(use)
 	out.Channel = FetchUsage{Used: by[c.ID], Budget: c.Rules.Fetch.budget()}
-	out.Global = FetchUsage{Used: all, Budget: int64(out.GlobalGB * (1 << 30))}
+	out.Global = FetchUsage{Used: all, Budget: gbBytes(out.GlobalGB)}
 	rows, err := fetchRows(ctx, s.Store.DB, `channel_id=? AND pos >= 0 ORDER BY pos`, c.ID)
 	if err != nil {
 		return out, err

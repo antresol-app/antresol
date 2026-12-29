@@ -390,6 +390,46 @@ func TestFetchBudget(t *testing.T) {
 	}
 }
 
+// A limit typed in «ГБ» counts decimal gigabytes, as every size is shown: a
+// programme of 1.62e9 bytes does not fit into 1.55 (which 2^30 would let in).
+func TestFetchBudgetIsDecimal(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ channel, global float64 }{
+		"the channel's": {channel: 1.55, global: 100},
+		"the global":    {channel: 100, global: 1.55},
+	} {
+		f, ch := newFetchFix(t, 3, []int{1}, FetchRules{BudgetGB: c.channel})
+		if err := f.st.SetFetchGlobalGB(context.Background(), c.global); err != nil {
+			t.Fatal(err)
+		}
+		f.pass()
+		if _, ok := f.placeholderOf(ch, 2); ok {
+			t.Errorf("%s budget: E2 (1.62e9 bytes) scheduled within 1.55 GB", name)
+		}
+		if r := f.row(ch, 2); r.State != fetchWanted {
+			t.Errorf("%s budget: E2 asked for beyond 1.55 GB: %s", name, r.State)
+		}
+	}
+	// a channel with nothing on disk asks for its first programmes: the same limit
+	f0, c0 := newFetchFix(t, 3, nil, FetchRules{BudgetGB: 1.55})
+	if err := f0.st.SetFetchGlobalGB(context.Background(), 100); err != nil {
+		t.Fatal(err)
+	}
+	f0.pass()
+	if r := f0.row(c0, 1); r.State != fetchWanted {
+		t.Errorf("bootstrap: E1 asked for beyond 1.55 GB: %s", r.State)
+	}
+	// and reads back exactly as typed
+	f, ch := newFetchFix(t, 1, []int{1}, FetchRules{BudgetGB: 20})
+	st, err := f.svc.FetchStatusOf(context.Background(), ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Channel.Budget != 20_000_000_000 || st.Global.Budget != 200_000_000_000 {
+		t.Fatalf("budgets %d / %d, want 20e9 / 200e9", st.Channel.Budget, st.Global.Budget)
+	}
+}
+
 // A channel with nothing on disk asks for its first programmes at once.
 func TestFetchBootstrap(t *testing.T) {
 	t.Parallel()

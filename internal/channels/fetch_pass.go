@@ -529,7 +529,7 @@ func (s *Service) bootstrap(ctx context.Context, c Channel) error {
 		return err
 	}
 	by, all := sumUsage(use)
-	chanUsed, budget, allBudget := by[c.ID], c.Rules.Fetch.budget(), int64(s.Store.FetchGlobalGB(ctx)*(1<<30))
+	chanUsed, budget, allBudget := by[c.ID], c.Rules.Fetch.budget(), gbBytes(s.Store.FetchGlobalGB(ctx))
 	for k := range len(rows) {
 		if busy >= fetchBootstrap {
 			break

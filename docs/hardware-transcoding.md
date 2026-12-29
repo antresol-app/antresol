@@ -61,7 +61,8 @@ Until something is changed on that page, `VAULT_HWACCEL` (`auto`, `qsv`, `vaapi`
 The same page holds everything the server does to your files in the background:
 
 - **Scrubbing Previews**: the pictures above the timeline when you seek. **Storage** is
-  how much disk they may take (5–50 GB); when it runs out, old ones make room for new ones.
+  how much disk they may take (5–50 GB, counted as 1,000,000,000 bytes each); when it runs out,
+  old ones make room for new ones.
 - **Cleaned Voice-Overs**: the original speech is subtracted from the Russian voice-over. New files,
   what is being watched and the next episodes always come first. The older files are processed too,
   when **Heavy Tasks** lets the old library run; with **Clean the Whole Library** on, at any time

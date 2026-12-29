@@ -95,7 +95,7 @@ func (s AppSettings) TrickplayBudgetBytes() int64 {
 	if !validTrickplayBudget(gb) {
 		gb = defaultTrickplayBudgetGB
 	}
-	return int64(gb) << 30
+	return int64(gb) * 1e9 // decimal, as every size is shown
 }
 
 // validMetadataLanguage: ru | en ("" in a request keeps the stored one).
