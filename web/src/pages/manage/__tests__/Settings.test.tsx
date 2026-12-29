@@ -259,6 +259,8 @@ describe('Настройки: отправка на Kindle', () => {
     expect(within(sheet).queryByText(/Создайте пароль для отправки/)).toBeNull()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Как настроить' }))
     expect(within(sheet).getByText(/Создайте пароль для отправки/)).toBeInTheDocument()
+    // the kept password does not follow to another server
+    expect(within(sheet).getByText('Для другого почтового сервера введите пароль заново.')).toBeInTheDocument()
     const host = within(sheet).getByRole('textbox', { name: 'Сервер SMTP' })
     await userEvent.clear(host)
     await userEvent.type(host, 'smtp.example.org')

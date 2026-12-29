@@ -331,6 +331,14 @@ function ProfileSheet({
   const needsPassword = admin && !password && (!hasPassword || !user?.isAdmin)
   const minPassword = admin ? 10 : 4
   const tooShort = password !== '' && [...password].length < minPassword
+  // the server ends the profile's API keys with any change of its password, the first one included; a kid has none
+  const endsKeys = !!user && !kid
+  const passwordHint = () => {
+    if (password && endsKeys) return t('profiles.passwordEndsKeys')
+    if (admin) return t('profiles.adminPassword')
+    if (dropPassword) return t(endsKeys ? 'profiles.passwordDroppedKeys' : 'profiles.passwordDropped')
+    return hasPassword ? undefined : lanOnlyHint()
+  }
   const canJoin = !!user && canBeMember(user) && families.length > 0
   const joinFamily = async (f: User, on: boolean) => {
     if (!user) return
@@ -479,7 +487,7 @@ function ProfileSheet({
           }}
           autoComplete="new-password"
           error={tooShort ? t('profiles.tooShort', { n: minPassword }) : undefined}
-          hint={user?.hasPassword && password ? t('profiles.passwordEndsKeys') : admin ? t('profiles.adminPassword') : dropPassword ? t('profiles.passwordDropped') : hasPassword ? undefined : lanOnlyHint()}
+          hint={passwordHint()}
         />
         {user?.hasPassword && !admin && (
           <div className={styles.switchRow}>

@@ -1,6 +1,7 @@
 // «Профили → Изменить»: an administrator's password is 10 characters or more,
 // and a profile that becomes one sets a new password (its old one may be as
-// short as a non-admin's).
+// short as a non-admin's). The form also says what a change of the password
+// does to the profile's API keys.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -54,5 +55,35 @@ describe('Profiles: an administrator’s password', () => {
     show(user({ isAdmin: true }))
     await openForm()
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeEnabled()
+  })
+})
+
+describe('Profiles: a change of the password ends the API keys', () => {
+  const ENDS = 'С новым паролем прежние ключи API этого профиля перестанут работать.'
+  const HOME = 'Без пароля профиль открывается только из домашней сети.'
+
+  it('says so once a new password is typed, the first one of a profile included', async () => {
+    show(user({ hasPassword: false }))
+    await openForm()
+    expect(screen.queryByText(ENDS)).toBeNull()
+    await userEvent.type(screen.getByLabelText('Пароль'), '12345')
+    expect(screen.getByText(ENDS)).toBeInTheDocument()
+  })
+
+  it('says so when the password is removed', async () => {
+    show(user())
+    await openForm()
+    await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
+    expect(screen.getByText(/а его ключи API перестанут работать/)).toBeInTheDocument()
+  })
+
+  it('does not speak of keys for a kid, who has none', async () => {
+    show(user({ isKid: true }))
+    await openForm()
+    await userEvent.type(screen.getByLabelText('Новый пароль'), '12345')
+    expect(screen.queryByText(/ключи API/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
+    expect(screen.getByText(HOME)).toBeInTheDocument()
+    expect(screen.queryByText(/ключи API/)).toBeNull()
   })
 })
