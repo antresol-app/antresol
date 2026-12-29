@@ -1176,8 +1176,8 @@ func TestAddonProxyHeaders_MaxRating(t *testing.T) {
 }
 
 // TestAddonMediaKey: a media key opens an addon's media prefix (GET and
-// HEAD) through the proxy, which still sends the profile and drops the
-// credentials; it opens nothing else of the addon, and a kid's key still
+// HEAD) through the proxy, which still sends the profile, passes the key on
+// in the query and drops the other credentials; it opens nothing else of the addon, and a kid's key still
 // meets the proxy's refusal.
 func TestAddonMediaKey(t *testing.T) {
 	t.Parallel()
@@ -1198,6 +1198,14 @@ func TestAddonMediaKey(t *testing.T) {
 	if got.Path != "/api/media/echo" || !strings.Contains(got.Query, "a=1") ||
 		json.Unmarshal([]byte(got.Headers.Get("X-Antresol-User")), &u) != nil || u.ID != 1 || !u.IsAdmin {
 		t.Fatalf("forwarded %+v", got)
+	}
+	if !strings.Contains(got.Query, mk(key)) {
+		t.Fatalf("the addon got no media key: %q", got.Query)
+	}
+	w = e.do("GET", "/api/addons/hello/x/media/echo?"+mk(key), "", e.admin, bearer("x")...)
+	got.Headers = nil
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Headers.Get("Cookie") != "" || got.Headers.Get("Authorization") != "" {
+		t.Fatalf("credentials forwarded: %d %s", w.Code, w.Body)
 	}
 	if w := e.do("HEAD", "/api/addons/hello/x/media/echo?"+mk(key), "", nil); w.Code != 200 {
 		t.Fatalf("keyed HEAD: %d", w.Code)

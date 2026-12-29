@@ -62,8 +62,9 @@ type LiveInput struct {
 }
 
 // LiveAudio is an audio output of a live programme: the file's stream
-// Index (Input ""), an external audio file (Input, its first stream,
-// shifted by OffsetMs and played at Tempo), or silence (Input "", Index -1).
+// Index (Input ""; LiveFirstAudio when it is not known), an external audio
+// file (Input, its first stream, shifted by OffsetMs and played at Tempo),
+// or silence (Input "", Index -1).
 // Copy: the source already is AAC-LC, ≤ 2 channels, 48 kHz and goes out
 // as it is (no encode, no padding; never with a Tempo).
 type LiveAudio struct {
@@ -90,8 +91,8 @@ func LiveAudioSegment(k int, n int64) string {
 	return "a" + strconv.Itoa(k) + "-" + strconv.FormatInt(n, 10) + ".ts"
 }
 
-// LiveFirstAudio is LiveInput.AudioIndex of an input whose audio is not
-// known in advance: its first audio stream.
+// LiveFirstAudio is LiveAudio.Index of an input whose audio is not known in
+// advance: its first audio stream.
 const LiveFirstAudio = -2
 
 // liveURLFormats are the demuxers of a URL input: the stream formats and

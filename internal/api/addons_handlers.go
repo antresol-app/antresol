@@ -796,8 +796,11 @@ type addonUser struct {
 }
 
 // rewrite: /api/addons/{id}/x/<rest> → /api/<rest> on the addon's socket.
-// The browser's credentials and any X-Antresol-* it sent stay here; the
-// addon learns the user from X-Antresol-User alone.
+// The Cookie, Authorization and any X-Antresol-* the browser sent stay
+// here; the addon learns the user from X-Antresol-User alone. The query goes
+// through as it is, with the media key mk when the request came with one:
+// an addon puts it back into the addresses of the playlists it writes
+// (docs/addons/contract.md).
 func (a *addonsAPI) rewrite(pr *httputil.ProxyRequest) {
 	in := pr.In
 	prefix := "/api/addons/" + chi.URLParam(in, "id") + "/x/"
