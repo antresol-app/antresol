@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -958,35 +959,55 @@ type PlaylistTrack struct {
 }
 
 // playlistEntries renders the stored items visible to u, with their
-// positions, and reports which positions are visible.
-func (h *lib) playlistEntries(ctx context.Context, u auth.User, ids []int64) ([]PlaylistTrack, map[int]bool, error) {
+// positions.
+func (h *lib) playlistEntries(ctx context.Context, u auth.User, ids []int64) ([]PlaylistTrack, error) {
 	v, err := h.trackView(ctx, u)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	tracks, err := h.Library.Tracks(ctx, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	// rendered in one pass: per track it is a query or two each, on a
-	// reorder under the write lock
+	// in one pass: per track it is a query or two each
 	ds, err := v.dtos(ctx, tracks)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	by := map[int64]TrackDTO{}
 	for _, d := range ds {
 		by[d.ID] = d
 	}
 	out := []PlaylistTrack{}
-	visible := map[int]bool{}
 	for i, id := range ids {
 		if d, ok := by[id]; ok {
 			out = append(out, PlaylistTrack{TrackDTO: d, Idx: i})
-			visible[i] = true
 		}
 	}
-	return out, visible, nil
+	return out, nil
+}
+
+// tracksShown says of each of the tracks whether u sees it: the ones
+// playlistEntries renders.
+func (h *lib) tracksShown(ctx context.Context, u auth.User, ids []int64) (map[int64]bool, error) {
+	tracks, err := h.Library.Tracks(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	v := &trackView{h: h, u: u, albums: map[int64]*library.Item{}}
+	v.prefetch(ctx, tracks)
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = false
+	}
+	for _, t := range tracks {
+		al, err := v.album(ctx, t.AlbumID)
+		if err != nil {
+			return nil, err
+		}
+		out[t.ID] = al != nil
+	}
+	return out, nil
 }
 
 // errPlaylistPos: a remove/order position that is not a visible entry.
@@ -1087,7 +1108,7 @@ func (h *lib) playlist(w http.ResponseWriter, r *http.Request) {
 		playlistErr(w, r, "playlist", err)
 		return
 	}
-	entries, _, err := h.playlistEntries(ctx, u, ids)
+	entries, err := h.playlistEntries(ctx, u, ids)
 	if err != nil {
 		internalErr(w, r, "playlist tracks", err)
 		return
@@ -1110,7 +1131,8 @@ func (h *lib) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, u := r.Context(), userOf(r)
-	if _, _, err := h.Music.Playlist(ctx, u.ID, id); err != nil { // someone else's: 404 before anything else
+	_, stored, err := h.Music.Playlist(ctx, u.ID, id)
+	if err != nil { // someone else's: 404 before anything else
 		playlistErr(w, r, "update playlist", err)
 		return
 	}
@@ -1129,12 +1151,21 @@ func (h *lib) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if !h.checkTracks(w, r, in.Append) {
 		return
 	}
+	// Which songs the profile sees is asked before the edit: the edit holds
+	// the database's write lock. A song added to the list in between is not
+	// among them: asked again.
+	var shown map[int64]bool
 	var edit func([]int64) ([]int64, error)
 	if len(in.Remove) > 0 || len(in.Append) > 0 || in.Order != nil {
 		edit = func(cur []int64) ([]int64, error) {
-			_, visible, err := h.playlistEntries(ctx, u, cur)
-			if err != nil {
-				return nil, err
+			visible := map[int]bool{}
+			for i, id := range cur {
+				ok, asked := shown[id]
+				if !asked {
+					stored = slices.Clone(cur)
+					return nil, errPlaylistChanged
+				}
+				visible[i] = ok
 			}
 			next, err := editPositions(cur, visible, in.Remove, in.Order, in.Append)
 			if err == nil && len(next) > maxPlaylist {
@@ -1143,7 +1174,17 @@ func (h *lib) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 			return next, err
 		}
 	}
-	err := h.Music.EditPlaylist(ctx, u.ID, id, in.Name, edit)
+	for try := 0; ; try++ {
+		if edit != nil {
+			if shown, err = h.tracksShown(ctx, u, stored); err != nil {
+				internalErr(w, r, "playlist tracks", err)
+				return
+			}
+		}
+		if err = h.Music.EditPlaylist(ctx, u.ID, id, in.Name, edit); !errors.Is(err, errPlaylistChanged) || try == 4 {
+			break
+		}
+	}
 	switch {
 	case errors.Is(err, errPlaylistPos):
 		writeErr(w, r, http.StatusBadRequest, "Неверная позиция в плейлисте")
@@ -1163,7 +1204,11 @@ func (h *lib) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, playlistDTO(p))
 }
 
-var errTooManySongs = errors.New("playlist too long")
+var (
+	errTooManySongs = errors.New("playlist too long")
+	// errPlaylistChanged: the list has songs its edit does not know of.
+	errPlaylistChanged = errors.New("playlist changed meanwhile")
+)
 
 func (h *lib) deletePlaylist(w http.ResponseWriter, r *http.Request) {
 	id, ok := idParam(w, r, "id")
