@@ -127,6 +127,8 @@ interface Session {
   at: number
   /** The first frame was shown: waiting after that is a stall. */
   started: boolean
+  /** The element said «canplay»: it fetches this session's data (a held one may stop at the metadata). */
+  fed?: boolean
 }
 
 /** What the viewer did to the playback. */
@@ -839,6 +841,7 @@ export function usePlayback({
     onCanPlay: () => {
       window.clearTimeout(startTimer.current)
       session.current.started = true
+      session.current.fed = true
       played.current = true
       clearStall()
       setWait(false)
@@ -876,6 +879,9 @@ export function usePlayback({
       setPlaying(false)
     },
     onWaiting: () => {
+      // Held on pause and never fed: the seek to the place «waits» for data a phone will not fetch
+      // before «play», so no «canplay» would take the spinner down (nor let a shared room go on).
+      if (held.current && !session.current.fed && videoRef.current?.paused) return
       setWait(true)
       if (!restartIfGone()) armStall()
     },

@@ -490,6 +490,29 @@ describe('usePlayback: paused stays paused', () => {
     expect(play).toHaveBeenCalledTimes(1)
   })
 
+  it('a paused reload keeps no spinner up when the phone «waits» for data it will not fetch', async () => {
+    const { result, start, video } = await watching()
+    act(() => result.current.mediaProps.onPause())
+    act(() => result.current.seek(90))
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(video.getAttribute('src')).toBeTruthy())
+    // iOS stops at the metadata; the seek to the place then says «waiting», with no «canplay» to come
+    act(() => result.current.mediaProps.onLoadedMetadata())
+    act(() => result.current.mediaProps.onWaiting())
+    expect(result.current.waiting).toBe(false)
+    // played, it waits as any video does
+    act(() => result.current.mediaProps.onPlay())
+    act(() => result.current.mediaProps.onWaiting())
+    expect(result.current.waiting).toBe(true)
+  })
+
+  it('a paused film that had its picture still spins while a seek fetches', async () => {
+    const { result } = await watching()
+    act(() => result.current.mediaProps.onPause())
+    act(() => result.current.mediaProps.onWaiting())
+    expect(result.current.waiting).toBe(true)
+  })
+
   it('a film that was playing goes on after a seek into the next part', async () => {
     const { result, play } = await watching()
     act(() => result.current.seek(90))
