@@ -170,7 +170,7 @@ func TestChannelGuideInTheViewersLanguage(t *testing.T) {
 		t.Fatalf("warmed %v, want %v", got, want)
 	}
 	list := guideTitles(t, e, "/api/channels", "ru")
-	for _, s := range []string{`"title":"Волк с Уолл-стрит"`, `"overview":"Брокер"`, `"title":"Семь миров, одна планета"`, `"subtitle":"S1 E6 · Города"`, `"overview":"О городах"`} {
+	for _, s := range []string{`"title":"Волк с Уолл-стрит"`, `"overview":"Брокер"`, `"title":"Семь миров, одна планета"`, `"subtitle":"С1, Э6 · Города"`, `"overview":"О городах"`} {
 		if !strings.Contains(list, s) {
 			t.Fatalf("ru list lacks %s: %s", s, list)
 		}
@@ -180,7 +180,7 @@ func TestChannelGuideInTheViewersLanguage(t *testing.T) {
 			t.Fatalf("ru %s: %s", path, body)
 		}
 	}
-	if body := guideTitles(t, e, "/api/channels/"+ch[1]+"/guide?hours=24", "ru"); !strings.Contains(body, `"subtitle":"S1 E6 · Города"`) {
+	if body := guideTitles(t, e, "/api/channels/"+ch[1]+"/guide?hours=24", "ru"); !strings.Contains(body, `"subtitle":"С1, Э6 · Города"`) {
 		t.Fatalf("ru series guide: %s", body)
 	}
 	if body := guideTitles(t, e, "/api/channels", "en"); !strings.Contains(body, `"title":"The Wolf of Wall Street"`) || !strings.Contains(body, `"overview":"A broker"`) {
@@ -214,7 +214,7 @@ func TestChannelListDescribesOnlyNowAndNext(t *testing.T) {
 func TestChannelGuideWithoutTranslation(t *testing.T) {
 	e, _, _, _ := guideEnv(t, nil)
 	if body := guideTitles(t, e, "/api/channels", "ru"); !strings.Contains(body, `"title":"The Wolf of Wall Street"`) ||
-		!strings.Contains(body, `"subtitle":"S1 E6 · Cities"`) || !strings.Contains(body, `"overview":"A New York stockbroker"`) {
+		!strings.Contains(body, `"subtitle":"С1, Э6 · Cities"`) || !strings.Contains(body, `"overview":"A New York stockbroker"`) {
 		t.Fatalf("no translator: %s", body)
 	}
 	f := &guideTranslator{}
@@ -224,7 +224,7 @@ func TestChannelGuideWithoutTranslation(t *testing.T) {
 	}
 	warmGuide(t, svc, f, 4)
 	if body := guideTitles(t, e, "/api/channels", "ru"); !strings.Contains(body, `"title":"The Wolf of Wall Street"`) ||
-		!strings.Contains(body, `"overview":"A New York stockbroker"`) || !strings.Contains(body, `"subtitle":"S1 E6 · Города"`) {
+		!strings.Contains(body, `"overview":"A New York stockbroker"`) || !strings.Contains(body, `"subtitle":"С1, Э6 · Города"`) {
 		t.Fatalf("no text: %s", body)
 	}
 }

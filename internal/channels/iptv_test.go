@@ -56,7 +56,7 @@ func TestWriteXMLTVParsesBack(t *testing.T) {
 		t.Fatalf("programmes %+v", doc.Programmes)
 	}
 	p := doc.Programmes[0]
-	if p.Start != "20261110120000 +0000" || p.Title.Text != "Шоу" || p.SubTitle.Text != "S1 E2 · Пилот" || p.EpisodeNums[0].Text != "0.1." ||
+	if p.Start != "20261110120000 +0000" || p.Title.Text != "Шоу" || p.SubTitle.Text != "С1, Э2 · Пилот" || p.EpisodeNums[0].Text != "0.1." ||
 		p.Icon.Src != "https://h/iptv/t/art/9" || p.Rating.Value != "16+" || p.Date != "2001" {
 		t.Fatalf("episode %+v", p)
 	}

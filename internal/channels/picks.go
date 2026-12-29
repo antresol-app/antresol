@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/antresol-app/antresol/internal/db"
+	"github.com/antresol-app/antresol/internal/i18n"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/natsort"
 	"github.com/antresol-app/antresol/internal/release"
@@ -516,7 +517,7 @@ func (c Catalog) episodeHits(ctx context.Context, col string, ids []int64, maxRa
 				year = sYear
 			}
 			sub := sTitle
-			if label := EpisodeLabel(Info{Season: x.season, Number: x.no}); label != "" {
+			if label := EpisodeLabel(i18n.FromContext(ctx), Info{Season: x.season, Number: x.no}); label != "" {
 				sub += " · " + label
 			}
 			x.hit = SearchHit{Kind: "episode", ID: id, Title: title, Subtitle: sub, Year: year, Pick: Pick{Kind: PickItem, ID: id}}
@@ -646,7 +647,7 @@ func (c Catalog) DescribePicks(ctx context.Context, r Rules) ([]PickInfo, error)
 			pi.Title, pi.Year = x.Title, x.Year
 			if x.Kind == "episode" {
 				pi.Title, pi.Subtitle = x.Episode, x.Title
-				if l := EpisodeLabel(Info{Season: x.Season, Number: x.Number}); l != "" {
+				if l := EpisodeLabel(i18n.FromContext(ctx), Info{Season: x.Season, Number: x.Number}); l != "" {
 					pi.Subtitle += " · " + l
 				}
 			}

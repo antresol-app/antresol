@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/antresol-app/antresol/internal/i18n"
 )
 
 // TvgID is a channel's id in the M3U and the guide.
@@ -213,7 +215,7 @@ func WriteXMLTV(w io.Writer, g Guide) error {
 			}
 			p := xmltvProg{Start: xmltvTime(e.Start), Stop: xmltvTime(end), Channel: TvgID(c), Title: xmltvText{Lang: lang, Text: info.Title}}
 			if info.Kind == "episode" {
-				sub := EpisodeLabel(info)
+				sub := EpisodeLabel(lang, info)
 				p.SubTitle = &xmltvText{Lang: lang, Text: sub}
 				if info.Season > 0 && info.Number > 0 {
 					p.EpisodeNums = append(p.EpisodeNums,
@@ -251,11 +253,12 @@ func WriteXMLTV(w io.Writer, g Guide) error {
 	return err
 }
 
-// EpisodeLabel is «S1 E5 · Title» (or the part there is).
-func EpisodeLabel(i Info) string {
+// EpisodeLabel is «С1, Э5 · Title» ("S1, E5 · Title"), or the part there is,
+// written as the rest of the app writes an episode's number.
+func EpisodeLabel(lang string, i Info) string {
 	var parts []string
 	if i.Season > 0 && i.Number > 0 {
-		parts = append(parts, fmt.Sprintf("S%d E%d", i.Season, i.Number))
+		parts = append(parts, i18n.TL(lang, "С%d, Э%d", i.Season, i.Number))
 	}
 	if i.Episode != "" {
 		parts = append(parts, i.Episode)

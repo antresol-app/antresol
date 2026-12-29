@@ -288,7 +288,7 @@ func (a *channelsAPI) programsOf(ctx context.Context, u auth.User, es []channels
 		}
 		p.Title, p.Overview = x.Title, x.Overview
 		if x.Kind == library.KindEpisode {
-			p.Subtitle = channels.EpisodeLabel(x)
+			p.Subtitle = channels.EpisodeLabel(i18n.FromContext(ctx), x)
 		}
 		out = append(out, p)
 	}

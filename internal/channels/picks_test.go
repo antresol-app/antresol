@@ -283,7 +283,7 @@ func TestSearchOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(hits) != 7 || hits[0].Kind != "series" || hits[0].Pick != (Pick{Kind: PickTitle, ID: l.series}) ||
-		hits[1].Kind != "episode" || hits[1].ID != l.s1[0] || hits[1].Subtitle != "Show · S1 E1" || hits[1].Pick != (Pick{Kind: PickItem, ID: l.s1[0]}) {
+		hits[1].Kind != "episode" || hits[1].ID != l.s1[0] || hits[1].Subtitle != "Show · С1, Э1" || hits[1].Pick != (Pick{Kind: PickItem, ID: l.s1[0]}) {
 		t.Fatalf("hits %+v", hits)
 	}
 	if hits, _ := cat.Search(ctx, "x", "12+"); len(hits) != 0 {
@@ -333,7 +333,7 @@ func TestDescribePicks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 || got[0].Title != "Season 2" || got[0].Missing || got[1].Title != "E2" || got[1].Subtitle != "Show · S1 E2" ||
+	if len(got) != 4 || got[0].Title != "Season 2" || got[0].Missing || got[1].Title != "E2" || got[1].Subtitle != "Show · С1, Э2" ||
 		got[2].Title != "X" || !got[2].Missing || !got[3].Missing {
 		t.Fatalf("%+v", got)
 	}
