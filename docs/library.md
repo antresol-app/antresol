@@ -50,8 +50,8 @@ made in the interface wins.
 
 ## Scanning
 
-The server checks the folders every 15 minutes by itself. To not wait:
-**Library → Scanning → Rescan library** (the **Start** button).
+The server checks the folders every 15 minutes by itself. To not wait, press
+**Library → Scanning → Rescan library**.
 
 ## Description language
 
@@ -63,7 +63,7 @@ applies to new scans.
 **Settings → Server → Watching.**
 
 - **My languages**: the languages the other settings offer. The first is the main one.
-- **Favourite voice-overs**: the order cleaned voice-overs are made in; the first is the main one.
+- **Favorite voice-overs**: the order cleaned voice-overs are made in; the first is the main one.
   The row is there while Russian is among My languages.
 - **Quality away from home**: the cap on video quality away from home
   ([details](public-address.html#what-is-different-away-from-home)).

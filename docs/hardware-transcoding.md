@@ -35,7 +35,7 @@ There you can also:
 - turn HDR tone mapping on or off (without it HDR looks washed out on a normal screen; Intel and
   AMD do it on the graphics card);
 - turn HEVC on or off for apps that play it;
-- click **Test Again** after a fix.
+- click **Test** after a fix.
 
 If the card gives up on a file, transcoding carries on on the processor by itself.
 
@@ -43,12 +43,12 @@ If the card gives up on a file, transcoding carries on on the processor by itsel
 
 | What the page says | What to do |
 | --- | --- |
-| No access to `/dev/dri/renderD128` | Add the group number the page shows to `group_add`. `docker compose up -d`, **Test Again**. |
+| No access to `/dev/dri/renderD128` | Add the group number the page shows to `group_add`. `docker compose up -d`, **Test**. |
 | The container does not see `/dev/dri/...` | Uncomment `devices`. On the computer, `ls /dev/dri` must list `renderD*`; if not, the kernel has no driver or the device is not passed into the virtual machine. |
 | The graphics driver did not load | Name the driver in `.env`: `LIBVA_DRIVER_NAME=iHD` (newer Intel), `i965` (Intel before 2014) or `radeonsi` (AMD). |
 | No NVIDIA driver in the container | Install the NVIDIA Container Toolkit and uncomment `deploy`. |
 | The driver refused the encoder | The card cannot do this mode. Pick another under "Acceleration" (VA-API for Intel) or keep the processor. |
-| The test did not finish in 20 seconds | The card is busy or the driver hung. **Test Again**. |
+| The test did not finish in 20 seconds | The card is busy or the driver hung. **Test**. |
 
 ## In .env
 
@@ -60,11 +60,11 @@ Until something is changed on that page, `VAULT_HWACCEL` (`auto`, `qsv`, `vaapi`
 
 The same page holds everything the server does to your files in the background:
 
-- **Scrubbing Previews**: the pictures above the timeline when you seek. **Space for previews** is
+- **Scrubbing Previews**: the pictures above the timeline when you seek. **Storage** is
   how much disk they may take (5–50 GB); when it runs out, old ones make room for new ones.
 - **Cleaned Voice-Overs**: the original speech is subtracted from the Russian voice-over. New files,
   what is being watched and the next episodes always come first. The older files are processed too,
-  when **Heavy Tasks** lets the old library run; with **Process the Whole Library** on, at any time
+  when **Heavy Tasks** lets the old library run; with **Clean the Whole Library** on, at any time
   nobody is watching. While someone is watching, only what is being watched and the next episodes
   are cleaned.
 - **Local audio models** (under Cleaned Voice-Overs, off by default): stereo voice-overs over

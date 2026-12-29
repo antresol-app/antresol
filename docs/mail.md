@@ -8,7 +8,7 @@ to get notifications. The administrator sets up the sending mailbox and the Tele
 
 ## Sending mailbox
 
-Click **Sending mailbox → Set Up…** and fill in the fields. Any SMTP mailbox works:
+Open **Sending mailbox** and fill in the fields. Any SMTP mailbox works:
 
 | Service | Server | Port | Login | Password |
 | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ The book arrives within minutes. Books over 17 MB are sent with compressed pictu
 **Once, the administrator:**
 
 1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and choose a name.
-2. Paste the token in **Telegram bot → Set Up Bot…** and click **Check**.
+2. Open **Telegram bot**, paste the token and click **Check**.
 
 **Each profile:** **Settings → My Settings → Notifications → Connect Telegram**, open the link and
 press "Start" in Telegram.
