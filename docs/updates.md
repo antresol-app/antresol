@@ -49,6 +49,31 @@ Apps and scripts can read the same answer at `GET /api/updates` (an administrato
 Under **Versions and Updates**, tap the row of an extension with a newer version and press
 **Update**. No server restart.
 
+## Automatic updates
+
+**Extensions.** Turn on **Settings → Server → Extensions → Update Extensions Automatically**. The
+server looks for new versions about every six hours and installs them while nobody is watching or
+listening. An extension that needs a newer server waits until the server is updated.
+
+**The server and the helper services.** These are containers, so something outside them has to
+update them on a schedule: a container updater of your choice, or one line of `crontab -e` on the
+machine with `compose.yml`:
+
+```sh
+0 5 * * * cd /path/to/antresol && docker compose pull -q && docker compose up -d
+```
+
+Only a container whose image has changed is started again. Playback stops at that moment, so pick
+an hour when nobody watches, and keep a copy of the settings (see [Go back](#go-back)).
+
+What gets updated depends on the tag after the image's name in `compose.yml`:
+
+- `latest` brings every new version by itself. For a [helper service](addon-services.html) that may
+  be a version its extension has not been checked with yet.
+- An exact number, such as `1.2.3`, stays until you change it. The number in an extension's block is
+  the one it was checked with; after an update of the extension, look whether its README names a
+  newer one.
+
 ## What the server does in the background
 
 **Settings → Library → Library Processing** shows the progress of the background work: the library
