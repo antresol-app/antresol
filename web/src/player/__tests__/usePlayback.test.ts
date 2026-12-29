@@ -484,7 +484,7 @@ describe('usePlayback: paused stays paused', () => {
     // the picture is there for the new place: no spinner, no start timer running
     act(() => result.current.mediaProps.onLoadedMetadata())
     expect(result.current.waiting).toBe(false)
-    act(() => result.current.chooseQuality('720p'))
+    act(() => result.current.chooseQuality('720'))
     await waitFor(() => expect(start).toHaveBeenCalledTimes(3))
     await waitFor(() => expect(video.getAttribute('src')).toBeTruthy())
     expect(play).toHaveBeenCalledTimes(1)
@@ -500,7 +500,7 @@ describe('usePlayback: paused stays paused', () => {
     const { result, play } = await watching()
     act(() => result.current.mediaProps.onPause())
     act(() => result.current.mediaProps.onPlay())
-    act(() => result.current.chooseQuality('720p'))
+    act(() => result.current.chooseQuality('720'))
     await waitFor(() => expect(play).toHaveBeenCalledTimes(2))
   })
 })

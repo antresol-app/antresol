@@ -20,6 +20,7 @@ import { locale, useT, type TFunction } from '../i18n'
 import { dayCards, parseYmd, ymd } from './calendarCards'
 import { EmptyState } from '../ui/EmptyState'
 import { Notice } from '../ui/Notice'
+import { useReconnect } from '../state/useReconnect'
 import styles from './Calendar.module.css'
 
 type Span = 'week' | 'month'
@@ -56,6 +57,9 @@ export function Calendar() {
   // the month's picked day (null: today in its month, else its first day)
   const [picked, setPicked] = useState<string | null>(null)
   const [state, setState] = useState<State>({ status: 'loading' })
+  // bumped when the connection comes back after a failed load
+  const [attempt, setAttempt] = useState(0)
+  useReconnect(state.status === 'error' ? () => setAttempt((n) => n + 1) : undefined)
   const { from, to } = rangeOf(span, anchor)
   const fromS = ymd(from)
   const toS = ymd(to)
@@ -78,7 +82,7 @@ export function Calendar() {
           })
       })
     return () => ac.abort()
-  }, [fromS, toS, t])
+  }, [fromS, toS, t, attempt])
 
   const move = (next: Date) => {
     setAnchor(next)

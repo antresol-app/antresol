@@ -15,3 +15,16 @@ describe('LoadFailed', () => {
     expect(retry).toHaveBeenCalledOnce()
   })
 })
+
+describe('LoadFailed when the connection comes back', () => {
+  it('tries again by itself, once per return, and no more after it is gone', () => {
+    const retry = vi.fn()
+    const view = render(<LoadFailed title="Не удалось загрузить" retry="Повторить" onRetry={retry} />)
+    expect(retry).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('online'))
+    expect(retry).toHaveBeenCalledOnce()
+    view.unmount()
+    window.dispatchEvent(new Event('online'))
+    expect(retry).toHaveBeenCalledOnce()
+  })
+})
