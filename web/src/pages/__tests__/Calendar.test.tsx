@@ -122,6 +122,13 @@ describe('Календарь: неделя', () => {
   })
 })
 
+it('a week with nothing: a short title and what to do under it', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => json({ days: [] })))
+  show()
+  expect(await screen.findByRole('heading', { name: 'В эти дни ничего не выходит' })).toBeInTheDocument()
+  expect(screen.getByText(/^Отметьте сериал «Смотрю» или «Хочу посмотреть»/)).toBeInTheDocument()
+})
+
 describe('Календарь: месяц', () => {
   it('six weeks of seven days, today marked, a day with covers; a tap shows its row', async () => {
     show()

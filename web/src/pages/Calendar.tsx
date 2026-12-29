@@ -138,7 +138,7 @@ export function Calendar() {
         <Notice tone="destructive">{state.message}</Notice>
       )}
 
-      {span === 'week' && state.status === 'ready' && days.length === 0 && <EmptyState title={t('tracking.calendar.empty')} />}
+      {span === 'week' && state.status === 'ready' && days.length === 0 && <EmptyState title={t('tracking.calendar.empty')} hint={t('tracking.calendar.emptyHint')} />}
       {span === 'week' && days.length > 0 && (
         <div className={styles.rails}>
           {days.map((d) => (
@@ -151,7 +151,7 @@ export function Calendar() {
         <>
           <MonthGrid from={from} to={to} month={anchor.getMonth()} today={today} selected={selected} byDate={byDate} onPick={setPicked} busy={state.status === 'loading'} />
           {state.status === 'ready' && days.length === 0 ? (
-            <EmptyState title={t('tracking.calendar.empty')} />
+            <EmptyState title={t('tracking.calendar.empty')} hint={t('tracking.calendar.emptyHint')} />
           ) : (
             state.status === 'ready' && (
               <div className={styles.rails} id="cal-day" aria-live="polite">
