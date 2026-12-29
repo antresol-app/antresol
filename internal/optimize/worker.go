@@ -79,6 +79,10 @@ type Worker struct {
 	seq  uint64            // the order they started in
 	full bool              // the lack of space was logged
 
+	// unsettled are the swapping jobs the start-up recovery had to leave
+	// (recoverSwaps); only Run's goroutine uses it
+	unsettled map[int64]bool
+
 	// probeSlots bounds the probe encodes of all the jobs at once
 	// (maxProbeEncodes): the one video encoder is shared.
 	probeSlots chan struct{}
@@ -431,12 +435,18 @@ const (
 	jobDeferred                // queued again after a failure: not before the next pass
 )
 
-// upkeep queues the auto mode's new files and, once a day, the library's own,
-// and purges the due originals. While the media disk is away it does nothing:
-// every file on it would look deleted.
+// upkeep settles the swaps the start-up recovery had to leave, queues the auto
+// mode's new files and, once a day, the library's own, and purges the due
+// originals. It is called while no job runs. While the media disk is away it
+// does nothing: every file on it would look deleted.
 func (w *Worker) upkeep(ctx context.Context) {
 	if w.Svc.offline() {
 		return
+	}
+	if len(w.unsettled) > 0 {
+		if err := w.recoverSwaps(ctx, true); err != nil && ctx.Err() == nil {
+			w.Log.Warn("optimize: recovery", "err", err)
+		}
 	}
 	if err := w.Svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto queue", "err", err)

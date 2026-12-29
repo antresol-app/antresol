@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,5 +139,49 @@ func TestDeletedFileEndsItsJob(t *testing.T) {
 	x.cycle()
 	if got := x.job(j.ID); got.State != StateSkipped || got.Reason != skipMissing {
 		t.Fatalf("job %+v", got)
+	}
+}
+
+// A swap a crash interrupted, the server starting while the disk is away:
+// the job waits, and the swap is finished once the disk is back.
+func TestRecoverWaitsForTheDisk(t *testing.T) {
+	t.Parallel()
+	for _, stand := range []string{"gone", "empty"} {
+		t.Run(stand, func(t *testing.T) {
+			t.Parallel()
+			x := newProbeFx(t)
+			ctx := context.Background()
+			fileID, src, j := x.film("pass")
+			out := strings.TrimSuffix(src, ".mp4") + ".mkv"
+			tmp, orig := partName(out, j.ID), origName(src, j.ID)
+			// the original went aside, the encode never came in
+			if err := errors.Join(os.Rename(src, orig), os.WriteFile(tmp, []byte("encoded"), 0o644)); err != nil {
+				t.Fatal(err)
+			}
+			j.State, j.TmpPath, j.OutPath, j.OrigPath = StateSwapping, tmp, out, orig
+			if err := x.svc.Store.Set(ctx, j); err != nil {
+				t.Fatal(err)
+			}
+			away, back := x.disk(stand)
+			away()
+			if err := x.w.Recover(ctx); err != nil {
+				t.Fatal(err)
+			}
+			x.cycle()
+			if got := x.job(j.ID); got.State != StateSwapping {
+				t.Fatalf("while the disk is away: %s (%s); log %s", got.State, got.Reason, x.log)
+			}
+			if r := x.skipReason(fileID); r != "" {
+				t.Errorf("the file is skipped: %q", r)
+			}
+			back()
+			x.cycle()
+			if got := x.job(j.ID); got.State != StateDone || got.OrigUntil == nil {
+				t.Fatalf("after the disk is back: %+v; log %s", got, x.log)
+			}
+			if p := x.filePath(fileID); p != out || !exists(out) || !exists(orig) || exists(tmp) {
+				t.Errorf("row %q, out %v, original %v, temp %v", p, exists(out), exists(orig), exists(tmp))
+			}
+		})
 	}
 }

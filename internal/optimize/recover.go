@@ -23,7 +23,8 @@ import (
 //   - the original never moved: the temp file goes, queued.
 //
 // Anything else is a state it cannot tell apart: the job fails with reason
-// "recover" and a log line, and nothing is renamed or deleted.
+// "recover" and a log line, and nothing is renamed or deleted. A swap whose
+// disk is away waits for it (recoverSwaps).
 func (w *Worker) Recover(ctx context.Context) error {
 	w.init()
 	svc := w.Svc
@@ -48,23 +49,51 @@ func (w *Worker) Recover(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	if err := w.recoverSwaps(ctx, false); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// recoverSwaps settles the swapping jobs; again: only those an earlier call
+// left. One whose disk is away, where every name would look absent, or that
+// the database failed on is left for upkeep to try again (w.unsettled).
+func (w *Worker) recoverSwaps(ctx context.Context, again bool) error {
+	svc := w.Svc
 	swapping, err := svc.Store.InState(ctx, StateSwapping)
 	if err != nil {
-		return errors.Join(append(errs, err)...)
+		return err
 	}
 	st, err := Load(ctx, svc.DB)
 	if err != nil {
-		return errors.Join(append(errs, err)...)
+		return err
 	}
+	var errs []error
+	left := map[int64]bool{}
 	// the same order as a swap and a Revert: the swap lock, then the scan
 	// lock
 	svc.swapMu.Lock()
 	defer svc.swapMu.Unlock()
 	for _, j := range swapping {
-		if err := svc.Scanner.Locked(func() error { return w.recoverSwap(ctx, j, st) }); err != nil {
+		if again && !w.unsettled[j.ID] {
+			continue
+		}
+		err := svc.Scanner.Locked(func() error {
+			if svc.away(j.SrcPath) {
+				left[j.ID] = true
+				if !again {
+					w.Log.Info("optimize: an interrupted swap waits for its disk", "job", j.ID, "file", j.SrcPath)
+				}
+				return nil
+			}
+			return w.recoverSwap(ctx, j, st)
+		})
+		if err != nil {
+			left[j.ID] = true
 			errs = append(errs, fmt.Errorf("optimize job %d: %w", j.ID, err))
 		}
 	}
+	w.unsettled = left
 	return errors.Join(errs...)
 }
 
@@ -73,7 +102,7 @@ func (w *Worker) recoverSwap(ctx context.Context, j Job, st Settings) error {
 	svc := w.Svc
 	src, tmp, out, orig := j.SrcPath, j.TmpPath, j.OutPath, j.OrigPath
 	fail := func(why string, args ...any) error {
-		w.Log.Error("optimize: start-up recovery cannot tell what an interrupted swap left; nothing is changed",
+		w.Log.Error("optimize: recovery cannot tell what an interrupted swap left; nothing is changed",
 			append([]any{"job", j.ID, "why", why, "src", src, "out", out, "orig", orig, "tmp", tmp}, args...)...)
 		now := w.Now()
 		j.State, j.Reason, j.Error, j.FinishedAt = StateFailed, reasonRecover, why, &now
