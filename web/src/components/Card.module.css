@@ -84,6 +84,16 @@
   color: var(--label);
 }
 
+/* a round card (an artist) with no picture: a figure in the middle */
+.fallbackGlyph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--label-2);
+}
+
 /* «Ещё не на сервере»: a round badge in the corner (the watched mark is in the middle) */
 .corner {
   position: absolute;

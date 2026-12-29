@@ -51,3 +51,16 @@ describe('addon cards', () => {
     expect(cardKey(card(3))).toBe('movie-3')
   })
 })
+
+describe('an artist with no picture', () => {
+  it('shows a figure in the circle, the name only under it', () => {
+    render(
+      <MemoryRouter>
+        <Card card={card(5, { kind: 'artist', title: 'Государственный симфонический оркестр', poster: '', backdrop: '' })} variant="square" />
+      </MemoryRouter>,
+    )
+    // the circle would cut a name written on it
+    expect(screen.getAllByText('Государственный симфонический оркестр')).toHaveLength(1)
+    expect(screen.getByRole('link').querySelector('svg')).not.toBeNull()
+  })
+})

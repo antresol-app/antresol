@@ -189,10 +189,11 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
 
   const { onClick } = useCardLink(card)
 
+  const round = variant === 'square' && card.kind === 'artist'
   const className = [
     styles.card,
     styles[variant],
-    variant === 'square' && card.kind === 'artist' ? styles.round : '',
+    round ? styles.round : '',
     variant === 'poster' && isBookKind(card.kind) ? styles.book : '',
     own ? styles.pending : '',
   ]
@@ -214,6 +215,11 @@ export const Card = memo(function Card({ card, variant = 'poster', priority = fa
             draggable={false}
             onError={() => setFailed(true)}
           />
+        ) : round ? (
+          // a circle cuts a name written on it; the name is under it anyway
+          <span className={[styles.fallbackGlyph, dim].filter(Boolean).join(' ')} aria-hidden>
+            <Icon name="person" size={48} strokeWidth={1.3} />
+          </span>
         ) : (
           <span className={[styles.fallbackTitle, dim].filter(Boolean).join(' ')} aria-hidden>
             {card.title}
