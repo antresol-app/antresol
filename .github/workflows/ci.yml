@@ -52,6 +52,11 @@ jobs:
           useradd -m ci
           mkdir -p "$GOMODCACHE" "$GOCACHE"
           chown -R ci: "$GITHUB_WORKSPACE" "$GOMODCACHE" "$GOCACHE"
+      # third_party/ is other people's code and stays as it came.
+      - name: gofmt
+        run: |
+          files=$(gofmt -l cmd internal addonkit web/*.go legal.go)
+          [ -z "$files" ] || { echo "not formatted (run gofmt -w):"; echo "$files"; exit 1; }
       - name: go vet
         run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" go vet ./...
       # The audio helper loads ONNX Runtime at run time, which no other step
@@ -65,9 +70,12 @@ jobs:
           runuser -u ci -- env HOME=/home/ci PATH="$PATH" AUDIOML_TEST_HELPER=/tmp/audioml/antresol-audioml AUDIOML_TEST_LIB="$lib" \
             go test -count=1 -v -run '^TestRealRuntime$' ./internal/audioml/worker | tee /tmp/audioml.txt
           grep -q '^--- PASS: TestRealRuntime ' /tmp/audioml.txt
-      - name: go test addonkit
+      # A module of its own: ./... of the root does not reach it.
+      - name: go vet and go test addonkit
         working-directory: addonkit
-        run: runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go test -count=1 ./...
+        run: |
+          runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go vet ./...
+          runuser -u ci -- env HOME=/home/ci PATH="$PATH" GOFLAGS= go test -count=1 ./...
 
   # Every package, split so that no shard waits for the others' slow ones
   # (scripts/ci-go-test.sh).
