@@ -67,7 +67,7 @@ The server tells the apps two things at `GET /api/about`:
   of `antresol-android` (at most every 6 hours; the devices never ask GitHub themselves):
   `{"version": "1.0.0", "versionCode": 93, "tvVersionCode": 1000093, "page": "…"}`. An app with an
   older version code shows **Update available** on Home. The release's text must carry a line
-  `versionCode: 93` (the CI run that built it); a release without it is not offered.
+  `versionCode: 93` (the version code of its APKs); a release without it is not offered.
 - `minClientProto`: the lowest client protocol level of each platform
   (`ios`, `ipados`, `tvos`, `android`, `androidtv`).
 
