@@ -17,8 +17,8 @@
 }
 .box {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--icon-md);
+  height: var(--icon-md);
   margin: 0;
   accent-color: var(--accent);
   cursor: inherit;
@@ -49,6 +49,14 @@
 @media (pointer: coarse), (max-width: 699px) {
   .checkbox {
     min-height: var(--touch-target);
+  }
+  /* a box on its own (a table's row) is as wide to the finger too, over the
+     row's own padding and gap: nothing beside it moves */
+  .checkbox:not(:has(.text)) {
+    position: relative; /* over the next cell's edge */
+    min-width: var(--touch-target);
+    margin-inline: calc((var(--icon-md) - var(--touch-target)) / 2);
+    justify-content: center;
   }
 }
 /* a card: the box by the first row of the content (a 36 pt tile), the content

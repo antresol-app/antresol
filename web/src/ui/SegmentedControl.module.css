@@ -1,17 +1,19 @@
 /* A filled track (iOS: a control in content, not glass) of the toolbar height (--control-h) holding segments of the
    small control height: 36 + 2 × 3 padding + 2 × 1 hairline = 44. */
 .track {
+  --track-h: var(--control-h);
+  --segment-h: var(--control-h-sm);
   display: inline-flex;
   gap: var(--s-0);
-  height: var(--control-h);
+  height: var(--track-h);
   padding: 3px;
   border: var(--hairline-w) solid transparent;
   border-radius: var(--r-pill);
   background: var(--fill-3);
   max-width: 100%;
   overflow-x: auto;
-  /* overflow-x alone makes the other axis scroll too: the 44 pt targets
-     reach past the track, and a finger could drag the pill down */
+  /* overflow-x alone makes the other axis scroll too: a finger could drag
+     the pill down */
   overflow-y: hidden;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -32,7 +34,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--control-h-sm);
+  height: var(--segment-h);
   padding: 0 var(--s-4);
   border: 0;
   border-radius: var(--r-pill);
@@ -43,12 +45,35 @@
   white-space: nowrap;
   transition: color var(--d-fast) var(--ease-out);
 }
-/* a finger's target is the track's full height, not the 36 pt segment */
+/* a finger's target is 44 pt each way, whatever the size of the segment */
 @media (pointer: coarse) {
+  .segment {
+    min-width: var(--touch-target);
+  }
   .segment::after {
     content: '';
     position: absolute;
-    inset: calc((var(--control-h-sm) - var(--touch-target)) / 2 - var(--hairline-w)) 0;
+    inset: calc((var(--segment-h) - var(--touch-target)) / 2) 0;
+  }
+  /* The track clips what reaches past it, so its box is 44 pt too: a smaller
+     one takes the missing height as padding, with an equal negative margin and
+     its fill in the content box, and looks the same. */
+  .track:not(.inRow) {
+    --grow: calc((var(--touch-target) - var(--track-h)) / 2);
+    align-items: center;
+    height: var(--touch-target);
+    max-width: calc(100% + 2 * var(--grow));
+    margin: calc(-1 * var(--grow));
+    padding: var(--grow);
+    border: 0;
+    background-clip: content-box;
+  }
+  /* the track's own padding and hairline */
+  .track:not(.inRow) > .segment:first-of-type {
+    margin-left: calc((var(--track-h) - var(--segment-h)) / 2);
+  }
+  .track:not(.inRow) > .segment:last-of-type {
+    margin-right: calc((var(--track-h) - var(--segment-h)) / 2);
   }
 }
 .segment:hover {
@@ -181,11 +206,11 @@
 
 /* small: the small control height, for a toolbar (36 = 30 + 2 × 2 + 2 × 1) */
 .small {
-  height: var(--control-h-sm);
+  --track-h: var(--control-h-sm);
+  --segment-h: var(--control-h-xs);
   padding: var(--s-0);
 }
 .small .segment {
-  height: var(--control-h-xs);
   padding: 0 var(--s-3);
 }
 /* a glyph in place of the text: a square-ish segment */

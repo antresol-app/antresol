@@ -1,6 +1,7 @@
 /* The trigger of «Скорость» and «Таймер сна»: a small capsule with an icon
    and a value (shared by SleepMenu). */
 .trigger {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -56,5 +57,13 @@
   }
   .page:not(.on):hover {
     background: var(--fill-3);
+  }
+}
+/* a finger's 44 pt target: the hit area grows, the capsule does not */
+@media (pointer: coarse) {
+  .trigger::after {
+    content: '';
+    position: absolute;
+    inset: calc((var(--control-h-tool) - var(--touch-target)) / 2) 0;
   }
 }
