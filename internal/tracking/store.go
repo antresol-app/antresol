@@ -185,7 +185,7 @@ func (s *Store) DeleteMarkFrom(ctx context.Context, userID, titleID int64, origi
 
 // Marks lists a profile's marks, optionally limited to the given states.
 func (s *Store) Marks(ctx context.Context, userID int64, states ...MarkState) ([]Mark, error) {
-	q := `SELECT user_id, title_id, state, score, origin, updated_at FROM title_marks WHERE user_id=?`
+	q := markSelect
 	args := []any{userID}
 	if len(states) > 0 {
 		q += ` AND state IN ` + db.In(len(states))
@@ -201,21 +201,40 @@ func (s *Store) Marks(ctx context.Context, userID int64, states ...MarkState) ([
 	defer rows.Close()
 	var out []Mark
 	for rows.Next() {
-		var m Mark
-		var st, up string
-		var sc sql.NullInt64
-		if err := rows.Scan(&m.UserID, &m.TitleID, &st, &sc, &m.Origin, &up); err != nil {
+		m, err := scanMark(rows)
+		if err != nil {
 			return nil, err
 		}
-		m.State = MarkState(st)
-		if sc.Valid {
-			v := int(sc.Int64)
-			m.Score = &v
-		}
-		m.UpdatedAt, _ = time.Parse(time.RFC3339, up)
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// Mark is the profile's mark on one title; false: none.
+func (s *Store) Mark(ctx context.Context, userID, titleID int64) (Mark, bool, error) {
+	m, err := scanMark(s.DB.QueryRowContext(ctx, markSelect+` AND title_id=?`, userID, titleID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Mark{}, false, nil
+	}
+	return m, err == nil, err
+}
+
+const markSelect = `SELECT user_id, title_id, state, score, origin, updated_at FROM title_marks WHERE user_id=?`
+
+func scanMark(r interface{ Scan(...any) error }) (Mark, error) {
+	var m Mark
+	var st, up string
+	var sc sql.NullInt64
+	if err := r.Scan(&m.UserID, &m.TitleID, &st, &sc, &m.Origin, &up); err != nil {
+		return Mark{}, err
+	}
+	m.State = MarkState(st)
+	if sc.Valid {
+		v := int(sc.Int64)
+		m.Score = &v
+	}
+	m.UpdatedAt, _ = time.Parse(time.RFC3339, up)
+	return m, nil
 }
 
 // ReplaceEpisodes replaces a title's whole episode list.

@@ -1420,20 +1420,19 @@ func (a accountTracker) Marks(ctx context.Context, uid int64) ([]accounts.Mark, 
 	ms, err := a.st.Marks(ctx, uid)
 	out := make([]accounts.Mark, 0, len(ms))
 	for _, m := range ms {
-		out = append(out, accounts.Mark{UserID: m.UserID, TitleID: m.TitleID, State: string(m.State), Score: m.Score,
-			UpdatedAt: m.UpdatedAt, Origin: m.Origin})
+		out = append(out, accountMark(m))
 	}
 	return out, err
 }
 
+func accountMark(m tracking.Mark) accounts.Mark {
+	return accounts.Mark{UserID: m.UserID, TitleID: m.TitleID, State: string(m.State), Score: m.Score,
+		UpdatedAt: m.UpdatedAt, Origin: m.Origin}
+}
+
 func (a accountTracker) Mark(ctx context.Context, uid, titleID int64) (accounts.Mark, bool, error) {
-	ms, err := a.Marks(ctx, uid)
-	for _, m := range ms {
-		if m.TitleID == titleID {
-			return m, true, err
-		}
-	}
-	return accounts.Mark{}, false, err
+	m, ok, err := a.st.Mark(ctx, uid, titleID)
+	return accountMark(m), ok, err
 }
 
 func (a accountTracker) SetMark(ctx context.Context, m accounts.Mark) error {

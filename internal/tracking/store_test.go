@@ -362,3 +362,36 @@ func TestLibraryTitles(t *testing.T) {
 		t.Fatalf("library titles %+v", got)
 	}
 }
+
+// Mark is the title's entry of Marks: with a score and without, and none for
+// another profile or title.
+func TestMarkIsTheEntryOfMarks(t *testing.T) {
+	s, ctx := newStore(t), context.Background()
+	u, other := addUser(t, s, "one"), addUser(t, s, "two")
+	score := 7
+	for i, m := range []Mark{{State: Watching}, {State: Planned, Score: &score, Origin: "shikimori"}} {
+		ti, err := s.EnsureTitle(ctx, "series", int64(i+1), "Show", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.UserID, m.TitleID = u, ti.ID
+		if err := s.SetMark(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marks, err := s.Marks(ctx, u)
+	if err != nil || len(marks) != 2 {
+		t.Fatalf("%+v %v", marks, err)
+	}
+	for _, want := range marks {
+		if got, ok, err := s.Mark(ctx, u, want.TitleID); err != nil || !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("mark %+v %v %v, want %+v", got, ok, err, want)
+		}
+		if got, ok, err := s.Mark(ctx, other, want.TitleID); err != nil || ok {
+			t.Errorf("another profile's: %+v %v %v", got, ok, err)
+		}
+	}
+	if got, ok, err := s.Mark(ctx, u, 999); err != nil || ok {
+		t.Errorf("another title's: %+v %v %v", got, ok, err)
+	}
+}

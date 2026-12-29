@@ -404,16 +404,11 @@ func (h *lib) markOf(ctx context.Context, userID int64, kind string, tmdbID int6
 	if err != nil || !ok {
 		return nil, t, err
 	}
-	marks, err := h.Tracking.Store.Marks(ctx, userID)
-	if err != nil {
+	m, ok, err := h.Tracking.Store.Mark(ctx, userID, t.ID)
+	if err != nil || !ok {
 		return nil, t, err
 	}
-	for _, m := range marks {
-		if m.TitleID == t.ID {
-			return &m, t, nil
-		}
-	}
-	return nil, t, nil
+	return &m, t, nil
 }
 
 func (h *lib) getMark(w http.ResponseWriter, r *http.Request) {
