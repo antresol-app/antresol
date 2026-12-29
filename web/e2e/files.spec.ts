@@ -155,3 +155,22 @@ test.describe('phone', () => {
     await expect(page.getByRole('dialog', { name: /Быстрый просмотр/ })).toBeVisible()
   })
 })
+
+// Beside the sidebar an iPad has about 500 pt for the toolbar: the folder's name
+// was one letter of it, and at 744 pt the tools ran past the window.
+for (const width of [744, 768, 834]) {
+  test(`${width}: the folder's name and every tool fit the toolbar`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await ready(page.request)
+    await page.goto('/files/movies')
+    const title = page.getByRole('heading', { level: 1, name: 'Фильмы' })
+    await expect(title).toBeVisible()
+    expect(await title.evaluate((e) => [e, ...e.querySelectorAll('*')].every((x) => x.scrollWidth <= x.clientWidth || getComputedStyle(x).display === 'inline'))).toBe(true)
+    const more = page.getByRole('button', { name: 'Ещё', exact: true })
+    const box = await more.boundingBox()
+    expect(box!.x + box!.width).toBeLessThanOrEqual(width)
+    await more.click()
+    await expect(page.getByRole('menuitem', { name: 'Новая папка' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Свойства' })).toBeVisible()
+  })
+}

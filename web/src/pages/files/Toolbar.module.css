@@ -1,6 +1,8 @@
 /* Finder's toolbar: no bar of its own; the tools are the app's controls,
    glass over the window (macOS 26), the path between them. */
 .toolbar {
+  /* what it holds follows its own width: the sidebar and the details take theirs first */
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: var(--s-3);
@@ -38,6 +40,9 @@
   flex-shrink: 0;
   max-width: 60%;
 }
+.crumbs li:only-child {
+  max-width: 100%;
+}
 .crumb {
   min-width: 2.5em;
   padding: var(--s-1) var(--s-1h);
@@ -53,8 +58,6 @@
   background: var(--fill-4);
 }
 .current {
-  /* the folder's name keeps a word's room before the tools squeeze it */
-  min-width: min(6em, 40%);
   padding: var(--s-1) var(--s-1h);
   font: var(--t-subhead-em);
   letter-spacing: var(--track-display);
@@ -76,6 +79,13 @@
   align-items: center;
   gap: var(--s-2);
 }
+.view,
+.separate {
+  display: contents;
+}
+.together {
+  display: none;
+}
 
 /* ui/TextField (search, small): narrower until it is used */
 .search {
@@ -93,11 +103,38 @@
     width: 190px;
   }
 }
-@media (max-width: 899px) {
-  .search {
-    width: 112px;
+/* a narrow toolbar: the folder's name comes first. Sorting, «Новая папка» and
+   «Свойства» are one menu, and the search is its magnifier until it is used */
+@container (max-width: 720px) {
+  .separate {
+    display: none;
   }
+  .together {
+    display: block;
+  }
+  .search,
   .search:focus-within {
-    width: 160px;
+    width: 120px;
+  }
+  .search:not(:focus-within, :has(input:not(:placeholder-shown))) {
+    width: var(--control-h-sm);
+  }
+  .search:not(:focus-within) input:placeholder-shown {
+    padding: 0;
+    color: transparent;
+    cursor: pointer;
+  }
+  .search:not(:focus-within) input::placeholder {
+    color: transparent;
+  }
+}
+/* a tablet with the details open: the path (they say where) and the look of
+   the list wait until they close */
+@container (max-width: 400px) {
+  .crumbs ol {
+    visibility: hidden;
+  }
+  .view {
+    display: none;
   }
 }

@@ -45,6 +45,43 @@ export function ViewSwitch({ value, onChange, views = VIEWS }: { value: ViewMode
   )
 }
 
+/** The sort's own rows: by what, and which way. */
+function SortItems({ sort, order, onSort, onOrder, close }: { sort: FileSort; order: SortOrder; onSort: (k: FileSort) => void; onOrder: (o: SortOrder) => void; close: () => void }) {
+  const t = useT()
+  return (
+    <>
+      {SORTS.map((s) => (
+        <MenuItem
+          key={s.key}
+          label={t(s.label)}
+          checked={s.key === sort}
+          onSelect={() => {
+            onSort(s.key)
+            close()
+          }}
+        />
+      ))}
+      <MenuSeparator />
+      <MenuItem
+        label={t('files.sort.asc')}
+        checked={order === 'asc'}
+        onSelect={() => {
+          onOrder('asc')
+          close()
+        }}
+      />
+      <MenuItem
+        label={t('files.sort.desc')}
+        checked={order === 'desc'}
+        onSelect={() => {
+          onOrder('desc')
+          close()
+        }}
+      />
+    </>
+  )
+}
+
 export function SortMenu({
   sort,
   order,
@@ -68,38 +105,7 @@ export function SortMenu({
         ((tp) => <IconButton {...tp} size="sm" material="glass" icon={<Glyph name="sort" size={16} />} label={t('common.sort')} />)
       }
     >
-      {(close) => (
-        <>
-          {SORTS.map((s) => (
-            <MenuItem
-              key={s.key}
-              label={t(s.label)}
-              checked={s.key === sort}
-              onSelect={() => {
-                onSort(s.key)
-                close()
-              }}
-            />
-          ))}
-          <MenuSeparator />
-          <MenuItem
-            label={t('files.sort.asc')}
-            checked={order === 'asc'}
-            onSelect={() => {
-              onOrder('asc')
-              close()
-            }}
-          />
-          <MenuItem
-            label={t('files.sort.desc')}
-            checked={order === 'desc'}
-            onSelect={() => {
-              onOrder('desc')
-              close()
-            }}
-          />
-        </>
-      )}
+      {(close) => <SortItems sort={sort} order={order} onSort={onSort} onOrder={onOrder} close={close} />}
     </Menu>
   )
 }
@@ -184,19 +190,40 @@ export function Toolbar(p: ToolbarProps) {
       </nav>
       <div className={styles.tools}>
         {p.children}
-        {p.view && p.onView && <ViewSwitch value={p.view} onChange={p.onView} />}
-        {p.sort && p.order && p.onSort && p.onOrder && <SortMenu sort={p.sort} order={p.order} onSort={p.onSort} onOrder={p.onOrder} />}
-        {p.onNewFolder && <IconButton size="sm" material="glass" icon={<Glyph name="folderPlus" size={17} />} label={t('files.newFolder')} onClick={p.onNewFolder} />}
-        {p.onInfo && (
-          <IconButton
-            size="sm"
-            material="glass"
-            icon={<Glyph name="info" size={17} />}
-            label={t('files.info')}
-            tooltip={t('files.infoShortcut')}
-            toggled={p.infoOpen}
-            onClick={p.onInfo}
-          />
+        {p.view && p.onView && (
+          <div className={styles.view}>
+            <ViewSwitch value={p.view} onChange={p.onView} />
+          </div>
+        )}
+        {/* a narrow window (a tablet, the details open): these three are one «⋯» and the search is its glyph until it is used */}
+        <div className={styles.separate}>
+          {p.sort && p.order && p.onSort && p.onOrder && <SortMenu sort={p.sort} order={p.order} onSort={p.onSort} onOrder={p.onOrder} />}
+          {p.onNewFolder && <IconButton size="sm" material="glass" icon={<Glyph name="folderPlus" size={17} />} label={t('files.newFolder')} onClick={p.onNewFolder} />}
+          {p.onInfo && (
+            <IconButton
+              size="sm"
+              material="glass"
+              icon={<Glyph name="info" size={17} />}
+              label={t('files.info')}
+              tooltip={t('files.infoShortcut')}
+              toggled={p.infoOpen}
+              onClick={p.onInfo}
+            />
+          )}
+        </div>
+        {p.sort && p.order && p.onSort && p.onOrder && (
+          <div className={styles.together}>
+            <Menu label={t('common.more')} placement="bottom-end" trigger={(tp) => <IconButton {...tp} size="sm" material="glass" icon="ellipsis" label={t('common.more')} />}>
+              {(close) => (
+                <>
+                  <SortItems sort={p.sort!} order={p.order!} onSort={p.onSort!} onOrder={p.onOrder!} close={close} />
+                  <MenuSeparator />
+                  {p.onNewFolder && <MenuItem icon={<Glyph name="folderPlus" size={17} />} label={t('files.newFolder')} onSelect={() => (close(false), p.onNewFolder!())} />}
+                  {p.onInfo && <MenuItem icon={<Glyph name="info" size={17} />} label={t('files.info')} shortcut="⌘I" onSelect={() => (close(), p.onInfo!())} />}
+                </>
+              )}
+            </Menu>
+          </div>
         )}
         {p.onQuery && <SearchField value={p.query ?? ''} onChange={p.onQuery} placeholder={p.searchPlaceholder ?? t('common.search')} />}
       </div>
