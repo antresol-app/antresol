@@ -374,6 +374,14 @@ func TestLinksCreateTokenWithSet(t *testing.T) {
 	if w.Code != 201 || l.LinkID == "" || !strings.HasSuffix(l.Playlist, "/playlist.m3u") {
 		t.Fatalf("link %d %s", w.Code, w.Body)
 	}
+	if l.Guide != strings.TrimSuffix(l.Playlist, "/playlist.m3u")+"/epg.xml" {
+		t.Fatalf("the guide's address %s, the playlist's %s", l.Guide, l.Playlist)
+	}
+	for _, u := range []string{l.Playlist, l.Guide} {
+		if w := e.do("GET", strings.TrimPrefix(u, "http://example.com"), "", nil); w.Code != 200 {
+			t.Fatalf("%s: %d %s", u, w.Code, w.Body)
+		}
+	}
 	tok := strings.TrimSuffix(strings.TrimPrefix(l.Playlist, "http://example.com/iptv/"), "/playlist.m3u")
 	if e.tv.SetFor(context.Background(), uid, "", tok) != set.ID {
 		t.Fatal("the link's set")
@@ -393,7 +401,7 @@ func TestLinksCreateTokenWithSet(t *testing.T) {
 			mine = x
 		}
 	}
-	if mine.SetID != set.ID || mine.Name != "Телевизор 5" || mine.Playlist != l.Playlist {
+	if mine.SetID != set.ID || mine.Name != "Телевизор 5" || mine.Playlist != l.Playlist || mine.Guide != l.Guide {
 		t.Fatalf("link device %+v", mine)
 	}
 	// reassign by link id
@@ -429,6 +437,32 @@ func TestPendingDropRejectAndConfirm(t *testing.T) {
 	e.db.QueryRow(`SELECT count(*) FROM channels WHERE kind='external'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("rows left %d", n)
+	}
+}
+
+// A link of the kind each profile used to make for itself still works, and
+// an administrator finds it among the devices and can end it.
+func TestOwnIPTVLinkOfBefore(t *testing.T) {
+	t.Parallel()
+	e := newTVEnv(t)
+	tok, err := authTokens(e.db).Issue(context.Background(), 1, iptvProto, auth.Device{ID: "iptv", Name: "IPTV", Client: "IPTV"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	playlist := "/iptv/" + tok + "/playlist.m3u"
+	if w := e.do("GET", playlist, "", nil); w.Code != 200 {
+		t.Fatalf("playlist %d %s", w.Code, w.Body)
+	}
+	d := decodeJSON[struct{ Devices []deviceJSON }](t, e.do("GET", "/api/tv/devices", "", e.admin).Body.Bytes())
+	i := slices.IndexFunc(d.Devices, func(x deviceJSON) bool { return x.Playlist == "http://example.com"+playlist })
+	if i < 0 {
+		t.Fatalf("not among the devices: %+v", d.Devices)
+	}
+	if w := e.do("DELETE", "/api/tv/links/"+d.Devices[i].LinkID, "", e.admin); w.Code != 204 {
+		t.Fatalf("delete %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", playlist, "", nil); w.Code != 404 {
+		t.Fatalf("the ended link: %d", w.Code)
 	}
 }
 
