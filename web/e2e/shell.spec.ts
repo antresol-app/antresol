@@ -140,3 +140,12 @@ test.describe('empty library', () => {
     await expect(page.getByRole('link', { name: /Сканировать в настройках|Найти фильм/ })).toBeVisible()
   })
 })
+
+// An extension's page reads the media disk through the app (the SDK's
+// core.getDisk), so the server answers it to an administrator.
+test('the server tells an administrator how full the media disk is', async ({ page }) => {
+  await setupAdmin(page.request)
+  const disk = await page.request.get('/api/disk')
+  expect(disk.status()).toBe(200)
+  expect(((await disk.json()) as { total: number }).total).toBeGreaterThan(0)
+})

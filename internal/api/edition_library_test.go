@@ -113,7 +113,7 @@ func TestLibraryEditionRoutesAbsent(t *testing.T) {
 		d.MediaImport = testMediaImport(t, d) // «Переезд» is core; its sources build's parts are not
 	})
 	for _, p := range []string{"/api/discover?q=x", "/api/sources", "/api/follow",
-		"/api/migrate/switch", "/api/disk", "/api/acquire/progress?kind=movie&tmdbId=1"} {
+		"/api/migrate/switch", "/api/acquire/progress?kind=movie&tmdbId=1"} {
 		if w := e.do("GET", p, "", e.admin); w.Code != 404 {
 			t.Errorf("GET %s: %d %s", p, w.Code, w.Body)
 		}

@@ -255,8 +255,8 @@ func run() error {
 		bus.Publish(events.Event{Type: events.LibraryUpdated, Data: map[string]any{}})
 	}
 	progStore := progress.New(database)
-	// the media disk's fill level (disk.warning, GET /api/disk); a
-	// library-only server shows nobody its disk
+	// the media disk's fill level (GET /api/disk; disk.warning is watched for
+	// only by a server that downloads into it)
 	mon := &disk.Monitor{Root: cfg.MediaRoot, Offline: storageOffline(cfg), Bus: bus}
 	libraryReady := func() (bool, string) {
 		// matching by path needs the library: wait for the first scan
@@ -739,9 +739,9 @@ func run() error {
 		// an anime series' own seasons for the episode list; one map cache for the server
 		deps.AnimeSeasons = &animeseason.Loader{TMDB: metaSrc.TMDB, Log: slog.Default().With("component", "animeseason")}
 	}
-	if !cfg.LibraryOnly {
-		deps.DiskUsage = mon.Usage
-	}
+	// an administrator's, and the addons' pages that ask (the SDK's
+	// core.getDisk: a downloads page says when the disk is away)
+	deps.DiskUsage = mon.Usage
 	if related != nil { // never a typed nil in the interface
 		deps.Related = related
 		deps.Trailers = related
