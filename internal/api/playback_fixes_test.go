@@ -268,11 +268,15 @@ func TestEmbeddedSubtitleStillWorkingIs503(t *testing.T) {
 			t.Fatalf("codes %v, want 503 while extracting", codes)
 		}
 	}
-	time.Sleep(1200 * time.Millisecond)
-	if w := e.do("GET", path, "", e.admin); w.Code != 200 {
-		t.Fatalf("after extraction %d", w.Code)
+	// asked again until it is done, as the player does
+	code := 503
+	for deadline := time.Now().Add(20 * time.Second); code == 503 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		code = e.do("GET", path, "", e.admin).Code
+	}
+	if code != 200 {
+		t.Fatalf("after extraction %d", code)
 	}
 	if b, _ := os.ReadFile(counter); strings.Count(string(b), "run") != 1 {
-		t.Fatalf("ffmpeg ran %d times for concurrent requests", strings.Count(string(b), "run"))
+		t.Fatalf("ffmpeg ran %d times for concurrent and repeated requests", strings.Count(string(b), "run"))
 	}
 }

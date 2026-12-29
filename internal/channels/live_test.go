@@ -684,9 +684,11 @@ func TestLiveLimitAndIdle(t *testing.T) {
 	if r := live.Running(); len(r) != 1 || r[0] != 2 {
 		t.Fatalf("running after zap: %v", r)
 	}
-	time.Sleep(4 * time.Second)
-	if r := live.Running(); len(r) != 0 {
-		t.Fatalf("still running: %v", r)
+	// nobody asks for IdleTimeout: channel 2 stops
+	for deadline := time.Now().Add(20 * time.Second); len(live.Running()) != 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still running: %v", live.Running())
+		}
 	}
 }
 
