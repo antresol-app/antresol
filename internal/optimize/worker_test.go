@@ -284,10 +284,15 @@ func fakeProbes(name string, rest []string, dir string) bool {
 			n = 400000
 		}
 		fmt.Printf("%d\n", n)
-	case name == "ffmpeg" && in == "-filters":
+	case name == "ffmpeg" && in == "-filters": // by default an ffmpeg 6.1, without xpsnr
+		os.Stdout.Write(read("filters.txt", ""))
 	case name == "ffmpeg" && strings.Contains(joined, "-skip_frame nokey"):
 		os.Stderr.Write(read("luma.txt", ""))
 	case name == "ffmpeg" && strings.Contains(joined, "-filter_complex") && strings.Contains(joined, "stats_file="):
+		if strings.Contains(joined, "xpsnr") && !strings.Contains(string(read("filters.txt", "")), "xpsnr") {
+			fmt.Fprintln(os.Stderr, "No such filter: 'xpsnr'")
+			os.Exit(8)
+		}
 		// a measurement: the second input is the probe encode
 		var dist string
 		for i, n := 0, 0; i+1 < len(rest); i++ {

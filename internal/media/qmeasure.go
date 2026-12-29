@@ -51,24 +51,26 @@ type QScore struct {
 // DistStream. The encode is cropped to OutW x OutH, its declared size, and
 // the source is scaled to that size when Downscale is set (it is left alone
 // otherwise, a source of any other size is a mismatch to see). Lift adds the
-// shadow-lifted SSIM, VMAF adds libvmaf (the caller says the ffmpeg has it,
-// see HasFilter). The stats files go to StatsDir.
+// shadow-lifted SSIM, XPSNR adds xpsnr and VMAF libvmaf (the caller says the
+// ffmpeg has them, see HasFilter: ffmpeg 6.1 has no xpsnr). The stats files
+// go to StatsDir.
 type MeasureSpec struct {
-	Ref                   string
-	RefStartMs, DurMs     int64
-	RefStream             int
-	Dist                  string
-	DistStartMs           int64
-	DistStream            int
-	OutW, OutH            int
-	Downscale, Lift, VMAF bool
-	StatsDir              string
+	Ref               string
+	RefStartMs, DurMs int64
+	RefStream         int
+	Dist              string
+	DistStartMs       int64
+	DistStream        int
+	OutW, OutH        int
+	Downscale, Lift   bool
+	XPSNR, VMAF       bool
+	StatsDir          string
 }
 
 // MeasureArgs returns the ffmpeg arguments (without the binary name) of the
 // runs that measure m, one list per run, to be run one after another; the
 // stats files they write are what ParseScores reads. The first run writes
-// the SSIM and XPSNR logs. The lift log has a run of its own, there only
+// the SSIM log and, when m.XPSNR is set, the XPSNR log. The lift log has a run of its own, there only
 // when m.Lift is set, and the VMAF log a run of its own after it, there only
 // when m.VMAF is set (so the VMAF run is the last one when it is there).
 // No run has more than two comparing filters: ffmpeg 7.1 refused a graph
@@ -78,10 +80,11 @@ type MeasureSpec struct {
 // SSIM run as a failed measurement. Every graph output has its own label and
 // is mapped to "-f null -", a graph with unlabeled outputs failed on 7.1 too.
 func MeasureArgs(m MeasureSpec) [][]string {
-	runs := [][]string{measureRun(m, m.refChain(), m.distChain(), []qCheck{
-		{filter: "ssim", file: MeasureSSIMLog, opt: "stats_file"},
-		{filter: "xpsnr", ref: true, file: MeasureXPSNRLog, opt: "stats_file"},
-	})}
+	first := []qCheck{{filter: "ssim", file: MeasureSSIMLog, opt: "stats_file"}}
+	if m.XPSNR {
+		first = append(first, qCheck{filter: "xpsnr", ref: true, file: MeasureXPSNRLog, opt: "stats_file"})
+	}
+	runs := [][]string{measureRun(m, m.refChain(), m.distChain(), first)}
 	if m.Lift {
 		lift := "," + qLiftFilter
 		runs = append(runs, measureRun(m, m.refChain()+lift, m.distChain()+lift, []qCheck{

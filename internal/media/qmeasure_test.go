@@ -17,7 +17,7 @@ func measureSpec() MeasureSpec {
 	return MeasureSpec{
 		Ref: "/m/src.mkv", RefStartMs: 123_000, DurMs: 10_000, RefStream: 0,
 		Dist: "/w/probe.mkv", DistStartMs: 0, DistStream: 0,
-		OutW: 1280, OutH: 720, StatsDir: "/w/stats",
+		OutW: 1280, OutH: 720, XPSNR: true, StatsDir: "/w/stats",
 	}
 }
 
@@ -146,6 +146,27 @@ func TestMeasureArgs(t *testing.T) {
 
 	// Every graph output is labeled and mapped to the null muxer.
 	if got := outputsOf(t, run); !slices.Equal(got, []string{"[o0]", "[o1]"}) {
+		t.Errorf("mapped outputs %v", got)
+	}
+}
+
+// ffmpeg 6.1 has no xpsnr filter: without XPSNR the first run is ssim alone.
+func TestMeasureArgsWithoutXPSNR(t *testing.T) {
+	t.Parallel()
+	m := measureSpec()
+	m.XPSNR = false
+	runs := MeasureArgs(m)
+	if len(runs) != 1 {
+		t.Fatalf("got %d runs, want 1", len(runs))
+	}
+	graph, parts := graphOf(t, runs[0])
+	if strings.Contains(graph, "xpsnr") || strings.Contains(graph, "split") {
+		t.Errorf("graph: %s", graph)
+	}
+	if want := "[d0][r0]ssim=stats_file=/w/stats/ssim.log[o0]"; !slices.Contains(parts, want) {
+		t.Errorf("no %s in %v", want, parts)
+	}
+	if got := outputsOf(t, runs[0]); !slices.Equal(got, []string{"[o0]"}) {
 		t.Errorf("mapped outputs %v", got)
 	}
 }
@@ -286,7 +307,7 @@ func shellQuote(s string) string {
 func fixedSpec() MeasureSpec {
 	return MeasureSpec{
 		Ref: "/tmp/ref.mkv", DurMs: 10_000, Dist: "/tmp/dist.mkv",
-		OutW: 1920, OutH: 1080, Lift: true, StatsDir: "/tmp/qm",
+		OutW: 1920, OutH: 1080, Lift: true, XPSNR: true, StatsDir: "/tmp/qm",
 	}
 }
 
@@ -490,12 +511,12 @@ func TestMeasureRealRun(t *testing.T) {
 	if err != nil {
 		t.Skip("ffmpeg -filters failed")
 	}
-	for _, f := range []string{"ssim", "xpsnr", "lutyuv", "split", "crop"} {
+	for _, f := range []string{"ssim", "lutyuv", "split", "crop"} {
 		if !HasFilter(out, f) {
 			t.Skipf("ffmpeg has no %s filter", f)
 		}
 	}
-	hasVMAF := HasFilter(out, "libvmaf")
+	hasXPSNR, hasVMAF := HasFilter(out, "xpsnr"), HasFilter(out, "libvmaf")
 
 	dir := t.TempDir()
 	clip := func(name string, q string, size string) string {
@@ -546,7 +567,7 @@ func TestMeasureRealRun(t *testing.T) {
 		if m.Lift && (q.Lift < 0.5 || q.Lift >= 1) {
 			t.Errorf("Lift = %v", q.Lift)
 		}
-		if q.XPSNR < 25 {
+		if m.XPSNR && q.XPSNR < 25 {
 			t.Errorf("XPSNR = %v", q.XPSNR)
 		}
 		if m.VMAF && q.VMAF < 10 {
@@ -556,7 +577,7 @@ func TestMeasureRealRun(t *testing.T) {
 
 	t.Run("same size", func(t *testing.T) {
 		m := MeasureSpec{Ref: ref, RefStartMs: 500, DurMs: 2000, Dist: dist, DistStartMs: 500,
-			OutW: 640, OutH: 360, Lift: true, VMAF: hasVMAF}
+			OutW: 640, OutH: 360, Lift: true, XPSNR: hasXPSNR, VMAF: hasVMAF}
 		q := run(t, m)
 		check(t, q, m)
 		// A coarser encode must score lower than a finer one on the same window.
@@ -568,7 +589,7 @@ func TestMeasureRealRun(t *testing.T) {
 	})
 	t.Run("downscale", func(t *testing.T) {
 		m := MeasureSpec{Ref: ref, RefStartMs: 500, DurMs: 2000, Dist: small, DistStartMs: 500,
-			OutW: 320, OutH: 180, Downscale: true, Lift: true}
+			OutW: 320, OutH: 180, Downscale: true, Lift: true, XPSNR: hasXPSNR}
 		check(t, run(t, m), m)
 	})
 	t.Run("cropped", func(t *testing.T) {
@@ -580,7 +601,7 @@ func TestMeasureRealRun(t *testing.T) {
 			t.Fatalf("padded: %v %s", err, b)
 		}
 		m := MeasureSpec{Ref: ref, RefStartMs: 500, DurMs: 2000, Dist: padded, DistStartMs: 500,
-			OutW: 640, OutH: 360}
+			OutW: 640, OutH: 360, XPSNR: hasXPSNR}
 		q := run(t, m)
 		check(t, q, m)
 		if q.SSIM < 0.9 {
@@ -608,8 +629,8 @@ func TestOptimizeWindowMeasuredAligned(t *testing.T) {
 		}
 	}
 	out, err := exec.Command(ff, "-hide_banner", "-filters").Output()
-	if err != nil || !HasFilter(out, "ssim") || !HasFilter(out, "xpsnr") {
-		t.Skip("no ssim or xpsnr filter")
+	if err != nil || !HasFilter(out, "ssim") {
+		t.Skip("no ssim filter")
 	}
 	dir := t.TempDir()
 	src := filepath.Join(dir, "src.mkv")
@@ -631,7 +652,7 @@ func TestOptimizeWindowMeasuredAligned(t *testing.T) {
 	}
 	score := func(t *testing.T, dist string) QScore {
 		t.Helper()
-		m := MeasureSpec{Ref: src, RefStartMs: startMs, DurMs: durMs, Dist: dist, OutW: 320, OutH: 180, StatsDir: filepath.Join(dir, "stats-"+filepath.Base(dist))}
+		m := MeasureSpec{Ref: src, RefStartMs: startMs, DurMs: durMs, Dist: dist, OutW: 320, OutH: 180, XPSNR: HasFilter(out, "xpsnr"), StatsDir: filepath.Join(dir, "stats-"+filepath.Base(dist))}
 		if err := os.MkdirAll(m.StatsDir, 0o755); err != nil {
 			t.Fatal(err)
 		}

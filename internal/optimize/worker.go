@@ -69,9 +69,10 @@ type Worker struct {
 	once sync.Once
 	kick chan struct{}
 
-	// whether the ffmpeg has libvmaf, once asked (hasVMAF)
-	vmafMu          sync.Mutex
-	vmaf, vmafKnown bool
+	// the optional measuring filters the ffmpeg has, once asked (filters)
+	hasMu    sync.Mutex
+	has      qFilters
+	hasKnown bool
 
 	mu   sync.Mutex
 	runs map[int64]*jobRun // the jobs being run, by id
@@ -2254,7 +2255,7 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 	}
 	defer os.RemoveAll(stats)
 	outW, outH := intendedSize(pr, d)
-	vmaf := w.hasVMAF(ctx)
+	has := w.filters(ctx)
 	// the windows side by side at the job's pace; the report is in their
 	// order, the failure the first window's that failed
 	probes := make([]ProbeResult, len(windows))
@@ -2264,7 +2265,7 @@ func (w *Worker) verifyPicture(ctx context.Context, hold func() bool, src, tmp s
 		at := seekMs(v, win.StartMs)
 		score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: at, DurMs: win.DurMs, RefStream: v.Index,
 			Dist: tmp, DistStartMs: at, DistStream: stream, OutW: outW, OutH: outH, Downscale: outH < v.Height,
-			Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
+			Lift: win.Kind == media.QKindDark, XPSNR: has.xpsnr, VMAF: has.vmaf, StatsDir: filepath.Join(stats, strconv.Itoa(n))})
 		if err != nil {
 			return ProbeResult{}, fmt.Errorf("measure the result at %d ms: %v", win.StartMs, err)
 		}

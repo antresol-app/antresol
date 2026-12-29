@@ -91,6 +91,30 @@ func newProbeFx(t *testing.T) *wfx {
 	return x
 }
 
+// XPSNR is measured by an ffmpeg that has the filter; one that has not (6.1,
+// the oldest supported) compresses all the same.
+func TestXPSNROnlyWhereTheFFmpegHasIt(t *testing.T) {
+	t.Parallel()
+	for _, filters := range []string{"", " T.. xpsnr            VV->V      XPSNR\n"} {
+		x := newProbeFx(t)
+		x.fakeFile("filters.txt", filters)
+		_, _, j := x.film("pass")
+		x.cycle()
+		if got := x.job(j.ID); got.State != StateDone {
+			t.Fatalf("filters %q: job %+v; log %s", filters, got, x.log)
+		}
+		n := 0
+		for _, r := range x.runs() {
+			if strings.Contains(r, "xpsnr") {
+				n++
+			}
+		}
+		if (n > 0) != (filters != "") {
+			t.Errorf("filters %q: %d runs with xpsnr", filters, n)
+		}
+	}
+}
+
 // The probes bisect the CQP range, the encode runs once at the value chosen,
 // and the job keeps the report and the probes' estimate.
 func TestProbeChoosesAndEncodes(t *testing.T) {

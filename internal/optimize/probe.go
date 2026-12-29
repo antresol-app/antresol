@@ -300,7 +300,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 	planned, encoded := plannedProbes(enc.QualityMode(), q.Windows), 0
 	q.Mode = enc.QualityMode()
 	heaviest := heaviestRate(q.All)
-	vmaf := w.hasVMAF(ctx)
+	has := w.filters(ctx)
 
 	ov := optimizeVideo(pr, d)
 	outW, outH := intendedSize(pr, d)
@@ -336,7 +336,7 @@ func (w *Worker) probeQuality(ctx context.Context, turn heavy.Turn, j Job, src s
 		n    int
 	}
 	runOne := func(ctx context.Context, t task, ov media.OptimizeVideo, afterEncode func() error) (ProbeResult, error) {
-		r, err := w.probeWindow(ctx, encHold, hold, src, t.name, t.win, seekMs(v, t.win.StartMs), ov, enc, outW, outH, v.Index, vmaf, filepath.Join(stats, strconv.Itoa(t.n)), afterEncode)
+		r, err := w.probeWindow(ctx, encHold, hold, src, t.name, t.win, seekMs(v, t.win.StartMs), ov, enc, outW, outH, v.Index, has, filepath.Join(stats, strconv.Itoa(t.n)), afterEncode)
 		w.removeProbe(t.name)
 		return r, err
 	}
@@ -624,7 +624,7 @@ func (w *Worker) packetWindows(ctx context.Context, hold func() bool, path strin
 // point, cropped to outW x outH. The logs go to stats, removed after. The
 // encode stands still while encHold says so, the rest while hold does.
 func (w *Worker) probeWindow(ctx context.Context, encHold, hold func() bool, src, name string, win media.QWindow, at int64, ov media.OptimizeVideo,
-	enc media.OptimizeEncoder, outW, outH, stream int, vmaf bool, stats string, afterEncode func() error) (ProbeResult, error) {
+	enc media.OptimizeEncoder, outW, outH, stream int, has qFilters, stats string, afterEncode func() error) (ProbeResult, error) {
 	args, err := media.OptimizeWindowArgs(src, name, at, win.DurMs, ov, enc)
 	if err != nil {
 		return ProbeResult{}, err
@@ -648,7 +648,7 @@ func (w *Worker) probeWindow(ctx context.Context, encHold, hold func() bool, src
 	}
 	score, err := w.measure(ctx, hold, media.MeasureSpec{Ref: src, RefStartMs: at, DurMs: win.DurMs, RefStream: stream,
 		Dist: name, DistStream: 0, OutW: outW, OutH: outH, Downscale: outH < ov.Src.Height,
-		Lift: win.Kind == media.QKindDark, VMAF: vmaf, StatsDir: stats})
+		Lift: win.Kind == media.QKindDark, XPSNR: has.xpsnr, VMAF: has.vmaf, StatsDir: stats})
 	if err != nil {
 		return ProbeResult{}, fmt.Errorf("probe measure at %d ms: %w", win.StartMs, err)
 	}
@@ -782,19 +782,23 @@ func (w *Worker) videoBytes(ctx context.Context, hold func() bool, path string) 
 	return sum, frames, nil
 }
 
-// hasVMAF reports whether the ffmpeg has libvmaf; asked once.
-func (w *Worker) hasVMAF(ctx context.Context) bool {
-	w.vmafMu.Lock()
-	defer w.vmafMu.Unlock()
-	if w.vmafKnown {
-		return w.vmaf
+// qFilters: which of the filters that only add a figure the ffmpeg has.
+type qFilters struct{ xpsnr, vmaf bool }
+
+// filters asks the ffmpeg for them, once.
+func (w *Worker) filters(ctx context.Context) qFilters {
+	w.hasMu.Lock()
+	defer w.hasMu.Unlock()
+	if w.hasKnown {
+		return w.has
 	}
 	var out bytes.Buffer
 	if err := w.runQ(ctx, func() bool { return false }, w.FFmpeg, []string{"-hide_banner", "-filters"}, &out, io.Discard, w.stall); err != nil {
-		return false // asked again next time
+		return qFilters{} // asked again next time
 	}
-	w.vmaf, w.vmafKnown = media.HasFilter(out.Bytes(), "libvmaf"), true
-	return w.vmaf
+	w.has = qFilters{xpsnr: media.HasFilter(out.Bytes(), "xpsnr"), vmaf: media.HasFilter(out.Bytes(), "libvmaf")}
+	w.hasKnown = true
+	return w.has
 }
 
 // runQ runs one command of the probes: at the lowest priority, held stopped
