@@ -108,9 +108,13 @@ export function Tv() {
   // the filter and the view are in the address, so «Назад» from a channel comes back to them
   const fParam = params.get('f')
   const filter = useMemo(() => validFilter(channels, parseFilter(fParam)), [channels, fParam])
-  // a level chosen (a category, «Категории» back) opens at its top; Back keeps where it was
+  // a level chosen (a category, «Категории» back) opens at its top; Back keeps where it was. Only a
+  // change of category counts: «Сейчас играет» opened over the page is a PUSH of the same one
   const navType = useNavigationType()
+  const level = useRef(fParam)
   useEffect(() => {
+    if (level.current === fParam) return
+    level.current = fParam
     if (navType === 'PUSH') window.scrollTo(0, 0)
   }, [fParam, navType])
   const categories = useMemo(() => categoryList(channels, data?.categories), [channels, data])
