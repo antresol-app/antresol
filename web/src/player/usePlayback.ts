@@ -221,6 +221,8 @@ export function usePlayback({
   // This session has shown frames: only then is a pause the viewer's (WebKit
   // also fires «pause» when it refuses a play() that had no tap behind it).
   const hasPlayed = useRef(false)
+  /** The viewer paused: a reload (a seek past the buffer, the next part, another quality or track) stays paused. */
+  const held = useRef(false)
   /** A stream: when the stale-link re-plays happened (ms), and whether the next load is one. */
   const replays = useRef<number[]>([])
   const refreshNext = useRef(false)
@@ -408,7 +410,7 @@ export function usePlayback({
           })
           hls.loadSource(r.url)
           hls.attachMedia(video)
-          playNow(video)
+          if (!held.current) playNow(video)
         }, () => {
           if (session.current.token !== token) return
           // needed now: a browser may keep a failed import for good, so the page is loaded again
@@ -416,7 +418,7 @@ export function usePlayback({
         })
         return
       }
-      playNow(video)
+      if (!held.current) playNow(video)
     },
     [checkWait, heartbeat, slowSource, playNow, videoRef],
   )
@@ -437,8 +439,9 @@ export function usePlayback({
     const token = session.current.token + 1
     const replace = session.current.sid
     teardown(false, true)
-    hasPlayed.current = false
-    pausedAt.current = 0
+    // held: the viewer has watched already, so their «play» on the new session counts as theirs
+    hasPlayed.current = held.current
+    pausedAt.current = held.current ? Date.now() : 0
     const video = videoRef.current
     session.current = {
       token,
@@ -745,6 +748,7 @@ export function usePlayback({
   )
 
   const retry = useCallback(() => {
+    held.current = false
     rec.current = { restarts: 0, fallbackUsed: false }
     replays.current = []
     capsRef.current = caps
@@ -800,6 +804,13 @@ export function usePlayback({
     onLoadedMetadata: () => {
       const v = videoRef.current
       if (!v) return
+      // Held on pause, nothing asks for the picture and a phone may stop at the metadata: the source
+      // has answered, so this is no start that hangs, and there is nothing to spin for.
+      if (held.current) {
+        window.clearTimeout(startTimer.current)
+        session.current.started = true
+        setWait(false)
+      }
       // A stream knows its own length (the proxy has no probe of it).
       if (session.current.mode === 'stream' && Number.isFinite(v.duration) && v.duration > 0) {
         const d = v.duration
@@ -841,6 +852,7 @@ export function usePlayback({
       rec.current.restarts = 0
     },
     onPlay: () => {
+      held.current = false
       // after a first picture only: the load's own play() is not the viewer's
       if (hasPlayed.current) transportRef.current?.({ kind: 'play' })
       setPlaying(true)
@@ -859,6 +871,7 @@ export function usePlayback({
       // session, not reload it (the reload's play() comes after an await,
       // so iOS refuses it again and «Смотреть» seems to do nothing).
       pausedAt.current = hasPlayed.current ? Date.now() : 0
+      if (hasPlayed.current && !videoRef.current?.ended) held.current = true
       clearStall()
       setPlaying(false)
     },

@@ -448,3 +448,59 @@ describe('usePlayback: playback that resumes while a wait is checked', () => {
     expect(result.current.waiting).toBe(false)
   })
 })
+
+describe('usePlayback: paused stays paused', () => {
+  async function watching() {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const start = vi.fn(() =>
+      Promise.resolve({ mode: 'direct', url: '/media/1', startSec: 0, durationMs: 60_000, audioIndex: 1, audio: [], subtitles: [] }),
+    )
+    const video = document.createElement('video')
+    const { result } = renderHook(() =>
+      usePlayback({
+        videoRef: { current: video },
+        parts: [{ id: 0, durationMs: 60_000 } as MediaFile, { id: 1, durationMs: 60_000 } as MediaFile],
+        startSec: 0,
+        caps: { videoCodecs: ['h264'], audioCodecs: ['aac'], containers: ['mp4'] } as never,
+        onFinished: () => {},
+        start: start as never,
+      }),
+    )
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1))
+    act(() => result.current.mediaProps.onCanPlay())
+    act(() => result.current.mediaProps.onPlaying())
+    return { result, start, play, video }
+  }
+
+  it('a seek into the next part and another quality keep a paused film paused', async () => {
+    const { result, start, play, video } = await watching()
+    act(() => result.current.mediaProps.onPause())
+    act(() => result.current.seek(90))
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(video.getAttribute('src')).toBeTruthy())
+    expect(play).toHaveBeenCalledTimes(1)
+    // the picture is there for the new place: no spinner, no start timer running
+    act(() => result.current.mediaProps.onLoadedMetadata())
+    expect(result.current.waiting).toBe(false)
+    act(() => result.current.chooseQuality('720p'))
+    await waitFor(() => expect(start).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(video.getAttribute('src')).toBeTruthy())
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('a film that was playing goes on after a seek into the next part', async () => {
+    const { result, play } = await watching()
+    act(() => result.current.seek(90))
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(2))
+  })
+
+  it('after «play» it goes on again across reloads', async () => {
+    const { result, play } = await watching()
+    act(() => result.current.mediaProps.onPause())
+    act(() => result.current.mediaProps.onPlay())
+    act(() => result.current.chooseQuality('720p'))
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(2))
+  })
+})
