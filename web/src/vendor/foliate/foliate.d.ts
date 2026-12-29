@@ -9,8 +9,9 @@ declare module '*/vendor/foliate/view.js' {
     toc?: TocItem[]
     dir?: string
     metadata?: { title?: unknown; language?: string }
-    sections: { linear?: string; size?: number }[]
-    /** EPUB and MOBI: 'load' (detail.isScript, allow) and 'data' (detail.data, type) hooks. */
+    sections: { linear?: string; size?: number; load?: () => string | Promise<string>; createDocument?: () => Document | Promise<Document> }[]
+    destroy?: () => void
+    /** EPUB and AZW3 (not FB2 or an old MOBI): 'load' (detail.isScript, allow) and 'data' (detail.data, type) hooks. */
     transformTarget?: EventTarget
   }
   export function makeBook(file: File | Blob | string): Promise<FoliateBook>

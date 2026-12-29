@@ -117,10 +117,52 @@ interface DataDetail {
   data: unknown
 }
 
-/** Wires both walls into a foliate book's transformTarget (EPUB, MOBI/AZW3). */
-export function guardBook(book: { transformTarget?: EventTarget }) {
+interface Section {
+  load?: () => string | Promise<string>
+  /** Only a book of text has it; a comic's or a PDF's pages do not. */
+  createDocument?: unknown
+}
+interface Book {
+  transformTarget?: EventTarget
+  sections?: Section[]
+  destroy?: () => void
+}
+
+/**
+ * FB2 and old MOBI books build their sections without the hooks: each section
+ * is read back from its blob: URL and shown from a sanitized copy. Search and
+ * positions use createDocument, which stays as it is (the policy goes into
+ * <head>, so nothing in the body moves).
+ */
+function guardSections(book: Book) {
+  const urls: string[] = []
+  for (const section of book.sections ?? []) {
+    const load = section.load
+    if (!load || !section.createDocument) continue
+    let safe: Promise<string> | null = null
+    const make = async () => {
+      const blob = await (await fetch(await load())).blob()
+      const url = URL.createObjectURL(new Blob([sanitizeMarkup(await blob.text(), blob.type)], { type: blob.type }))
+      urls.push(url)
+      return url
+    }
+    section.load = () =>
+      (safe ??= make().catch((err: unknown) => {
+        safe = null
+        throw err
+      }))
+  }
+  const destroy = book.destroy?.bind(book)
+  book.destroy = () => {
+    for (const url of urls) URL.revokeObjectURL(url)
+    destroy?.()
+  }
+}
+
+/** Puts both walls around a foliate book: through its transformTarget (EPUB, AZW3), else section by section (FB2, MOBI). */
+export function guardBook(book: Book) {
   const t = book.transformTarget
-  if (!t) return
+  if (!t) return guardSections(book)
   t.addEventListener('load', (e) => {
     const d = (e as CustomEvent<LoadDetail>).detail
     if (d.isScript || !allowedType(d.type ?? '')) d.allow = false
