@@ -15,7 +15,7 @@ import (
 
 // Badges are the short facts a card, row or detail page shows under a title,
 // chosen per media type: music — format and bitrate or bit depth/sample rate
-// («FLAC 24/96», «MP3 320»); audiobooks — language and size; movies and
+// («FLAC 24/96», «MP3 320»); audiobooks — language and length; movies and
 // series — quality, HDR, audio and subtitle languages; books — language and
 // format. They come from the cached probe and the item's meta; a missing fact
 // is simply left out.
@@ -352,7 +352,7 @@ func nonEmpty(xs ...string) []string {
 	return out
 }
 
-// bookBadges: language and format. audiobookBadges: language and size.
+// bookBadges: language and format. audiobookBadges: language and length.
 func bookBadges(m bookMeta, files []library.File) []string {
 	f := ""
 	if len(files) > 0 {
@@ -362,7 +362,32 @@ func bookBadges(m bookMeta, files []library.File) []string {
 }
 
 func audiobookBadges(lang string, m bookMeta, files []library.File) []string {
-	return nonEmpty(langBadge(m.Lang), sizeBadge(lang, filesSize(files)))
+	return nonEmpty(langBadge(m.Lang), lengthBadge(lang, files))
+}
+
+// lengthBadge is how long the files play together: «11 ч 20 мин», «45 мин» /
+// "11 h 20 min"; none while a file's length is not known (not probed yet).
+func lengthBadge(lang string, files []library.File) string {
+	var ms int64
+	for _, f := range files {
+		n := f.Length()
+		if n <= 0 {
+			return ""
+		}
+		ms += n
+	}
+	if ms <= 0 {
+		return ""
+	}
+	min := max(1, int((ms+30_000)/60_000))
+	switch h, m := min/60, min%60; {
+	case h == 0:
+		return i18n.TL(lang, "%d мин", m)
+	case m == 0:
+		return i18n.TL(lang, "%d ч", h)
+	default:
+		return i18n.TL(lang, "%d ч %d мин", h, m)
+	}
 }
 
 // badges computes the badges of an item for its card; nil when none are known.

@@ -102,8 +102,16 @@ func TestBookBadges(t *testing.T) {
 	if got, want := bookBadges(bookMeta{}, []library.File{{Path: "/b/x.fb2.zip"}}), []string{"FB2"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
-	ab := []library.File{{Size: 700 << 20}, {Size: 800 << 20}}
-	if got, want := audiobookBadges(i18n.RU, bookMeta{Lang: "rus"}, ab), []string{"RU", "1,5 ГБ"}; !reflect.DeepEqual(got, want) {
+	// an audiobook says how long it plays, not how much disk it takes
+	ab := []library.File{{Size: 700 << 20, DurationMs: 40 * 60_000}, {Size: 800 << 20, DurationMs: 40*60_000 + 20_000}}
+	if got, want := audiobookBadges(i18n.RU, bookMeta{Lang: "rus"}, ab), []string{"RU", "1 ч 20 мин"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+	if got, want := audiobookBadges(i18n.EN, bookMeta{}, ab[:1]), []string{"40 min"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v want %v", got, want)
+	}
+	ab[1].DurationMs = 0 // not probed yet: no half a length
+	if got, want := audiobookBadges(i18n.RU, bookMeta{Lang: "rus"}, ab), []string{"RU"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
 	if got := sizeBadge(i18n.RU, 842<<20); got != "842 МБ" {
