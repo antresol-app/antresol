@@ -43,6 +43,11 @@ func TestParseTrackFile(t *testing.T) {
 		{"07 Звезда по имени Солнце", 7, "Звезда по имени Солнце"},
 		{"12_Track", 12, "Track"},
 		{"03", 3, ""},
+		// a long dash sets a number off as a hyphen does
+		{"01 — До", 1, "До"},
+		{"02 – Ре", 2, "Ре"},
+		{"1-03 — Ми", 3, "Ми"},
+		{"— Фа", 0, "Фа"},
 	} {
 		no, title := parseTrackFile(c.in)
 		if no != c.no || title != c.title {
