@@ -22,11 +22,12 @@ func TestEventsEndWithTheSignIn(t *testing.T) {
 	defer func() { sseHeartbeat = old }()
 	for _, c := range []struct {
 		name, end string
-		key       bool
+		scope     string // of the API key the stream is opened with ("": the session)
 	}{
-		{"session revoked", `DELETE FROM sessions`, false},
-		{"key revoked", `DELETE FROM api_keys`, true},
-		{"no longer an administrator", `UPDATE users SET is_admin=0`, false},
+		{"session revoked", `DELETE FROM sessions`, ""},
+		{"key revoked", `DELETE FROM api_keys`, auth.ScopeAdmin},
+		{"an administrator's read key revoked", `DELETE FROM api_keys`, auth.ScopeRead},
+		{"no longer an administrator", `UPDATE users SET is_admin=0`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			bus := &events.Bus{}
@@ -36,8 +37,8 @@ func TestEventsEndWithTheSignIn(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
-			if c.key {
-				req.Header.Set("Authorization", "Bearer "+e.newKey(e.admin, auth.ScopeAdmin))
+			if c.scope != "" {
+				req.Header.Set("Authorization", "Bearer "+e.newKey(e.admin, c.scope))
 			} else {
 				req.AddCookie(e.admin)
 			}

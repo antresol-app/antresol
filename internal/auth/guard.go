@@ -109,12 +109,14 @@ func RequestToken(r *http.Request) string {
 }
 
 // Recheck looks up again the session or API key that r was let in with, for
-// a request that lasts: its profile as it is now, ErrNotFound when the
-// session or the key is gone.
+// a request that lasts: its profile as it is now, with no more rights than
+// the key's scope reads with (serveKey), ErrNotFound when the session or the
+// key is gone.
 func (g *Guard) Recheck(r *http.Request) (User, error) {
 	tok := RequestToken(r)
 	if IsAPIKey(tok) && g.APIKeys != nil {
-		u, _, err := g.APIKeys.Lookup(r.Context(), tok)
+		u, a, err := g.APIKeys.Lookup(r.Context(), tok)
+		u.IsAdmin = u.IsAdmin && a.Scope == ScopeAdmin
 		return u, err
 	}
 	return g.Sessions.Peek(r.Context(), tok)
