@@ -28,6 +28,7 @@ func init() {
 		"музыка":                                                                        "music",
 		"альбомы":                                                                       "albums",
 		"артисты":                                                                       "artists",
+		"исполнители":                                                                   "artists", // saved by earlier versions
 		"клипы":                                                                         "music videos",
 		"сезоны":                                                                        "seasons",
 		"серии":                                                                         "episodes",

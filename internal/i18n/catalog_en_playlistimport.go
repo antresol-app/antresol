@@ -15,6 +15,7 @@ func init() {
 		"Ошибка": "Error",
 		"Нет точного совпадения":                  "No exact match",
 		"Несколько артистов с таким именем":       "Several artists have this name",
+		"Несколько исполнителей с таким именем":   "Several artists have this name", // saved by earlier versions
 		"Не найдено в MusicBrainz":                "Not found in MusicBrainz",
 		"Не найдено":                              "Not found",
 		"Нет в медиатеке":                         "Not in the library",

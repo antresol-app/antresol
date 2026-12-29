@@ -105,3 +105,28 @@ func TestImportServicesOffers(t *testing.T) {
 		t.Fatalf("offers: %s (asked %d)", got, asked)
 	}
 }
+
+// A review reason is kept in the database in the words of the version that
+// matched the song: an English viewer reads an old one in English too.
+func TestImportReviewOldReasonInEnglish(t *testing.T) {
+	t.Parallel()
+	e := newCoreImportEnv(t)
+	w := e.do("POST", "/api/import/jobs", `{"service":"file","tracks":[{"key":"a","artist":"Кино","title":"Кукушка"}]}`, e.admin)
+	if w.Code != 201 {
+		t.Fatalf("create %d %s", w.Code, w.Body)
+	}
+	j := decodeJSON[struct{ ID int64 }](t, w.Body.Bytes())
+	for q, args := range map[string][]any{
+		`UPDATE import_tracks SET state = 'review', liked = 1, reason = ? WHERE job_id = ?`: {"Несколько исполнителей с таким именем", j.ID},
+		`UPDATE import_jobs SET favorites = 1 WHERE id = ?`:                                 {j.ID},
+	} {
+		if _, err := e.db.Exec(q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	w = e.do("GET", "/api/import/jobs/"+itoa(j.ID)+"/review", "", e.admin, "Accept-Language", "en")
+	got := decodeJSON[struct{ Tracks []struct{ Reason string } }](t, w.Body.Bytes())
+	if len(got.Tracks) != 1 || got.Tracks[0].Reason != "Several artists have this name" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
