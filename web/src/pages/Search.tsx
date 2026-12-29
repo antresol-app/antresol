@@ -136,12 +136,12 @@ interface Tile {
   kinds: string[]
 }
 const TILES: Tile[] = [
-  { key: 'movies', title: 'common.movies', scope: 'movies', grad: 'var(--grad-3)', icon: 'film', kinds: ['movie'] },
-  { key: 'series', title: 'common.series', scope: 'series', grad: 'var(--grad-1)', icon: 'tv', kinds: ['series'] },
-  { key: 'music', title: 'common.music', scope: 'music', grad: 'var(--grad-6)', icon: 'music', kinds: ['album', 'artist'] },
-  { key: 'books', title: 'common.books', scope: 'books', grad: 'var(--grad-5)', icon: 'book', kinds: ['book'] },
-  { key: 'audiobooks', title: 'common.audiobooks', scope: 'audiobooks', grad: 'var(--grad-4)', icon: 'headphones', kinds: ['audiobook'] },
-  { key: 'comics', title: 'common.mangaComics', scope: 'comics', grad: 'var(--grad-7)', icon: 'book', kinds: ['comic'] },
+  { key: 'movies', title: 'common.movies', scope: 'movies', grad: 'var(--tile-movies)', icon: 'film', kinds: ['movie'] },
+  { key: 'series', title: 'common.series', scope: 'series', grad: 'var(--tile-series)', icon: 'tv', kinds: ['series'] },
+  { key: 'music', title: 'common.music', scope: 'music', grad: 'var(--tile-music)', icon: 'music', kinds: ['album', 'artist'] },
+  { key: 'books', title: 'common.books', scope: 'books', grad: 'var(--tile-books)', icon: 'book', kinds: ['book'] },
+  { key: 'audiobooks', title: 'common.audiobooks', scope: 'audiobooks', grad: 'var(--tile-audiobooks)', icon: 'headphones', kinds: ['audiobook'] },
+  { key: 'comics', title: 'common.mangaComics', scope: 'comics', grad: 'var(--tile-comics)', icon: 'book', kinds: ['comic'] },
 ]
 
 /** The first poster of each kind the home screen shows. */

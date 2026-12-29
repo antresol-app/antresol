@@ -85,7 +85,7 @@ to write a higher number; `force` is for a file that moved).
 | Tints | `--accent`, `--destructive`, `--success`, `--warning`, `--destructive-text` | meaning, never decoration: links, plain buttons, progress; delete and errors; done and on; problems that need attention; error text in small type |
 | Tinted grounds | `--accent-fill`, `--destructive-fill`, `--success-fill`, `--warning-fill` | a notice or a status badge |
 | Full player | `--player-label*`, `--player-wash*`, `--player-line`, `--player-on-*` | the words, tools and pills of the full player on its blurred cover (lyrics, the queue, speed and quality); full white is `--label-over-art` |
-| Art | `--identity-*`, `--grad-1..8`, `--file-*`, `--folder-*` | the identity tile's colours, as a record (the mark itself is `components/logoArt.ts`, made by docs/identity/make-icon.py); avatar gradients; the file browser's Finder-like icons (a white paper document with a kind colour, a two-tone folder: deeper hues than the palette, for white paper) |
+| Art | `--identity-*`, `--grad-1..8`, `--tile-*`, `--file-*`, `--folder-*` | the identity tile's colours, as a record (the mark itself is `components/logoArt.ts`, made by docs/identity/make-icon.py); avatar gradients; the section tiles of Поиск (white bold titles: every colour at least 3:1 against white, the same six in the apps); the file browser's Finder-like icons (a white paper document with a kind colour, a two-tone folder: deeper hues than the palette, for white paper) |
 | Palette | `--blue`, `--green`, `--indigo`, `--orange`, `--pink`, `--purple`, `--red`, `--teal`, `--cyan`, `--yellow`, `--gray`… | data (the disk meter's categories) and art (avatar gradients, the coloured icon tiles of the Manage sidebar and the import services) only |
 
 ### Type

@@ -726,6 +726,16 @@
   --grad-6: linear-gradient(145deg, var(--purple), var(--pink));
   --grad-7: linear-gradient(145deg, var(--cyan), var(--blue));
   --grad-8: linear-gradient(145deg, var(--gray), var(--gray-3));
+
+  /* «Поиск»'s section tiles (and the apps'): a white bold title sits on them,
+     so every colour here holds 3:1 against white — no orange, yellow, green,
+     teal or cyan (1.4–2.1:1). */
+  --tile-movies: linear-gradient(145deg, var(--pink), var(--red));
+  --tile-series: var(--grad-1);
+  --tile-music: var(--grad-6);
+  --tile-books: linear-gradient(145deg, var(--blue), var(--indigo));
+  --tile-audiobooks: linear-gradient(145deg, var(--identity-tile-top), var(--identity-tile-bottom));
+  --tile-comics: var(--grad-8);
 }
 
 /* Phones: the tab bar takes the bottom band; what floats there stacks above it */
