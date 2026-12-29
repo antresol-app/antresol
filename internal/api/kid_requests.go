@@ -268,7 +268,7 @@ func (k *kidRequests) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !k.mayAsk(u.ID) {
-		writeErr(w, r, http.StatusTooManyRequests, "Подожди пару секунд и попроси ещё раз")
+		writeErr(w, r, http.StatusTooManyRequests, "Подождите пару секунд и попросите ещё раз")
 		return
 	}
 	var waiting int
@@ -277,7 +277,7 @@ func (k *kidRequests) ask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if waiting >= maxPendingPerKid {
-		writeErr(w, r, http.StatusTooManyRequests, "Уже много запросов ждут ответа. Подожди, пока родители ответят")
+		writeErr(w, r, http.StatusTooManyRequests, "Уже много запросов ждут ответа. Подождите, пока родители ответят")
 		return
 	}
 	// an album or book with a catalog id is named by an addon (after the
