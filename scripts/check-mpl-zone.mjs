@@ -19,13 +19,14 @@
 //    has a LICENSE file; and no file under web/ outside the table claims MPL.
 //
 // Exit 0 when clean, 1 on a finding, 2 on a usage or build error.
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..'))
+// the real path: Vite names modules by theirs, and a tree behind a link (macOS's /var) would look outside itself
+const root = realpathSync(resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')))
 const web = join(root, 'web')
 const ALLOWED = new Set(['MPL-2.0', 'MIT', 'BSD-2-Clause', 'BSD-3-Clause', '0BSD'])
 const SPDX_MPL = /SPDX-License-Identifier:\s*MPL-2\.0\b/
