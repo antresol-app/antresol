@@ -36,6 +36,11 @@ describe('ActionBar on a library title', () => {
     expect(screen.queryByText('На это устройство')).toBeNull()
   })
 
+  it('less than a minute left still says «1 мин», never «Осталось» alone', () => {
+    const { container } = render(<ActionBar item={film([file(5, { durationMs: 40_000 })], { progress: 0.3 })} onPlay={() => {}} />)
+    expect(container).toHaveTextContent('Осталось 1 мин')
+  })
+
   it('two versions: the menu rows carry quality, audio, subtitles and size', async () => {
     const files = [
       file(5, { resolution: '2160p', audio: [audio('rus'), audio('eng')], subs: [sub('eng')] }),

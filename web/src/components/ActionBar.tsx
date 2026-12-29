@@ -188,7 +188,7 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
 
   const multiPart = isMultiPart(item.files)
   const versions = multiPart ? [] : item.files
-  const remaining = resume > 0 && total > 0 ? humanMinutes((total - resume) / 60) : ''
+  const remaining = resume > 0 && total > 0 ? humanMinutes(Math.max(1, (total - resume) / 60)) : ''
 
   // To this device. The browser owns the download, so there is no ring: the
   // page cannot see its progress (and reading a 20 GB file into it is no option).

@@ -129,7 +129,7 @@
 }
 
 .overviewWrap {
-  margin: var(--s-4) 0 26px;
+  margin: var(--s-4) 0 var(--s-6);
 }
 .overview {
   position: relative;
@@ -154,8 +154,9 @@
   color: var(--label);
   font: var(--t-group);
 }
-.meta + :global(div) {
-  margin-top: 26px;
+.meta + :global(div),
+.badges + :global(div):not(.overviewWrap) {
+  margin-top: var(--s-6);
 }
 
 /* ---------- Below the fold ---------- */
@@ -365,7 +366,6 @@
     justify-content: center;
   }
   .overviewWrap {
-    margin-bottom: 22px;
     text-align: center;
     align-self: stretch;
   }
