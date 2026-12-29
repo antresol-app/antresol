@@ -479,7 +479,7 @@ function ProfileSheet({
           }}
           autoComplete="new-password"
           error={tooShort ? t('profiles.tooShort', { n: minPassword }) : undefined}
-          hint={admin ? t('profiles.adminPassword') : dropPassword ? t('profiles.passwordDropped') : hasPassword ? undefined : lanOnlyHint()}
+          hint={user?.hasPassword && password ? t('profiles.passwordEndsKeys') : admin ? t('profiles.adminPassword') : dropPassword ? t('profiles.passwordDropped') : hasPassword ? undefined : lanOnlyHint()}
         />
         {user?.hasPassword && !admin && (
           <div className={styles.switchRow}>

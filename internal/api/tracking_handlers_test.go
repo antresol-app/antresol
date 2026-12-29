@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/antresol-app/antresol/internal/addons"
+	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/tracking"
 )
@@ -49,6 +50,7 @@ type trackEnv struct {
 	// the scan kinds alpha and beta
 	addons *fakeAddons
 	hooks  *addons.Hooks // Deps.AddonHooks, over addons
+	deps   *Deps         // the router's
 }
 
 // scanAddon is an installed addon declaring scan kinds.
@@ -78,6 +80,7 @@ func newTrackEnvWith(t *testing.T, opt func(*Deps)) *trackEnv {
 		te.svc.Watched = []tracking.WatchedFunc{tracking.LibraryWatched(d.Library, d.Progress)}
 		te.svc.WatchStates = []tracking.WatchStateFunc{tracking.LibraryWatchState(d.Library, d.Progress)}
 		d.Tracking = te.svc
+		te.deps = d
 		if opt != nil {
 			opt(d)
 		}
@@ -150,12 +153,29 @@ type feedOut struct {
 	} `json:"items"`
 }
 
+// feed is what «Вышло новое» of c's profile is made of (visibleFeed).
 func (e *trackEnv) feed(c *http.Cookie) feedOut {
-	w := e.do("GET", "/api/tracking/feed?days=14", "", c)
-	if w.Code != 200 {
-		e.t.Fatalf("%d %s", w.Code, w.Body)
+	e.t.Helper()
+	ctx := context.Background()
+	me := decodeJSON[struct{ ID int64 }](e.t, e.do("GET", "/api/me", "", c).Body.Bytes())
+	u, err := auth.NewStore(e.db).Get(ctx, me.ID)
+	if err != nil {
+		e.t.Fatal(err)
 	}
-	return decodeJSON[feedOut](e.t, w.Body.Bytes())
+	h := &lib{Deps: *e.deps, titleRatings: &ratingCache{}}
+	items, g, err := h.visibleFeed(ctx, u, feedDays, feedMax)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	out := []feedItemOut{}
+	for _, it := range items {
+		out = append(out, feedJSON(it, g))
+	}
+	b, err := json.Marshal(map[string]any{"items": out})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return decodeJSON[feedOut](e.t, b)
 }
 
 func TestMarkRoundTrip(t *testing.T) {

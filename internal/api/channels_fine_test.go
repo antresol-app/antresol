@@ -207,9 +207,7 @@ func TestChannelsLogoUpload(t *testing.T) {
 		}
 	}
 	// IPTV: M3U and XMLTV name the version; the logo route serves the upload
-	w = e.do("GET", "/api/channels/iptv", "", e.admin)
-	var l iptvLinks
-	json.Unmarshal(w.Body.Bytes(), &l)
+	l := e.iptvLink(e.admin)
 	base := strings.TrimSuffix(strings.TrimPrefix(l.Playlist, "http://example.com"), "/playlist.m3u")
 	v := strings.TrimPrefix(c.LogoURL, "/api/channels/"+id+"/logo.png")
 	if w := e.do("GET", base+"/playlist.m3u", "", nil); !strings.Contains(w.Body.String(), `/logo/`+id+`.png`+v+`"`) {

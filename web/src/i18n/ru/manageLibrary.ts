@@ -242,6 +242,7 @@ export default {
   'profiles.tooShort': 'Не короче {n} символов',
   'profiles.adminPassword': 'У администратора пароль обязателен — не короче 10 символов.',
   'profiles.passwordDropped': 'Без пароля профиль открывается только из домашней сети.',
+  'profiles.passwordEndsKeys': 'После смены пароля ключи API этого профиля перестанут работать.',
   'profiles.keepPassword': 'Оставить пароль',
   'profiles.removePassword': 'Убрать пароль',
   'profiles.appPassword': 'Пароль для приложений',

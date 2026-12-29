@@ -33,9 +33,6 @@ func newChannelsEnvIPTV(t *testing.T, iptv bool) (*libEnv, *channels.Service) {
 func TestIPTVOffByDefault(t *testing.T) {
 	t.Parallel()
 	e, _ := newChannelsEnvIPTV(t, false)
-	if w := e.do("GET", "/api/channels/iptv", "", e.admin); w.Code != 404 {
-		t.Fatalf("iptv links without IPTV: %d", w.Code)
-	}
 	tok, _ := e.newAppToken("iptv")
 	if w := e.do("GET", "/iptv/"+tok+"/playlist.m3u", "", nil); strings.Contains(w.Body.String(), "#EXTM3U") {
 		t.Fatalf("m3u without IPTV: %d %s", w.Code, w.Body)
@@ -52,6 +49,19 @@ func (e *libEnv) withDuration() {
 }
 
 type iptvLinks struct{ Playlist, Guide string }
+
+// iptvLink is an IPTV link of c's profile, as an admin makes one
+// (/api/tv/links).
+func (e *libEnv) iptvLink(c *http.Cookie) iptvLinks {
+	e.t.Helper()
+	me := decodeJSON[struct{ ID int64 }](e.t, e.do("GET", "/api/me", "", c).Body.Bytes())
+	tok, err := authTokens(e.db).Issue(context.Background(), me.ID, iptvProto, auth.Device{ID: "iptv-link-" + itoa(me.ID), Name: "IPTV", Client: "IPTV"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	base := "http://example.com/iptv/" + tok
+	return iptvLinks{base + "/playlist.m3u", base + "/epg.xml"}
+}
 
 func TestChannelsCRUDAndList(t *testing.T) {
 	t.Parallel()
@@ -146,21 +156,9 @@ func TestIPTVPlaylistGuideAndToken(t *testing.T) {
 	if w := e.do("POST", "/api/channels", `{"name":"Кино","category":"Фильмы","rules":{"titles":[`+itoa(m1)+`]}}`, e.admin); w.Code != 201 {
 		t.Fatal(w.Body)
 	}
-	w := e.do("GET", "/api/channels/iptv", "", e.admin)
-	var l iptvLinks
-	json.Unmarshal(w.Body.Bytes(), &l)
-	if !strings.HasPrefix(l.Playlist, "http://example.com/iptv/") || !strings.HasSuffix(l.Guide, "/epg.xml") {
-		t.Fatalf("links %s", w.Body)
-	}
-	// the same link on the next visit
-	w = e.do("GET", "/api/channels/iptv", "", e.admin)
-	var l2 iptvLinks
-	json.Unmarshal(w.Body.Bytes(), &l2)
-	if l2 != l {
-		t.Fatalf("link changed: %v %v", l, l2)
-	}
+	l := e.iptvLink(e.admin)
 	path := strings.TrimPrefix(l.Playlist, "http://example.com")
-	w = e.do("GET", path, "", nil)
+	w := e.do("GET", path, "", nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `group-title="Фильмы",Кино`) || !strings.Contains(w.Body.String(), "/live/") {
 		t.Fatalf("m3u %d %s", w.Code, w.Body)
 	}
@@ -179,12 +177,12 @@ func TestIPTVPlaylistGuideAndToken(t *testing.T) {
 	if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
 		t.Fatalf("logo %d", w.Code)
 	}
-	// wrong tokens: 404; a reset ends the old one
+	// wrong tokens: 404; a deleted link ends
 	if w := e.do("GET", "/iptv/nope/playlist.m3u", "", nil); w.Code != 404 {
 		t.Fatalf("bad token %d", w.Code)
 	}
-	if w := e.do("POST", "/api/channels/iptv/reset", "", e.admin); w.Code != 200 {
-		t.Fatalf("reset %d", w.Code)
+	if err := authTokens(e.db).Revoke(context.Background(), strings.TrimPrefix(base, "/iptv/")); err != nil {
+		t.Fatal(err)
 	}
 	if w := e.do("GET", path, "", nil); w.Code != 404 {
 		t.Fatalf("old token %d", w.Code)
@@ -206,10 +204,7 @@ func TestIPTVPasswordlessOnlyAtHome(t *testing.T) {
 	t.Parallel()
 	e, _ := newChannelsEnv(t)
 	kidless := e.login(`{"name":"Без пароля"}`)
-	w := e.do("GET", "/api/channels/iptv", "", kidless)
-	var l iptvLinks
-	json.Unmarshal(w.Body.Bytes(), &l)
-	path := strings.TrimPrefix(l.Playlist, "http://example.com")
+	path := strings.TrimPrefix(e.iptvLink(kidless).Playlist, "http://example.com")
 	if w := e.do("GET", path, "", nil); w.Code != 200 {
 		t.Fatalf("at home %d", w.Code)
 	}
@@ -219,8 +214,7 @@ func TestIPTVPasswordlessOnlyAtHome(t *testing.T) {
 	}
 	// the admin has a password: it works away too
 	e.peer = ""
-	w = e.do("GET", "/api/channels/iptv", "", e.admin)
-	json.Unmarshal(w.Body.Bytes(), &l)
+	l := e.iptvLink(e.admin)
 	e.peer = "203.0.113.5:4000"
 	if w := e.do("GET", strings.TrimPrefix(l.Playlist, "http://example.com"), "", nil); w.Code != 200 {
 		t.Fatalf("admin away %d", w.Code)

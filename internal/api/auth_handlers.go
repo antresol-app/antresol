@@ -518,16 +518,6 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 				}
 				writeJSON(w, 200, list)
 			})
-			// «Служебные»: the profiles of machines (see auth.Store.ListService),
-			// shown on the admin's Profiles page only
-			r.Get("/api/service-profiles", func(w http.ResponseWriter, r *http.Request) {
-				list, err := users.ListService(r.Context())
-				if err != nil {
-					storeErr(w, r, err)
-					return
-				}
-				writeJSON(w, 200, list)
-			})
 			r.Post("/api/users", func(w http.ResponseWriter, r *http.Request) {
 				var in struct {
 					Name      string `json:"name"`

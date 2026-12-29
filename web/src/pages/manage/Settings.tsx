@@ -445,7 +445,8 @@ function MailGuide() {
 /**
  * The SMTP account of «Отправить на Kindle». Saved when a field is left, not
  * on every key: half an address is not worth an error. The stored password
- * never comes back, so its field stays empty and an empty one keeps it.
+ * never comes back, so its field stays empty; an empty one keeps it while the
+ * server's address is the same (another server never gets it).
  */
 function MailFields({ mail, passwordSet, onChange, error }: { mail?: MailSettings; passwordSet: boolean; onChange: (m: MailSettings) => void; error: string }) {
   const t = useT()
@@ -469,7 +470,7 @@ function MailFields({ mail, passwordSet, onChange, error }: { mail?: MailSetting
       <TextField
         label={t('settings.mail.password')}
         placeholder={passwordSet ? t('settings.ai.keySaved') : undefined}
-        hint={passwordSet ? undefined : t('settings.mail.passwordHint')}
+        hint={passwordSet ? t('settings.mail.passwordKept') : t('settings.mail.passwordHint')}
         type="password"
         revealable
         autoComplete="new-password"

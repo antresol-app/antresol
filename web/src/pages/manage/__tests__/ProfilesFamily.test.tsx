@@ -39,7 +39,6 @@ function show(
         calls.reads.push(url)
         if (url.endsWith('/api/users')) return json(users)
         if (url.endsWith('/api/screen-time/limited')) return json({ userIds: [], passwordless: [] })
-        if (url.endsWith('/api/service-profiles')) return json([])
         return json({ error: 'нет' }, 404)
       }
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body

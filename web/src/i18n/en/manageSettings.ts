@@ -39,6 +39,7 @@ export default {
   'settings.mail.username': 'Login',
   'settings.mail.password': 'Password',
   'settings.mail.passwordHint': 'For Gmail, an app password; the regular one won’t work.',
+  'settings.mail.passwordKept': 'For another mail server, enter the password again.',
   'settings.mail.from': 'Sender address',
   'settings.mail.fromHint': 'Your own address, not the Kindle one, exactly as approved at Amazon.',
   // Telegram bot: notifications in Telegram (one bot for the server, each profile links its own chat)

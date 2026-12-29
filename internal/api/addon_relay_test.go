@@ -231,15 +231,9 @@ func TestChannelExtras_KidNeverGetsAddonProgrammes(t *testing.T) {
 			t.Fatalf("%s for the adult has no addon programme: %s", path, w.Body)
 		}
 	}
-	// the IPTV guides too (the kid's link, if a kid gets one)
+	// the IPTV guides too
 	for _, u := range []*http.Cookie{kid, adult} {
-		w := e.do("GET", "/api/channels/iptv", "", u)
-		if w.Code != 200 {
-			continue
-		}
-		var l iptvLinks
-		json.Unmarshal(w.Body.Bytes(), &l)
-		g := e.do("GET", strings.TrimPrefix(l.Guide, "http://example.com"), "", nil)
+		g := e.do("GET", strings.TrimPrefix(e.iptvLink(u).Guide, "http://example.com"), "", nil)
 		if has := strings.Contains(g.Body.String(), "Внешний"); g.Code != 200 || has != (u == adult) {
 			t.Fatalf("XMLTV (kid %v): %d %s", u == kid, g.Code, g.Body)
 		}

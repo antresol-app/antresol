@@ -323,7 +323,7 @@ type Deps struct {
 	Channels *channels.Service
 	// IPTV opens the channels to IPTV players (VAULT_IPTV=on): an M3U
 	// playlist and an XMLTV guide on per-profile token URLs
-	// (/iptv/{token}/…, /api/channels/iptv). Off by default: channels are
+	// (/iptv/{token}/…; an admin makes the links, /api/tv/links). Off by default: channels are
 	// watched in Antresol's own apps.
 	IPTV bool
 	// ExtIPTV: external IPTV playlists and guides in «ТВ» (admin editor

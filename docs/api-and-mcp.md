@@ -20,8 +20,7 @@ name and choose what it may do:
 The key is shown once; copy it then. The page lists your keys with when
 each was last used, revokes a key at once, and shows the last changes made
 with keys. A key never has more rights than its profile, and no key can
-create keys, change passwords, sign devices in or get the profile's IPTV
-links. A new password (or removing it) ends all of the profile's keys, as it
+create keys, change passwords or sign devices in. A new password (or removing it) ends all of the profile's keys, as it
 ends its sign-ins: create new ones afterwards. Kid profiles have no
 keys. A profile without a password can use its keys only from the home
 network.

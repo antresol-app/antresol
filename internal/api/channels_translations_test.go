@@ -234,9 +234,7 @@ func TestIPTVGuideInTheProfilesLanguage(t *testing.T) {
 	f := &guideTranslator{}
 	e, svc, _, _ := guideEnv(t, f)
 	warmGuide(t, svc, f, 4)
-	w := e.do("GET", "/api/channels/iptv", "", e.admin)
-	var l iptvLinks
-	json.Unmarshal(w.Body.Bytes(), &l)
+	l := e.iptvLink(e.admin)
 	guide := strings.TrimPrefix(l.Guide, "http://example.com")
 	type doc struct {
 		Programmes []struct {

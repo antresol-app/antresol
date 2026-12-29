@@ -240,6 +240,7 @@ export default {
   'profiles.tooShort': 'At least {n} characters',
   'profiles.adminPassword': 'An administrator needs a password — at least 10 characters.',
   'profiles.passwordDropped': 'Without a password, the profile opens only from your home network.',
+  'profiles.passwordEndsKeys': 'A new password ends this profile’s API keys.',
   'profiles.keepPassword': 'Keep Password',
   'profiles.removePassword': 'Remove Password',
   'profiles.appPassword': 'App password',

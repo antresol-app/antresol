@@ -23,9 +23,8 @@ import (
 
 // Tracking API limits.
 const (
-	feedMax         = 50               // items of /api/tracking/feed
-	feedDays        = 14               // its default window
-	feedMaxDays     = 90               // its widest window
+	feedMax         = 50               // episodes «Вышло новое» is made of
+	feedDays        = 14               // how far back it looks
 	calendarMaxDays = 42               // to - from of /api/tracking/calendar
 	onDemandBudget  = 10 * time.Second // what an untracked title's episodes page and choice routes wait for: its TMDB episode list
 	onDemandFresh   = 6 * time.Hour    // an untracked title refreshed this recently is not fetched again
@@ -50,7 +49,6 @@ func mountTracking(r chi.Router, h *lib) {
 	r.Get("/api/marks/{kind}/{tmdbId}", h.getMark)
 	r.Put("/api/marks/{kind}/{tmdbId}", h.putMark)
 	r.Delete("/api/marks/{kind}/{tmdbId}", h.deleteMark)
-	r.Get("/api/tracking/feed", h.trackingFeed)
 	r.Get("/api/tracking/calendar", h.trackingCalendar)
 	r.Get("/api/tracking/{kind}/{tmdbId}/episodes", h.trackingEpisodes)
 	r.Get("/api/tracking/{kind}/{tmdbId}/choice", h.getChoice)
@@ -550,28 +548,6 @@ func feedJSON(it tracking.FeedItem, g *trackGate) feedItemOut {
 	return out
 }
 
-func (h *lib) trackingFeed(w http.ResponseWriter, r *http.Request) {
-	days := feedDays
-	if s := r.URL.Query().Get("days"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 {
-			writeErr(w, r, http.StatusBadRequest, "Неверное число дней")
-			return
-		}
-		days = min(n, feedMaxDays)
-	}
-	items, g, err := h.visibleFeed(r.Context(), userOf(r), days, feedMax)
-	if err != nil {
-		internalErr(w, r, "tracking feed", err)
-		return
-	}
-	out := make([]feedItemOut, 0, len(items))
-	for _, it := range items {
-		out = append(out, feedJSON(it, g))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
-}
-
 func (h *lib) trackingCalendar(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, err1 := time.Parse(time.DateOnly, q.Get("from"))
@@ -674,7 +650,7 @@ func (h *lib) choiceKindOK(u auth.User, kind string) bool {
 // WatchStates (watched if any says so, the largest position). new: the
 // episode is unwatched, has a source other than the library's, and is news
 // by the feed's rule (tracking.IsNews over its earliest source of any kind,
-// since the feed's default window, feedDays). name of the title (off the
+// since the window of «Вышло новое», feedDays). name of the title (off the
 // library) and of the episodes is in the request's language where TMDB has
 // it (trackingTranslation), else the stored one. animeSeasons (only an anime
 // series whose TMDB seasons differ from its own, see animeSeasonsOf) lists the

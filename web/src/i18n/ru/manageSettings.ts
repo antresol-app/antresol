@@ -37,6 +37,7 @@ export default {
   'settings.mail.username': 'Логин',
   'settings.mail.password': 'Пароль',
   'settings.mail.passwordHint': 'Для Gmail — пароль приложения, обычный не подойдёт.',
+  'settings.mail.passwordKept': 'Для другого почтового сервера введите пароль заново.',
   'settings.mail.from': 'Адрес отправителя',
   'settings.mail.fromHint': 'Ваша почта, а не адрес Kindle: точно как в списке одобренных у Amazon.',
   // Telegram-бот: уведомления в Telegram (бот один на сервер, чат у каждого профиля свой)

@@ -72,6 +72,11 @@ func TestServiceProfileCommand(t *testing.T) {
 	}
 	done()
 
+	// the list has it and no person
+	if _, out, err := runSP(t, "list"); err != nil || out != "id="+kv["id"]+" name=playback-check\n" {
+		t.Fatalf("list: %q %v", out, err)
+	}
+
 	// a second one of the name, and a person's name, are refused
 	for _, name := range []string{"playback-check", "Папа"} {
 		if _, _, err := runSP(t, "create", name); err == nil || !strings.Contains(err.Error(), "taken") {
@@ -113,7 +118,7 @@ func TestServiceProfileCommand(t *testing.T) {
 }
 
 func TestServiceProfileCommandRefusals(t *testing.T) {
-	for _, args := range [][]string{nil, {"create"}, {"make", "x"}, {"create", "a", "b"}, {"delete"}} {
+	for _, args := range [][]string{nil, {"create"}, {"make", "x"}, {"create", "a", "b"}, {"delete"}, {"list", "x"}} {
 		if _, _, err := runSP(t, args...); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Errorf("%v: %v", args, err)
 		}

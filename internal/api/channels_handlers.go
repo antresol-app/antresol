@@ -126,8 +126,6 @@ func mountChannels(r chi.Router, a *channelsAPI) {
 
 // mountIPTVLinks: the profile's IPTV addresses (Deps.IPTV only).
 func mountIPTVLinks(r chi.Router, a *channelsAPI) {
-	r.Get("/api/channels/iptv", a.iptvLinks)
-	r.Post("/api/channels/iptv/reset", a.iptvReset)
 }
 
 // mountIPTV: the IPTV players' routes (Deps.IPTV only) (a token in the path, no session).
@@ -949,37 +947,6 @@ func (a *channelsAPI) generate(w http.ResponseWriter, r *http.Request) {
 
 func (a *channelsAPI) iptvBase(r *http.Request, tok string) string {
 	return a.network.Origin(r) + "/iptv/" + tok
-}
-
-func (a *channelsAPI) iptvAnswer(w http.ResponseWriter, r *http.Request, tok string) {
-	base := a.iptvBase(r, tok)
-	writeJSON(w, http.StatusOK, map[string]string{"playlist": base + "/playlist.m3u", "guide": base + "/epg.xml"})
-}
-
-// GET /api/channels/iptv: the profile's M3U and XMLTV addresses (the
-// token is made on first use).
-func (a *channelsAPI) iptvLinks(w http.ResponseWriter, r *http.Request) {
-	u := userOf(r)
-	tok, err := a.tokens.Current(r.Context(), u.ID, iptvProto, iptvProto)
-	if err == nil && tok == "" {
-		tok, err = a.tokens.Issue(r.Context(), u.ID, iptvProto, auth.Device{ID: iptvProto, Name: "IPTV", Client: "IPTV"})
-	}
-	if err != nil {
-		internalErr(w, r, "iptv token", err)
-		return
-	}
-	a.iptvAnswer(w, r, tok)
-}
-
-// POST /api/channels/iptv/reset: a new token; the old links stop working.
-func (a *channelsAPI) iptvReset(w http.ResponseWriter, r *http.Request) {
-	u := userOf(r)
-	tok, err := a.tokens.Issue(r.Context(), u.ID, iptvProto, auth.Device{ID: iptvProto, Name: "IPTV", Client: "IPTV"})
-	if err != nil {
-		internalErr(w, r, "iptv token", err)
-		return
-	}
-	a.iptvAnswer(w, r, tok)
 }
 
 // GET /api/channels/{id}/logo.png

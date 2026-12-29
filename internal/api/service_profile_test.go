@@ -77,16 +77,6 @@ func TestServiceProfileIsHiddenFromThePeopleLists(t *testing.T) {
 	}
 	e.peer = ""
 
-	l := e.names("/api/service-profiles", e.admin)
-	if len(l) != 1 || l[0].ID != svc.ID || !l[0].Service {
-		t.Fatalf("GET /api/service-profiles: %+v", l)
-	}
-	if w := e.do("GET", "/api/service-profiles", "", mom); w.Code != 403 {
-		t.Errorf("a person reads the service profiles: %d", w.Code)
-	}
-	if w := e.do("GET", "/api/service-profiles", "", nil); w.Code != 401 {
-		t.Errorf("no one reads the service profiles: %d", w.Code)
-	}
 	// not changed, not deleted by accident
 	if w := e.do("PATCH", "/api/users/"+itoa(svc.ID), `{"name":"x"}`, e.admin); w.Code != 409 {
 		t.Errorf("PATCH: %d %s", w.Code, w.Body)
@@ -94,8 +84,8 @@ func TestServiceProfileIsHiddenFromThePeopleLists(t *testing.T) {
 	if w := e.do("DELETE", "/api/users/"+itoa(svc.ID), "", e.admin); w.Code != 409 {
 		t.Errorf("DELETE: %d %s", w.Code, w.Body)
 	}
-	if l := e.names("/api/service-profiles", e.admin); len(l) != 1 || l[0].Name != "playback-check" {
-		t.Errorf("after: %+v", l)
+	if l, err := auth.NewStore(e.db).ListService(context.Background()); err != nil || len(l) != 1 || l[0].ID != svc.ID || l[0].Name != "playback-check" {
+		t.Errorf("after: %+v %v", l, err)
 	}
 }
 

@@ -20,7 +20,8 @@ import (
 // (hex: 40 characters, under bcrypt's 72).
 const servicePasswordBytes = 20
 
-// ListService lists the service profiles, oldest first.
+// ListService lists the service profiles, oldest first (`vault
+// service-profile list`).
 func (s *Store) ListService(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+cols+` FROM users WHERE service=1 ORDER BY id`)
 	if err != nil {
