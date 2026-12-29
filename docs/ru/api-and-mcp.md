@@ -56,6 +56,8 @@ Claude Desktop (`claude_desktop_config.json`, нужен Node.js):
 `discover_titles`; с «Чтением и действиями» ещё `set_watched`,
 `download_title`; с «Администрированием» ещё `scan_library`,
 `restart_addon`, `list_profiles`. Ни один инструмент ничего не удаляет.
+`server_status` говорит, сколько занято на медиадиске, только ключу
+администратора.
 
 ## API
 

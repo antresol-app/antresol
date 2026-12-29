@@ -468,7 +468,8 @@ func run() error {
 		Abort: optWorker.Abort, Kick: optWorker.Kick, Running: optWorker.Running, Phase: optWorker.Phase, Runs: optWorker.Runs, Order: optWorker.Order, Log: slog.Default().With("component", "optimize")}
 	optWorker.Svc = optSvc
 	if cfg.LibraryOnly {
-		// as for /api/disk: a library-only server shows nobody its disks
+		// the compression's savings (GET /api/admin/optimize/savings) name no disks here; how full the
+		// media disk is an administrator reads in «Состояние», GET /api/disk and server_status
 		optSvc.Volumes = func() []disk.Volume { return nil }
 	}
 	// scrub previews of the library's videos (DataDir/trickplay), a file at

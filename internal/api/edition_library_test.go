@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/antresol-app/antresol/internal/disk"
 	"github.com/antresol-app/antresol/internal/files"
 )
 
@@ -123,6 +124,22 @@ func TestLibraryEditionRoutesAbsent(t *testing.T) {
 	}
 	if w := e.do("POST", "/api/migrate/reports/x/rollback", `{}`, e.admin); w.Code != 404 {
 		t.Errorf("POST rollback: %d", w.Code)
+	}
+}
+
+// TestLibraryEditionDisk: how full the media disk is, is the administrator's
+// alone (an addon's «диск отключён» notice asks it as core.getDisk).
+func TestLibraryEditionDisk(t *testing.T) {
+	t.Parallel()
+	e := newLibEnvWith(t, func(d *Deps, db *sql.DB) {
+		d.DB = db
+		d.DiskUsage = func() (disk.Usage, error) { return disk.Usage{Used: 1, Total: 2, Level: disk.LevelOK}, nil }
+	})
+	if w := e.do("GET", "/api/disk", "", e.admin); w.Code != 200 {
+		t.Errorf("an admin: %d %s", w.Code, w.Body)
+	}
+	if w := e.do("GET", "/api/disk", "", e.kid("")); w.Code != 403 {
+		t.Errorf("a kid: %d %s", w.Code, w.Body)
 	}
 }
 

@@ -54,7 +54,8 @@ Tools: `search_library`, `get_item`, `continue_watching`, `recently_added`,
 `tv_now`, `upcoming_episodes`, `server_status`, `discover_titles`;
 with Read & Act also `set_watched`, `download_title`; with Administration
 also `scan_library`, `restart_addon`, `list_profiles`. No tool deletes
-anything.
+anything. `server_status` says how full the media disk is only to an
+administrator’s key.
 
 ## The API
 

@@ -2812,7 +2812,8 @@ The SDK (`@antresol/addon-sdk`):
   title is not visible to this profile, which the addon shows as such, not
   as an error), `core.imageUrl(ref,
   width?)` (the URL of a cached image) and `core.getDisk()` (the media
-  disk's total and free bytes).
+  disk's total and free bytes; an administrator's only, anyone else gets
+  403).
 - Formatting, in the interface language: `formatSize(bytes)`,
   `formatRate(bytesPerSecond)`, `formatPercent(n)`, `locale()`.
 - `useIsCompact()`: true on a phone-sized window.
