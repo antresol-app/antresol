@@ -186,3 +186,26 @@ func TestAPIKeyPasswordlessRemote(t *testing.T) {
 		t.Fatalf("remote %d", w.Code)
 	}
 }
+
+// A new password ends the profile's API keys with its sessions: a key may
+// have been made from one of them. Other changes, and other profiles' keys,
+// leave them.
+func TestAPIKeysEndWithThePassword(t *testing.T) {
+	t.Parallel()
+	e := newAPIKeyEnv(t)
+	other := e.login(`{"name":"Аня"}`)
+	mine, hers := e.newKey(e.admin, auth.ScopeAdmin), e.newKey(other, auth.ScopeRead)
+	code := func(key string) int { return e.do("GET", "/api/me", "", nil, bearer(key)...).Code }
+	if w := e.do("PATCH", "/api/users/1", `{"name":"Глава"}`, e.admin); w.Code != 200 || code(mine) != 200 {
+		t.Fatalf("rename: %d %s, key %d", w.Code, w.Body, code(mine))
+	}
+	if w := e.do("PATCH", "/api/users/1", `{"password":"another long passphrase 9"}`, e.admin); w.Code != 200 {
+		t.Fatalf("password: %d %s", w.Code, w.Body)
+	}
+	if c := code(mine); c != 401 {
+		t.Errorf("a key made before the new password: %d, want 401", c)
+	}
+	if c := code(hers); c != 200 {
+		t.Errorf("another profile's key: %d, want 200", c)
+	}
+}

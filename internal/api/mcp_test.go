@@ -176,3 +176,25 @@ func TestMCPDownloadToolsNeedTheAddon(t *testing.T) {
 		t.Fatalf("discover through the proxy: %v %s", isErr, text)
 	}
 }
+
+// The key's rate limit counts requests: a batch holds only so many messages.
+func TestMCPBatchIsCapped(t *testing.T) {
+	t.Parallel()
+	e := newAPIKeyEnv(t)
+	key := e.newKey(e.admin, auth.ScopeRead)
+	batch := func(n int) string {
+		msgs := make([]string, n)
+		for i := range msgs {
+			msgs[i] = `{"jsonrpc":"2.0","id":` + itoa(int64(i+1)) + `,"method":"tools/call","params":{"name":"recently_added","arguments":{}}}`
+		}
+		return "[" + strings.Join(msgs, ",") + "]"
+	}
+	w := e.do("POST", "/mcp", batch(mcpMaxBatch), nil, bearer(key)...)
+	var out []map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); w.Code != 200 || err != nil || len(out) != mcpMaxBatch {
+		t.Fatalf("a batch at the cap: %d, %d answers, %v", w.Code, len(out), err)
+	}
+	if code, res := e.rpc(key, batch(mcpMaxBatch+1)); code != 400 || res["error"] == nil {
+		t.Fatalf("a batch over the cap: %d %v", code, res)
+	}
+}

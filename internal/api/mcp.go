@@ -40,6 +40,10 @@ var mcpProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "20
 // mcpMaxBody: the largest JSON-RPC message taken.
 const mcpMaxBody = 1 << 20
 
+// mcpMaxBatch: the most messages one request's batch may hold. The key's
+// rate limit counts requests, so a batch must not carry any number of calls.
+const mcpMaxBatch = 20
+
 // mcpMaxText: the largest tool result sent back (a longer one is cut).
 const mcpMaxText = 60000
 
@@ -114,6 +118,7 @@ func (m *mcpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported MCP-Protocol-Version", http.StatusBadRequest)
 		return
 	}
+	bodyDeadline(w)
 	body, err := io.ReadAll(io.LimitReader(r.Body, mcpMaxBody+1))
 	if err != nil || len(body) > mcpMaxBody {
 		mcpWrite(w, http.StatusRequestEntityTooLarge, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{rpcInvalidRequest, "message too large"}})
@@ -127,8 +132,15 @@ func (m *mcpServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			mcpWrite(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{rpcParseError, "parse error"}})
 			return
 		}
+		if len(msgs) > mcpMaxBatch {
+			mcpWrite(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{rpcInvalidRequest, fmt.Sprintf("too many messages in a batch (at most %d)", mcpMaxBatch)}})
+			return
+		}
 		var out []rpcResponse
 		for _, msg := range msgs {
+			if r.Context().Err() != nil {
+				return // the client went away: nobody waits for the rest
+			}
 			if resp, ok := m.handle(r, msg); ok {
 				out = append(out, resp)
 			}

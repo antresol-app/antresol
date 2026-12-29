@@ -492,6 +492,10 @@ func (s *Store) Update(ctx context.Context, id int64, p UserPatch) error {
 		if err == nil {
 			err = revokeAppTokens(ctx, tx, id) // and the app tokens got with them
 		}
+		if err == nil {
+			// a personal API key takes no password to make either
+			_, err = tx.ExecContext(ctx, `DELETE FROM api_keys WHERE user_id=?`, id)
+		}
 	}
 	if err != nil {
 		if isUnique(err) {

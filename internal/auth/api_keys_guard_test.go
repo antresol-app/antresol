@@ -45,6 +45,10 @@ func TestKeyForbiddenPaths(t *testing.T) {
 		{"POST", "/api/me/together/7/join", true},
 		{"PUT", "/api/me/together/7/state", true},
 		{"GET", "/api/me/togetherness", false},
+		// the profile's IPTV links: their token would outlive the key
+		{"GET", "/api/channels/iptv", true},
+		{"POST", "/api/channels/iptv/reset", true},
+		{"GET", "/api/channels", false},
 		{"GET", "/api/me/badge", false},
 		{"POST", "/api/me/badge/seen", false},
 	} {
