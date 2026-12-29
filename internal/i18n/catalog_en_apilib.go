@@ -35,8 +35,6 @@ func init() {
 		"Сезон %d, серия %d": "Season %d, Episode %d",
 		"Звук %s":            "Audio %s",
 		"Субтитры %s":        "Subtitles %s",
-		"%d МБ":              "%d MB",
-		"%s ГБ":              "%s GB",
 		"%d бит":             "%d-bit",
 		"%s кГц":             "%s kHz",
 		"%d кбит/с":          "%d kbps",

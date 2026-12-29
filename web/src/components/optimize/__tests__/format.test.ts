@@ -7,7 +7,7 @@ import { ru } from '../../../i18n/ru'
 import { en } from '../../../i18n/en'
 import { bitrateText, codecName, diskFigures, nextRunText, qualityFacts, sizesShort, skipGroups } from '../format'
 
-const GB = 2 ** 30
+const GB = 1e9
 describe('skipGroups', () => {
   it('puts the codes in the groups, done first, others last, empty ones out, each with its size', () => {
     const groups = skipGroups({ addon: 2, hardlink: 5, conforms: 9, dolby_vision: 1, interlaced: 2, missing: 1, zzz: 3, not_worth: 0, compressed: 4 }, { addon: 10, hardlink: 1, compressed: 7, tried: 5 })
@@ -118,7 +118,7 @@ describe('qualityFacts', () => {
 describe('sizesShort', () => {
   it('writes the unit once when both sizes share it, both when they differ, the size alone with no estimate', () => {
     expect(sizesShort(10.5 * GB, 1.9 * GB, t)).toBe('10,5 → ≈1,9 ГБ')
-    expect(sizesShort(1.2 * GB, 900 * 2 ** 20, t)).toBe('1,2 ГБ → ≈900 МБ')
-    expect(sizesShort(4 * GB, 0, t)).toBe('4,0 ГБ')
+    expect(sizesShort(1.2 * GB, 900 * 1e6, t)).toBe('1,2 ГБ → ≈900 МБ')
+    expect(sizesShort(4 * GB, 0, t)).toBe('4 ГБ')
   })
 })

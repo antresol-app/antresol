@@ -5,7 +5,7 @@
 // and a line under the legend (`note`). With
 // `onPick`, a category's segment and its legend item open what it is made
 // of (the legend items are the buttons; the segments follow the pointer).
-import { formatSize } from './ActionBar'
+import { formatSize } from '../state/format'
 import { t as tr, useT, type Key } from '../i18n'
 import { Spinner } from '../ui/Spinner'
 import styles from './DiskMeter.module.css'

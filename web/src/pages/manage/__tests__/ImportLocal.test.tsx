@@ -147,7 +147,7 @@ describe('the page words its texts by the server\'s answer', () => {
   it('an addon that adds titles but takes no imports: local texts, «Нет в медиатеке», no size, no space, no catalog', async () => {
     downloads.value = true // useCanAdd: an addon adds titles
     offers = { downloads: false, catalog: false }
-    uploaded = job({ estimatedBytes: 1 << 30, disk: { free: 2 ** 30, total: 10 * 2 ** 30 } })
+    uploaded = job({ estimatedBytes: 1e9, disk: { free: 1e9, total: 10 * 1e9 } })
     renderImport()
     expect(await screen.findByLabelText('Файл медиатеки')).toBeTruthy()
     expect(document.body.textContent).not.toMatch(/скача/i)
@@ -161,7 +161,7 @@ describe('the page words its texts by the server\'s answer', () => {
   it('a server that downloads: the size and the space, though no addon adds titles here', async () => {
     downloads.value = false
     offers = { downloads: true, catalog: true }
-    uploaded = job({ estimatedBytes: 1 << 30, disk: { free: 4 * 2 ** 30, total: 10 * 2 ** 30 } })
+    uploaded = job({ estimatedBytes: 1e9, disk: { free: 4 * 1e9, total: 10 * 1e9 } })
     renderImport()
     const input = (await screen.findByLabelText('Файл медиатеки')) as HTMLInputElement
     expect(screen.queryByText(/В них попадут песни, которые уже есть в медиатеке/)).toBeNull()
@@ -181,7 +181,7 @@ describe('the page words its texts by the server\'s answer', () => {
 
 describe('where nothing is downloaded', () => {
   it('the preview says what happens to the songs the library lacks and shows no size or space', () => {
-    render(<ImportPreview downloads={false} job={job({ estimatedBytes: 1 << 30, disk: { free: 0, total: 0 } })} onPatch={() => {}} onStart={() => {}} onCancel={() => {}} />)
+    render(<ImportPreview downloads={false} job={job({ estimatedBytes: 1e9, disk: { free: 0, total: 0 } })} onPatch={() => {}} onStart={() => {}} onCancel={() => {}} />)
     expect(screen.getByText(/Песни, которых нет, будут отмечены как «Нет в медиатеке»/)).toBeTruthy()
     expect(screen.queryByText(/Примерно/)).toBeNull()
     expect(screen.queryByText(/Свободно/)).toBeNull()
@@ -195,7 +195,7 @@ describe('where nothing is downloaded', () => {
   })
 
   it('a space line is not shown without downloads even when the server sends disk numbers', () => {
-    render(<ImportPreview downloads={false} job={job({ disk: { free: 1 << 30, total: 10 << 30 } })} onPatch={() => {}} onStart={() => {}} onCancel={() => {}} />)
+    render(<ImportPreview downloads={false} job={job({ disk: { free: 1e9, total: 10e9 } })} onPatch={() => {}} onStart={() => {}} onCancel={() => {}} />)
     expect(screen.queryByText(/Свободно/)).toBeNull()
   })
 

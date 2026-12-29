@@ -7,8 +7,8 @@ import type { OptimizeDiskSavings, OptimizeSavings } from '../../../api/optimize
 import { setLanguagePref } from '../../../i18n'
 import { SavingsCard, SavingsView } from '../SavingsCard'
 
-const GB = 2 ** 30
-const TB = 2 ** 40
+const GB = 1e9
+const TB = 1e12
 
 const disk = (patch: Partial<OptimizeDiskSavings> = {}): OptimizeDiskSavings => ({ roots: ['/media/movies'], total: 4 * TB, used: 2.84 * TB, free: 1.16 * TB, saved: 412 * GB, ...patch })
 const savings = (patch: Partial<OptimizeSavings> = {}): OptimizeSavings => ({
@@ -32,22 +32,22 @@ describe('SavingsView', () => {
   it('one disk: the headline, a bar over the whole disk, the legend and what is pending', () => {
     render(<SavingsView savings={savings()} />)
     expect(screen.getByRole('heading', { name: 'Сжатие сэкономило 412 ГБ' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Диск 4,0 ТБ' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Диск 4 ТБ' })).toBeInTheDocument()
     // used, then saved; the rest of the track is free too: the saving is part of the free space
-    const bar = screen.getByRole('img', { name: 'Диск 4,0 ТБ: занято 2,8 ТБ, свободно 1,2 ТБ, из них 412 ГБ благодаря сжатию' })
+    const bar = screen.getByRole('img', { name: 'Диск 4 ТБ: занято 2,84 ТБ, свободно 1,16 ТБ, из них 412 ГБ благодаря сжатию' })
     const [used = 0, saved = 0] = widths(bar)
     expect(used).toBeCloseTo(71, 5)
-    expect(saved).toBeCloseTo((412 / 4096) * 100, 5)
+    expect(saved).toBeCloseTo((412 / 4000) * 100, 5)
     expect(bar.children).toHaveLength(2)
     // the legend says the disk's real free space (4 − 2,84 = 1,16 ТБ), and how much of it compression gave back
     const [usedItem, freeItem] = within(screen.getByRole('list')).getAllByRole('listitem')
-    expect(usedItem).toHaveTextContent(/^Занято 2,8 ТБ$/)
-    expect(freeItem).toHaveTextContent(/^Свободно 1,2 ТБ, из них 412 ГБ — благодаря сжатию$/)
+    expect(usedItem).toHaveTextContent(/^Занято 2,84 ТБ$/)
+    expect(freeItem).toHaveTextContent(/^Свободно 1,16 ТБ, из них 412 ГБ — благодаря сжатию$/)
     // blue is used, green is the saving; the free dot is the track's
     expect(usedItem!.querySelector<HTMLElement>('[style]')!.style.background).toBe('var(--blue)')
     expect(freeItem!.querySelectorAll('span')).toHaveLength(2)
     expect(freeItem!.querySelector<HTMLElement>('[style]')!.style.background).toBe('var(--green)')
-    expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится 8 декабря')).toBeInTheDocument()
     // with one disk there is nothing to tell it from: no folders
     expect(screen.queryByText('/media/movies')).toBeNull()
   })
@@ -71,7 +71,7 @@ describe('SavingsView', () => {
     )
     const blocks = screen.getAllByTestId('optimize-savings-disk')
     expect(blocks).toHaveLength(2)
-    expect(within(blocks[0]!).getByRole('heading', { name: 'Диск 1000 ГБ' })).toBeInTheDocument()
+    expect(within(blocks[0]!).getByRole('heading', { name: 'Диск 1 ТБ' })).toBeInTheDocument()
     expect(within(blocks[0]!).getByText('/a/movies, /a/series')).toBeInTheDocument()
     expect(within(blocks[1]!).getByText('/b/movies')).toBeInTheDocument()
     // nothing saved on the second disk: no saved segment, no legend entry
@@ -89,13 +89,13 @@ describe('SavingsView', () => {
   it('a saving more than the disk has room for is cut to the room', () => {
     render(<SavingsView savings={savings({ disks: [disk({ total: 100 * GB, used: 90 * GB, free: 10 * GB, saved: 30 * GB })], saved: 30 * GB })} />)
     // the headline keeps the true number; the bar fills the disk and no more
-    expect(screen.getByRole('heading', { name: 'Сжатие сэкономило 30,0 ГБ' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Сжатие сэкономило 30 ГБ' })).toBeInTheDocument()
     const bar = screen.getByRole('img')
     const [used = 0, saved = 0] = widths(bar)
     expect(used + saved).toBeCloseTo(100, 5)
     expect(saved).toBeCloseTo(10, 5)
     // all of the 10 GB that are free are thanks to compression: the bar has nothing left over
-    expect(screen.getByText('Свободно 10,0 ГБ, из них 10,0 ГБ — благодаря сжатию')).toBeInTheDocument()
+    expect(screen.getByText('Свободно 10 ГБ, из них 10 ГБ — благодаря сжатию')).toBeInTheDocument()
   })
 
   it('before the first compression finishes: a short empty state, no zeros, no bar', () => {
@@ -114,46 +114,46 @@ describe('SavingsView', () => {
 
   it('purges on one day: «освободится 8 декабря», even when they are hours apart', () => {
     render(<SavingsView savings={savings({ pendingDate: '2099-12-08T11:00:00Z', pendingLastDate: '2099-12-08T12:00:00Z' })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится 8 декабря')).toBeInTheDocument()
   })
 
   it('purges on several days: «освободится до 12 декабря», the last one’s day', () => {
     render(<SavingsView savings={savings({ pendingDate: '2099-12-08T12:00:00Z', pendingLastDate: '2099-12-12T12:00:00Z' })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится до 12 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится до 12 декабря')).toBeInTheDocument()
     expect(screen.queryByText(/8 декабря/)).toBeNull()
   })
 
   it('a day that is past reads «скоро»: the purge has not come round yet', () => {
     const { rerender } = render(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: '2020-12-08T12:00:00Z' })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится скоро')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится скоро')).toBeInTheDocument()
     // the first is past and the last is not: all of it is freed by the last day
     rerender(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: '2099-12-12T12:00:00Z' })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится до 12 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится до 12 декабря')).toBeInTheDocument()
     // no last day: the first one's
     rerender(<SavingsView savings={savings({ pendingDate: '2020-12-08T12:00:00Z', pendingLastDate: null })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится скоро')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится скоро')).toBeInTheDocument()
   })
 
   it('an answer without the last day is read as one day', () => {
     render(<SavingsView savings={savings({ pendingLastDate: null })} />)
-    expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится 8 декабря')).toBeInTheDocument()
   })
 
   it('everything compressed so far is still kept: nothing is freed yet, and what comes is said', () => {
     render(<SavingsView savings={savings({ disks: [disk({ saved: 0 })], saved: 0, files: 3, savedLast30Days: 0 })} />)
     expect(screen.getByRole('heading', { name: 'Пока ничего не освобождено' })).toBeInTheDocument()
-    expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится 8 декабря')).toBeInTheDocument()
     expect(screen.queryByText(/благодаря сжатию/)).toBeNull()
-    expect(screen.getByText('Свободно 1,2 ТБ')).toBeInTheDocument()
+    expect(screen.getByText('Свободно 1,16 ТБ')).toBeInTheDocument()
   })
 
   it('«Медиатека»: one bar as long as the library was before compression — now, freed, still to be freed — with both ends at its head', () => {
-    // 1,8 ТБ now; 412 ГБ freed and 20 ГБ to come: 2,2 ТБ before; the kept originals 50 ГБ beside the files
+    // 1,8 ТБ now; 412 ГБ freed and 20 ГБ to come: 2,23 ТБ before; the kept originals 50 ГБ beside the files
     const library = { bytes: 1.8 * TB, kept: 50 * GB, before: 1.8 * TB + 432 * GB }
     render(<SavingsView savings={savings({ library })} />)
     const meter = screen.getByTestId('optimize-library')
     expect(within(meter).getByRole('heading', { name: 'Медиатека' })).toBeInTheDocument()
-    expect(within(meter).getByText('было 2,2 ТБ → станет 1,8 ТБ')).toBeInTheDocument()
+    expect(within(meter).getByText('было 2,23 ТБ → станет 1,8 ТБ')).toBeInTheDocument()
     const bar = within(meter).getByRole('img')
     const w = widths(bar)
     expect(w).toHaveLength(3)
@@ -169,7 +169,7 @@ describe('SavingsView', () => {
   it('«Медиатека» with every original gone: «стало», no paler part; none from an older server', () => {
     const { unmount } = render(<SavingsView savings={savings({ pending: 0, pendingDate: null, pendingLastDate: null, library: { bytes: TB, kept: 0, before: TB + 412 * GB } })} />)
     const meter = screen.getByTestId('optimize-library')
-    expect(within(meter).getByText('было 1,4 ТБ → стало 1,0 ТБ')).toBeInTheDocument()
+    expect(within(meter).getByText('было 1,41 ТБ → стало 1 ТБ')).toBeInTheDocument()
     expect(widths(within(meter).getByRole('img'))).toHaveLength(2)
     unmount()
     render(<SavingsView savings={savings()} />)
@@ -180,7 +180,7 @@ describe('SavingsView', () => {
     render(<SavingsView savings={savings({ disks: [] })} />)
     expect(screen.getByRole('heading', { name: 'Сжатие сэкономило 412 ГБ' })).toBeInTheDocument()
     expect(screen.queryByRole('img')).toBeNull()
-    expect(screen.getByText('+ 20,0 ГБ освободится 8 декабря')).toBeInTheDocument()
+    expect(screen.getByText('+ 20 ГБ освободится 8 декабря')).toBeInTheDocument()
   })
 
   it('in English', () => {
@@ -188,10 +188,10 @@ describe('SavingsView', () => {
     try {
       render(<SavingsView savings={savings({ files: 1 })} />)
       expect(screen.getByRole('heading', { name: 'Compression has saved 412 GB' })).toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Disk 4.0 TB' })).toBeInTheDocument()
-      expect(screen.getByText('+ 20.0 GB frees up on December 8')).toBeInTheDocument()
-      expect(screen.getByText('Free 1.2 TB, 412 GB of it thanks to compression')).toBeInTheDocument()
-      expect(screen.getByText('Used 2.8 TB')).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Disk 4 TB' })).toBeInTheDocument()
+      expect(screen.getByText('+ 20 GB frees up on December 8')).toBeInTheDocument()
+      expect(screen.getByText('Free 1.16 TB, 412 GB of it thanks to compression')).toBeInTheDocument()
+      expect(screen.getByText('Used 2.84 TB')).toBeInTheDocument()
     } finally {
       setLanguagePref('ru') // the suite hands the next test Russian again
     }
@@ -274,7 +274,7 @@ describe('SavingsChart', () => {
   it('a bar per day, scaled to the busiest one, its figure at the top; the first day and «Сегодня» under the ends', () => {
     render(<SavingsView savings={savings({ days: days({ 0: [4, 0], 10: [8, 0], 28: [2, 0], 29: [3, 3] }) })} />)
     const chart = screen.getByTestId('optimize-savings-chart')
-    const plot = within(chart).getByRole('img', { name: 'Сэкономлено по дням за 30 дней: всего 20,0 ГБ, больше всего 8,0 ГБ (28 нояб.)' })
+    const plot = within(chart).getByRole('img', { name: 'Сэкономлено по дням за 30 дней: всего 20 ГБ, больше всего 8 ГБ (28 нояб.)' })
     const bars = plot.querySelectorAll('li')
     expect(bars).toHaveLength(30)
     const heights = (i: number) => Array.from(bars[i]!.querySelectorAll<HTMLElement>('span'), (s) => parseFloat(s.style.height))
@@ -285,7 +285,7 @@ describe('SavingsChart', () => {
     const today = bars[29]!.querySelectorAll<HTMLElement>('span')
     expect(Array.from(today, (s) => parseFloat(s.style.height))).toEqual([37.5, 37.5])
     expect(today[0]!.className).toMatch(/barKept/)
-    expect(within(chart).getByText('8,0 ГБ')).toBeInTheDocument()
+    expect(within(chart).getByText('8 ГБ')).toBeInTheDocument()
     expect(within(chart).getByText('18 нояб.')).toBeInTheDocument()
     expect(within(chart).getByText('Сегодня')).toBeInTheDocument()
     // a kept part: the legend says the two greens

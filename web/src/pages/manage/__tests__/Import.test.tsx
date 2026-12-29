@@ -12,7 +12,7 @@ import { setLanguagePref } from '../../../i18n'
 const json = (b: unknown, status = 200) =>
   status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 
-const GB = 1 << 30
+const GB = 1e9
 const MB = 1 << 20
 
 const services: ImportService[] = [

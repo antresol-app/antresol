@@ -16,7 +16,7 @@ import { setViewport } from '../../test/setup'
 
 const audio = (lang: string): Track => ({ index: 1, codec: 'aac', lang, title: '', default: false })
 const sub = (lang: string): SubTrack => ({ index: 2, codec: 'srt', lang, title: '', forced: false, default: false, external: false, burnIn: false })
-const file = (id: number, over: Partial<MediaFile> = {}): MediaFile => ({ id, name: `dune-${id}.mkv`, size: 4 * 2 ** 30, audio: [], subs: [], ...over })
+const file = (id: number, over: Partial<MediaFile> = {}): MediaFile => ({ id, name: `dune-${id}.mkv`, size: 4 * 1e9, audio: [], subs: [], ...over })
 
 function film(files: MediaFile[], over: Partial<Detail> = {}): Detail {
   return {
@@ -44,7 +44,7 @@ describe('ActionBar on a library title', () => {
   it('two versions: the menu rows carry quality, audio, subtitles and size', async () => {
     const files = [
       file(5, { resolution: '2160p', audio: [audio('rus'), audio('eng')], subs: [sub('eng')] }),
-      file(6, { resolution: '1080p', size: 2 * 2 ** 30, audio: [audio('ru')] }),
+      file(6, { resolution: '1080p', size: 2 * 1e9, audio: [audio('ru')] }),
     ]
     render(<ActionBar item={film(files)} onPlay={() => {}} />)
     await userEvent.click(screen.getByRole('button', { name: 'Загрузить' }))
@@ -55,24 +55,24 @@ describe('ActionBar on a library title', () => {
     expect(rows[0]).toHaveAttribute('download')
     // the label already says «Качество 2160p»: the detail does not repeat it
     expect(rows[0]).toHaveTextContent('Качество 2160p')
-    expect(rows[0]).toHaveTextContent('RU, EN · Субтитры: EN · 4,0 ГБ')
+    expect(rows[0]).toHaveTextContent('RU, EN · Субтитры: EN · 4 ГБ')
     expect(rows[0]!.textContent?.match(/2160p/g)).toHaveLength(1)
-    expect(rows[1]).toHaveTextContent('RU · 2,0 ГБ')
+    expect(rows[1]).toHaveTextContent('RU · 2 ГБ')
     expect(rows[1]!.textContent?.match(/1080p/g)).toHaveLength(1)
   })
 
   it('«Ещё» lists the versions to watch with audio, subtitles and size, not the quality twice', async () => {
     const files = [
       file(5, { resolution: '2160p', audio: [audio('rus'), audio('eng')], subs: [sub('eng')] }),
-      file(6, { resolution: '1080p', size: 2 * 2 ** 30, audio: [audio('ru')] }),
+      file(6, { resolution: '1080p', size: 2 * 1e9, audio: [audio('ru')] }),
     ]
     const onPlay = vi.fn()
     render(<ActionBar item={film(files)} onPlay={onPlay} />)
     await userEvent.click(screen.getByRole('button', { name: 'Ещё' }))
     const row = screen.getByRole('menuitem', { name: /Смотреть в 2160p/ })
-    expect(row).toHaveTextContent('RU, EN · Субтитры: EN · 4,0 ГБ')
+    expect(row).toHaveTextContent('RU, EN · Субтитры: EN · 4 ГБ')
     expect(row.textContent?.match(/2160p/g)).toHaveLength(1)
-    expect(screen.getByRole('menuitem', { name: /Смотреть в 1080p/ })).toHaveTextContent('RU · 2,0 ГБ')
+    expect(screen.getByRole('menuitem', { name: /Смотреть в 1080p/ })).toHaveTextContent('RU · 2 ГБ')
     await userEvent.click(row)
     expect(onPlay).toHaveBeenCalledWith({ fileId: 5 })
   })
@@ -86,7 +86,7 @@ describe('ActionBar on a library title', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Загрузить' }))
     const rows = within(screen.getByRole('menu', { name: 'Скачать на это устройство' })).getAllByRole('menuitem')
     expect(rows[0]).toHaveTextContent('Часть 1')
-    expect(rows[0]).toHaveTextContent('1080p · RU · 4,0 ГБ')
+    expect(rows[0]).toHaveTextContent('1080p · RU · 4 ГБ')
   })
 
   it('nothing to download as a file: no download button', () => {

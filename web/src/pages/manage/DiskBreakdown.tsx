@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react'
 import { getDiskBreakdown, errorText } from '../../api/client'
 import type { DiskBreakdown } from '../../api/types'
-import { formatSize } from '../../components/ActionBar'
+import { formatSize } from '../../state/format'
 import type { DiskSegment } from '../../components/DiskMeter'
 import { Sheet } from '../../ui/Sheet'
 import { Spinner } from '../../ui/Spinner'

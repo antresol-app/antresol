@@ -27,7 +27,8 @@ import { togetherLine } from '../together/itemLine'
 import { TogetherButton } from '../together/TogetherButton'
 import { useIsCompact } from '../state/useMediaQuery'
 import styles from './ActionBar.module.css'
-import { getLanguage, t, useT } from '../i18n'
+import { t, useT } from '../i18n'
+import { formatSize } from '../state/format'
 
 export interface PlayOptions {
   /** Start from the beginning instead of the saved position. */
@@ -69,20 +70,6 @@ export interface ActionBarProps {
 
 /** The trailers «Ещё» offers: the best few. */
 const MAX_TRAILERS = 3
-
-const units = ['common.unit.B', 'common.unit.KB', 'common.unit.MB', 'common.unit.GB', 'common.unit.TB'] as const
-/** «2,4 ГБ» / "2.4 GB" in the interface language. */
-export function formatSize(bytes: number): string {
-  let v = bytes
-  let u = 0
-  while (v >= 1024 && u < units.length - 1) {
-    v /= 1024
-    u++
-  }
-  const n = v >= 100 || u === 0 ? Math.round(v).toString() : v.toFixed(1).replace('.', getLanguage() === 'ru' ? ',' : '.')
-  return `${n} ${t(units[u]!)}`
-}
-
 
 /** The episode «Смотреть» starts on a series or season page. */
 export function episodeToPlay(item: ItemDetail): Episode | undefined {

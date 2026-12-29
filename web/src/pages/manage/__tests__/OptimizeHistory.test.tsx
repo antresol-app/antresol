@@ -68,12 +68,12 @@ describe('jobFacts', () => {
   it('has how it ended, the sizes, when, and until when the original is kept', () => {
     expect(jobFacts(job(), t).map((f) => f.label)).toEqual(['Состояние', 'Размер', 'Закончено', 'Оригинал хранится до'])
     expect(fact(job(), 'Состояние')).toBe('Готово')
-    expect(fact(job(), 'Размер')).toBe('4,0 ГБ → 2,0 ГБ')
+    expect(fact(job(), 'Размер')).toBe('4 ГБ → 2 ГБ')
     expect(fact(job(), 'Оригинал хранится до')).toBe('4 декабря')
     expect(fact(job({ canRevert: false }), 'Оригинал хранится до')).toBeUndefined()
     // not done: the size alone, no estimate that would read as the result
-    expect(fact(over({ state: 'skipped' }), 'Размер')).toBe('4,0 ГБ')
-    expect(fact(over({ state: 'skipped', estAfter: 0 }), 'Размер')).toBe('4,0 ГБ')
+    expect(fact(over({ state: 'skipped' }), 'Размер')).toBe('4 ГБ')
+    expect(fact(over({ state: 'skipped', estAfter: 0 }), 'Размер')).toBe('4 ГБ')
     expect(fact(over({ state: 'failed', sizeBefore: 0 }), 'Размер')).toBeUndefined()
   })
 
@@ -128,7 +128,7 @@ describe('«История сжатия»', () => {
     expect(row).toHaveTextContent(/−50\s%/)
     expect(screen.queryByText('Качество')).toBeNull()
     const sheet = await open()
-    expect(within(sheet).getByText('4,0 ГБ → 2,0 ГБ')).toBeInTheDocument()
+    expect(within(sheet).getByText('4 ГБ → 2 ГБ')).toBeInTheDocument()
     expect(within(sheet).getByText('98,6\u00a0% на 29:10', exact)).toBeInTheDocument()
     await userEvent.click(within(sheet).getByRole('button', { name: 'Закрыть' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -271,11 +271,11 @@ describe('«История сжатия»', () => {
     )
     await userEvent.click(await screen.findByRole('button', { name: 'Удалить сохранённые оригиналы сейчас' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить сохранённые оригиналы?' })
-    expect(within(sheet).getByText('Освободится 4,0 ГБ. Вернуть оригиналы после этого будет нельзя.')).toBeInTheDocument()
+    expect(within(sheet).getByText('Освободится 4 ГБ. Вернуть оригиналы после этого будет нельзя.')).toBeInTheDocument()
     expect(calls.some((c) => c.path.endsWith('/originals/delete'))).toBe(false)
     await userEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/admin/optimize/originals/delete')).toBe(true))
-    expect(await screen.findByText('Оригиналы удалены, освобождено 4,0 ГБ')).toBeInTheDocument()
+    expect(await screen.findByText('Оригиналы удалены, освобождено 4 ГБ')).toBeInTheDocument()
   })
 
   it('the destructive action is a row of a group, and the way back leads to the compression page', async () => {

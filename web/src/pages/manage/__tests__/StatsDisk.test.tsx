@@ -9,7 +9,7 @@ import type { Stats as Data } from '../../../api/types'
 import { session } from '../../../state/session'
 import { Stats } from '../Stats'
 
-const GB = 1024 ** 3
+const GB = 1e9
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 
 const stats: Data = {

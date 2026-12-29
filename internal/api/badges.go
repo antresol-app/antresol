@@ -65,19 +65,6 @@ func langList(ls []string, max int, mine []string) string {
 	return strings.Join(out, " ")
 }
 
-// sizeBadge is a compact size in the language: «842 МБ», «1,4 ГБ» /
-// "842 MB", "1.4 GB".
-func sizeBadge(lang string, n int64) string {
-	if n <= 0 {
-		return ""
-	}
-	const mb, gb = 1 << 20, 1 << 30
-	if n >= gb {
-		return i18n.TL(lang, "%s ГБ", decimal(lang, strconv.FormatFloat(float64(n)/gb, 'f', 1, 64)))
-	}
-	return i18n.TL(lang, "%d МБ", max(1, int((n+mb/2)/mb)))
-}
-
 // decimal writes a number formatted with a point in the language's
 // convention: «1,4» in Russian, "1.4" in English.
 func decimal(lang, num string) string {
@@ -333,13 +320,6 @@ func musicBadges(f library.File) []string {
 		return []string{fmt.Sprintf("%s %d", codec, int((a.BitRate+500)/1000))}
 	}
 	return []string{codec}
-}
-
-func filesSize(files []library.File) (n int64) {
-	for _, f := range files {
-		n += f.Size
-	}
-	return n
 }
 
 func nonEmpty(xs ...string) []string {

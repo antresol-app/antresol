@@ -16,7 +16,7 @@ const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, head
 
 const movie = {
   id: 9, kind: 'movie', title: 'Дюна', subtitle: '', poster: '', backdrop: '', logo: '', progress: 0, onServer: true,
-  overview: '', genres: [], cast: [], seasons: [], files: [{ id: 5, name: 'dune.mkv', size: 1 << 30, audio: [], subs: [] }],
+  overview: '', genres: [], cast: [], seasons: [], files: [{ id: 5, name: 'dune.mkv', size: 1e9, audio: [], subs: [] }],
   inWatchlist: false, actions: { play: true, toServer: false, toDevice: false, watchNow: false },
 } as unknown as Detail
 
@@ -24,8 +24,8 @@ function stub(user: object) {
   const f = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/api/login')) return json(user)
-    if (url.endsWith('/api/items/9/delete') && init?.method === 'POST') return json({ items: [9], size: 1 << 30, trashed: 1, parentId: 0, parentShown: false })
-    if (url.endsWith('/api/items/9/delete')) return json({ id: 9, kind: 'movie', title: 'Дюна', size: 1 << 30, files: 1, seasons: [], notes: [] })
+    if (url.endsWith('/api/items/9/delete') && init?.method === 'POST') return json({ items: [9], size: 1e9, trashed: 1, parentId: 0, parentShown: false })
+    if (url.endsWith('/api/items/9/delete')) return json({ id: 9, kind: 'movie', title: 'Дюна', size: 1e9, files: 1, seasons: [], notes: [] })
     if (url.includes('/api/items/9')) return json(movie)
     return json({})
   })
@@ -68,7 +68,7 @@ describe('«Удалить» on an item page', () => {
     const f = await open(admin)
     await userEvent.click(screen.getByRole('button', { name: 'Удалить' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить «Дюна»?' })
-    await within(sheet).findByText('Освободится 1,0 ГБ, когда Корзину очистят.')
+    await within(sheet).findByText('Освободится 1 ГБ, когда Корзину очистят.')
     await userEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     expect(await screen.findByText('movies page')).toBeInTheDocument()
     await waitFor(() => expect(f.mock.calls.some(([u, i]) => String(u).endsWith('/api/items/9/delete') && i?.method === 'POST')).toBe(true))

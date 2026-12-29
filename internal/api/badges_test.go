@@ -114,9 +114,6 @@ func TestBookBadges(t *testing.T) {
 	if got, want := audiobookBadges(i18n.RU, bookMeta{Lang: "rus"}, ab), []string{"RU"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v want %v", got, want)
 	}
-	if got := sizeBadge(i18n.RU, 842<<20); got != "842 МБ" {
-		t.Errorf("size %q", got)
-	}
 }
 
 // showCache drops one entry past showCacheMax rather than growing for good

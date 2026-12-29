@@ -5,7 +5,7 @@ import { ToastHost } from '../ToastHost'
 import { clearNotice } from '../../state/notice'
 import type { DeletePlan } from '../../api/types'
 
-const GB = 1024 ** 3
+const GB = 1e9
 let plan: DeletePlan
 let calls: string[] = []
 let failDelete = ''
@@ -58,7 +58,7 @@ describe('DeleteItem', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить «Сёгун»?' })
     await within(sheet).findByText('Файлы переместятся в Корзину в «Файлах» — оттуда их можно восстановить.')
-    expect(within(sheet).getByText('Освободится 6,0 ГБ, когда Корзину очистят.')).toBeInTheDocument()
+    expect(within(sheet).getByText('Освободится 6 ГБ, когда Корзину очистят.')).toBeInTheDocument()
     expect(within(sheet).getByRole('radio', { name: /Весь сериал/ })).toBeChecked()
     // the notes are the chosen season's
     expect(within(sheet).queryByText('Расширение отпустит «S01»')).toBeNull()
@@ -66,8 +66,8 @@ describe('DeleteItem', () => {
     expect(within(sheet).queryByText('Расширение отпустит «S01»')).toBeNull()
     fireEvent.click(within(sheet).getByRole('radio', { name: /Сезон 1/ }))
     expect(within(sheet).getByText('Расширение отпустит «S01»')).toBeInTheDocument()
-    expect(within(sheet).getByText('Освободится 4,0 ГБ, когда Корзину очистят.')).toBeInTheDocument()
-    expect(within(sheet).getByText('2 серии · 4,0 ГБ')).toBeInTheDocument()
+    expect(within(sheet).getByText('Освободится 4 ГБ, когда Корзину очистят.')).toBeInTheDocument()
+    expect(within(sheet).getByText('2 серии · 4 ГБ')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(onDeleted).toHaveBeenCalled())
     expect(calls).toContain('POST /api/items/11/delete')
@@ -83,7 +83,7 @@ describe('DeleteItem', () => {
     render(<DeleteItem itemId={5} title="Брат" onDeleted={onDeleted} />)
     fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить «Брат»?' })
-    await within(sheet).findByText('Освободится 2,0 ГБ, когда Корзину очистят.')
+    await within(sheet).findByText('Освободится 2 ГБ, когда Корзину очистят.')
     expect(within(sheet).queryByRole('radio')).not.toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     expect(await within(sheet).findByRole('alert')).toHaveTextContent('Медиадиск недоступен')
@@ -106,7 +106,7 @@ describe('DeleteItem', () => {
     expect(skip).not.toBeChecked()
     fireEvent.click(skip)
     expect(within(sheet).getByText('Файлы сразу удалятся с диска. Это действие нельзя отменить.')).toBeInTheDocument()
-    expect(within(sheet).getByText('Освободится 2,0 ГБ.')).toBeInTheDocument()
+    expect(within(sheet).getByText('Освободится 2 ГБ.')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(onDeleted).toHaveBeenCalled())
     expect(calls).toContain('POST /api/items/5/delete?permanent=1')
@@ -131,7 +131,7 @@ describe('DeleteItem', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
     const sheet = await screen.findByRole('alertdialog', { name: 'Удалить «Брат»?' })
-    await within(sheet).findByText('Освободится 1,0 ГБ, когда Корзину очистят.')
+    await within(sheet).findByText('Освободится 1 ГБ, когда Корзину очистят.')
     fireEvent.click(within(sheet).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('«Брат» в Корзине. Новых файлов тоже в Корзине: 1'))
   })

@@ -35,7 +35,7 @@ describe('Files storage panel', () => {
     expect(screen.queryByText('Считаем место…')).not.toBeInTheDocument()
     fail = false
     await userEvent.click(screen.getByRole('button', { name: 'Повторить' }))
-    expect(await screen.findByText(/Свободно 600 Б из/)).toBeInTheDocument()
+    expect(await screen.findByText(/Свободно 600 байт из/)).toBeInTheDocument()
   })
 
   it('no disk figures: no meter card at all (never an empty one) and no endless «Считаем место…»', async () => {
@@ -73,9 +73,9 @@ describe('Files storage panel', () => {
           <Files />
         </MemoryRouter>,
       )
-      expect(await screen.findByText(/Свободно 600 Б из/)).toBeInTheDocument()
+      expect(await screen.findByText(/Свободно 600 байт из/)).toBeInTheDocument()
       expect(screen.getByText('Считаем…')).toBeInTheDocument()
-      expect(screen.getByRole('img', { name: /Занято 400 Б/ }).children).toHaveLength(1) // the used space, grey
+      expect(screen.getByRole('img', { name: /Занято 400 байт/ }).children).toHaveLength(1) // the used space, grey
       pending = false
       await vi.advanceTimersByTimeAsync(3500)
       expect(await screen.findByText('Фильмы')).toBeInTheDocument()

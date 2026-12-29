@@ -25,14 +25,14 @@ describe('CompressSheet', () => {
   it('shows the estimate and the skipped files with their reasons', async () => {
     const { calls } = mount()
     expect(await screen.findByRole('dialog', { name: 'Сжать «Дюна»' })).toBeInTheDocument()
-    expect(await screen.findByText('2 файла · 4,0 ГБ → ≈2,0 ГБ')).toBeInTheDocument()
+    expect(await screen.findByText('2 файла · 4 ГБ → ≈2 ГБ')).toBeInTheDocument()
     expect(screen.getByText('Пропущено: Уже соответствует настройкам — 1, Dolby Vision не трогаем — 2')).toBeInTheDocument()
     expect(calls[0]!.body).toEqual({ scope: { fileIds: [5, 6] }, params: { kind: 'video', maxHeight: 0, hevc: true, quality: 'balanced', mp3: '' } })
   })
 
   it('posts the scope and the choice when it queues', async () => {
     const { calls, onQueued, onClose } = mount()
-    await screen.findByText('2 файла · 4,0 ГБ → ≈2,0 ГБ')
+    await screen.findByText('2 файла · 4 ГБ → ≈2 ГБ')
     await userEvent.click(screen.getByRole('button', { name: 'Предел разрешения: Не ограничивать' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: '1080p' }))
     await userEvent.click(screen.getByRole('button', { name: 'Качество: Сбалансированное' }))
@@ -51,7 +51,7 @@ describe('CompressSheet', () => {
 
   it('music: the MP3 bitrate is the choice', async () => {
     const { calls } = mount({ scope: { itemIds: [3] }, kinds: ['audio'], title: 'Группа крови' })
-    await screen.findByText('2 файла · 4,0 ГБ → ≈2,0 ГБ')
+    await screen.findByText('2 файла · 4 ГБ → ≈2 ГБ')
     expect(screen.queryByText('Качество')).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Битрейт MP3: 320 кбит/с' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'V0' }))

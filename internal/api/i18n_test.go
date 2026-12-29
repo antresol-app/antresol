@@ -121,12 +121,6 @@ func TestCardTextEnglish(t *testing.T) {
 	if got := episodeLabel(context.Background(), 2, 5); got != "Сезон 2, серия 5" {
 		t.Errorf("%q", got)
 	}
-	if got := sizeBadge(i18n.EN, 3<<29); got != "1.5 GB" {
-		t.Errorf("%q", got)
-	}
-	if got := sizeBadge(i18n.EN, 842<<20); got != "842 MB" {
-		t.Errorf("%q", got)
-	}
 	p := media.ProbeResult{Video: &media.VideoStream{Height: 1080}, Audio: []media.AudioStream{{Lang: "rus"}, {Lang: "eng"}},
 		Subs: []media.SubStream{{Lang: "eng"}}}
 	if got, want := videoBadges(i18n.EN, []library.File{fileWithProbe(t, "/m/f.mkv", 1, p)}, nil), []string{"1080p", "Audio RU EN", "Subtitles EN"}; !reflect.DeepEqual(got, want) {

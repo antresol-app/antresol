@@ -1,9 +1,30 @@
-// Number words and byte/speed formatting shared by the admin screens.
-import { formatSize } from '../components/ActionBar'
-import { locale, t } from '../i18n'
+// Number words and byte/speed formatting, one for the whole app.
+import { locale, t, type Key } from '../i18n'
 
-export { formatSize }
+const nums = new Map<string, Intl.NumberFormat>()
+const num = (n: number) => {
+  let f = nums.get(locale())
+  if (!f) nums.set(locale(), (f = new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 })))
+  return f.format(n)
+}
 
+const UNITS: [number, Key][] = [
+  [1e12, 'common.unit.TB'],
+  [1e9, 'common.unit.GB'],
+  [1e6, 'common.unit.MB'],
+]
+
+/**
+ * A size in decimal units, as Finder and iOS count them: «512 байт», «4 КБ»,
+ * «1,23 ГБ». The only size formatter: a disk reads the same on every screen.
+ */
+export function formatSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${t('common.unit.B')}`
+  if (bytes < 1000) return t('files.size.bytes', { count: bytes })
+  const unit = UNITS.find(([u]) => bytes >= u * 0.9995)
+  if (!unit) return `${Math.round(bytes / 1e3)} ${t('common.unit.KB')}`
+  return `${num(Number((bytes / unit[0]).toPrecision(3)))} ${t(unit[1])}`
+}
 
 /** Bytes per second as «2,4 МБ/с» / "2.4 MB/s". */
 export function formatRate(bps: number): string {

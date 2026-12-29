@@ -2,7 +2,7 @@
 import { vi } from 'vitest'
 import type { OptimizeJob, OptimizeSavings, OptimizeSettings, OptimizeSuggestion, OptimizeSuggestions, OptimizeView } from '../../../api/optimize'
 
-export const GB = 2 ** 30
+export const GB = 1e9
 
 export const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'Content-Type': 'application/json' } })
 

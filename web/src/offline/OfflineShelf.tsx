@@ -2,7 +2,7 @@
 // and a remove button. Tapping an item plays or opens it (the parent decides).
 import { useState } from 'react'
 import { imageUrl } from '../api/client'
-import { formatSize } from '../components/ActionBar'
+import { formatSize } from '../state/format'
 import { Icon, type IconName } from '../components/Icon'
 import { IconButton } from '../ui/IconButton'
 import { Spinner } from '../ui/Spinner'

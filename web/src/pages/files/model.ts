@@ -3,6 +3,7 @@
 import type { FileEntry } from '../../api/types'
 import type { FileSort, SortOrder } from '../../api/files'
 import { locale, t, type Key } from '../../i18n'
+import { formatSize as sharedSize } from '../../state/format'
 
 const collators = new Map<string, Intl.Collator>()
 /** Natural-order collator in the interface language. */
@@ -155,32 +156,8 @@ export const extBadge = (name: string) => {
 
 // ---------- Formatting ----------
 
-const nums = new Map<string, Intl.NumberFormat>()
-const num = (n: number, digits: number) => {
-  const k = locale() + digits
-  let f = nums.get(k)
-  if (!f) nums.set(k, (f = new Intl.NumberFormat(locale(), { maximumFractionDigits: digits })))
-  return f.format(n)
-}
-
-/** Decimal units like Finder: «512 байт», «4 КБ», «1,23 ГБ». */
-export function formatSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return t('files.size.zero')
-  if (bytes < 1000) return t('files.size.bytes', { count: bytes })
-  if (bytes < 1e6) return `${Math.round(bytes / 1e3)} ${t('common.unit.KB')}`
-  const units: [number, Key][] = [
-    [1e12, 'common.unit.TB'],
-    [1e9, 'common.unit.GB'],
-    [1e6, 'common.unit.MB'],
-  ]
-  for (const [u, label] of units) {
-    if (bytes >= u) {
-      const v = Number((bytes / u).toPrecision(3))
-      return `${num(v, 2)} ${t(label)}`
-    }
-  }
-  return t('files.size.bytes', { count: bytes })
-}
+/** A file's size; nothing in it reads «Ноль КБ», as in Finder. */
+export const formatSize = (bytes: number): string => (Number.isFinite(bytes) && bytes > 0 ? sharedSize(bytes) : t('files.size.zero'))
 
 /** «12 объектов», «1 объект», «3 объекта». */
 export const objects = (n: number): string => t('files.objects', { count: n })

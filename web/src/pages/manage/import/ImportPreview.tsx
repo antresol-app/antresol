@@ -12,7 +12,7 @@ import styles from './ImportPreview.module.css'
 
 /** Gigabytes as the page says them: «0,4», «120» (0.4 in English). */
 export function gb(bytes: number): string {
-  const v = Math.max(0, bytes) / 2 ** 30
+  const v = Math.max(0, bytes) / 1e9
   const digits = v < 10 ? 1 : 0
   const s = v.toFixed(digits)
   return (s === '0.0' && v > 0 ? '0.1' : s).replace('.', getLanguage() === 'ru' ? ',' : '.')

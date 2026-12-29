@@ -61,7 +61,7 @@ describe('«Предложения для сжатия»', () => {
   it('the card of what compression saved is the first thing under the title', async () => {
     mount(two)
     const card = await screen.findByTestId('optimize-library-card')
-    expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5,0 ГБ' })).toBeInTheDocument()
+    expect(within(card).getByRole('heading', { name: 'Сжатие сэкономило 5 ГБ' })).toBeInTheDocument()
     const title = screen.getByRole('heading', { level: 2, name: 'Сжатие' })
     // after the title, before the queue and the list
     expect(title.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -86,9 +86,9 @@ describe('«Предложения для сжатия»', () => {
   it('lists the files with their sizes, what each saves, and the total saving', async () => {
     mount(two)
     expect(await screen.findByText('Дюна')).toBeInTheDocument()
-    expect(screen.getByTestId('optimize-suggest-summary')).toHaveTextContent('Можно освободить ≈8,0 ГБ2 файла · 14,0 ГБ → ≈6,0 ГБ')
+    expect(screen.getByTestId('optimize-suggest-summary')).toHaveTextContent('Можно освободить ≈8 ГБ2 файла · 14 ГБ → ≈6 ГБ')
     const film = screen.getByText('Дюна').closest('li')!
-    expect(within(film).getByText('12,0 ГБ → ≈5,0 ГБ')).toBeInTheDocument()
+    expect(within(film).getByText('12 ГБ → ≈5 ГБ')).toBeInTheDocument()
     expect(within(film).getByText(/^−58\s%$/)).toBeInTheDocument()
     // an episode is named after its show
     expect(screen.getByText(/Мир крошек · .*Серия/)).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe('«Предложения для сжатия»', () => {
     const queue = screen.getByRole('button', { name: /Сжать выбранные/ })
     expect(queue).toBeDisabled()
     await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать «Дюна»' }))
-    expect(screen.getByTestId('optimize-suggest-picked')).toHaveTextContent('Выбрано: 1 · освободит ≈7,0 ГБ')
+    expect(screen.getByTestId('optimize-suggest-picked')).toHaveTextContent('Выбрано: 1 · освободит ≈7 ГБ')
     expect(screen.queryByRole('checkbox', { name: /Начать сейчас/ })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Сжать выбранные (1)' }))
     await waitFor(() => expect(posted).toEqual({ scope: { fileIds: [7] } }))
@@ -172,11 +172,11 @@ describe('«Предложения для сжатия»', () => {
     await screen.findByText('Дюна')
     const left = (id: string) => screen.getByTestId(`optimize-suggest-left-${id}`)
     expect(left('compressed')).toHaveTextContent(/^269 · 443 ГБ$/)
-    expect(left('efficient')).toHaveTextContent(/^40 · 11,0 ГБ$/)
+    expect(left('efficient')).toHaveTextContent(/^40 · 11 ГБ$/)
     // what the rules would take now is a state too; its files are the list under the page
-    expect(left('offered')).toHaveTextContent(/^1 · 8,0 ГБ$/)
+    expect(left('offered')).toHaveTextContent(/^1 · 8 ГБ$/)
     expect(screen.queryByRole('button', { name: /^Можно сжать/ })).toBeNull()
-    expect(left('held')).toHaveTextContent(/^123 · 45,0 ГБ$/)
+    expect(left('held')).toHaveTextContent(/^123 · 45 ГБ$/)
     expect(left('tried')).toHaveTextContent(/^14 · 294 ГБ$/)
     // a size the server does not tell is left out
     expect(left('unsupported')).toHaveTextContent(/^3$/)
@@ -186,7 +186,7 @@ describe('«Предложения для сжатия»', () => {
     for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // the bar has the same parts, named for assistive tech
     const bar = within(await screen.findByTestId('optimize-library-card')).getByRole('img')
-    expect(bar).toHaveAccessibleName('Медиатека: Сжатые 443 ГБ, Уже компактные 11,0 ГБ, Можно сжать 8,0 ГБ, Заняты загрузками 45,0 ГБ, Сжимать невыгодно 294 ГБ')
+    expect(bar).toHaveAccessibleName('Медиатека: Сжатые 443 ГБ, Уже компактные 11 ГБ, Можно сжать 8 ГБ, Заняты загрузками 45 ГБ, Сжимать невыгодно 294 ГБ')
     expect(bar.children).toHaveLength(5)
     await userEvent.click(screen.getByRole('button', { name: /^Прочее/ }))
     // a code this app does not know is shown as it is
@@ -249,8 +249,8 @@ describe('«Предложения для сжатия»', () => {
       // the name on one line, the bar, the stage on the left and the sizes on the right; no codecs, no saving line
       const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(card).queryByText(/H\.264/)).toBeNull()
-      expect(within(card).queryByText(/−7,0 ГБ/)).toBeNull()
-      expect(within(card).getByText('12,0 → ≈5,0 ГБ')).toBeInTheDocument()
+      expect(within(card).queryByText(/−7 ГБ/)).toBeNull()
+      expect(within(card).getByText('12 → ≈5 ГБ')).toBeInTheDocument()
       // how far it is, and what is left
       const bar = within(card).getByRole('progressbar', { name: /Ход сжатия/ })
       expect(bar).toHaveAttribute('aria-valuenow', '37')
@@ -259,7 +259,7 @@ describe('«Предложения для сжатия»', () => {
       // a queued one waits: no bar; what it is and what it becomes, its size alone (the prior is no figure), a ✕
       const wait = screen.getByText('Брат', { selector: '[class*=label]' }).closest('li') as HTMLElement
       expect(within(wait).queryByRole('progressbar')).toBeNull()
-      expect(within(wait).getByText('4,0 ГБ · H.264 · 1080p → HEVC')).toBeInTheDocument()
+      expect(within(wait).getByText('4 ГБ · H.264 · 1080p → HEVC')).toBeInTheDocument()
       expect(within(wait).queryByText(/экономия/)).toBeNull()
       expect(within(wait).getByRole('button', { name: 'Отменить сжатие: Брат' })).toBeInTheDocument()
       // above the suggestions
@@ -283,10 +283,10 @@ describe('«Предложения для сжатия»', () => {
       const probing = { ...running(), estProbed: false, phase: 'probe' as const, phaseProgress: 40, progress: 0, eta: 0 }
       mount(two, undefined, () => ({ jobs: [probing, { ...waiting(), estProbed: true }], totals }))
       const wait = (await screen.findByText('Брат', { selector: '[class*=label]' })).closest('li') as HTMLElement
-      expect(within(wait).getByText('4,0 → ≈2,0 ГБ')).toBeInTheDocument()
+      expect(within(wait).getByText('4 → ≈2 ГБ')).toBeInTheDocument()
       expect(within(wait).getByText('экономия ≈50\u00a0%', { normalizer: (x) => x })).toBeInTheDocument()
       const card = screen.getByText(/Лес · .*Дождь/, { selector: '[class*=label]' }).closest('li') as HTMLElement
-      expect(within(card).getByText('12,0 ГБ')).toBeInTheDocument()
+      expect(within(card).getByText('12 ГБ')).toBeInTheDocument()
       expect(within(card).queryByText(/→/)).toBeNull()
     })
 
@@ -474,10 +474,10 @@ describe('«Предложения для сжатия»', () => {
       expect(within(sheet).getByText(translate('ru', 'optimize.suggest.group.held.hint'))).toBeInTheDocument()
       const a = within(sheet).getByText('Дюна').closest('li') as HTMLElement
       expect(within(a).getByText('Файл принадлежит расширению')).toBeInTheDocument()
-      expect(within(a).getByText('9,0 ГБ')).toBeInTheDocument()
+      expect(within(a).getByText('9 ГБ')).toBeInTheDocument()
       const b = within(sheet).getByText(/Мир крошек · .*Серия/).closest('li') as HTMLElement
       expect(within(b).getByText('У файла есть жёсткие ссылки')).toBeInTheDocument()
-      expect(within(b).getByText('3,0 ГБ')).toBeInTheDocument()
+      expect(within(b).getByText('3 ГБ')).toBeInTheDocument()
     })
 
     it('says how a file that was tried before ended; the group asks for its code', async () => {

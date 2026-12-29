@@ -27,8 +27,8 @@ function detail(over: Partial<BookDetailData> = {}): BookDetailData {
     year: 2020,
     lang: 'ru',
     files: [
-      { id: 11, format: 'EPUB', size: 2_516_582, durationMs: 0 },
-      { id: 12, format: 'FB2', size: 1_153_434, durationMs: 0 },
+      { id: 11, format: 'EPUB', size: 2_400_000, durationMs: 0 },
+      { id: 12, format: 'FB2', size: 1_100_000, durationMs: 0 },
     ],
     seriesId: 0,
     nextId: 0,

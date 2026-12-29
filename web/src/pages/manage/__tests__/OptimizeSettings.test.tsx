@@ -221,7 +221,7 @@ describe('«Сжатие медиатеки»: settings', () => {
     const calls = mount()
     await userEvent.click(await screen.findByRole('button', { name: 'Проверить медиатеку' }))
     const sheet = await screen.findByRole('dialog', { name: 'Проверить медиатеку' })
-    expect(await within(sheet).findByText('3 файла · 3,0 ГБ → ≈1,0 ГБ')).toBeInTheDocument()
+    expect(await within(sheet).findByText('3 файла · 3 ГБ → ≈1 ГБ')).toBeInTheDocument()
     expect(within(sheet).getByText('Пропущено: Уже соответствует настройкам — 2')).toBeInTheDocument()
     expect(calls.find((c) => c.path === '/api/admin/optimize/estimate')!.body).toEqual({ scope: { library: true } })
     await userEvent.click(within(sheet).getByRole('button', { name: 'Сжать всё' }))
