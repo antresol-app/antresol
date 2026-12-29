@@ -165,6 +165,10 @@ jobs:
         working-directory: web
       - name: MPL zone
         run: node scripts/check-mpl-zone.mjs
+      - name: The two gates catch what they should
+        run: |
+          sh scripts/check-mpl-zone_test.sh
+          sh scripts/check-library-edition_test.sh
       - name: Core build holds no acquisition code
         run: scripts/check-library-edition.sh
 
