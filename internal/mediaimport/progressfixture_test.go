@@ -16,7 +16,7 @@ import (
 
 // Minimal schemas of Jellyfin 12.3 (jellyfin.db), Kavita (kavita.db) and
 // Audiobookshelf 2.37 (absdatabase.sqlite): the columns the importers read
-// (map-context.md §9–11) plus some neighbours, as the real tables have.
+// plus some neighbours, as the real tables have.
 
 const (
 	jfMovie   = "MediaBrowser.Controller.Entities.Movies.Movie"

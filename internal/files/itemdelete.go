@@ -481,7 +481,7 @@ func commonDir(paths []string) string {
 }
 
 // plan returns the paths to trash (none inside another), what each folder
-// among them held (see restoreNew), and changes nothing.
+// among them held (see lateFiles), and changes nothing.
 func (d *ItemDelete) plan(ctx context.Context, set library.DeleteSet) (paths []string, held map[string]bool, err error) {
 	if d.Offline != nil {
 		if why := d.Offline(); why != "" {

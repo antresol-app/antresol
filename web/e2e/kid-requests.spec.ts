@@ -1,8 +1,7 @@
-// Kids' requests need no addon (docs/server-editions.md): against bin/vault of
-// this tree, a kid profile finds a rated movie the library lacks in Search
-// and asks for it; a parent answers in «Управление → Запросы» (nothing is
-// downloaded: «Одобрить» only marks it); the kid's «Мои запросы» shows the
-// answer. «Дети могут просить» at the top of that page turns requests off
+// Kids' requests need no addon: against bin/vault of this tree, a kid
+// profile finds a rated movie the library lacks in Search and asks for it; a
+// parent answers in «Управление → Запросы» (nothing is downloaded: «Одобрить»
+// only marks it); the kid's «Мои запросы» shows the answer. «Дети могут просить» at the top of that page turns requests off
 // (the kid's «Найти и попросить» is gone) and on again. With
 //   SCREENSHOTS=1 npx playwright test e2e/kid-requests.spec.ts --project chromium
 // the parent's page is saved at three sizes (SHOTS_DIR: where to).

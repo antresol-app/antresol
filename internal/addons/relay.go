@@ -291,8 +291,8 @@ func loopbackRemote(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// relayTypes are the answer types passed on as the addon gives them;
-// any other is application/octet-stream.
+// relayType is the answer type sent for the addon's t: a playlist, video or
+// audio type as it is, any other application/octet-stream.
 func relayType(t string) string {
 	t = strings.ToLower(strings.TrimSpace(strings.SplitN(t, ";", 2)[0]))
 	switch {

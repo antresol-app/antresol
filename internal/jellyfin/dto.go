@@ -3,7 +3,7 @@ package jellyfin
 import "time"
 
 // Jellyfin response shapes (PascalCase, as jellyfin-sdk-swift decodes
-// them). Only the fields Swiftfin and Infuse read (map-clients.md §1).
+// them). Only the fields Swiftfin and Infuse read.
 
 // QueryResult is the paged list most list endpoints return.
 type QueryResult[T any] struct {

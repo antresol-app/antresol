@@ -39,7 +39,7 @@ import (
 
 // gopTolerance: a GOP's place on the timeline and a segment boundary match
 // within this. A GOP the index lists is placed exactly on its keyframe
-// (snapKeyframe): ffmpeg's copy of an open-GOP Matroska file without DTS
+// (nearestKeyframe): ffmpeg's copy of an open-GOP Matroska file without DTS
 // moves each GOP's timestamps by a few frames (the cuts stay on the same
 // frames), so its timestamps only find the keyframe.
 const gopTolerance = 0.05

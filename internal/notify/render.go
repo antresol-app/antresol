@@ -47,7 +47,7 @@ type section struct {
 	OffLabel    string
 }
 
-// renderer lists a topic's events as lines; topicHeading names it.
+// renderer lists a topic's events as lines; Heading names it.
 type renderer func(lang string, evs []stored, link func(path string) string) []entry
 
 // rendererOf is topic's renderer: its own, renderAddon for every addon

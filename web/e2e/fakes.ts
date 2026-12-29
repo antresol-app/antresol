@@ -35,7 +35,7 @@ export const FAKE_KIDS_MOVIE = {
   original: 'Kids Cartoon',
   year: 2022,
 }
-/** A TMDB series whose first season has aired (follow.spec: «Следить»). */
+/** A TMDB series whose first season has aired. */
 export const FAKE_SERIES = {
   id: 4343,
   title: 'Тестовый сериал',
@@ -83,7 +83,7 @@ function goodreadsWidget(id: string, books: { title: string; author: string }[])
   return `  var widget_code = '${esc}'\n  var widget_div = document.getElementById('gr_custom_widget_${id}')\n`
 }
 
-/** An OPDS catalog at /opds (sources.spec: «OPDS-каталог»). */
+/** An OPDS catalog at /opds. */
 export const FAKE_OPDS = { path: '/opds', title: 'Тестовая библиотека' }
 
 /** MusicBrainz release groups (found by «кино»); the first one has a release on the fake site. */

@@ -38,8 +38,8 @@ const (
 	// gapQuantile: judged on the mid, the blocks that correlate best are the
 	// ones between the voice-over's lines.
 	gapQuantile = 0.85
-	// matchBlock: samples per correlation block of the side (1 s) and of the
-	// mid (0.25 s: short enough to fit between lines).
+	// sideBlock, midBlock: samples per correlation block of the side (1 s)
+	// and of the mid (0.25 s: short enough to fit between lines).
 	sideBlock, midBlock = rate, rate / 4
 	// quiet: an RMS below this is silence (−60 dBFS); faint: a side below
 	// this is not even tried (−75 dBFS).

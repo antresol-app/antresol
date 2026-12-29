@@ -59,8 +59,8 @@ type Candidate struct {
 	Stored int64
 }
 
-// Skipped counts the files that were left out, by reason (the codes of
-// skipReasons).
+// Skipped counts the files that were left out, by reason (the skip…
+// codes below).
 type Skipped map[string]int
 
 // The reasons a file is left out, in the order they are looked for. They are
@@ -150,10 +150,10 @@ func jsonIDs(ids []int64) string {
 }
 
 // Left is a file the safety rules leave out of the optimizer's reach, with
-// the first rule that did (the codes of skipReasons, or skipTried). Candidate
-// is what could be read of it: the probe when the database has one, the size
-// when the disk was looked at (a file the database already objects to is not
-// looked at: a pass never touches the disk for it).
+// the first rule that did (the skip… codes above). Candidate is what could
+// be read of it: the probe when the database has one, the size when the disk
+// was looked at (a file the database already objects to is not looked at: a
+// pass never touches the disk for it).
 type Left struct {
 	Candidate
 	Reason string

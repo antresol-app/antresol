@@ -43,12 +43,11 @@ func Known(id ID) bool {
 	return false
 }
 
-// Default is whether a service is on when nobody chose (docs/server-editions.md,
-// «External services»): Wikidata and the intro databases carry facts about
-// titles (CC0, ids) and are on; the IMDb dataset (licensed for personal,
-// non-commercial use) and song words (the lyrics' own copyright) are content
-// whose terms the person running the server accepts, so they wait for a yes
-// (the wizard offers them checked).
+// Default is whether a service is on when nobody chose: Wikidata and the
+// intro databases carry facts about titles (CC0, ids) and are on; the IMDb
+// dataset (licensed for personal, non-commercial use) and song words (the
+// lyrics' own copyright) are content whose terms the person running the
+// server accepts, so they wait for a yes (the wizard offers them checked).
 func Default(id ID) bool { return id == Wikidata || id == Segments }
 
 // Choice is what the admin chose: a nil entry was never chosen.
