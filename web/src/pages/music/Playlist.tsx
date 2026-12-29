@@ -243,7 +243,7 @@ export function Playlist() {
                   setRenaming(true)
                 }}
               >
-                {p.name}
+                <span className={styles.titleText}>{p.name}</span>
                 <span className={styles.pencil} aria-hidden>
                   <Icon name="pencil" size={18} />
                 </span>

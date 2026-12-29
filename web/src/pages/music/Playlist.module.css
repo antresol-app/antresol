@@ -52,11 +52,6 @@
   font: var(--t-large-title);
   letter-spacing: var(--track-tight);
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
 }
 
 .meta {
@@ -112,8 +107,19 @@
   color: var(--label-2);
   margin-bottom: var(--s-1);
 }
+/* a button is one box to the page: the three-line clamp has to be on the name inside it */
+.titleText {
+  display: -webkit-box;
+  min-width: 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
 .titleButton {
-  display: inline;
+  display: inline-flex;
+  align-items: flex-end;
+  max-width: 100%;
   padding: 0;
   border: 0;
   border-radius: var(--r-md);
@@ -131,8 +137,8 @@
 .pencil {
   display: inline-grid;
   place-items: center;
+  flex: none;
   margin-left: var(--s-2h);
-  vertical-align: middle;
   color: var(--label-3);
   opacity: 0;
   transition: opacity var(--d-fast) var(--ease-out);

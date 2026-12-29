@@ -118,21 +118,22 @@ test('«Назад» closes «Сейчас играет» and stays on the page'
   const album = page.url()
   await page.getByRole('link', { name: MUSIC.artist }).first().click()
   await expect(page).not.toHaveURL(album)
+  const artist = page.url()
   await mini.getByRole('button', { name: /Открыть плеер/ }).click()
   const full = page.getByRole('dialog', { name: 'Сейчас играет' })
   await expect(full).toBeVisible()
   await page.goBack()
-  await expect(page).toHaveURL(album)
   await expect(full).toHaveCount(0)
+  await expect(page).toHaveURL(artist)
   expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe('hidden')
   await expect(mini).toContainText(MUSIC.tracks[0]!)
 
-  // its own «Свернуть» leaves no dead step behind: the next «Назад» is the page before the album
+  // its own «Свернуть» leaves no dead step behind: the next «Назад» is the page before this one
   await mini.getByRole('button', { name: /Открыть плеер/ }).click()
   await full.getByRole('button', { name: 'Свернуть' }).click()
   await expect(full).toHaveCount(0)
   await page.goBack()
-  await expect(page).toHaveURL(/\/music$/)
+  await expect(page).toHaveURL(album)
 })
 
 test('create playlist from track menu and play it', async ({ page }) => {
@@ -235,4 +236,17 @@ test.describe('library search', () => {
     const mini = page.getByRole('complementary', { name: 'Сейчас играет' })
     await expect(mini).toContainText(MUSIC.tracks[1]!)
   })
+})
+
+test('a very long playlist name takes three lines, the buttons stay on screen', async ({ page }) => {
+  await setupAdmin(page.request)
+  const name = 'Очень длинное имя плейлиста для дороги на дачу '.repeat(5).slice(0, 200)
+  const made = await page.request.post('/api/music/playlists', { data: { name } })
+  expect(made.ok(), await made.text()).toBeTruthy()
+  await page.goto(`/music/playlist/${((await made.json()) as { id: number }).id}`)
+  const title = page.getByRole('heading', { level: 1 })
+  await expect(title).toContainText('Очень длинное имя')
+  const lines = await title.evaluate((h) => h.getBoundingClientRect().height / parseFloat(getComputedStyle(h).lineHeight))
+  expect(lines).toBeLessThan(3.6)
+  await expect(page.getByRole('button', { name: 'Удалить плейлист' })).toBeInViewport()
 })
