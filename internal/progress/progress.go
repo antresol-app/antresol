@@ -640,8 +640,10 @@ func (s *Store) nextEpisode(ctx context.Context, userID, seriesID int64, ownOnly
 	if err != nil || len(eps) == 0 {
 		return 0, false, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT p.item_id, p.finished FROM progress p
-	  JOIN items e ON e.id=p.item_id JOIN items se ON se.id=e.parent_id
+	// CROSS JOIN: from the series' episodes to their rows, not through the
+	// user's whole history
+	rows, err := s.db.QueryContext(ctx, `SELECT p.item_id, p.finished FROM items se
+	  CROSS JOIN items e ON e.parent_id=se.id CROSS JOIN progress p ON p.item_id=e.id
 	  WHERE p.user_id=? AND e.kind='episode' AND se.parent_id=? AND e.missing_since IS NULL`+ownOnlyCond(ownOnly)+` ORDER BY p.updated_at DESC, p.rowid DESC`, userID, seriesID)
 	if err != nil {
 		return 0, false, err
@@ -842,39 +844,33 @@ func (s *Store) entriesOf(ctx context.Context, userID int64, kinds []string, fin
 // unless partially watched). Newest first. ownOnly: from the profile's own
 // rows only, leaving out what a Family wrote.
 func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, ownOnly bool) ([]Entry, error) {
-	rows, err := s.db.QueryContext(ctx, selectEntry+`WHERE p.user_id=? AND i.kind IN ('movie','episode') AND i.missing_since IS NULL`+ownOnlyCond(ownOnly)+` ORDER BY p.updated_at DESC, p.rowid DESC`, userID)
+	top := limit
+	if top <= 0 {
+		top = -1
+	}
+	own := ownOnlyCond(ownOnly)
+	// only the rows that can be shown: the unfinished movies (and episodes
+	// of no series), and the newest row of every series
+	all, err := s.list(ctx, selectEntry+`WHERE p.rowid IN (
+	    SELECT rowid FROM (SELECT p.rowid FROM progress p JOIN items i ON i.id=p.item_id LEFT JOIN items se ON se.id=i.parent_id
+	      WHERE p.user_id=?1 AND p.finished=0 AND (i.kind='movie' OR i.kind='episode' AND se.parent_id IS NULL) AND i.missing_since IS NULL`+own+`
+	      ORDER BY p.updated_at DESC, p.rowid DESC LIMIT ?2)
+	    UNION ALL
+	    SELECT rid FROM (SELECT p.rowid AS rid, ROW_NUMBER() OVER (PARTITION BY se.parent_id ORDER BY p.updated_at DESC, p.rowid DESC) AS n
+	      FROM progress p JOIN items i ON i.id=p.item_id JOIN items se ON se.id=i.parent_id
+	      WHERE p.user_id=?1 AND i.kind='episode' AND se.parent_id IS NOT NULL AND i.missing_since IS NULL`+own+`) WHERE n=1)
+	  ORDER BY p.updated_at DESC, p.rowid DESC`, userID, top)
 	if err != nil {
 		return nil, err
 	}
-	var all []Entry
-	for rows.Next() {
-		e, err := scanEntry(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		all = append(all, e)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
 
-	byItem := map[int64]Entry{}
-	for _, e := range all {
-		byItem[e.ItemID] = e
-	}
 	// a series whose last watched episode is finished has a next one only
 	// while it has an unfinished episode: one query tells which, so the
 	// ones watched to the end cost no more than that
 	var finishedSeries []int64
-	counted := map[int64]bool{}
 	for _, e := range all {
-		if e.SeriesID != 0 && !counted[e.SeriesID] {
-			counted[e.SeriesID] = true
-			if e.Finished {
-				finishedSeries = append(finishedSeries, e.SeriesID)
-			}
+		if e.SeriesID != 0 && e.Finished {
+			finishedSeries = append(finishedSeries, e.SeriesID)
 		}
 	}
 	open, err := s.seriesWithUnfinished(ctx, userID, finishedSeries, ownOnly)
@@ -882,21 +878,11 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, o
 		return nil, err
 	}
 	var out []Entry
-	seen := map[int64]bool{}
+	var nexts []int64
 	for _, e := range all { // newest first
 		if limit > 0 && len(out) >= limit {
-			break // out is newest first too: the rest would be cut
+			break // the rest would be cut
 		}
-		if e.SeriesID == 0 {
-			if !e.Finished {
-				out = append(out, e)
-			}
-			continue
-		}
-		if seen[e.SeriesID] {
-			continue
-		}
-		seen[e.SeriesID] = true
 		if !e.Finished {
 			out = append(out, e)
 			continue
@@ -911,17 +897,26 @@ func (s *Store) ContinueWatching(ctx context.Context, userID int64, limit int, o
 		if !ok {
 			continue
 		}
-		n, had := byItem[next]
-		if !had {
-			n = Entry{UserID: userID, ItemID: next}
-		}
-		n.SeriesID = e.SeriesID
-		n.UpdatedAt = e.UpdatedAt
-		out = append(out, n)
+		nexts = append(nexts, next)
+		out = append(out, Entry{UserID: userID, ItemID: next, SeriesID: e.SeriesID, UpdatedAt: e.UpdatedAt})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
+	// the places of the next episodes started before
+	places := map[int64]Entry{}
+	for part := range slices.Chunk(nexts, 500) {
+		es, err := s.list(ctx, selectEntry+`WHERE p.user_id=? AND p.item_id IN `+db.In(len(part))+` AND i.missing_since IS NULL`+own,
+			append([]any{userID}, db.Args(part)...)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range es {
+			places[e.ItemID] = e
+		}
+	}
+	for i, e := range out {
+		if p, ok := places[e.ItemID]; ok {
+			p.UpdatedAt = e.UpdatedAt // as recent as the series
+			out[i] = p
+		}
 	}
 	return out, nil
 }
