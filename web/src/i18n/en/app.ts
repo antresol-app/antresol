@@ -11,7 +11,8 @@ export default {
   'app.failedTryAgain': 'Something went wrong. Try again.',
   'app.offline.hint': 'Make sure the Antresol server is on and you’re on the same network.',
   'app.notFound.title': 'Page Not Found',
-  'app.notFound.text': 'This page doesn’t exist. Go back to Home.',
+  'app.notFound.text': 'This page doesn’t exist.',
+  'app.notFound.home': 'Go to Home',
   'app.chunk.failed': 'Couldn’t open this section',
   'app.chunk.failedHint': 'Check your connection to the server and try again.',
   'app.session.remotePasswordless':

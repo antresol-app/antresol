@@ -10,7 +10,8 @@ export default {
   // routes: offline screen, placeholders
   'app.offline.hint': 'Проверьте, что сервер Antresol включён и вы в той же сети.',
   'app.notFound.title': 'Страница не найдена',
-  'app.notFound.text': 'Такой страницы нет. Вернитесь на Главную.',
+  'app.notFound.text': 'Такой страницы нет.',
+  'app.notFound.home': 'На Главную',
   // a lazily loaded section that failed
   'app.chunk.failed': 'Не удалось открыть раздел',
   'app.chunk.failedHint': 'Проверьте подключение к серверу и попробуйте ещё раз.',

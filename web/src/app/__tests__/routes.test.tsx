@@ -225,3 +225,21 @@ describe('addon routes', () => {
     expect(h.parentElement).not.toBe(main())
   })
 })
+
+describe('an address without a page', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    session.reset()
+    resetAddonsForTests()
+    resetLoaderForTests()
+  })
+
+  it.each(['/nope', '/music/nope/x', '/books/nope/x'])('%s says there is none and leads home', async (path) => {
+    await signIn(adult)
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Страница не найдена' })).toBeInTheDocument()
+    expect(screen.getByText('Такой страницы нет.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'На Главную' })).toHaveAttribute('href', '/')
+  })
+})

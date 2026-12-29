@@ -5,8 +5,8 @@ import { Navigate, Outlet, createBrowserRouter, useLocation, useMatches, type Ro
 import { Button } from '../ui/Button'
 import { Icon } from '../components/Icon'
 import { LogoMark } from '../components/Logo'
-import { ComingSoon } from '../pages/ComingSoon'
 import { Home } from '../pages/Home'
+import { NotFound } from '../pages/NotFound'
 import { OfflineHome } from '../pages/OfflineHome'
 import { offlineAvailable } from '../offline/store'
 import { session, useSession } from '../state/session'
@@ -51,20 +51,6 @@ function page<M>(c: Chunk<M>, pick: (m: M) => ComponentType) {
       <C />
     </ChunkBoundary>
   )
-}
-
-// Route elements are built once: placeholders read their text at render time.
-function MusicSoon() {
-  const t = useT()
-  return <ComingSoon title={t('common.music')} icon="music" />
-}
-function BooksSoon() {
-  const t = useT()
-  return <ComingSoon title={t('common.books')} icon="book" />
-}
-function NotFound() {
-  const t = useT()
-  return <ComingSoon title={t('app.notFound.title')} icon="info" text={t('app.notFound.text')} />
 }
 
 // The player (and hls.js with it) loads only when something is played.
@@ -295,7 +281,7 @@ export const routes: RouteObject[] = [
               { path: 'songs', element: page(music, (m) => m.Songs) },
               { path: 'playlists', element: page(music, (m) => m.Playlists) },
               { path: 'playlist/:id', element: page(music, (m) => m.Playlist) },
-              { path: '*', element: <MusicSoon /> },
+              { path: '*', element: <NotFound /> },
             ],
           },
           {
@@ -306,7 +292,7 @@ export const routes: RouteObject[] = [
               { path: 'comic/:id', element: page(books, (m) => m.ComicSeries) },
               { path: 'audiobook/:id', element: page(books, (m) => m.AudiobookDetail) },
               { path: ':id', element: page(books, (m) => m.BookDetail) },
-              { path: '*', element: <BooksSoon /> },
+              { path: '*', element: <NotFound /> },
             ],
           },
           { path: 'item/:id', element: page(item, (m) => m.ItemDetail) },

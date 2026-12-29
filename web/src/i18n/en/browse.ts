@@ -14,8 +14,6 @@ export default {
   'browse.emptyOthers': 'Items appear here once they’re added to the server.',
   'browse.moviesEmpty': 'No movies yet',
   'browse.seriesEmpty': 'No shows yet',
-  'browse.comingSoon': 'Coming soon',
-  'browse.comingSoonText': 'We’re working on it. In the meantime, check out Home.',
   'browse.home.loadFailed': 'Couldn’t load Home',
   'browse.home.documentTitle': 'Home — {app}',
   'browse.home.empty': 'Your library is empty',

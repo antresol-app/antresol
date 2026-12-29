@@ -17,7 +17,7 @@ import { useAddonsLoading } from '../addons/registry'
 import { AddonRouteParams } from '../addons/routeParams'
 import { AddonBoundary, addonRest, useAddonLabel, useAddonPageFrame, useAddonRoute } from '../addons/slots'
 import { ManageFrame, PageFrame } from './manage/Manage'
-import { ComingSoon } from './ComingSoon'
+import { NotFound } from './NotFound'
 import { Spinner } from '../ui/Spinner'
 import appStyles from '../app/App.module.css'
 
@@ -46,7 +46,7 @@ export default function AddonPage() {
         </div>
       )
     }
-    return <ComingSoon title={t('app.notFound.title')} icon="info" text={t('addons.pageMissing')} />
+    return <NotFound text={t('addons.pageMissing')} />
   }
   const Element = found.route.element
   // a new page of the addon starts with a fresh boundary

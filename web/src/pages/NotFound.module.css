@@ -1,0 +1,4 @@
+.page {
+  min-height: 100dvh;
+  padding: var(--page-top) var(--gutter) var(--page-end);
+}

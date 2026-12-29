@@ -12,8 +12,6 @@ export default {
   'browse.emptyOthers': 'Здесь появится то, что добавят на сервер.',
   'browse.moviesEmpty': 'Фильмов пока нет',
   'browse.seriesEmpty': 'Сериалов пока нет',
-  'browse.comingSoon': 'Раздел скоро появится',
-  'browse.comingSoonText': 'Мы уже работаем над ним. Пока загляните на Главную.',
   'browse.home.loadFailed': 'Не удалось загрузить Главную',
   'browse.home.documentTitle': 'Главная — {app}',
   'browse.home.empty': 'Медиатека пока пуста',
