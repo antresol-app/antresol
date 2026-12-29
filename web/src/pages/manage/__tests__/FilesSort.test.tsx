@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
 import type { StorageItem } from '../../../api/types'
 import { Files } from '../Files'
+import { setViewport } from '../../../test/setup'
 import { filterStorage, idleFor, sortStorage } from '../filesView'
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -129,6 +130,21 @@ describe('Управление → Файлы: sections, sort and filters', () =
     await userEvent.click(screen.getByRole('button', { name: 'Сбросить фильтры' }))
     expect(await names()).toEqual(['Мастер и Маргарита'])
     expect(screen.queryByTestId('filters-on')).not.toBeInTheDocument()
+  })
+
+  it('on a phone a row keeps one «⋯» with its actions, «Удалить…» last', async () => {
+    setViewport(375)
+    try {
+      mount('?kind=movies')
+      await names()
+      const row = screen.getAllByTestId('storage-item')[0]!
+      expect(within(row).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Действия: Дюна'])
+      await userEvent.click(within(row).getByRole('button'))
+      const items = within(screen.getByRole('menu')).getAllByRole('menuitem')
+      expect(items.map((i) => i.textContent)).toEqual(['Сжать…', 'Удалить…'])
+    } finally {
+      setViewport(1440)
+    }
   })
 
   it('shows 60 rows, then «Показать ещё»', async () => {

@@ -12,6 +12,8 @@ import { ApiError, getStorage, imageUrl, errorText } from '../../api/client'
 import { getUsage, trashFiles } from '../../api/files'
 import type { FileUsage, StorageItem, StorageReport } from '../../api/types'
 import { ButtonLink, Button } from '../../ui/Button'
+import { IconButton } from '../../ui/IconButton'
+import { Menu, MenuItem, MenuSeparator } from '../../ui/Menu'
 import { DiskMeter, segmentsOf } from '../../components/DiskMeter'
 import { Icon } from '../../components/Icon'
 import { SegmentedControl } from '../../ui/SegmentedControl'
@@ -22,6 +24,7 @@ import { mediaKindIcon, mediaSegmentIcon, useMediaSegments, useUrlView, ViewMenu
 import { itemHref } from '../../components/Card'
 import { resetUsageCache, USAGE_POLL_MS } from '../files/StorageBar'
 import { ago, formatSize } from '../../state/format'
+import { useIsCompact } from '../../state/useMediaQuery'
 import { locale, useT, type Key } from '../../i18n'
 import { FILE_SEGMENTS, FILE_SORTS, FILE_WATCHES, filterStorage, sortStorage, type FileSegment, type FileSort, type FileView, type FileWatch } from './filesView'
 import { Spinner } from '../../ui/Spinner'
@@ -61,9 +64,12 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
         ? t('mfiles.albumBy', { artist: it.artist })
         : t(`common.kind.${it.kind}` as Key)
   const href = itemHref(it.kind, it.id)
+  const compact = useIsCompact()
+  const compressible = compressKind(it.kind) !== undefined
+  const size = formatSize(it.size)
   return (
     <li className={styles.item} data-testid="storage-item">
-      {compressKind(it.kind) ? <Checkbox aria-label={t('optimize.selected', { title: it.title })} checked={selected} onChange={onSelect} /> : <span className={styles.noBox} aria-hidden />}
+      {compressible ? <Checkbox aria-label={t('optimize.selected', { title: it.title })} checked={selected} onChange={onSelect} /> : <span className={styles.noBox} aria-hidden />}
       <Link to={href} className={styles.poster} aria-label={it.title}>
         {poster ? <img src={poster} alt="" loading="lazy" /> : <Icon name={mediaKindIcon(it.kind)} size={20} />}
       </Link>
@@ -73,18 +79,38 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
           {it.year ? <span className={styles.year}> ({it.year})</span> : null}
         </Link>
         <p className={styles.meta}>
+          <span className={styles.sizeInMeta}>{size} · </span>
           {what} · {watched}
         </p>
       </div>
-      <span className={styles.size}>{formatSize(it.size)}</span>
-      {compressKind(it.kind) && (
-        <Button size="small" variant="plain" icon="collapse" aria-label={t('optimize.rowTitle', { title: it.title })} onClick={onCompress}>
-          <span className={styles.deleteLabel}>{t('optimize.row')}</span>
-        </Button>
+      <span className={styles.size}>{size}</span>
+      {compact ? (
+        // a phone's row keeps one trailing control
+        <Menu
+          label={t('comp.card.actions', { title: it.title })}
+          placement="bottom-end"
+          trigger={(p) => <IconButton {...p} size="sm" variant="plain" icon="ellipsis" label={t('comp.card.actions', { title: it.title })} />}
+        >
+          {(close) => (
+            <>
+              {compressible && <MenuItem icon={<Icon name="collapse" size={16} />} label={t('optimize.row')} onSelect={() => (close(false), onCompress())} />}
+              {compressible && <MenuSeparator />}
+              <MenuItem destructive icon={<Icon name="trash" size={16} />} label={t('comp.delete.menu')} disabled={it.trash.length === 0} onSelect={() => (close(false), onDelete())} />
+            </>
+          )}
+        </Menu>
+      ) : (
+        <>
+          {compressible && (
+            <Button size="small" variant="plain" icon="collapse" className={styles.action} aria-label={t('optimize.rowTitle', { title: it.title })} onClick={onCompress}>
+              <span className={styles.actionLabel}>{t('optimize.row')}</span>
+            </Button>
+          )}
+          <Button size="small" variant="plain" icon="trash" className={`${styles.action} ${styles.delete}`} disabled={it.trash.length === 0} onClick={onDelete} aria-label={t('mfiles.deleteTitle', { title: it.title })}>
+            <span className={styles.actionLabel}>{t('common.delete')}</span>
+          </Button>
+        </>
       )}
-      <Button size="small" variant="plain" icon="trash" className={styles.delete} disabled={it.trash.length === 0} onClick={onDelete} aria-label={t('mfiles.deleteTitle', { title: it.title })}>
-        <span className={styles.deleteLabel}>{t('common.delete')}</span>
-      </Button>
     </li>
   )
 }
@@ -300,7 +326,7 @@ export function Files() {
                   </Button>
                 </div>
               )}
-              <ul className={m.group}>
+              <ul className={`${m.group} ${styles.list}`}>
                 {list.slice(0, shown).map((it) => (
                   <ItemRow
                     key={it.id}

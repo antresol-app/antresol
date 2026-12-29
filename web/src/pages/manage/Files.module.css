@@ -5,6 +5,11 @@
   background: var(--glass-fill);
   border: 1px solid var(--glass-border);
 }
+/* the rows measure the list, not the window: the sidebar beside it takes a
+   third of a tablet */
+.list {
+  container-type: inline-size;
+}
 .item {
   display: flex;
   align-items: center;
@@ -60,17 +65,32 @@
 .delete {
   color: var(--destructive);
 }
-@media (max-width: 699px) {
-  .deleteLabel {
+/* the size stands at the start of the second line in a narrow list */
+.sizeInMeta {
+  display: none;
+}
+@container (max-width: 640px) {
+  .item {
+    gap: var(--s-2h);
+    padding: var(--s-2) var(--s-1h) var(--s-2) var(--s-3);
+  }
+  .size {
+    display: none;
+  }
+  .sizeInMeta {
+    display: inline;
+    font-variant-numeric: tabular-nums;
+  }
+  /* the two actions are their glyphs */
+  .item .action {
+    padding: 0;
+  }
+  .actionLabel {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip: rect(0 0 0 0);
-  }
-  .item {
-    gap: var(--s-2h);
-    padding: var(--s-2) var(--s-1h) var(--s-2) var(--s-3);
   }
 }
 .usageError {
@@ -110,5 +130,5 @@
 }
 .noBox {
   flex: none;
-  width: 22px;
+  width: 20px;
 }
