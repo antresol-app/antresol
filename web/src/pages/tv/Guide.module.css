@@ -7,7 +7,8 @@
 .wrap {
   --row-h: var(--s-16);
   --ruler-h: var(--s-12);
-  margin-inline: calc(-1 * var(--gutter));
+  /* to the window's edges; beside the categories' column (Tv.module.css) only to the right */
+  margin-inline: var(--guide-start, calc(-1 * var(--gutter))) calc(-1 * var(--gutter));
 }
 .guide {
   position: relative;

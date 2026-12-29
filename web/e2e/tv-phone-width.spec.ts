@@ -118,3 +118,13 @@ for (const width of [375, 430]) {
     await page.context().close()
   })
 }
+
+test('«ТВ» in a wide window: the guide stands beside the categories, not over them', async ({ page }) => {
+  await setupAdmin(page.request)
+  await mockChannels(page)
+  await page.goto('/tv?view=guide')
+  await expect(page.locator('[data-cell]').first()).toBeVisible()
+  const row = (await page.getByRole('link', { name: /Все каналы/ }).boundingBox())!
+  const guide = (await page.getByTestId('guide').boundingBox())!
+  expect(guide.x).toBeGreaterThanOrEqual(row.x + row.width)
+})

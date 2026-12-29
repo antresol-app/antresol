@@ -555,6 +555,7 @@
 }
 .railMain {
   min-width: 0;
+  --guide-start: 0;
 }
 /* the categories stay in the window while the channels scroll */
 .railCol {
