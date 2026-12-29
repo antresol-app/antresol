@@ -2,10 +2,10 @@ package subsonic
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/antresol-app/antresol/internal/library"
 	"github.com/antresol-app/antresol/internal/music"
 )
 
@@ -15,6 +15,8 @@ const maxPlaylist = 5000
 var (
 	errPlaylistPos  = errors.New("bad playlist position")
 	errTooManySongs = errors.New("playlist too long")
+	// errPlaylistChanged: the list has songs its edit does not know of.
+	errPlaylistChanged = errors.New("playlist changed meanwhile")
 )
 
 func playlistID(id int64) string { return "pl-" + sid(id) }
@@ -53,35 +55,66 @@ func (c *call) getPlaylists() *response {
 	return resp
 }
 
-// visiblePositions returns the stored positions of the entries the
-// profile sees (the Subsonic list), and their songs.
-func (c *call) visiblePositions(ids []int64) ([]int, []child, error) {
+// shown says of each of these tracks whether the profile sees it.
+func (c *call) shown(ids []int64) (map[int64]bool, error) {
 	tracks, err := c.s.Library.Tracks(c.ctx, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	by := make(map[int64]library.Track, len(tracks))
+	out := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		out[id] = false
+	}
 	for _, t := range tracks {
-		by[t.ID] = t
-	}
-	var pos []int
-	var vis []library.Track
-	for i, id := range ids {
-		t, ok := by[id]
-		if !ok {
-			continue
-		}
 		al, err := c.album(t.AlbumID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if al != nil {
-			pos = append(pos, i)
-			vis = append(vis, t)
+		out[t.ID] = al != nil
+	}
+	return out, nil
+}
+
+// editPlaylist renames a playlist (name != nil) and, with edit, replaces its
+// items by edit(items, positions of the entries the profile sees: the
+// Subsonic list). Which songs the profile sees is asked before the edit,
+// which holds the database's write lock. A song added to the list in between
+// is not among them: asked again.
+func (c *call) editPlaylist(id int64, name *string, edit func(cur []int64, pos []int) ([]int64, error)) error {
+	if edit == nil {
+		return c.s.Music.EditPlaylist(c.ctx, c.u.ID, id, name, nil)
+	}
+	_, stored, err := c.s.Music.Playlist(c.ctx, c.u.ID, id)
+	if err != nil {
+		return err
+	}
+	for try := 0; ; try++ {
+		shown, err := c.shown(stored)
+		if err != nil {
+			return err
+		}
+		err = c.s.Music.EditPlaylist(c.ctx, c.u.ID, id, name, func(cur []int64) ([]int64, error) {
+			var pos []int
+			for i, v := range cur {
+				ok, asked := shown[v]
+				if !asked {
+					stored = slices.Clone(cur)
+					return nil, errPlaylistChanged
+				}
+				if ok {
+					pos = append(pos, i)
+				}
+			}
+			next, err := edit(cur, pos)
+			if err == nil && len(next) > maxPlaylist {
+				err = errTooManySongs
+			}
+			return next, err
+		})
+		if !errors.Is(err, errPlaylistChanged) || try == 4 {
+			return err
 		}
 	}
-	ss, err := c.songs(vis)
-	return pos, ss, err
 }
 
 func (c *call) playlistResponse(id int64) *response {
@@ -92,7 +125,11 @@ func (c *call) playlistResponse(id int64) *response {
 	if err != nil {
 		return c.internal("getPlaylist", err)
 	}
-	_, ss, err := c.visiblePositions(ids)
+	tracks, err := c.s.Library.Tracks(c.ctx, ids)
+	if err != nil {
+		return c.internal("getPlaylist", err)
+	}
+	ss, err := c.songs(tracks) // only those the profile sees
 	if err != nil {
 		return c.internal("getPlaylist", err)
 	}
@@ -179,16 +216,8 @@ func (c *call) createPlaylist() *response {
 		if name != "" {
 			rename = &name
 		}
-		err := c.s.Music.EditPlaylist(c.ctx, c.u.ID, id, rename, func(cur []int64) ([]int64, error) {
-			pos, _, err := c.visiblePositions(cur)
-			if err != nil {
-				return nil, err
-			}
-			next := replaceVisible(cur, pos, ids)
-			if len(next) > maxPlaylist {
-				return nil, errTooManySongs
-			}
-			return next, nil
+		err := c.editPlaylist(id, rename, func(cur []int64, pos []int) ([]int64, error) {
+			return replaceVisible(cur, pos, ids), nil
 		})
 		if err != nil {
 			return c.editErr("createPlaylist", err)
@@ -258,13 +287,9 @@ func (c *call) updatePlaylist() *response {
 		}
 		rename = &n
 	}
-	var edit func([]int64) ([]int64, error)
+	var edit func([]int64, []int) ([]int64, error)
 	if len(add) > 0 || len(remove) > 0 {
-		edit = func(cur []int64) ([]int64, error) {
-			pos, _, err := c.visiblePositions(cur)
-			if err != nil {
-				return nil, err
-			}
+		edit = func(cur []int64, pos []int) ([]int64, error) {
 			drop := map[int]bool{}
 			for _, n := range remove {
 				if n >= len(pos) {
@@ -278,14 +303,10 @@ func (c *call) updatePlaylist() *response {
 					next = append(next, v)
 				}
 			}
-			next = append(next, add...)
-			if len(next) > maxPlaylist {
-				return nil, errTooManySongs
-			}
-			return next, nil
+			return append(next, add...), nil
 		}
 	}
-	if err := c.s.Music.EditPlaylist(c.ctx, c.u.ID, id, rename, edit); err != nil {
+	if err := c.editPlaylist(id, rename, edit); err != nil {
 		return c.editErr("updatePlaylist", err)
 	}
 	return c.ok()
