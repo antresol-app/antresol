@@ -968,7 +968,21 @@ func (s *Store) RemoveFromWatchlist(ctx context.Context, userID, itemID int64) e
 
 // Watchlist returns item ids, most recently added first.
 func (s *Store) Watchlist(ctx context.Context, userID int64) ([]int64, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT item_id FROM watchlist WHERE user_id=? ORDER BY added_at DESC, rowid DESC`, userID)
+	return s.ids(ctx, `SELECT item_id FROM watchlist WHERE user_id=? ORDER BY added_at DESC, rowid DESC`, userID)
+}
+
+// WatchlistOf is Watchlist of the shown items of these kinds.
+func (s *Store) WatchlistOf(ctx context.Context, userID int64, kinds []string) ([]int64, error) {
+	if len(kinds) == 0 {
+		return nil, nil
+	}
+	return s.ids(ctx, `SELECT w.item_id FROM watchlist w JOIN items i ON i.id=w.item_id
+	  WHERE w.user_id=? AND i.kind IN `+db.In(len(kinds))+` AND i.missing_since IS NULL ORDER BY w.added_at DESC, w.rowid DESC`,
+		append([]any{userID}, db.Args(kinds)...)...)
+}
+
+func (s *Store) ids(ctx context.Context, q string, args ...any) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}

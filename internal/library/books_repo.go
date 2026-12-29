@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/antresol-app/antresol/internal/db"
 	"github.com/antresol-app/antresol/internal/release"
 )
 
@@ -499,6 +501,34 @@ func (r *Repo) VolumeCount(ctx context.Context, comicID int64) (int, error) {
 	var n int
 	err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM items WHERE parent_id=? AND kind='comic_volume' AND missing_since IS NULL`, comicID).Scan(&n)
 	return n, err
+}
+
+// VolumeCounts is VolumeCount of many comic series at once; one without
+// volumes is left out.
+func (r *Repo) VolumeCounts(ctx context.Context, comicIDs []int64) (map[int64]int, error) {
+	out := map[int64]int{}
+	for part := range slices.Chunk(comicIDs, 500) {
+		in, args := db.InList(part)
+		rows, err := r.db.QueryContext(ctx, `SELECT parent_id, COUNT(*) FROM items WHERE parent_id IN `+in+` AND kind='comic_volume' AND missing_since IS NULL GROUP BY parent_id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var n int
+			if err := rows.Scan(&id, &n); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[id] = n
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // FindBook finds a visible book or audiobook (kind) by its title and, when

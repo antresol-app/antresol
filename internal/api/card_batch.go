@@ -9,8 +9,8 @@ import (
 
 // cardBatch is what card reads item by item, fetched for a page of cards
 // at once: the profile's progress, the items' files (the badges' probes)
-// and the parents of episodes, seasons, albums and comic volumes (their
-// series, artist). A grid of 120 cards took two or three point queries a
+// the parents of episodes, seasons, albums and comic volumes (their series,
+// artist), the number of a comic's volumes and an album's first file. A grid of 120 cards took two or three point queries a
 // card; with the batch it takes a handful in all. An id the batch did not
 // fetch is looked up as before.
 type cardBatch struct {
@@ -26,6 +26,8 @@ type cardBatch struct {
 	// series uid read (every volume); an asked id missing is not
 	watched map[int64]bool
 	askedW  map[int64]bool
+	volumes map[int64]int          // comic series: how many volumes
+	firsts  map[int64]library.File // albums: the first track's file, zero without one
 }
 
 type cardBatchKey struct{}
@@ -44,11 +46,12 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 	}
 	b := &cardBatch{uid: uid, progress: map[int64]progress.Entry{}, askedP: map[int64]bool{},
 		askedF: map[int64]bool{}, items: map[int64]library.Item{}, askedI: map[int64]bool{},
-		watched: map[int64]bool{}, askedW: map[int64]bool{}}
+		watched: map[int64]bool{}, askedW: map[int64]bool{},
+		volumes: map[int64]int{}, firsts: map[int64]library.File{}}
 	if old := batchOf(ctx); old != nil && old.uid == uid {
 		b = old // a second page of cards adds to the first
 	}
-	var withProgress, withFiles, parents, shows, seriesW, seasonsW, comicsW []int64
+	var withProgress, withFiles, parents, shows, seriesW, seasonsW, comicsW, comics, albums []int64
 	for _, it := range items {
 		if it.Kind == library.KindSeries || it.Kind == library.KindSeason {
 			if _, ok := b.showKeys[it.ID]; !ok {
@@ -64,6 +67,12 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 		}
 		if it.Kind == library.KindComic && !b.askedW[it.ID] {
 			comicsW = append(comicsW, it.ID)
+		}
+		if _, ok := b.volumes[it.ID]; !ok && it.Kind == library.KindComic {
+			comics = append(comics, it.ID)
+		}
+		if _, ok := b.firsts[it.ID]; !ok && it.Kind == library.KindAlbum {
+			albums = append(albums, it.ID)
 		}
 		b.items[it.ID], b.askedI[it.ID] = it, true
 		switch it.Kind {
@@ -121,6 +130,26 @@ func (h *lib) withCards(ctx context.Context, uid int64, items []library.Item) co
 			}
 			for _, id := range shows {
 				b.showKeys[id] = keys[id]
+			}
+		}
+	}
+	if len(comics) > 0 {
+		ns, err := h.Library.VolumeCounts(ctx, comics)
+		if err != nil {
+			logReq(ctx, "api: cards: volumes: %v", err)
+		} else {
+			for _, id := range comics {
+				b.volumes[id] = ns[id]
+			}
+		}
+	}
+	if len(albums) > 0 {
+		fs, err := h.Library.AlbumFirstFiles(ctx, albums)
+		if err != nil {
+			logReq(ctx, "api: cards: album files: %v", err)
+		} else {
+			for _, id := range albums {
+				b.firsts[id] = fs[id]
 			}
 		}
 	}
@@ -272,4 +301,26 @@ func (h *lib) progressEntry(ctx context.Context, uid, id int64) (progress.Entry,
 		return progress.Entry{}, progress.ErrNotFound
 	}
 	return h.Progress.Get(ctx, uid, id)
+}
+
+// volumeCount is Library.VolumeCount, from the batch when it has the comic.
+func (h *lib) volumeCount(ctx context.Context, id int64) (int, error) {
+	if b := batchOf(ctx); b != nil {
+		if n, ok := b.volumes[id]; ok {
+			return n, nil
+		}
+	}
+	return h.Library.VolumeCount(ctx, id)
+}
+
+// albumFirstFile is the file of an album's first track (the zero File: none),
+// from the batch when it has the album.
+func (h *lib) albumFirstFile(ctx context.Context, id int64) (library.File, error) {
+	if b := batchOf(ctx); b != nil {
+		if f, ok := b.firsts[id]; ok {
+			return f, nil
+		}
+	}
+	fs, err := h.Library.AlbumFirstFiles(ctx, []int64{id})
+	return fs[id], err
 }

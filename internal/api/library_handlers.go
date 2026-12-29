@@ -312,7 +312,7 @@ func (h *lib) home(w http.ResponseWriter, r *http.Request) {
 			shown[d.card.Key] = true
 		}
 	}
-	watch, err := h.watchlistCards(ctx, r, isVideoKind)
+	watch, err := h.watchlistCards(ctx, r, videoKinds)
 	if err != nil {
 		internalErr(w, r, "home watchlist", err)
 		return
@@ -370,13 +370,10 @@ type datedCard struct {
 	card Card
 }
 
-func isVideoKind(k string) bool {
-	switch k {
-	case library.KindMovie, library.KindSeries, library.KindSeason, library.KindEpisode:
-		return true
-	}
-	return false
-}
+// videoKinds are the kinds of the Home watchlist.
+var videoKinds = []string{library.KindMovie, library.KindSeries, library.KindSeason, library.KindEpisode}
+
+func isVideoKind(k string) bool { return slices.Contains(videoKinds, k) }
 
 // visible loads an item and checks the profile's rating limit; a missing item is (false, nil).
 func (h *lib) visible(ctx context.Context, r *http.Request, id int64) (library.Item, bool, error) {

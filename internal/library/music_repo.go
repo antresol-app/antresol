@@ -619,6 +619,61 @@ func (r *Repo) AlbumTracks(ctx context.Context, albumID int64) ([]Track, error) 
 	return out, nil
 }
 
+// AlbumFirstFiles returns the file of each album's first track, the one
+// AlbumTracks lists first; an album without tracks, or whose file is
+// missing, is left out.
+func (r *Repo) AlbumFirstFiles(ctx context.Context, albumIDs []int64) (map[int64]File, error) {
+	type first struct {
+		title string
+		file  int64
+	}
+	by := map[int64]first{}
+	var files []int64
+	for part := range slices.Chunk(albumIDs, 500) {
+		in, args := db.InList(part)
+		// the tracks at an album's first place: several when it has no numbers
+		rows, err := r.db.QueryContext(ctx, `SELECT album, title, file_id FROM (
+		    SELECT i.id, i.parent_id AS album, i.title, t.file_id,
+		      RANK() OVER (PARTITION BY i.parent_id ORDER BY t.disc_no, t.track_no, t.start_ms) AS n
+		    FROM items i JOIN tracks t ON t.item_id=i.id
+		    WHERE i.parent_id IN `+in+` AND i.kind='track' AND i.missing_since IS NULL)
+		  WHERE n=1 ORDER BY id`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var album int64
+			var f first
+			if err := rows.Scan(&album, &f.title, &f.file); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if cur, ok := by[album]; !ok || natsort.Less(f.title, cur.title) {
+				by[album] = f
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range by {
+		files = append(files, f.file)
+	}
+	got, err := r.FilesByID(ctx, files)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]File, len(by))
+	for album, f := range by {
+		if file, ok := got[f.file]; ok {
+			out[album] = file
+		}
+	}
+	return out, nil
+}
+
 // AlbumQuery filters Albums. Sort: added (default, newest first), title,
 // year (newest first), artist, random, frequent / recent (by the plays of
 // PlaysUserID, else UserID; only played albums). Starred keeps UserID's

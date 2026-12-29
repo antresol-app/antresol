@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/antresol-app/antresol/internal/auth"
@@ -114,7 +116,7 @@ func (h *lib) booksHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	add("reading", i18n.T(ctx, "Читаю сейчас"), reading)
-	want, err := h.watchlistCards(ctx, r, func(k string) bool { return bookKinds[k] })
+	want, err := h.watchlistCards(ctx, r, slices.Collect(maps.Keys(bookKinds)))
 	if err != nil {
 		internalErr(w, r, "books home want", err)
 		return
@@ -181,27 +183,28 @@ func (h *lib) progressCards(ctx context.Context, r *http.Request, finished bool)
 	return out, nil
 }
 
-// watchlistCards are the visible watchlist items of the kinds keep accepts.
-func (h *lib) watchlistCards(ctx context.Context, r *http.Request, keep func(kind string) bool) ([]Card, error) {
-	uid := userOf(r).ID
-	ids, err := h.Progress.Watchlist(ctx, uid)
+// watchlistCards are the visible watchlist items of the kinds.
+func (h *lib) watchlistCards(ctx context.Context, r *http.Request, kinds []string) ([]Card, error) {
+	ids, err := h.Progress.WatchlistOf(ctx, userOf(r).ID, kinds)
 	if err != nil {
 		return nil, err
 	}
 	// the person's list, with the marks of the device's history
 	hid := auth.HistoryID(ctx)
-	ctx = h.withItems(ctx, hid, ids[:min(len(ids), 5*shelfSize)])
 	out := []Card{}
-	for _, id := range ids {
-		if len(out) >= shelfSize {
-			break
-		}
-		it, ok, err := h.visible(ctx, r, id)
-		if err != nil {
-			return nil, err
-		}
-		if ok && keep(it.Kind) {
-			out = append(out, h.card(ctx, hid, it))
+	for part := range slices.Chunk(ids, 5*shelfSize) {
+		ctx = h.withItems(ctx, hid, part)
+		for _, id := range part {
+			it, ok, err := h.visible(ctx, r, id)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, h.card(ctx, hid, it))
+			}
+			if len(out) >= shelfSize {
+				return out, nil
+			}
 		}
 	}
 	return out, nil
@@ -340,6 +343,16 @@ func (h *lib) bookDetail(w http.ResponseWriter, r *http.Request) {
 			internalErr(w, r, "book volumes", err)
 			return
 		}
+		ctx := h.withCards(ctx, auth.HistoryID(ctx), vols)
+		ids := make([]int64, len(vols))
+		for i, v := range vols {
+			ids[i] = v.ID
+		}
+		volFiles, err := h.Library.FilesOfItems(ctx, ids)
+		if err != nil {
+			internalErr(w, r, "book volumes", err)
+			return
+		}
 		for _, v := range vols {
 			// a volume the profile may not open is not listed (kid rule)
 			if ok, err := h.allowed(ctx, u, v); err != nil {
@@ -350,12 +363,7 @@ func (h *lib) bookDetail(w http.ResponseWriter, r *http.Request) {
 			}
 			vm := bookMetaOf(v)
 			vc := VolumeCard{Card: h.card(ctx, auth.HistoryID(ctx), v), Pages: vm.Pages, Direction: directionOr(vm.Direction)}
-			fs, err := h.Library.FilesOf(ctx, v.ID)
-			if err != nil {
-				internalErr(w, r, "book volumes", err)
-				return
-			}
-			if len(fs) > 0 {
+			if fs := volFiles[v.ID]; len(fs) > 0 {
 				vc.FileID = fs[0].ID
 			}
 			d.Volumes = append(d.Volumes, vc)

@@ -631,7 +631,7 @@ func (h *lib) mediaCard(ctx context.Context, uid int64, it library.Item, c *Card
 		}
 		c.Progress, c.Watched = h.progressDone(ctx, uid, it.ID)
 	case library.KindComic:
-		n, err := h.Library.VolumeCount(ctx, it.ID)
+		n, err := h.volumeCount(ctx, it.ID)
 		if err != nil {
 			logReq(ctx, "api: card %d: volumes: %v", it.ID, err)
 		}

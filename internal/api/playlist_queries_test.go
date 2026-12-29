@@ -62,6 +62,51 @@ func newCountedLibEnv(t *testing.T) *libEnv {
 	})
 }
 
+// readsOf is what a GET costs the library and the progress store.
+func (e *libEnv) readsOf(url string) int64 {
+	e.t.Helper()
+	countedReads.Store(0)
+	if w := e.do("GET", url, "", e.admin); w.Code != 200 {
+		e.t.Fatalf("%s: %d %s", url, w.Code, w.Body)
+	}
+	return countedReads.Load()
+}
+
+// A page of comics, a comic's page and the books page cost the same reads
+// however many volumes, comics or films to watch there are.
+func TestBookPagesReadsDoNotGrow(t *testing.T) {
+	e := newCountedLibEnv(t)
+	ctx := context.Background()
+	small, _ := e.comic("Берсерк", "16+", 2)
+	films := 0
+	want := func(n int) {
+		for range n {
+			films++
+			id, _ := e.movie("Фильм "+itoa(int64(films)), "16+", "x")
+			if err := e.prog.AddToWatchlist(ctx, 1, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want(2)
+	e.readsOf("/api/books/home") // what is asked once in a process
+	comics, page, home := e.readsOf("/api/books?kind=comic"), e.readsOf("/api/books/"+itoa(small)), e.readsOf("/api/books/home")
+	big, _ := e.comic("Ван-Пис", "16+", 12)
+	for i := range 6 {
+		e.comic("Манга "+itoa(int64(i)), "16+", 1)
+	}
+	want(120)
+	if got := e.readsOf("/api/books?kind=comic"); got != comics {
+		t.Errorf("a page of comics: %d reads for 1, %d for 8", comics, got)
+	}
+	if got := e.readsOf("/api/books/" + itoa(big)); got != page {
+		t.Errorf("a comic's page: %d reads for 2 volumes, %d for 12", page, got)
+	}
+	if got := e.readsOf("/api/books/home"); got != home {
+		t.Errorf("the books page: %d reads for 2 films to watch, %d for 122", home, got)
+	}
+}
+
 // A song another device adds while the profile's edit is worked out is
 // kept, and the edit still applies.
 func TestPlaylistEditMeetsAnother(t *testing.T) {

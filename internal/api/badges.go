@@ -378,15 +378,12 @@ func (h *lib) badges(ctx context.Context, it library.Item) []string {
 	case library.KindSeries, library.KindSeason:
 		return h.showBadges(ctx, it.ID)
 	case library.KindAlbum:
-		tracks, err := h.Library.AlbumTracks(ctx, it.ID)
-		if err != nil || len(tracks) == 0 {
-			return nil
-		}
-		fm, err := h.Library.FilesByID(ctx, []int64{tracks[0].FileID})
+		f, err := h.albumFirstFile(ctx, it.ID)
 		if err != nil {
+			logReq(ctx, "api: badges %d: %v", it.ID, err)
 			return nil
 		}
-		return musicBadges(fm[tracks[0].FileID])
+		return musicBadges(f)
 	case library.KindBook, library.KindAudiobook:
 		files, err := h.filesOf(ctx, it.ID)
 		if err != nil {
