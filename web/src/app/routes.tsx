@@ -396,7 +396,8 @@ export function createRouter() {
   router.navigate = ((to: Parameters<typeof navigate>[0], opts?: Parameters<typeof navigate>[1]) => {
     const here = window.location.pathname + window.location.search
     const state = (window.history.state as { usr?: unknown } | null)?.usr
-    const twin = to === here && JSON.stringify(opts && 'state' in opts ? opts.state : null) === JSON.stringify(state ?? null)
+    // («no state» is undefined from a <Link> and null in the history: the same nothing)
+    const twin = to === here && JSON.stringify(opts?.state ?? null) === JSON.stringify(state ?? null)
     return navigate(to as string, twin ? { ...opts, replace: true } : opts)
   }) as typeof router.navigate
   return router

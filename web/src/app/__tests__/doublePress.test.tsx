@@ -14,4 +14,16 @@ describe('the app’s router', () => {
     expect(window.history.length).toBe(before + 3)
     router.dispose()
   })
+
+  it('a second press on a «Смотреть» that is a link adds no entry either', async () => {
+    const router = createRouter()
+    const before = window.history.length
+    // what a <Link> hands the router: the keys are there, the values are not (the page it compares
+    // with is still the one before the first press)
+    const press = () => router.navigate('/watch/7', { replace: false, state: undefined })
+    await press()
+    await press()
+    expect(window.history.length).toBe(before + 1)
+    router.dispose()
+  })
 })
