@@ -198,6 +198,21 @@ func scanSessionUser(row scanner, dest ...any) (Session, User, error) {
 	return ss, u, err
 }
 
+// Peek returns the token's profile as it is now, ErrNotFound when the token
+// signs nobody in any more. Unlike LookupSession it is not a use of the
+// session: last_seen stays.
+func (s *Sessions) Peek(ctx context.Context, token string) (User, error) {
+	var h Session
+	ss, u, err := scanSessionUser(s.db.QueryRowContext(ctx, sessionLookupSQL, TokenHash(token)), &h.HistoryUserID, &h.HistoryName, &h.HistoryUID)
+	if err != nil {
+		return User{}, err
+	}
+	if time.Since(ss.LastSeen) > sessionTTL || u.OwnerID != 0 {
+		return User{}, ErrNotFound
+	}
+	return u, nil
+}
+
 // LookupSession returns the token's profile and session. Sessions unused
 // for sessionTTL end; last_seen is updated at most every lastSeenThrottle.
 func (s *Sessions) LookupSession(ctx context.Context, token string) (User, Session, error) {

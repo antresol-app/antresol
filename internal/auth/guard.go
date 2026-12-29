@@ -108,6 +108,18 @@ func RequestToken(r *http.Request) string {
 	return ""
 }
 
+// Recheck looks up again the session or API key that r was let in with, for
+// a request that lasts: its profile as it is now, ErrNotFound when the
+// session or the key is gone.
+func (g *Guard) Recheck(r *http.Request) (User, error) {
+	tok := RequestToken(r)
+	if IsAPIKey(tok) && g.APIKeys != nil {
+		u, _, err := g.APIKeys.Lookup(r.Context(), tok)
+		return u, err
+	}
+	return g.Sessions.Peek(r.Context(), tok)
+}
+
 // Require rejects requests without a valid session (401) and stores the
 // user, the session and its token in the context.
 func (g *Guard) Require(next http.Handler) http.Handler {

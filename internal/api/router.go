@@ -644,7 +644,7 @@ func mountServerRoutes(r chi.Router, deps Deps, guard *auth.Guard) {
 					return err == nil && in.Manifest.ForAdults()
 				}
 			}
-			mountEvents(r, deps.Events, forAdults)
+			mountEvents(r, deps.Events, forAdults, guard.Recheck)
 		})
 	}
 	if deps.Sessions != nil {

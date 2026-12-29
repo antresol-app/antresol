@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -63,8 +64,17 @@ var sseHeartbeat = 25 * time.Second
 // addons, so none has).
 type addonForAdults func(ctx context.Context, id string) bool
 
-func mountEvents(r chi.Router, bus *events.Bus, forAdults addonForAdults) {
-	r.Get("/api/events", func(w http.ResponseWriter, r *http.Request) { serveEvents(w, r, bus, forAdults) })
+// recheckUser looks up again who r is signed in as (auth.Guard.Recheck).
+type recheckUser func(r *http.Request) (auth.User, error)
+
+func mountEvents(r chi.Router, bus *events.Bus, forAdults addonForAdults, recheck recheckUser) {
+	r.Get("/api/events", func(w http.ResponseWriter, r *http.Request) { serveEvents(w, r, bus, forAdults, recheck) })
+}
+
+// sameAccess says whether a and b, one profile at two times, may see the
+// same events.
+func sameAccess(a, b auth.User) bool {
+	return a.IsAdmin == b.IsAdmin && a.IsKid == b.IsKid && ratingLimit(a) == ratingLimit(b)
 }
 
 // addonEventFor: an addon's events reach a profile that is not an admin
@@ -80,8 +90,10 @@ func addonEventFor(ctx context.Context, u auth.User, typ string, forAdults addon
 }
 
 // serveEvents streams the bus as server-sent events: "event: <type>" and
-// "data: <json>" per message.
-func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus, forAdults addonForAdults) {
+// "data: <json>" per message. At every heartbeat it looks the sign-in up
+// again and ends the stream when that is gone or the profile's rights
+// changed: the client connects again and gets what it may see now.
+func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus, forAdults addonForAdults, recheck recheckUser) {
 	rc := http.NewResponseController(w)
 	u := userOf(r)
 	ss, _ := auth.SessionFrom(r.Context()) // an API key's request has none
@@ -113,6 +125,10 @@ func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus, forAdu
 		case <-r.Context().Done():
 			return
 		case <-beat.C:
+			// any other error (a busy database) says nothing of the sign-in
+			if now, err := recheck(r); errors.Is(err, auth.ErrNotFound) || (err == nil && !sameAccess(u, now)) {
+				return
+			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}
