@@ -41,6 +41,26 @@ func TestFFmpegStderrReadWhileItRuns(t *testing.T) {
 	}
 }
 
+// Stopping a programme's subtitles returns at once when their ffmpeg has
+// ended by itself, and gives one that has not subGrace to.
+func TestStopSubsWaitsOnlyForARunningProcess(t *testing.T) {
+	l := &Live{FFmpeg: "/bin/sh"}
+	ctx := context.Background()
+	stop := l.startSubs(ctx, &liveChan{}, []string{"-c", "exit 0"})
+	time.Sleep(200 * time.Millisecond)
+	start := time.Now()
+	stop()
+	if took := time.Since(start); took > 2*time.Second {
+		t.Errorf("stopping an ended ffmpeg took %v", took)
+	}
+	out := filepath.Join(t.TempDir(), "cues")
+	stop = l.startSubs(ctx, &liveChan{}, []string{"-c", "sleep 0.3; echo done > " + out})
+	stop()
+	if _, err := os.Stat(out); err != nil {
+		t.Errorf("a running ffmpeg was not left to finish: %v", err)
+	}
+}
+
 func TestLimitedKeepsTheFirstBytes(t *testing.T) {
 	t.Parallel()
 	w := &limited{n: 8}

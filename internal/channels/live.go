@@ -1175,6 +1175,8 @@ func (l *Live) startSubs(ctx context.Context, c *liveChan, args []string) (stop 
 			if err != nil && sctx.Err() == nil {
 				log.Printf("channels: channel %d: subtitles: %v: %s", c.id, err, stderr)
 			}
+			cancel()
+			return // its exit comes once
 		case <-t.C:
 		}
 		cancel()
