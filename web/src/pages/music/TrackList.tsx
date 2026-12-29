@@ -9,7 +9,7 @@
 // server fetches nothing (an admin: GET /api/import/services `downloads`;
 // another profile: no addon that adds titles, useCanAdd) it says «Нет в
 // медиатеке» for what the library lacks.
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Artwork } from '../../ui/Artwork'
 import type { Song } from '../../api/types'
 import { getImportServices } from '../../api/client'
@@ -134,11 +134,86 @@ function Playing({ paused }: { paused: boolean }) {
   )
 }
 
+/** One song. Memoised: another song starting to play renders the two rows it changes, not a playlist's thousand. */
+const TrackRow = memo(function TrackRow({
+  track: t,
+  index,
+  no,
+  second,
+  songs,
+  current,
+  playing,
+  onPlay,
+  menu,
+}: {
+  track: Song
+  /** Its place in the whole list. */
+  index: number
+  /** The number shown (album variant). */
+  no: number
+  /** The line under the title. */
+  second: string
+  songs: boolean
+  current: boolean
+  /** The current row's bars move (false for every other row). */
+  playing: boolean
+  onPlay: (index: number) => void
+  menu: TrackListProps['menu']
+}) {
+  const tx = useT()
+  return (
+    <li className={styles.item}>
+      <button type="button" className={`${styles.row} ${current ? styles.current : ''}`} aria-current={current ? 'true' : undefined} onClick={() => onPlay(index)}>
+        <span className="visually-hidden">{current ? tx('music.nowPlayingPrefix') : tx('music.playPrefix')}</span>
+        <span className={styles.num}>
+          {songs ? (
+            <>
+              <Thumb src={t.cover} />
+              {current ? (
+                <span className={styles.thumbNow}>
+                  <Playing paused={!playing} />
+                </span>
+              ) : (
+                <span className={`${styles.hoverPlay} ${styles.thumbNow}`}>
+                  <Icon name="play" size={14} />
+                </span>
+              )}
+            </>
+          ) : current ? (
+            <Playing paused={!playing} />
+          ) : (
+            <>
+              <span className={styles.no} aria-hidden>
+                {no}
+              </span>
+              <span className={styles.hoverPlay}>
+                <Icon name="play" size={14} />
+              </span>
+            </>
+          )}
+        </span>
+        <span className={styles.text}>
+          <span className={styles.title}>{t.title}</span>
+          {second && <span className={styles.artist}>{second}</span>}
+        </span>
+        <span className={styles.time}>{t.durationMs > 0 ? clock(t.durationMs / 1000) : ''}</span>
+      </button>
+      {menu !== false && <span className={styles.menu}>{menu ? menu(t, index) : <SongMenu song={t} hide={{ album: !songs }} />}</span>}
+    </li>
+  )
+})
+
 export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu, label, subtitle = 'artist', pending }: TrackListProps) {
   // Only the current track and play state: no re-render on every timeupdate.
   const tx = useT()
   const nowId = useAudioSelect((s) => (s.kind === 'music' ? (s.queue[s.index]?.trackId ?? 0) : 0))
   const playing = useAudioSelect((s) => s.playing)
+  // the page's handler is a new function every render: the rows keep one that calls the latest
+  const latestPlay = useRef(onPlay)
+  useEffect(() => {
+    latestPlay.current = onPlay
+  })
+  const play = useCallback((i: number) => latestPlay.current(i), [])
   const songs = variant === 'songs'
   const discs = songs ? [1] : [...new Set(tracks.map((t) => t.discNo || 1))]
   const multi = discs.length > 1
@@ -154,10 +229,19 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
   const waiting = songs && pending?.length ? [...pending].sort((a, b) => a.position - b.position) : []
   const slots = pendingSlots(waiting, tracks.length)
   const downloads = useServerDownloads(waiting.length > 0)
-  const pendingAt = (i: number) =>
-    waiting.map((p, k) => (slots[k] === i ? <PendingRow key={`pending-${p.position}-${k}`} artist={p.artist} title={p.title} state={p.state} waitingFor={p.waitingFor} downloads={downloads} /> : null))
-  const menuOf = (t: Song, i: number) =>
-    menu === false ? null : <span className={styles.menu}>{menu ? menu(t, i) : <SongMenu song={t} hide={{ album: !songs }} />}</span>
+  // the pending rows by the track they go before (one pass, not a search per row)
+  const pendingAt = new Map<number, ReactNode[]>()
+  waiting.forEach((p, k) => {
+    const row = <PendingRow key={`pending-${p.position}-${k}`} artist={p.artist} title={p.title} state={p.state} waitingFor={p.waitingFor} downloads={downloads} />
+    const at = pendingAt.get(slots[k]!)
+    if (at) at.push(row)
+    else pendingAt.set(slots[k]!, [row])
+  })
+  const secondLine = (t: Song) => {
+    if (songs && subtitle === 'both') return [t.artist, t.album].filter(Boolean).join(' · ')
+    if (songs && subtitle === 'album') return t.album
+    return t.artist && (songs || t.artist !== albumArtist) ? t.artist : ''
+  }
 
   return (
     <div className={styles.list}>
@@ -168,64 +252,24 @@ export function TrackList({ tracks, albumArtist, onPlay, variant = 'album', menu
             {tracks.map((t, i) => {
               if (!songs && (t.discNo || 1) !== disc) return null
               const current = nowId === t.id
-              const second =
-                songs && subtitle === 'both'
-                  ? [t.artist, t.album].filter(Boolean).join(' · ')
-                  : songs && subtitle === 'album'
-                    ? t.album
-                    : t.artist && (songs || t.artist !== albumArtist)
-                      ? t.artist
-                      : ''
               return (
                 <Fragment key={`${t.id}-${i}`}>
-                  {pendingAt(i)}
-                  <li className={styles.item}>
-                    <button
-                      type="button"
-                      className={`${styles.row} ${current ? styles.current : ''}`}
-                      aria-current={current ? 'true' : undefined}
-                      onClick={() => onPlay(i)}
-                    >
-                      <span className="visually-hidden">{current ? tx('music.nowPlayingPrefix') : tx('music.playPrefix')}</span>
-                      <span className={styles.num}>
-                        {songs ? (
-                          <>
-                            <Thumb src={t.cover} />
-                            {current ? (
-                              <span className={styles.thumbNow}>
-                                <Playing paused={!playing} />
-                              </span>
-                            ) : (
-                              <span className={`${styles.hoverPlay} ${styles.thumbNow}`}>
-                                <Icon name="play" size={14} />
-                              </span>
-                            )}
-                          </>
-                        ) : current ? (
-                          <Playing paused={!playing} />
-                        ) : (
-                          <>
-                            <span className={styles.no} aria-hidden>
-                              {t.trackNo || place[i]}
-                            </span>
-                            <span className={styles.hoverPlay}>
-                              <Icon name="play" size={14} />
-                            </span>
-                          </>
-                        )}
-                      </span>
-                      <span className={styles.text}>
-                        <span className={styles.title}>{t.title}</span>
-                        {second && <span className={styles.artist}>{second}</span>}
-                      </span>
-                      <span className={styles.time}>{t.durationMs > 0 ? clock(t.durationMs / 1000) : ''}</span>
-                    </button>
-                    {menuOf(t, i)}
-                  </li>
+                  {pendingAt.get(i)}
+                  <TrackRow
+                    track={t}
+                    index={i}
+                    no={t.trackNo || (place[i] ?? 0)}
+                    second={secondLine(t)}
+                    songs={songs}
+                    current={current}
+                    playing={current && playing}
+                    onPlay={play}
+                    menu={menu}
+                  />
                 </Fragment>
               )
             })}
-            {pendingAt(tracks.length)}
+            {pendingAt.get(tracks.length)}
           </ol>
         </section>
       ))}

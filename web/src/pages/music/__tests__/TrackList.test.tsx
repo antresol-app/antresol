@@ -3,12 +3,14 @@
 // admin the server's own answer decides (GET /api/import/services
 // `downloads`); for another profile, whether an addon adds titles.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { registerAddon, resetAddonsForTests } from '../../../addons/registry'
 import { session } from '../../../state/session'
 import { pendingLabel, TrackList } from '../TrackList'
-import { json } from './fixtures'
+import { audio, resetAudioForTests } from '../../../player/audio/engine'
+import { songItems } from '../../../player/audio/queue'
+import { json, song } from './fixtures'
 
 const adult = { id: 2, name: 'Мама', avatar: 'grad-3', hasPassword: false, isAdmin: false, isKid: false, maxRating: null }
 
@@ -110,5 +112,48 @@ describe('TrackList pending rows', () => {
     expect(pendingLabel('waiting_download', 'Кино', true)).toBe('Нет в медиатеке')
     expect(pendingLabel('waiting_download', 'Кино', false)).toBe('Ждёт загрузку «Кино»')
     expect(pendingLabel('skipped', undefined, false)).toBe('Пропущено')
+  })
+})
+
+describe('TrackList rows', () => {
+  beforeEach(() => {
+    resetAudioForTests()
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => json({}, 404)))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    resetAudioForTests()
+  })
+
+  it('another song starting renders the two rows it changes, not the whole list', () => {
+    const tracks = Array.from({ length: 50 }, (_, i) => song(i + 1))
+    const drawn: number[] = []
+    const menu = (_: unknown, i: number) => (drawn.push(i), null)
+    render(
+      <MemoryRouter>
+        <TrackList tracks={tracks} albumArtist="" variant="songs" onPlay={() => {}} menu={menu} />
+      </MemoryRouter>,
+    )
+    act(() => audio.play(songItems(tracks), 3, { shuffle: false }))
+    expect(screen.getByRole('button', { current: true })).toHaveTextContent('Трек 4')
+    drawn.length = 0
+    act(() => audio.next())
+    expect(screen.getByRole('button', { current: true })).toHaveTextContent('Трек 5')
+    expect([...new Set(drawn)].sort()).toEqual([3, 4])
+  })
+
+  it('a row plays with the page\'s latest handler', () => {
+    const played: string[] = []
+    const list = (name: string) => (
+      <MemoryRouter>
+        <TrackList tracks={[song(1)]} albumArtist="" onPlay={(i) => played.push(`${name} ${i}`)} menu={false} />
+      </MemoryRouter>
+    )
+    const { rerender } = render(list('old'))
+    rerender(list('new'))
+    act(() => screen.getByRole('button').click())
+    expect(played).toEqual(['new 0'])
   })
 })
