@@ -94,6 +94,7 @@
   color: var(--label-on-glass);
 }
 .actions {
+  composes: pair from './ActionPair.module.css';
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-3);
@@ -214,12 +215,6 @@
   }
   .actions {
     margin-top: var(--s-4);
-    justify-content: center;
-    flex-wrap: nowrap;
-  }
-  .actions > * {
-    flex: 1 1 0;
-    min-width: 0;
   }
   .dots {
     left: 0;

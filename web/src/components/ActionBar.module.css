@@ -76,6 +76,9 @@
     flex: 1;
     min-width: 0;
   }
+  .lead :global(button):first-child {
+    padding-inline: var(--s-3);
+  }
   .progressRow,
   .problem {
     justify-content: center;

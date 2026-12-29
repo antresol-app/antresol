@@ -12,7 +12,6 @@ import { useEventReload } from '../../state/useEventReload'
 import type { BookDetail as BookDetailData } from '../../api/types'
 import { formatSize } from '../../components/ActionBar'
 import { Button, ButtonLink } from '../../ui/Button'
-import { IconButton } from '../../ui/IconButton'
 import { MenuItem, MenuSeparator, Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
 import { discardProgress } from '../../offline/store'
@@ -21,7 +20,8 @@ import { Badges } from '../../ui/Badge'
 import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { useSession } from '../../state/session'
 import { KindleButton } from './KindleButton'
-import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
+import { HeaderMenu } from '../../components/HeaderMenu'
 import { InlineError } from '../../ui/InlineError'
 import { LoadFailed } from '../../components/LoadFailed'
 import styles from './BookDetail.module.css'
@@ -67,6 +67,7 @@ export function BookDetail() {
   const abortRef = useRef<AbortController | null>(null)
   const navigate = useNavigate()
   const { user } = useSession()
+  const [deleting, setDeleting] = useState(false)
   const leave = useLeaveDeleted()
   const family = useFamily(bookId, !user?.isKid)
 
@@ -158,6 +159,26 @@ export function BookDetail() {
       .finally(() => setBusy(null))
   }
 
+  const canDelete = !!user?.isAdmin && !user.isKid && b.files.length > 0
+  const onDeleted = () => leave('/books')
+  // «На это устройство»: its own menu on a wide screen, in «⋯» on a phone
+  const toDevice = (close: (focus?: boolean) => void) => (
+    <>
+      {b.readFileId > 0 && <OfflineMenuItems target={{ kind: 'book', id: b.card.id }} close={close} />}
+      {b.readFileId > 0 && <MenuSeparator />}
+      {b.files.map((f) => (
+        <MenuItem
+          key={f.id}
+          label={f.format || t('common.kind.file')}
+          detail={f.size > 0 ? formatSize(f.size) : undefined}
+          href={downloadUrl(f.id)}
+          download
+          onSelect={() => close(false)}
+        />
+      ))}
+    </>
+  )
+
   return (
     <div className={styles.page}>
       <header className={styles.top}>
@@ -175,7 +196,7 @@ export function BookDetail() {
           <h1 className={styles.title}>{b.card.title}</h1>
           {b.authors.length > 0 && <p className={styles.authors}>{b.authors.join(', ')}</p>}
           {meta && <p className={styles.meta}>{meta}</p>}
-          <Badges items={b.card.badges} />
+          <Badges items={b.card.badges} className={styles.badges} />
 
           <div className={styles.actions}>
             {b.readFileId > 0 && (
@@ -196,43 +217,28 @@ export function BookDetail() {
             <Button variant="secondary" icon={finished ? 'restart' : 'checkCircle'} className={styles.mark} loading={busy === 'read'} onClick={toggleRead}>
               {finished ? t('books.book.markUnread') : t('books.book.markRead')}
             </Button>
-            {b.files.length > 0 && (
+            {!compact && b.files.length > 0 && (
               <Menu
                 label={t('common.toDevice')}
-                placement={compact ? 'bottom-end' : 'bottom-start'}
-                trigger={(p) =>
-                  compact ? (
-                    <IconButton {...p} icon="download" label={t('common.toDevice')} />
-                  ) : (
-                    <Button {...p} variant="secondary" icon="download">
-                      {t('common.toDevice')}
-                    </Button>
-                  )
-                }
-              >
-                {(close) => (
-                  <>
-                    {b.readFileId > 0 && <OfflineMenuItems target={{ kind: 'book', id: b.card.id }} close={close} />}
-                    {b.readFileId > 0 && <MenuSeparator />}
-                    {b.files.map((f) => (
-                      <MenuItem
-                        key={f.id}
-                        label={f.format || t('common.kind.file')}
-                        detail={f.size > 0 ? formatSize(f.size) : undefined}
-                        href={downloadUrl(f.id)}
-                        download
-                        onSelect={() => close(false)}
-                      />
-                    ))}
-                  </>
+                placement="bottom-start"
+                trigger={(p) => (
+                  <Button {...p} variant="secondary" icon="download">
+                    {t('common.toDevice')}
+                  </Button>
                 )}
+              >
+                {toDevice}
               </Menu>
             )}
             {b.canSendToKindle && <KindleButton bookId={b.card.id} sent={!!b.sentToKindle} compact={compact} onError={setActionError} />}
-            {user?.isAdmin && !user.isKid && b.files.length > 0 && (
-              <DeleteItem itemId={b.card.id} title={b.card.title} onDeleted={() => leave('/books')} />
-            )}
+            {!compact && canDelete && <DeleteItem itemId={b.card.id} title={b.card.title} onDeleted={onDeleted} />}
           </div>
+          {compact && b.files.length > 0 && (
+            <HeaderMenu label={t('comp.card.actions', { title: b.card.title })} onDelete={canDelete ? () => setDeleting(true) : undefined}>
+              {toDevice}
+            </HeaderMenu>
+          )}
+          {deleting && <DeleteItemSheet itemId={b.card.id} title={b.card.title} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
           <FamilyProgress members={family} kind="book" onOpen={(m) => navigate(`/read/${m.itemId}`)} />
           <OfflineStatus target={{ kind: 'book', id: b.card.id }} />
           {actionError && (

@@ -8,7 +8,6 @@ import { Link, useParams } from 'react-router'
 import { ApiError, albumZipUrl, getAlbum } from '../../api/client'
 import type { AlbumDetail } from '../../api/types'
 import { Button } from '../../ui/Button'
-import { IconButton } from '../../ui/IconButton'
 import { Icon } from '../../components/Icon'
 import { MenuItem, MenuSeparator, Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
@@ -19,6 +18,7 @@ import { useIsCompact } from '../../state/useMediaQuery'
 import { useSession } from '../../state/session'
 import { useScreenLimits } from '../../state/screenTime'
 import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
+import { HeaderMenu } from '../../components/HeaderMenu'
 import { TrackList } from './TrackList'
 import { useLoad } from '../../state/useLoad'
 import { LoadFailed } from '../../components/LoadFailed'
@@ -150,30 +150,9 @@ export function Album() {
           {/* a phone: two capsules, everything else in «⋯» at the header's
               corner, delete last (as on a title page) */}
           {compact && (
-            <div className={styles.more}>
-            <Menu
-              label={t('music.album.actions', { title: a.card.title })}
-              placement="bottom-end"
-              trigger={(p) => <IconButton {...p} icon="ellipsis" label={t('music.album.actions', { title: a.card.title })} />}
-            >
-              {(close) => (
-                <>
-                  {toDevice(close)}
-                  {user?.isAdmin && !user.isKid && (
-                    <>
-                      <MenuSeparator />
-                      <MenuItem
-                        destructive
-                        icon={<Icon name="trash" size={16} />}
-                        label={t('comp.delete.menu')}
-                        onSelect={() => (close(false), setDeleting(true))}
-                      />
-                    </>
-                  )}
-                </>
-              )}
-            </Menu>
-            </div>
+            <HeaderMenu label={t('music.album.actions', { title: a.card.title })} onDelete={user?.isAdmin && !user.isKid ? () => setDeleting(true) : undefined}>
+              {toDevice}
+            </HeaderMenu>
           )}
           {deleting && <DeleteItemSheet itemId={a.card.id} title={a.card.title} onClose={() => setDeleting(false)} onDeleted={() => leave('/music/albums')} />}
           <OfflineStatus target={{ kind: 'album', id: a.card.id }} />

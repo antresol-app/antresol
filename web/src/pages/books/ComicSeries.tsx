@@ -10,14 +10,14 @@ import { addToWatchlist, ApiError, getBook, imageUrl, removeFromWatchlist, error
 import { useEventReload } from '../../state/useEventReload'
 import type { BookDetail, VolumeCard } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
-import { IconButton } from '../../ui/IconButton'
 import { Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
 import { useIsCompact } from '../../state/useMediaQuery'
 import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { WatchedMark, dimClass } from '../../components/WatchedMark'
 import { useSession } from '../../state/session'
-import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
+import { HeaderMenu } from '../../components/HeaderMenu'
 import { InlineError } from '../../ui/InlineError'
 import { LoadFailed } from '../../components/LoadFailed'
 import styles from './ComicSeries.module.css'
@@ -86,6 +86,7 @@ export function ComicSeries() {
   const compact = useIsCompact()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const navigate = useNavigate()
@@ -178,6 +179,11 @@ export function ComicSeries() {
       .finally(() => setBusy(false))
   }
 
+  const canDelete = !!user?.isAdmin && !user.isKid && n > 0
+  const onDeleted = () => leave('/books')
+  // «На это устройство»: its own menu on a wide screen, in «⋯» on a phone
+  const toDevice = (close: (focus?: boolean) => void) => <OfflineMenuItems target={{ kind: 'comic', id: b.card.id }} close={close} />
+
   return (
     <div className={styles.page}>
       <header className={styles.top}>
@@ -208,25 +214,27 @@ export function ComicSeries() {
             <Button variant="secondary" icon={b.want ? 'check' : 'plus'} aria-pressed={b.want} className={styles.want} disabled={busy} onClick={toggleWant}>
               {b.want ? t('books.inList') : t('books.wantToRead')}
             </Button>
-            {n > 0 && (
+            {!compact && n > 0 && (
               <Menu
                 label={t('common.toDevice')}
                 placement="bottom-end"
-                trigger={(p) =>
-                  compact ? (
-                    <IconButton {...p} icon="download" label={t('common.toDevice')} />
-                  ) : (
-                    <Button {...p} variant="secondary" icon="download">
-                      {t('common.toDevice')}
-                    </Button>
-                  )
-                }
+                trigger={(p) => (
+                  <Button {...p} variant="secondary" icon="download">
+                    {t('common.toDevice')}
+                  </Button>
+                )}
               >
-                {(close) => <OfflineMenuItems target={{ kind: 'comic', id: b.card.id }} close={close} />}
+                {toDevice}
               </Menu>
             )}
-            {user?.isAdmin && !user.isKid && n > 0 && <DeleteItem itemId={b.card.id} title={b.card.title} onDeleted={() => leave('/books')} />}
+            {!compact && canDelete && <DeleteItem itemId={b.card.id} title={b.card.title} onDeleted={onDeleted} />}
           </div>
+          {compact && n > 0 && (
+            <HeaderMenu label={t('comp.card.actions', { title: b.card.title })} onDelete={canDelete ? () => setDeleting(true) : undefined}>
+              {toDevice}
+            </HeaderMenu>
+          )}
+          {deleting && <DeleteItemSheet itemId={b.card.id} title={b.card.title} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
           <FamilyProgress members={family} kind="comic" onOpen={(m) => navigate(`/read/${m.itemId}`)} />
           <OfflineStatus target={{ kind: 'comic', id: b.card.id }} />
           {actionError && (

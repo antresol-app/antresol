@@ -12,7 +12,6 @@ import { useEventReload } from '../../state/useEventReload'
 import type { BookDetail } from '../../api/types'
 import { formatSize } from '../../components/ActionBar'
 import { Button, ButtonLink } from '../../ui/Button'
-import { IconButton } from '../../ui/IconButton'
 import { Icon } from '../../components/Icon'
 import { MenuItem, MenuSeparator, Menu } from '../../ui/Menu'
 import { OfflineMenuItems, OfflineStatus } from '../../offline/OfflineMenu'
@@ -27,7 +26,8 @@ import { Badges } from '../../ui/Badge'
 import { FamilyProgress, useFamily } from '../../components/FamilyProgress'
 import { useSession } from '../../state/session'
 import { useScreenLimits } from '../../state/screenTime'
-import { DeleteItem, useLeaveDeleted } from '../../components/DeleteItem'
+import { DeleteItem, DeleteItemSheet, useLeaveDeleted } from '../../components/DeleteItem'
+import { HeaderMenu } from '../../components/HeaderMenu'
 import { InlineError } from '../../ui/InlineError'
 import { LoadFailed } from '../../components/LoadFailed'
 import styles from './AudiobookDetail.module.css'
@@ -51,6 +51,7 @@ export function AudiobookDetail() {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState('')
   const abortRef = useRef<AbortController | null>(null)
   const { user } = useSession()
@@ -170,6 +171,31 @@ export function AudiobookDetail() {
       .finally(() => setBusy(false))
   }
 
+  const canDelete = !!user?.isAdmin && !user.isKid && b.files.length > 0
+  const onDeleted = () => {
+    if (loaded) audio.stop() // its files are gone
+    leave('/books')
+  }
+  // «На это устройство»: its own menu on a wide screen, in «⋯» on a phone
+  const toDevice = (close: (focus?: boolean) => void) => (
+    <>
+      <OfflineMenuItems target={{ kind: 'audiobook', id: b.card.id }} close={close} />
+      <MenuSeparator />
+      {/* a kid whose audio is limited does not download («Экранное время») */}
+      {!limits.audio &&
+        b.files.map((f, i) => (
+          <MenuItem
+            key={f.id}
+            label={b.files.length > 1 ? t('books.audiobook.fileN', { n: i + 1, format: f.format || t('books.audiobook.audio') }) : f.format || t('common.kind.file')}
+            detail={[f.size > 0 ? formatSize(f.size) : '', f.durationMs > 0 ? clock(f.durationMs / 1000) : ''].filter(Boolean).join(' · ') || undefined}
+            href={downloadUrl(f.id)}
+            download
+            onSelect={() => close(false)}
+          />
+        ))}
+    </>
+  )
+
   return (
     <div className={styles.page}>
       <header className={styles.top}>
@@ -189,7 +215,7 @@ export function AudiobookDetail() {
           {b.authors.length > 0 && <p className={styles.authors}>{b.authors.join(', ')}</p>}
           {b.narrator && <p className={styles.narrator}>{t('books.audiobook.narrator', { name: b.narrator })}</p>}
           {meta && <p className={styles.meta}>{meta}</p>}
-          <Badges items={b.card.badges} />
+          <Badges items={b.card.badges} className={styles.badges} />
           <div className={styles.actions}>
             {canPlay && (
               <Button icon={playing ? 'pause' : again ? 'restart' : 'play'} className={styles.listen} onClick={listen}>
@@ -201,52 +227,27 @@ export function AudiobookDetail() {
             </Button>
             {canPlay && <SpeedMenu />}
             {loaded && <SleepMenu placement="bottom-start" />}
-            {b.files.length > 0 && (
+            {!compact && b.files.length > 0 && (
               <Menu
                 label={t('common.toDevice')}
                 placement="bottom-end"
-                trigger={(p) =>
-                  compact ? (
-                    <IconButton {...p} icon="download" label={t('common.toDevice')} />
-                  ) : (
-                    <Button {...p} variant="secondary" icon="download">
-                      {t('common.toDevice')}
-                    </Button>
-                  )
-                }
-              >
-                {(close) => (
-                  <>
-                    <OfflineMenuItems target={{ kind: 'audiobook', id: b.card.id }} close={close} />
-                    <MenuSeparator />
-                    {/* a kid whose audio is limited does not download («Экранное время») */}
-                    {!limits.audio && b.files.map((f, i) => (
-                      <MenuItem
-                        key={f.id}
-                        label={b.files.length > 1 ? t('books.audiobook.fileN', { n: i + 1, format: f.format || t('books.audiobook.audio') }) : f.format || t('common.kind.file')}
-                        detail={
-                          [f.size > 0 ? formatSize(f.size) : '', f.durationMs > 0 ? clock(f.durationMs / 1000) : ''].filter(Boolean).join(' · ') || undefined
-                        }
-                        href={downloadUrl(f.id)}
-                        download
-                        onSelect={() => close(false)}
-                      />
-                    ))}
-                  </>
+                trigger={(p) => (
+                  <Button {...p} variant="secondary" icon="download">
+                    {t('common.toDevice')}
+                  </Button>
                 )}
+              >
+                {toDevice}
               </Menu>
             )}
-            {user?.isAdmin && !user.isKid && b.files.length > 0 && (
-              <DeleteItem
-                itemId={b.card.id}
-                title={b.card.title}
-                onDeleted={() => {
-                  if (loaded) audio.stop() // its files are gone
-                  leave('/books')
-                }}
-              />
-            )}
+            {!compact && canDelete && <DeleteItem itemId={b.card.id} title={b.card.title} onDeleted={onDeleted} />}
           </div>
+          {compact && b.files.length > 0 && (
+            <HeaderMenu label={t('comp.card.actions', { title: b.card.title })} onDelete={canDelete ? () => setDeleting(true) : undefined}>
+              {toDevice}
+            </HeaderMenu>
+          )}
+          {deleting && <DeleteItemSheet itemId={b.card.id} title={b.card.title} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
           <FamilyProgress
             members={family}
             kind="audiobook"

@@ -52,6 +52,7 @@
   color: var(--label-2);
 }
 .actions {
+  composes: pair from '../../components/ActionPair.module.css';
   display: flex;
   gap: var(--s-3);
   margin-top: var(--s-5);
@@ -95,11 +96,5 @@
   }
   .name {
     font: var(--t-large-title);
-  }
-  .actions {
-    width: 100%;
-  }
-  .actions > * {
-    flex: 1;
   }
 }

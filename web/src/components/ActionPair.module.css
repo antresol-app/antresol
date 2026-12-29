@@ -1,0 +1,16 @@
+/* A page's two main capsules on a phone («Слушать», «Перемешать»; the hero's):
+   equal halves of the row. Where a half would cut a word (a 320 pt screen) each
+   takes a line of its own. A page composes it into its action row. */
+@media (max-width: 699px) {
+  .pair.pair {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s-2h);
+    width: 100%;
+  }
+  .pair.pair > * {
+    flex: 1 1 calc((100% - var(--s-2h)) / 2);
+    min-width: max-content;
+    padding: 0 var(--s-3);
+  }
+}

@@ -22,6 +22,8 @@ import { Sheet } from '../../ui/Sheet'
 import { audio } from '../../player/audio/engine'
 import { songItems } from '../../player/audio/queue'
 import { humanMinutes } from '../../player/timeline'
+import { useIsCompact } from '../../state/useMediaQuery'
+import { HeaderMenu } from '../../components/HeaderMenu'
 import { PlaylistCover } from './PlaylistCover'
 import { SongMenu } from './SongMenu'
 import { TrackList } from './TrackList'
@@ -44,6 +46,7 @@ export function Playlist() {
   const { id = '' } = useParams()
   const playlistId = Number(id)
   const navigate = useNavigate()
+  const compact = useIsCompact()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [renaming, setRenaming] = useState(false)
   const [name, setName] = useState('')
@@ -255,8 +258,9 @@ export function Playlist() {
             <Button variant="secondary" icon="shuffle" onClick={shuffle} disabled={empty} className={styles.action}>
               {t('music.shuffle')}
             </Button>
-            <IconButton icon="trash" label={t('music.playlist.delete')} onClick={() => setConfirmDelete(true)} />
+            {!compact && <IconButton icon="trash" label={t('music.playlist.delete')} onClick={() => setConfirmDelete(true)} />}
           </div>
+          {compact && <HeaderMenu label={t('music.album.actions', { title: p.name })} onDelete={() => setConfirmDelete(true)} />}
           {error && (
             <InlineError className={styles.error}>
               {error}
