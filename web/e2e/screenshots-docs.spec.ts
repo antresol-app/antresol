@@ -128,7 +128,7 @@ test("guide screenshots", async ({ browser, vaultURL }) => {
       [
         "settings-mail-setup",
         "/manage/settings/kindle",
-        /^(Настроить…|Set Up…)$/,
+        /^(Почта для отправки|Sending mailbox)/,
       ],
       [
         "tv-sources-add",
