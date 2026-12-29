@@ -31,6 +31,7 @@ func init() {
 		"Пароль администратора — не короче 10 символов":                                "The administrator password must be at least 10 characters",
 		"Слишком простой пароль администратора":                                        "The administrator password is too easy to guess",
 		"Пароль — не короче 4 символов":                                                "The password must be at least 4 characters",
+		"Имя не длиннее 64 символов":                                                   "A name is at most 64 characters",
 		"Проверьте имя и пароль (у администратора пароль обязателен)":                  "Check the name and password (an administrator must have a password)",
 		"Служебный профиль меняется и удаляется только командой vault service-profile": "A service profile is changed and removed only by the vault service-profile command",
 		"%d сек.": "%d sec",

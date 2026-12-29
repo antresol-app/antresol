@@ -284,6 +284,8 @@ func storeErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeErr(w, r, http.StatusBadRequest, "Слишком простой пароль администратора")
 	case errors.Is(err, auth.ErrPasswordShort):
 		writeErr(w, r, http.StatusBadRequest, "Пароль — не короче 4 символов")
+	case errors.Is(err, auth.ErrNameTooLong):
+		writeErr(w, r, http.StatusBadRequest, "Имя не длиннее 64 символов")
 	case errors.Is(err, auth.ErrInvalid):
 		writeErr(w, r, http.StatusBadRequest, "Проверьте имя и пароль (у администратора пароль обязателен)")
 	default:

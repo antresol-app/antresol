@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -27,6 +28,7 @@ var (
 	maxPasswordLen     = 72 // bcrypt uses only the first 72 bytes
 	ErrPasswordTooLong = fmt.Errorf("%w: password too long", ErrInvalid)
 	ErrPasswordShort   = fmt.Errorf("%w: password too short", ErrInvalid)
+	ErrNameTooLong     = fmt.Errorf("%w: name too long", ErrInvalid)
 	ErrAdminPassShort  = fmt.Errorf("%w: admin password too short", ErrInvalid)
 	ErrAdminPassCommon = fmt.Errorf("%w: admin password is a common one", ErrInvalid)
 	errAdminNoPass     = fmt.Errorf("%w: admin must have a password", ErrInvalid)
@@ -190,8 +192,12 @@ func (s *Store) SetLibraryScope(ctx context.Context, id int64, scope string) err
 }
 
 func validate(name string, admin, kid, family, hasPass bool) error {
-	if name == "" || len(name) > maxNameLen {
+	if name == "" {
 		return fmt.Errorf("%w: name", ErrInvalid)
+	}
+	// letters, not bytes: 64 Cyrillic ones are as long a name as 64 Latin ones
+	if utf8.RuneCountInString(name) > maxNameLen {
+		return ErrNameTooLong
 	}
 	if family && (admin || kid) {
 		return ErrFamilyRole
