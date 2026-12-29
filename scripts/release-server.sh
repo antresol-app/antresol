@@ -37,7 +37,7 @@ for t in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64; do
 	n=antresol-server-$V-$os-$ar
 	d=$OUT/$n
 	cp "$LIC/LICENSE" "$LIC/THIRD_PARTY_LICENSES.md" "$d/"
-	printf 'Antresol Server %s\n\nInstall: https://sidun-av.github.io/antresol/install.html\nRequires ffmpeg and ffprobe 6.1 or newer on PATH.\n' "$V" >"$d/README.txt"
+	printf 'Antresol Server %s\n\nInstall: https://antresol-app.github.io/antresol/install.html\nRequires ffmpeg and ffprobe 6.1 or newer on PATH.\n' "$V" >"$d/README.txt"
 	tar -czf "$OUT/$n.tar.gz" -C "$OUT" "$n"
 done
 cd "$OUT" && shasum -a 256 antresol-server-"$V"-*.tar.gz >SHA256SUMS && cat SHA256SUMS
