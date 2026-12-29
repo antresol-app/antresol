@@ -1,7 +1,7 @@
 // Route table. The root gate sends people to first-run setup, the profile picker
 // or the app depending on the session; admin-only sections are guarded too.
-import { lazy, Suspense, useEffect, type ComponentType } from 'react'
-import { Navigate, Outlet, createBrowserRouter, useLocation, useMatches, type RouteObject } from 'react-router'
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from 'react'
+import { Navigate, Outlet, createBrowserRouter, useLocation, useMatches, useParams, type RouteObject } from 'react-router'
 import { Button } from '../ui/Button'
 import { Icon } from '../components/Icon'
 import { LogoMark } from '../components/Logo'
@@ -143,6 +143,17 @@ const ReaderRoute = () => (
   </ChunkBoundary>
 )
 
+/**
+ * A route whose id is a number: any other word there is an address the app has
+ * no page for, and nothing asks the server for «NaN». (A channel found outside
+ * the server's own has a negative one.)
+ */
+function Numbered({ param = 'id', children }: { param?: string; children: ReactNode }) {
+  const value = useParams()[param] ?? ''
+  return /^-?\d+$/.test(value) ? children : <NotFound />
+}
+const numbered = (element: ReactNode, param?: string) => <Numbered param={param}>{element}</Numbered>
+
 const AUTH_PATHS = ['/welcome', '/profiles']
 
 /** A route's `handle`: it covers the whole window (a player, the reader), no navigation around it. */
@@ -219,13 +230,13 @@ export const routes: RouteObject[] = [
       // they are pending (the page asks), only for an administrator.
       { element: <AdminOnly />, children: [{ path: '/setup/wizard', element: page(auth, (m) => m.SetupWizard) }] },
       // The player covers the whole window: no navigation around it.
-      { path: '/watch/:id', element: <PlayerRoute />, handle: WINDOW },
+      { path: '/watch/:id', element: numbered(<PlayerRoute />), handle: WINDOW },
       // An addon's video too.
       { path: '/play/input/:id', element: <InputPlayerRoute />, handle: WINDOW },
       // A live channel too («ТВ»).
-      { path: '/tv/:id', element: page(tv, (m) => m.LivePlayer), handle: WINDOW },
+      { path: '/tv/:id', element: numbered(page(tv, (m) => m.LivePlayer)), handle: WINDOW },
       // The reader too; the music engine keeps playing.
-      { path: '/read/:id', element: <ReaderRoute />, handle: WINDOW },
+      { path: '/read/:id', element: numbered(<ReaderRoute />), handle: WINDOW },
       {
         element: <Shell />,
         children: [
@@ -275,12 +286,12 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: page(music, (m) => m.MusicHome) },
               { path: 'albums', element: page(music, (m) => m.Albums) },
-              { path: 'album/:id', element: page(music, (m) => m.Album) },
+              { path: 'album/:id', element: numbered(page(music, (m) => m.Album)) },
               { path: 'artists', element: page(music, (m) => m.Artists) },
-              { path: 'artist/:id', element: page(music, (m) => m.Artist) },
+              { path: 'artist/:id', element: numbered(page(music, (m) => m.Artist)) },
               { path: 'songs', element: page(music, (m) => m.Songs) },
               { path: 'playlists', element: page(music, (m) => m.Playlists) },
-              { path: 'playlist/:id', element: page(music, (m) => m.Playlist) },
+              { path: 'playlist/:id', element: numbered(page(music, (m) => m.Playlist)) },
               { path: '*', element: <NotFound /> },
             ],
           },
@@ -289,18 +300,18 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: page(books, (m) => m.BooksHome) },
               { path: 'all/:kind', element: page(books, (m) => m.BooksGrid) },
-              { path: 'comic/:id', element: page(books, (m) => m.ComicSeries) },
-              { path: 'audiobook/:id', element: page(books, (m) => m.AudiobookDetail) },
-              { path: ':id', element: page(books, (m) => m.BookDetail) },
+              { path: 'comic/:id', element: numbered(page(books, (m) => m.ComicSeries)) },
+              { path: 'audiobook/:id', element: numbered(page(books, (m) => m.AudiobookDetail)) },
+              { path: ':id', element: numbered(page(books, (m) => m.BookDetail)) },
               { path: '*', element: <NotFound /> },
             ],
           },
-          { path: 'item/:id', element: page(item, (m) => m.ItemDetail) },
+          { path: 'item/:id', element: numbered(page(item, (m) => m.ItemDetail)) },
           // the invitation's link joins here, signed in (TogetherLink)
           { path: 'together/:id/join', element: <TogetherJoin /> },
-          { path: 'item/:id/collection', element: page(browse, (m) => m.Collection) },
+          { path: 'item/:id/collection', element: numbered(page(browse, (m) => m.Collection)) },
           // a TMDB title that may not be in the library (a kid's has «Попросить»)
-          { path: 'title/:kind/:tmdbId', element: page(item, (m) => m.ItemDetail) },
+          { path: 'title/:kind/:tmdbId', element: numbered(page(item, (m) => m.ItemDetail), 'tmdbId') },
           {
             element: <RequestsOnly />,
             children: [

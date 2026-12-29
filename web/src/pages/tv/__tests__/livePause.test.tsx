@@ -177,3 +177,21 @@ describe('pause on live', () => {
     expect(media.t).toBe(30)
   })
 })
+
+describe('a channel that is not there', () => {
+  it('says so with the way to the channels, and plays nothing', async () => {
+    const fetchSpy = vi.mocked(globalThis.fetch)
+    render(
+      <MemoryRouter initialEntries={['/tv/999']}>
+        <Routes>
+          <Route path="/tv/:id" element={<LivePlayer />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('heading', { level: 1, name: 'Канал не найден' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'К каналам' })).toHaveAttribute('href', '/tv')
+    expect(document.querySelector('video')).toBeNull()
+    expect(screen.queryByText('Прямой эфир')).toBeNull()
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/live/'))).toBe(false)
+  })
+})

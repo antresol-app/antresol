@@ -77,6 +77,8 @@ export default {
   "tv.exitFullscreen": "Выйти из полноэкранного режима",
   "tv.starting": "Канал запускается…",
   "tv.failed": "Канал не показывается",
+  "tv.notFound": "Канал не найден",
+  "tv.toChannels": "К каналам",
   "tv.retry": "Повторить",
   "tv.edit": "Изменить",
   "tv.delete": "Удалить",

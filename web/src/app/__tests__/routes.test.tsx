@@ -243,3 +243,12 @@ describe('an address without a page', () => {
     expect(screen.getByRole('link', { name: 'На Главную' })).toHaveAttribute('href', '/')
   })
 })
+
+describe('an id that is no number', () => {
+  it.each(['/item/abc', '/tv/NaN', '/watch/x1', '/music/album/abc', '/books/abc'])('%s: there is no such page, and nothing asks for NaN', async (path) => {
+    await signIn(adult)
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />)
+    expect(await screen.findByRole('heading', { name: 'Страница не найдена' }, { timeout: 5000 })).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.filter(([u]) => String(u).includes('NaN'))).toEqual([])
+  })
+})

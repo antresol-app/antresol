@@ -73,6 +73,8 @@ export default {
   "tv.exitFullscreen": "Exit Full Screen",
   "tv.starting": "Starting the channel…",
   "tv.failed": "The channel can’t be shown",
+  "tv.notFound": "Channel not found",
+  "tv.toChannels": "All channels",
   "tv.retry": "Try Again",
   "tv.edit": "Edit",
   "tv.delete": "Delete",

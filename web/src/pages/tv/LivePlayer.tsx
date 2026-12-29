@@ -68,7 +68,8 @@ import { QualityMenu, saveQuality, savedQuality, StreamQualityMenu } from '../..
 import { ScreenStop } from '../../player/ScreenStop'
 import { useVolume } from '../../player/useVolume'
 import { VolumeControl } from '../../player/VolumeControl'
-import { Button } from '../../ui/Button'
+import { LoadFailed } from '../../components/LoadFailed'
+import { Button, ButtonLink } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
 import { Spinner } from '../../ui/Spinner'
 import { useScreenGuard } from '../../state/screenTime'
@@ -123,6 +124,8 @@ export function LivePlayer() {
   const [channels, setChannels] = useState<Channel[]>([])
   const [favFirst, setFavFirst] = useState(false)
   const [listed, setListed] = useState(false)
+  // the list has come once (a failed one says nothing about which channels there are)
+  const [known, setKnown] = useState(false)
   const [programs, setPrograms] = useState<ChannelProgram[]>([])
   const [phase, setPhase] = useState<Phase>('starting')
   const { volume, muted, changeVolume, toggleMute, muteForNow } = useVolume(videoRef)
@@ -166,7 +169,9 @@ export function LivePlayer() {
   // what to play: the server's live stream, or an external channel's own
   // streams (known once the list is in; the key changes only when they do)
   const external = channel?.external ? externalStreams(channel) : null
-  const source = !listed || screenGuard.over ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${liveQuality}`
+  // an address with a number no channel has (or a channel since removed): there is nothing to play
+  const missing = known && !channel
+  const source = !listed || missing || screenGuard.over ? '' : external ? (external.blocked ? `blocked:${external.blocked}` : `ext:${JSON.stringify(external.urls)}`) : `own:${liveQuality}`
   // the list ↑/↓ zap through: the one it was opened from
   const zapList = useMemo(() => {
     const l = applyFilter(channels, filter, favFirst)
@@ -182,6 +187,7 @@ export function LivePlayer() {
       const l = await getChannels(signal, false, true)
       setChannels(l.channels)
       setFavFirst(Boolean(l.favoritesFirst))
+      setKnown(true)
     } finally {
       setListed(true)
     }
@@ -920,6 +926,21 @@ export function LivePlayer() {
       </div>
     </>
   )
+  if (missing)
+    return (
+      <LoadFailed
+        as="h1"
+        inset
+        icon="broadcast"
+        title={t('tv.notFound')}
+        actions={
+          <ButtonLink to="/tv" variant="secondary">
+            {t('tv.toChannels')}
+          </ButtonLink>
+        }
+      />
+    )
+
   return (
     <div
       ref={rootRef}
