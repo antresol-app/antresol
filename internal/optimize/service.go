@@ -26,6 +26,9 @@ var (
 	// ErrOriginalGone: the original of a finished job was already deleted
 	// (by the purge or by hand), so there is nothing to restore.
 	ErrOriginalGone = errors.New("optimize: original already removed")
+	// ErrOffline: the media disk is away, so nothing can be told of the files
+	// on it.
+	ErrOffline = errors.New("optimize: the media disk is not available")
 	// ErrNotLatest: only the newest finished job of a file can be reverted;
 	// an older one's original is no longer what the file was made from.
 	ErrNotLatest = errors.New("optimize: only the latest finished job of a file can be reverted")
@@ -563,10 +566,20 @@ func takenName(j Job) string {
 	return ""
 }
 
+// offline reports whether the media disk is away.
+func (s *Service) offline() bool {
+	return s.Scanner != nil && s.Scanner.StorageOffline != nil && s.Scanner.StorageOffline() != ""
+}
+
+// away says whether a file not found at path may be away with its disk
+// (library.Scanner.Away).
+func (s *Service) away(path string) bool { return s.Scanner != nil && s.Scanner.Away(path) }
+
 // dropOriginal deletes the kept original of a finished job and clears the
 // date it was due, and returns the bytes freed. orig_path stays, as a record
 // of where the original was; Revert tells the file is gone by looking at the
-// disk. An original that is already gone is not an error. Only a file named
+// disk. An original that is already gone is not an error; one that is away
+// with its disk is (ErrOffline), and keeps its date. Only a file named
 // as an original of the optimizer is ever deleted, and never the file the
 // library has now.
 func (s *Service) dropOriginal(ctx context.Context, j Job) (int64, error) {
@@ -577,6 +590,9 @@ func (s *Service) dropOriginal(ctx context.Context, j Job) (int64, error) {
 	fi, err := os.Lstat(j.OrigPath)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		if s.away(j.OrigPath) {
+			return 0, fmt.Errorf("optimize job %d: %w", j.ID, ErrOffline)
+		}
 	case err != nil:
 		return 0, err
 	case !fi.Mode().IsRegular():
@@ -603,8 +619,12 @@ func (s *Service) dropOriginal(ctx context.Context, j Job) (int64, error) {
 
 // Purge deletes the originals whose time has come, also those of files the
 // library no longer has. One that cannot be deleted is logged and left for
-// the next run; the others go on.
+// the next run; the others go on. Nothing is done while the media disk is
+// away.
 func (s *Service) Purge(ctx context.Context) error {
+	if s.offline() {
+		return nil
+	}
 	due, err := s.Store.DueOriginals(ctx, s.now())
 	if err != nil {
 		return err
@@ -621,8 +641,12 @@ func (s *Service) Purge(ctx context.Context) error {
 
 // DeleteOriginals deletes every kept original now, whether its time has come
 // or not, and returns the bytes freed. It is an administrator's command: the
-// originals are the undo, and this gives it up.
+// originals are the undo, and this gives it up. ErrOffline while the media
+// disk is away.
 func (s *Service) DeleteOriginals(ctx context.Context) (int64, error) {
+	if s.offline() {
+		return 0, ErrOffline
+	}
 	done, err := s.Store.InState(ctx, StateDone)
 	if err != nil {
 		return 0, err

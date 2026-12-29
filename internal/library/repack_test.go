@@ -387,3 +387,57 @@ func TestRepackRunPurgesAtStart(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// A purge while the disk is away does not forget the kept original: it goes
+// once the disk is back. One deleted with its film's folder is forgotten.
+func TestRepackPurgeWhileTheDiskIsAway(t *testing.T) {
+	t.Parallel()
+	s, r, src := repackFixture(t)
+	ctx := context.Background()
+	if err := r.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	orig := filepath.Join(filepath.Dir(src), "."+filepath.Base(src)+repackOriginalSuffix)
+	r.Now = func() time.Time { return time.Now().Add(8 * 24 * time.Hour) }
+	root := s.Movies
+	kept := func() bool {
+		m, err := r.loadMap(ctx, repackOriginalsKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(m) == 1
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the folder gone, then an empty mount point in its place
+	for _, empty := range []bool{false, true} {
+		must(os.Rename(root, root+"-away"))
+		if empty {
+			must(os.Mkdir(root, 0o755))
+		}
+		must(r.purge(ctx))
+		if empty {
+			must(os.Remove(root))
+		}
+		must(os.Rename(root+"-away", root))
+		if !kept() {
+			t.Fatalf("empty mount point %v: the original was forgotten", empty)
+		}
+	}
+	must(r.purge(ctx))
+	if _, err := os.Stat(orig); !os.IsNotExist(err) || kept() {
+		t.Fatalf("the original after the disk is back: %v, on the list %v", err, kept())
+	}
+	// deleted for good with its folder, the disk being there
+	must(os.WriteFile(filepath.Join(root, "other.mkv"), nil, 0o644))
+	must(os.RemoveAll(filepath.Dir(src)))
+	must(r.saveMap(ctx, repackOriginalsKey, map[string]string{orig: "1"}))
+	must(r.purge(ctx))
+	if kept() {
+		t.Error("a deleted original is still on the list")
+	}
+}

@@ -432,8 +432,12 @@ const (
 )
 
 // upkeep queues the auto mode's new files and, once a day, the library's own,
-// and purges the due originals.
+// and purges the due originals. While the media disk is away it does nothing:
+// every file on it would look deleted.
 func (w *Worker) upkeep(ctx context.Context) {
+	if w.Svc.offline() {
+		return
+	}
 	if err := w.Svc.AutoEnqueue(ctx); err != nil && ctx.Err() == nil {
 		w.Log.Warn("optimize: auto queue", "err", err)
 	}
@@ -448,11 +452,16 @@ func (w *Worker) upkeep(ctx context.Context) {
 // cycle is one pass over the work: auto queueing, the purge, then the queued
 // jobs, one after the other in their turns, until none is left. A pass may
 // wait all night for a turn, so a Kick, and every idleEvery of waiting, look
-// at the work again: what is new goes in its place.
+// at the work again: what is new goes in its place. While the media disk is
+// away nothing runs and the jobs stay queued.
 func (w *Worker) cycle(ctx context.Context) {
 	q := w.gate()
 	defer q.Pass(heavy.Optimize)()
 	changed := heavy.Changed(w.kick, idleEvery)
+	if w.Svc.offline() {
+		w.Progress.SetState(bgtask.StateOffline)
+		return
+	}
 	w.upkeep(ctx)
 	done, began := 0, false
 	defer func() {
@@ -460,7 +469,8 @@ func (w *Worker) cycle(ctx context.Context) {
 			w.Progress.End(w.Now())
 		}
 	}()
-	// jobs the database failed on: they wait for the next pass
+	// jobs the database failed on, or whose disk is away: they wait for the
+	// next pass
 	later := map[int64]bool{}
 	for ctx.Err() == nil {
 		if changed() { // between jobs that did not have to wait
@@ -492,8 +502,13 @@ func (w *Worker) cycle(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		// the wait may have lasted all night: the settings and the space are
-		// looked at again
+		// the wait may have lasted all night: the disk, the settings and the
+		// space are looked at again
+		if w.Svc.offline() {
+			turn.Release()
+			w.Progress.SetState(bgtask.StateOffline)
+			return
+		}
 		st, ok := w.room(ctx, j)
 		if !ok {
 			turn.Release()
@@ -995,6 +1010,11 @@ func (w *Worker) run(ctx context.Context, turn heavy.Turn, j Job, st Settings) o
 	}
 	if err != nil {
 		w.Log.Warn("optimize: check file", "job", j.ID, "err", err)
+		w.requeue(ctx, j)
+		return jobDeferred
+	}
+	if reason == skipMissing && w.Svc.away(j.SrcPath) {
+		w.Log.Info("optimize: the file's disk is away, waiting", "job", j.ID, "file", j.SrcPath)
 		w.requeue(ctx, j)
 		return jobDeferred
 	}

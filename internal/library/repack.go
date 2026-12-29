@@ -36,7 +36,8 @@ import (
 // repack is not tried again until it changes.
 type Repacker struct {
 	DB *sql.DB
-	// Scanner (optional): the swap waits for a running scan.
+	// Scanner (optional): the swap waits for a running scan, and no original
+	// is taken for gone while its disk is away.
 	Scanner         *Scanner
 	FFmpeg, FFprobe string
 	Keep            time.Duration
@@ -287,8 +288,12 @@ func (r *Repacker) fail(ctx context.Context, src, stamp string, cause error) err
 	return errors.Join(cause, r.saveMap(ctx, repackFailedKey, failed))
 }
 
-// purge removes the originals kept longer than Keep.
+// purge removes the originals kept longer than Keep. One that is not found
+// because its disk is away stays on the list: nothing else knows of it.
 func (r *Repacker) purge(ctx context.Context) error {
+	if r.Scanner != nil && r.Scanner.offline() != "" {
+		return nil
+	}
 	kept, err := r.loadMap(ctx, repackOriginalsKey)
 	if err != nil || len(kept) == 0 {
 		return err
@@ -301,6 +306,8 @@ func (r *Repacker) purge(ctx context.Context) error {
 		}
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			r.Log.Warn("library: repack: remove original", "file", p, "err", err)
+			continue
+		} else if err != nil && r.Scanner != nil && r.Scanner.Away(p) {
 			continue
 		}
 		delete(kept, p)

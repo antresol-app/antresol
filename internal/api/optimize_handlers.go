@@ -635,6 +635,10 @@ func (o *optimizeAPI) retry(w http.ResponseWriter, r *http.Request) {
 // stays, and is tried again by the next purge): the ones that went are gone.
 func (o *optimizeAPI) deleteOriginals(w http.ResponseWriter, r *http.Request) {
 	freed, err := o.svc.DeleteOriginals(r.Context())
+	if errors.Is(err, optimize.ErrOffline) && freed == 0 {
+		writeErr(w, r, http.StatusConflict, "Медиадиск недоступен, ничего не удалено. Подключите его и попробуйте ещё раз")
+		return
+	}
 	if err != nil && freed == 0 {
 		internalErr(w, r, "optimize delete originals", err)
 		return
