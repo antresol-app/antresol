@@ -58,4 +58,21 @@ describe('player shells', () => {
     expect(commits.mini).toBeGreaterThan(before.mini)
     expect(commits.now).toBe(before.now)
   })
+
+  it('the open «Сейчас играет» renders once per tick', () => {
+    let commits = 0
+    render(
+      <MemoryRouter>
+        <Profiler id="now" onRender={() => commits++}>
+          <NowPlaying open onClose={() => {}} />
+        </Profiler>
+      </MemoryRouter>,
+    )
+    act(() => audio.play([track], 0))
+    const el = audio.element()!
+    at(el, 5)
+    const before = commits
+    for (const t of [6, 7, 8]) at(el, t)
+    expect(commits - before).toBe(3)
+  })
 })

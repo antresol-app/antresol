@@ -6,7 +6,7 @@
 // Esc, or a swipe down on a phone. An audiobook shows its chapter instead
 // of the artist, «−15 с» / «+30 с» around «Играть» with chapter jumps
 // outside them, and the speed and the sleep timer at the bottom.
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router'
 import { usePresence } from '../ui/presence'
@@ -132,6 +132,12 @@ function Player({ item: it, onClose, leaving }: { item: QueueItem; onClose: () =
   const volume = engineMode() === 'dual' || !!s.output
   const outputs = useAudioOutputs()
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
+  // one function for good: a new one every render is detached and attached
+  // again, and each of those sets the state, so every tick rendered twice
+  const setRoots = useCallback((el: HTMLDivElement | null) => {
+    rootRef.current = el
+    setRoot(el)
+  }, [])
   const swap = compact && panel !== null
   const airPlay = useAirPlay(it.key)
   const showAirPlayPicker = () => (audio.element() as AirPlayElement | null)?.webkitShowPlaybackTargetPicker?.()
@@ -281,10 +287,7 @@ function Player({ item: it, onClose, leaving }: { item: QueueItem; onClose: () =
 
   return (
     <div
-      ref={(el) => {
-        rootRef.current = el
-        setRoot(el)
-      }}
+      ref={setRoots}
       role="dialog"
       aria-modal="true"
       aria-label={t('player.nowPlaying')}
