@@ -456,16 +456,18 @@ func (s *settingsAPI) put(w http.ResponseWriter, r *http.Request) {
 	v.Studios = cur.Studios
 	v.keepFull(cur)
 	v.AI = AISettings{} // a PUT without «ИИ-помощник» keeps the stored one (below)
+	v.Mail.Password = ""
 	if !decode(w, r, &v) {
 		return
 	}
 	v.completeFull(cur)
-	// an empty password keeps the stored one (answers never carry it); no
+	// an empty password keeps the stored one (answers never carry it) while
+	// the server is the same: a password is never sent to another host. No
 	// login means no account, and no password left behind
-	if v.Mail.Password == "" {
+	v.Mail = v.Mail.normalized()
+	if v.Mail.Password == "" && strings.EqualFold(v.Mail.Host, stored.Mail.normalized().Host) {
 		v.Mail.Password = stored.Mail.Password
 	}
-	v.Mail = v.Mail.normalized()
 	if v.Mail.Username == "" {
 		v.Mail.Password = ""
 	}

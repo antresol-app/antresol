@@ -336,6 +336,20 @@ func TestMailPasswordNeverLeavesTheServer(t *testing.T) {
 	if s := stored(); s.Password == "" || s.Port != 465 {
 		t.Errorf("%+v", s)
 	}
+	// the same host in other letters is the same server
+	if w := e.putSettings(`"mail":{"host":" SMTP.gmail.com ","port":587,"username":"you@example.com","from":"me@example.com","password":""}`); w.Code != 200 || stored().Password == "" {
+		t.Errorf("the same host lost the password: %d %+v", w.Code, stored())
+	}
+	// another host does not get it: neither with an empty password nor with none
+	for _, pass := range []string{`,"password":""`, ``} {
+		if w := e.putSettings(`"mail":{"host":"smtp.gmail.com","port":587,"username":"me@example.com","from":"me@example.com","password":"abcd efgh ijkl"}`); w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		w := e.putSettings(`"mail":{"host":"smtp.example.net","username":"me@example.com"` + pass + `}`)
+		if s := stored(); w.Code != 200 || s.Host != "smtp.example.net" || s.Password != "" || !strings.Contains(w.Body.String(), `"mailPasswordSet":false`) {
+			t.Errorf("another host: %d %+v", w.Code, s)
+		}
+	}
 	// no login: no account
 	if w := e.putSettings(`"mail":{"host":"","username":"","from":""}`); w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
