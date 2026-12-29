@@ -97,6 +97,15 @@ describe('Поиск', () => {
     expect(screen.queryByText('Найти и добавить')).not.toBeInTheDocument()
   })
 
+  it('a pasted link gets no advice on spelling', async () => {
+    setup(user({}))
+    await session.login(2)
+    renderSearch()
+    await userEvent.type(screen.getByRole('searchbox'), 'https://example.test/v/1')
+    expect(await screen.findByText('Ничего не найдено в медиатеке', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByText(/Проверьте написание/)).not.toBeInTheDocument()
+  })
+
   it('without an addon: no «can be added» hint, no catalog search', async () => {
     const f = setup(user({}))
     await session.login(2)

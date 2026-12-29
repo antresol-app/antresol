@@ -360,7 +360,8 @@ export function Search() {
           className={canAdd || asks ? styles.emptyCompact : undefined}
           icon={<Icon name="search" size={canAdd || asks ? 32 : 44} strokeWidth={1.4} />}
           title={t('search.nothing')}
-          hint={t('search.nothingHint')}
+          // a pasted link has no spelling to check and no other language (a kid's «Попросить» or an addon's block takes it)
+          hint={/^https?:\/\//i.test(q) ? undefined : t('search.nothingHint')}
         />
       )}
 
