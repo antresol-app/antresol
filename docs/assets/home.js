@@ -4,6 +4,7 @@
   const root = document.documentElement
   const still = matchMedia('(prefers-reduced-motion: reduce)')
   const scenes = [...document.querySelectorAll('.scene')]
+  const stage = document.querySelector('.stage')
   const tour = document.querySelector('.tour')
   const chapters = [...document.querySelectorAll('.chapter')]
   const video = document.getElementById('reel')
@@ -115,7 +116,8 @@
   let queued = false
   const draw = () => {
     queued = false
-    const h = innerHeight
+    // the pinned part's own height: the browser's bar coming and going does not move it
+    const h = stage.offsetHeight
     document.body.style.setProperty('--veil', ease(scrollY / h, 0.3, 0.8).toFixed(3))
     for (const scene of scenes) {
       const box = scene.getBoundingClientRect()
@@ -175,6 +177,9 @@
     for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); risen.unobserve(e.target) }
   }, { rootMargin: '0px 0px -12% 0px' })
   document.querySelectorAll('.rise').forEach((el) => risen.observe(el))
+
+  // a browser may not see that a cover lying in the tilted wall has come near
+  addEventListener('load', () => document.querySelectorAll('.covers img').forEach((i) => { i.loading = 'eager' }))
 
   const copy = document.getElementById('copy')
   const word = copy.textContent

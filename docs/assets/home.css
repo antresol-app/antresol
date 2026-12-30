@@ -20,7 +20,11 @@
 /* what scrolls under the bar fades out before it gets there */
 .home-page::before { content: ""; position: fixed; z-index: 9; inset: 0 0 auto; height: 90px; background: linear-gradient(rgb(0 0 0 / .4), transparent); opacity: var(--veil, 0); pointer-events: none; }
 
-.stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
+/* A scene fills the screen behind the phone browser's bar too; --bar is the part
+   the bar covers, and what is read or pressed stays above it. */
+.home-page { --bar: 0px; }
+@supports (height: 1lvh) { .home-page { --bar: calc(100lvh - 100svh); } }
+.stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: hidden; }
 
 /* From a film to the TV it plays on, to the phone it goes on from. */
 .cinema { --zoom: 1; --rise: 0px; --opening: 1; --one: 0; --two: 0; --phone: 0; --tw: min(74vw, 110vh); --th: calc(var(--tw) * .5625); --stand: 12vh; }
@@ -140,7 +144,7 @@ html:not(.js) .handset, html:not(.js) .caption, html:not(.js) .hint { display: n
 .handset .player .back { left: 5%; top: 7%; width: 10%; }
 .handset .player.paused .whole::before { background-size: 14%; }
 
-.opening { position: absolute; inset: auto 0 0; padding: 30vh var(--side) max(7vh, 40px); transform: translateY(calc((1 - var(--opening)) * -5vh)); visibility: visible; }
+.opening { position: absolute; inset: auto 0 0; padding: 30vh var(--side) calc(max(7vh, 40px) + var(--bar)); transform: translateY(calc((1 - var(--opening)) * -5vh)); visibility: visible; }
 /* it lies over the TV: once gone it must not take the presses */
 .opening[inert] { pointer-events: none; }
 .opening::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(transparent, rgb(0 0 0 / .45) 45%, rgb(0 0 0 / .78)); }
@@ -175,7 +179,7 @@ html:not(.js) .handset, html:not(.js) .caption, html:not(.js) .hint { display: n
 .home-page .glow { max-width: none; }
 .tour .stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#000, transparent 30% 70%, #000), linear-gradient(90deg, rgb(0 0 0 / .72), rgb(0 0 0 / .25)); }
 .device { position: absolute; z-index: 1; right: calc(var(--side) + 3vw); top: 50%; height: 84vh; aspect-ratio: 760 / 1551; transform: translateY(-46%) perspective(1500px) rotateY(calc((var(--p) - .5) * -46deg)) rotateX(calc((var(--p) - .5) * 10deg)); filter: drop-shadow(0 40px 60px rgb(0 0 0 / .6)); }
-.device img { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(100% 0 0); transition: clip-path .85s cubic-bezier(.7, 0, .2, 1); }
+.device img { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(100% 0 0); transition: clip-path .55s cubic-bezier(.3, .6, .2, 1); }
 .device img:first-child { clip-path: none; }
 .tour[data-now="0"] .glow:nth-of-type(1), .tour:not([data-now]) .glow:nth-of-type(1), .tour[data-now="1"] .glow:nth-of-type(2), .tour[data-now="2"] .glow:nth-of-type(3), .tour[data-now="3"] .glow:nth-of-type(4) { opacity: 1; }
 .tour[data-now="1"] .device img:nth-child(2), .tour[data-now="2"] .device img:nth-child(-n+3), .tour[data-now="3"] .device img:nth-child(-n+4) { clip-path: inset(0); }
@@ -183,7 +187,7 @@ html:not(.js) .handset, html:not(.js) .caption, html:not(.js) .hint { display: n
 .chapter p { max-width: 27em; font-size: clamp(17px, 1.45vw, 28px); line-height: 1.5; color: rgb(255 255 255 / .84); margin: 20px 0 0; text-wrap: pretty; }
 .home-page .tour .stage { position: relative; height: auto; min-height: 100vh; padding-top: 24vh; }
 .js .tour { height: 530vh; }
-.js .home-page .tour .stage { position: sticky; height: 100vh; height: 100svh; min-height: 0; padding: 0; }
+.js .home-page .tour .stage { position: sticky; height: 100vh; height: 100lvh; min-height: 0; padding: 0; }
 .js .chapter { position: absolute; top: 50%; left: var(--side); width: min(46vw, 860px); padding: 0; opacity: 0; visibility: hidden; transform: translateY(calc(-50% + 9vh)); transition: opacity .35s, transform .7s cubic-bezier(.2, .7, .2, 1), visibility 0s .35s; }
 .js .chapter.past { transform: translateY(calc(-50% - 9vh)); }
 .js .chapter.now { opacity: 1; visibility: visible; transform: translateY(-50%); transition-delay: .22s, .22s, 0s; }
@@ -241,17 +245,22 @@ dd { margin: 0; max-width: 40em; color: var(--muted); }
 
   .home-page > header .brand { font-size: 0; gap: 0; }
   .home-page > header nav a:nth-child(n+3):not(.lang) { display: none; }
-  .home-page .pause { bottom: auto; top: 84px; right: 20px; }
-  .cinema { --tw: 92vw; --stand: 46vh; }
+  .home-page .pause { display: none; }
+  /* all of it hangs from the top: the words end above the TV, the phone starts on it */
+  .cinema { --tw: 92vw; --top: 166px; --lap: calc(var(--top) + var(--th) * .52); }
   /* until the phone comes the TV stands in the middle, then it moves up for it */
-  .cinema { --down: calc(12vh * var(--out, 0) * (1 - var(--phone))); }
-  .js .cinema .set { transform: translate(0, calc(var(--rise) + var(--down) - 3vh * var(--phone))) scale(var(--zoom)); }
-  .caption { top: calc(19vh + var(--down)); }
-  .hint { bottom: 1.5vh; }
-  .cinema .handset { --ph: 42vh; left: 50%; translate: -50% 0; bottom: 4.5vh; }
-  .device { right: auto; left: 50%; top: 84px; height: 56svh; transform: translateX(-50%) perspective(1200px) rotateY(calc((var(--p) - .5) * -40deg)); }
+  .cinema { --down: calc((50svh - var(--th) / 2 - var(--top) + 20px) * var(--out, 0) * (1 - var(--phone))); }
+  .js .cinema .set { top: var(--top); bottom: auto; transform: translate(0, calc(var(--rise) + var(--down))) scale(var(--zoom)); }
+  .caption { top: auto; bottom: calc(100% - var(--top) - var(--down) + 18px); translate: none; }
+  .hint { bottom: calc(var(--bar) + 10px); opacity: max(var(--one), var(--phone) * 10 - 9); }
+  /* half a row is wide enough here, and light enough for a phone to draw */
+  .covers div { will-change: auto; }
+  .covers img:nth-child(n+11) { display: none; }
+  .cinema .handset { --ph: calc(100svh - var(--lap) - 46px); left: 50%; translate: -50% 0; top: var(--lap); bottom: auto; }
+  .device { right: auto; left: 50%; top: 84px; height: var(--dh); transform: translateX(-50%) perspective(1200px) rotateY(calc((var(--p) - .5) * -40deg)); }
   .tour .stage::after { background: linear-gradient(#000, transparent 20% 45%, #000 78%); }
-  .js .chapter { top: auto; bottom: 5svh; width: auto; right: var(--side); transform: translateY(5vh); }
+  .js .chapter { top: calc(106px + var(--dh)); width: auto; right: var(--side); transform: translateY(5vh); }
+  .tour { --dh: min(56svh, calc(100svh - 322px)); }
   .js .chapter.past { transform: translateY(-3vh); }
   .js .chapter.now { transform: none; }
   .chapter p { font-size: 16px; margin-top: 10px; }
@@ -260,9 +269,15 @@ dd { margin: 0; max-width: 40em; color: var(--muted); }
   .home-page > header nav a:first-child { padding: 0 16px; margin-left: 4px; }
   .runs-on .cards > div { grid-column: 1 / -1; }
   .more, dl > div { grid-template-columns: minmax(0, 1fr); }
-  .code { padding: 12px; }
-  .home-page .code button { position: static; display: block; margin-left: auto; min-height: 44px; }
-  .code pre { font-size: 13px; }
+  .code { display: flex; flex-direction: column-reverse; gap: 8px; padding: 12px; }
+  .home-page .code button { position: static; min-height: 44px; }
+  .code button[hidden] { display: none; }
+  .code pre { font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code span { width: 100%; margin-bottom: 8px; padding-left: 1.4em; text-indent: -1.4em; }
+}
+@media (max-width: 350px) {
+  .home-page > header nav a:nth-child(2) { display: none; }
+  .tour { --dh: calc(100svh - 385px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .js .chapter, .js .chapter.now, .view, .view.on, #reel, .js .rise, .js .code span, .js .code.in span, .device img, .glow { transition: none; }
