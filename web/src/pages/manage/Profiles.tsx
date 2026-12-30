@@ -332,13 +332,13 @@ function ProfileSheet({
   const minPassword = admin ? 10 : 4
   const tooShort = password !== '' && [...password].length < minPassword
   // the server ends the profile's API keys and IPTV links with any change of its password, the first one
-  // included; the form says so of what the profile has (a kid has no keys, and is told of neither)
+  // included; the form says so of what the profile has (a kid has no keys, but may have a link)
   // [with a new password, with none]
-  const ends = kid
-    ? undefined
-    : user?.apiKeys && user.iptvLinks
+  const keys = !!user?.apiKeys && !kid
+  const ends =
+    keys && user.iptvLinks
       ? (['profiles.passwordEndsBoth', 'profiles.passwordDroppedBoth'] as const)
-      : user?.apiKeys
+      : keys
         ? (['profiles.passwordEndsKeys', 'profiles.passwordDroppedKeys'] as const)
         : user?.iptvLinks
           ? (['profiles.passwordEndsLinks', 'profiles.passwordDroppedLinks'] as const)

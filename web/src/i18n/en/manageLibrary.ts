@@ -253,7 +253,7 @@ export default {
   'profiles.playbackAria': 'Audio and subtitles: {name}',
   'profiles.notify': 'Email notifications',
   'profiles.notifyAria': 'Email notifications: {name}',
-  'profiles.appPasswordHint': 'Music apps and readers sign out until a new one is made.',
+  'profiles.appPasswordHint': 'Music apps and readers sign out until a new one is made, and the profile’s IPTV links stop.',
   'profiles.appPasswordReset': 'The app password has been reset.',
   'profiles.appPasswordResetFailed': 'Couldn’t reset the app password',
   'profiles.appPasswordResetAction': 'Reset App Password',

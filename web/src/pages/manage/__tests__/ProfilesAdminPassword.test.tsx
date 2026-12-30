@@ -66,7 +66,8 @@ describe('Profiles: a change of the password ends the API keys and IPTV links', 
   const DROP_KEYS = 'Без пароля профиль открывается только из домашней сети, а его ключи API перестанут работать.'
   const DROP_LINKS = 'Без пароля профиль открывается только из домашней сети, а его IPTV-ссылки перестанут работать.'
   const DROP_BOTH = 'Без пароля профиль открывается только из домашней сети, а его ключи API и IPTV-ссылки перестанут работать.'
-  const speaks = () => screen.queryByText(/перестанут работать/)
+  // of the profile's own password; the row of the app password has its own words
+  const speaks = () => screen.queryByText(/^(С новым паролем|Без пароля).*перестанут работать/)
 
   it.each([
     ['keys', { apiKeys: true }, KEYS, DROP_KEYS],
@@ -100,13 +101,18 @@ describe('Profiles: a change of the password ends the API keys and IPTV links', 
     expect(speaks()).toBeNull()
   })
 
-  it('does not speak of them for a kid', async () => {
+  it('names only the links for a kid, who has no keys', async () => {
     show(user({ isKid: true, apiKeys: true, iptvLinks: true }))
     await openForm()
     await userEvent.type(screen.getByLabelText('Новый пароль'), '12345')
-    expect(speaks()).toBeNull()
+    expect(screen.getByText(LINKS)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
-    expect(screen.getByText(HOME)).toBeInTheDocument()
-    expect(speaks()).toBeNull()
+    expect(screen.getByText(DROP_LINKS)).toBeInTheDocument()
+  })
+
+  it('says that a reset app password ends the links', async () => {
+    show(user())
+    await openForm()
+    expect(screen.getByText(/читалки выйдут.*IPTV-ссылки профиля перестанут работать/)).toBeInTheDocument()
   })
 })

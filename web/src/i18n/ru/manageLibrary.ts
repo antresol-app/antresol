@@ -255,7 +255,7 @@ export default {
   'profiles.playbackAria': 'Звук и субтитры: {name}',
   'profiles.notify': 'Уведомления на почту',
   'profiles.notifyAria': 'Уведомления на почту: {name}',
-  'profiles.appPasswordHint': 'Музыкальные приложения и читалки выйдут, пока не появится новый пароль.',
+  'profiles.appPasswordHint': 'Музыкальные приложения и читалки выйдут, пока не появится новый пароль, а IPTV-ссылки профиля перестанут работать.',
   'profiles.appPasswordReset': 'Пароль для приложений сброшен.',
   'profiles.appPasswordResetFailed': 'Не удалось сбросить пароль для приложений',
   'profiles.appPasswordResetAction': 'Сбросить пароль для приложений',
