@@ -441,6 +441,7 @@ export class Paginator extends HTMLElement {
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
     #locked = false // while true, prevent any further navigation
+    #navigations = 0 // Lumen: page turns and jumps started so far
     #styles
     #styleMap = new WeakMap()
     #mediaQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -853,12 +854,17 @@ export class Paginator extends HTMLElement {
     #onTouchEnd() {
         this.#touchScrolled = false
         if (this.scrolled) return
+        // Lumen: a tap is a touch and then a click, and what the click starts
+        // (a page turn, a link) may begin before the frame below. The page is
+        // that navigation's then: snapping would slide it back, since on a
+        // screen with fractional pixels a page is never exactly "there"
+        const navigations = this.#navigations
 
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
         // anything that doesn't work
         requestAnimationFrame(() => {
-            if (globalThis.visualViewport.scale === 1)
+            if (globalThis.visualViewport.scale === 1 && navigations === this.#navigations)
                 this.snap(this.#touchState.vx, this.#touchState.vy)
         })
     }
@@ -1061,6 +1067,7 @@ export class Paginator extends HTMLElement {
     }
     async goTo(target) {
         if (this.#locked) return
+        this.#navigations++
         const resolved = await target
         if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
     }
@@ -1100,6 +1107,7 @@ export class Paginator extends HTMLElement {
     async #turnPage(dir, distance) {
         if (this.#locked) return
         this.#locked = true
+        this.#navigations++
         const prev = dir === -1
         const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
         if (shouldGo) await this.#goTo({

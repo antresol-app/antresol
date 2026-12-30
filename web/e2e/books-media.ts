@@ -51,9 +51,12 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 
 // --- EPUB ---
 
-function chapterXhtml(title: string, i: number): string {
+/** `marks`: ready XHTML put before a paragraph of a chapter, by chapter and paragraph index. */
+type Marks = Record<number, Record<number, string>>
+
+function chapterXhtml(title: string, i: number, marks: Record<number, string> = {}): string {
   const body = paragraphs(i * 7 + 1, 22)
-    .map((p) => `    <p>${esc(p)}</p>`)
+    .map((p, n) => `${marks[n] ?? ''}    <p>${esc(p)}</p>`)
     .join('\n')
   return `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html>
@@ -69,7 +72,7 @@ ${body}
 `
 }
 
-function writeEpub(out: string, cover: string) {
+function writeEpub(out: string, cover: string, marks: Marks = {}) {
   const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-epub-'))
   try {
     const w = (rel: string, data: string) => {
@@ -128,7 +131,7 @@ ${BOOKS.chapters.map((t, i) => `    <li><a href="ch${i + 1}.xhtml">${esc(t)}</a>
 </html>
 `,
     )
-    BOOKS.chapters.forEach((t, i) => w(`OEBPS/ch${i + 1}.xhtml`, chapterXhtml(t, i)))
+    BOOKS.chapters.forEach((t, i) => w(`OEBPS/ch${i + 1}.xhtml`, chapterXhtml(t, i, marks[i])))
     copyFileSync(cover, path.join(work, 'OEBPS', 'cover.jpg'))
     mkdirSync(path.dirname(out), { recursive: true })
     // mimetype first and stored, then the rest compressed (-X: no extra attributes)
@@ -249,6 +252,21 @@ function undeclaredFb2(): string {
 
 /** A remote image every evil section asks for: a tracking pixel. */
 export const TRACKER = 'https://tracker.example/pixel.png'
+
+/** The test book with a link on its first page to a place a few pages into the next chapter. */
+export function linkedEpub(cover: string): Buffer {
+  const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-linked-'))
+  const out = path.join(work, 'linked.epub')
+  try {
+    writeEpub(out, cover, {
+      0: { 0: '<p><a href="ch2.xhtml#far">Дальше</a></p>\n' },
+      1: { 15: '<p id="far">Здесь.</p>\n' },
+    })
+    return readFileSync(out)
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
 
 /**
  * An EPUB that tries three ways to run script (external file, inline
