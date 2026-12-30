@@ -13,10 +13,8 @@
 > **Честно о проекте.** Antresol поддерживает один человек с помощью ИИ.
 > Никакого контента проект не предоставляет: Antresol играет только файлы из
 > ваших собственных папок и подбирает к ним описания и обложки. Добавляйте
-> только то, на что у вас есть права. Приложение для iPhone, iPad и Mac
-> закрытое и работает с сервером через тот же публичный API, что и
-> веб-интерфейс; сервер и веб-интерфейс в этом репозитории открыты (см.
-> [Лицензия](#лицензия)).
+> только то, на что у вас есть права. Исходный код сервера,
+> веб-интерфейса и приложений открыт (см. [Лицензия](#лицензия)).
 
 ## Что он умеет
 
@@ -98,9 +96,9 @@ VAULT_DATA_DIR=./data VAULT_MEDIA_ROOT=/srv/media bin/vault
 - **iPhone, iPad, Mac и Apple TV**: приложение Antresol, сейчас бета в
   TestFlight. Чтобы получить приглашение, откройте
   [issue](https://github.com/antresol-app/antresol/issues/new) с адресом почты
-  вашего Apple ID. Пока оно закрытое и работает через публичный API сервера.
-  (Его читалка книг собрана из файлов этого репозитория под MPL-2.0; см.
-  [LICENSING.md](LICENSING.md).)
+  вашего Apple ID. Исходный код:
+  [antresol-ios](https://github.com/antresol-app/antresol-ios) и
+  [antresol-tvos](https://github.com/antresol-app/antresol-tvos).
 - **Телефон и телевизор на Android**: одно приложение, сейчас в закрытом
   тестировании Google Play. Вступите в группу
   [antresol-test](https://groups.google.com/g/antresol-test), затем
@@ -139,6 +137,12 @@ Antresol Server — свободная программа под лицензи�
 Если вашим изменённым сервером пользуются другие, AGPL просит предложить им
 ваш исходный код: укажите, где он, в `VAULT_SOURCE_URL` (или соберите с
 `make SOURCE_URL=<адрес>`).
+
+Приложения ([iPhone и iPad](https://github.com/antresol-app/antresol-ios),
+[Apple TV](https://github.com/antresol-app/antresol-tvos),
+[Android](https://github.com/antresol-app/antresol-android)) — под той же
+лицензией с дополнительным разрешением распространять их через магазины
+приложений.
 
 Название «Antresol» и логотип этими лицензиями не охватываются; см.
 [TRADEMARKS.md](TRADEMARKS.md).

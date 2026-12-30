@@ -47,7 +47,7 @@ account's commits are not accepted.
 - **The reader closure and the translations are MPL-2.0**:
   `web/reader-native.html`, the nine reader files listed in
   [LICENSING.md](LICENSING.md), and everything in `web/src/i18n/`.
-  Contributions there are made under MPL-2.0. They ship in the closed App
+  Contributions there are made under MPL-2.0. They ship in the App
   Store app, so never copy code into them from AGPL files;
   `scripts/check-mpl-zone.mjs` checks the reader's imports.
 - **The addon SDK is MIT**: everything in `web/addon-sdk/`. Contributions

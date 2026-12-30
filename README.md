@@ -12,10 +12,8 @@ you between devices, and a player that works at home and away.
 > **Honest statement.** Antresol is maintained by one person, with AI
 > assistance. No content is provided: Antresol plays only the files you put
 > in your own folders and fetches descriptions and artwork for them. Only add
-> media you have the rights to. The iPhone, iPad and Mac app is closed source
-> and talks to the server through the same public API as the web interface;
-> the server and the web interface in this repository are open source (see
-> [Licence](#licence)).
+> media you have the rights to. The server, the web interface and the apps are
+> open source (see [Licence](#licence)).
 
 ## What it does
 
@@ -95,9 +93,9 @@ the binary, the `VAULT_*` variables and the database file.
 - **iPhone, iPad, Mac and Apple TV**: the Antresol app, in beta in
   TestFlight. For an invitation, open an
   [issue](https://github.com/antresol-app/antresol/issues/new) with your
-  Apple ID's e-mail address. It is closed source for now and uses the
-  server's public API. (Its book reader is built from the MPL-2.0
-  files of this repository; see [LICENSING.md](LICENSING.md).)
+  Apple ID's e-mail address. Source:
+  [antresol-ios](https://github.com/antresol-app/antresol-ios) and
+  [antresol-tvos](https://github.com/antresol-app/antresol-tvos).
 - **Android phone and Android TV**: one app, in closed testing on Google
   Play. Join the [antresol-test](https://groups.google.com/g/antresol-test)
   group, then [become a tester](https://play.google.com/apps/testing/app.antresol.mobile)
@@ -135,6 +133,11 @@ link to their tag; a build from source shows no link until you give it one.
 If you let others use a modified server, the AGPL asks you to offer them your
 source: set `VAULT_SOURCE_URL` to where it is (or build with
 `make SOURCE_URL=<url>`).
+
+The apps ([iPhone and iPad](https://github.com/antresol-app/antresol-ios),
+[Apple TV](https://github.com/antresol-app/antresol-tvos),
+[Android](https://github.com/antresol-app/antresol-android)) are under the same
+licence, with an additional permission to distribute them through app stores.
 
 The name "Antresol" and the logo are not covered by these licences; see
 [TRADEMARKS.md](TRADEMARKS.md).

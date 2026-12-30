@@ -16,8 +16,8 @@ What that means in practice:
   maintainer may also push directly to `main`; CI runs on every push.
 - **Releases.** Releases are tags on `main`. Binaries and images are built
   from the tag by the public CI, never on a private machine.
-- **The App Store app.** The app is closed source and is published by a
-  licensee of the maintainer. Its needs (a stable API, the MPL-2.0 reader
+- **The App Store app.** Its source is public (antresol-ios, antresol-tvos);
+  the store builds are signed and published by a licensee of the maintainer. Its needs (a stable API, the MPL-2.0 reader
   and translations) are protected by tests and by `.github/CODEOWNERS`.
 - **Response times.** This is a spare-time project. Expect a first answer to
   an issue or a pull request within two weeks; ping the thread if there is

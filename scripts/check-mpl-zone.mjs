@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Antresol Contributors
 //
 // The MPL gate. The native app's reader bundle (web/reader-native.html and
-// what it imports) ships inside the closed App Store app, so every module of
+// what it imports) ships inside the App Store app, so every module of
 // it must be MPL-2.0, MIT or BSD: never AGPL code (LICENSING.md, "MPL-2.0
 // zones").
 //

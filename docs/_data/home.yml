@@ -50,7 +50,7 @@ en:
     title: "Before you decide"
     rows:
       - { name: "Who makes it", text: "One person, with the help of AI tools. The first public version came out in autumn 2026, so expect frequent updates." }
-      - { name: "Licence", text: "The server and the web interface are AGPL-3.0. The Android and Apple TV apps' source is public. The iPhone and iPad app is closed source." }
+      - { name: "Licence", text: "The server, the web interface and the apps are open source under AGPL-3.0." }
       - { name: "Your data", text: "It stays on your server, and nothing is sent to the developer. Descriptions and covers come from services such as TMDB and MusicBrainz; each can be switched off." }
       - { name: "Content", text: "None is included. Antresol plays the files you put in your folders." }
   credits: "Pictured:"
@@ -105,7 +105,7 @@ ru:
     title: "Что стоит знать заранее"
     rows:
       - { name: "Кто делает", text: "Один человек, с помощью ИИ-инструментов. Первая публичная версия вышла осенью 2026 года, обновления выходят часто." }
-      - { name: "Лицензия", text: "Сервер и веб-интерфейс — AGPL-3.0. Исходный код приложений для Android и Apple TV открыт. Приложение для iPhone и iPad — с закрытым кодом." }
+      - { name: "Лицензия", text: "Исходный код сервера, веб-интерфейса и приложений открыт под AGPL-3.0." }
       - { name: "Ваши данные", text: "Остаются на вашем сервере, разработчику ничего не отправляется. Описания и обложки приходят из TMDB, MusicBrainz и других служб; каждую можно выключить." }
       - { name: "Контент", text: "Не предоставляется. Antresol играет файлы из ваших папок." }
   credits: "На картинках:"

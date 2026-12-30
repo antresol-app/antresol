@@ -1,5 +1,5 @@
-# The maintainers review every change; the paths below are what the closed
-# App Store app depends on, so a change there always needs their review even
+# The maintainers review every change; the paths below are what the App
+# Store app depends on, so a change there always needs their review even
 # when other maintainers join (see GOVERNANCE.md).
 *                                @antresol-app/maintainers
 

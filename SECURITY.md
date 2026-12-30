@@ -32,7 +32,8 @@ Things worth knowing when you assess a finding:
   content and the server limits what archives may allocate.
 - The server runs `ffmpeg` and `ffprobe` on media files.
 
-Out of scope: the closed-source iPhone, iPad and Mac app (report app problems
-the same way, but they are handled outside this repository), denial of service
+The apps have their own repositories; report their problems the same way, here.
+
+Out of scope: denial of service
 by an authenticated administrator, and findings that need physical access to
 the server.

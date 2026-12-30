@@ -35,10 +35,12 @@ that; point them at your own source.
 
 ## MPL-2.0 zones
 
-These files ship inside the closed-source iPhone, iPad and Mac app or feed
-it: the app's e-book reader is built from them, and the app's Russian
-strings come from the web's catalogs. They are under MPL-2.0, which allows
-that, and MPL-2.0 names the AGPL-3.0 as a Secondary License, so the AGPL web
+These files ship inside the apps or feed them: the apps' e-book reader is
+built from them, and the apps' Russian strings come from the web's catalogs.
+The apps are AGPL-3.0-or-later with an additional permission for app stores
+(`APP-STORE-EXCEPTION.md` in their repositories), which this repository's
+AGPL files do not carry. These files are under MPL-2.0, which allows the
+use in a store app, and MPL-2.0 names the AGPL-3.0 as a Secondary License, so the AGPL web
 interface may import them as well.
 
 - **The native reader closure**: `web/reader-native.html` and the 9 files
