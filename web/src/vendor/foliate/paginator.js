@@ -119,13 +119,13 @@ const getVisibleRange = (doc, start, end, mapRect) => {
         }
         return FILTER_SKIP
     }
-    const walker = doc.createTreeWalker(doc.body, filter, { acceptNode })
+    const walker = doc.createTreeWalker(contentRoot(doc), filter, { acceptNode })
     const nodes = []
     for (let node = walker.nextNode(); node; node = walker.nextNode())
         nodes.push(node)
 
     // we're only interested in the first and last visible nodes
-    const from = nodes[0] ?? doc.body
+    const from = nodes[0] ?? contentRoot(doc)
     const to = nodes[nodes.length - 1] ?? from
 
     // find the offset at which visibility changes
@@ -175,19 +175,22 @@ const setSelectionTo = (target, collapse) => {
     }
 }
 
+// Lumen: a section may be an SVG picture, a document with no <body>
+const contentRoot = doc => doc.body ?? doc.documentElement
+
 const getDirection = doc => {
     const { defaultView } = doc
-    const { writingMode, direction } = defaultView.getComputedStyle(doc.body)
+    const { writingMode, direction } = defaultView.getComputedStyle(contentRoot(doc))
     const vertical = writingMode === 'vertical-rl'
         || writingMode === 'vertical-lr'
-    const rtl = doc.body.dir === 'rtl'
+    const rtl = contentRoot(doc).dir === 'rtl'
         || direction === 'rtl'
         || doc.documentElement.dir === 'rtl'
     return { vertical, rtl }
 }
 
 const getBackground = doc => {
-    const bodyStyle = doc.defaultView.getComputedStyle(doc.body)
+    const bodyStyle = doc.defaultView.getComputedStyle(contentRoot(doc))
     return bodyStyle.backgroundColor === 'rgba(0, 0, 0, 0)'
         && bodyStyle.backgroundImage === 'none'
         ? doc.defaultView.getComputedStyle(doc.documentElement).background
@@ -254,30 +257,45 @@ class View {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
         return new Promise(resolve => {
             this.#iframe.addEventListener('load', () => {
-                const doc = this.document
-                afterLoad?.(doc)
+                // Lumen: whatever a section does, the paginator hears back: a
+                // load that never ends would leave it locked for good
+                try {
+                    const doc = this.document
+                    afterLoad?.(doc)
 
-                // it needs to be visible for Firefox to get computed style
-                this.#iframe.style.display = 'block'
-                const { vertical, rtl } = getDirection(doc)
-                const background = getBackground(doc)
-                this.#iframe.style.display = 'none'
+                    // it needs to be visible for Firefox to get computed style
+                    this.#iframe.style.display = 'block'
+                    const { vertical, rtl } = getDirection(doc)
+                    const background = getBackground(doc)
+                    this.#iframe.style.display = 'none'
 
-                this.#vertical = vertical
-                this.#rtl = rtl
+                    this.#vertical = vertical
+                    this.#rtl = rtl
 
-                this.#contentRange.selectNodeContents(doc.body)
-                const layout = beforeRender?.({ vertical, rtl, background })
-                this.#iframe.style.display = 'block'
-                this.render(layout)
-                this.#observer.observe(doc.body)
+                    this.#contentRange.selectNodeContents(contentRoot(doc))
+                    const layout = beforeRender?.({ vertical, rtl, background })
+                    this.#iframe.style.display = 'block'
+                    // Lumen: a picture of a fixed size is fitted to the page
+                    const svg = doc.body ? null : doc.documentElement
+                    const width = parseFloat(svg?.getAttribute('width'))
+                    const height = parseFloat(svg?.getAttribute('height'))
+                    if (width > 0 && height > 0 && !svg.hasAttribute('viewBox'))
+                        svg.setAttribute('viewBox', `0 0 ${width} ${height}`)
+                    this.render(layout)
+                    this.#observer.observe(contentRoot(doc))
 
-                // the resize observer above doesn't work in Firefox
-                // (see https://bugzilla.mozilla.org/show_bug.cgi?id=1832939)
-                // until the bug is fixed we can at least account for font load
-                doc.fonts.ready.then(() => this.expand())
-
-                resolve()
+                    // the resize observer above doesn't work in Firefox
+                    // (see https://bugzilla.mozilla.org/show_bug.cgi?id=1832939)
+                    // until the bug is fixed we can at least account for font load
+                    doc.fonts?.ready.then(() => this.expand())
+                } catch (e) {
+                    console.warn(e)
+                } finally {
+                    // Lumen: also one that failed half way: a hidden frame
+                    // takes no taps, and the reader could not turn past it
+                    this.#iframe.style.display = 'block'
+                    resolve()
+                }
             }, { once: true })
             this.#iframe.src = src
         })
@@ -299,7 +317,7 @@ class View {
             'height': 'auto',
             'width': 'auto',
         })
-        setStylesImportant(doc.body, {
+        if (doc.body) setStylesImportant(doc.body, {
             [vertical ? 'max-height' : 'max-width']: `${columnWidth}px`,
             'margin': 'auto',
         })
@@ -330,7 +348,7 @@ class View {
             // fix glyph clipping in WebKit
             '-webkit-line-box-contain': 'block glyphs replaced',
         })
-        setStylesImportant(doc.body, {
+        if (doc.body) setStylesImportant(doc.body, {
             'max-height': 'none',
             'max-width': 'none',
             'margin': '0',
@@ -342,7 +360,7 @@ class View {
         const { width, height, margin } = this.#layout
         const vertical = this.#vertical
         const doc = this.document
-        for (const el of doc.body.querySelectorAll('img, svg, video')) {
+        for (const el of doc.body?.querySelectorAll('img, svg, video') ?? []) {
             // preserve max size if they are already set
             const { maxHeight, maxWidth } = doc.defaultView.getComputedStyle(el)
             setStylesImportant(el, {
@@ -371,7 +389,8 @@ class View {
             const contentStart = this.#vertical ? 0
                 : this.#rtl ? rootRect.right - contentRect.right : contentRect.left - rootRect.left
             const contentSize = contentStart + contentRect[side]
-            const pageCount = Math.ceil(contentSize / this.#size)
+            // Lumen: an SVG picture is one page
+            const pageCount = this.document.body ? Math.ceil(contentSize / this.#size) : 1
             const expandedSize = pageCount * this.#size
             this.#element.style.padding = '0'
             this.#iframe.style[side] = `${expandedSize}px`
@@ -416,7 +435,7 @@ class View {
         return this.#overlayer
     }
     destroy() {
-        if (this.document) this.#observer.unobserve(this.document.body)
+        if (this.document) this.#observer.unobserve(contentRoot(this.document))
     }
 }
 
@@ -1109,13 +1128,16 @@ export class Paginator extends HTMLElement {
         this.#locked = true
         this.#navigations++
         const prev = dir === -1
-        const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
-        if (shouldGo) await this.#goTo({
-            index: this.#adjacentIndex(dir),
-            anchor: prev ? () => 1 : () => 0,
-        })
-        if (shouldGo || !this.hasAttribute('animated')) await wait(100)
-        this.#locked = false
+        try {
+            const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))
+            if (shouldGo) await this.#goTo({
+                index: this.#adjacentIndex(dir),
+                anchor: prev ? () => 1 : () => 0,
+            })
+            if (shouldGo || !this.hasAttribute('animated')) await wait(100)
+        } finally {
+            this.#locked = false // Lumen: also when a section fails
+        }
     }
     prev(distance) {
         return this.#turnPage(-1, distance)

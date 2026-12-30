@@ -54,6 +54,17 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** `marks`: ready XHTML put before a paragraph of a chapter, by chapter and paragraph index. */
 type Marks = Record<number, Record<number, string>>
 
+/** What a test's variant of the EPUB adds: marks in the chapters, a drawn SVG page before some of them. */
+export interface Variant {
+  marks?: Marks
+  picturesBefore?: number[]
+}
+
+/** A page that is an SVG drawing itself: a document with no <body>, of a fixed size bigger than a phone. */
+const PICTURE = `<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1600"><rect width="1200" height="1600" fill="#fff"/><text x="600" y="800" text-anchor="middle" font-size="96">Карта</text></svg>
+`
+
 function chapterXhtml(title: string, i: number, marks: Record<number, string> = {}): string {
   const body = paragraphs(i * 7 + 1, 22)
     .map((p, n) => `${marks[n] ?? ''}    <p>${esc(p)}</p>`)
@@ -72,7 +83,7 @@ ${body}
 `
 }
 
-function writeEpub(out: string, cover: string, marks: Marks = {}) {
+function writeEpub(out: string, cover: string, { marks = {}, picturesBefore = [] }: Variant = {}) {
   const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-epub-'))
   try {
     const w = (rel: string, data: string) => {
@@ -88,8 +99,15 @@ function writeEpub(out: string, cover: string, marks: Marks = {}) {
 </container>
 `,
     )
-    const items = BOOKS.chapters.map((_, i) => `    <item id="ch${i + 1}" href="ch${i + 1}.xhtml" media-type="application/xhtml+xml"/>`).join('\n')
-    const spine = BOOKS.chapters.map((_, i) => `    <itemref idref="ch${i + 1}"/>`).join('\n')
+    const picture = (i: number) => picturesBefore.includes(i)
+    const items = BOOKS.chapters
+      .map((_, i) => {
+        const map = picture(i) ? `    <item id="map${i}" href="map${i}.svg" media-type="image/svg+xml"/>\n` : ''
+        return `${map}    <item id="ch${i + 1}" href="ch${i + 1}.xhtml" media-type="application/xhtml+xml"/>`
+      })
+      .join('\n')
+    const spine = BOOKS.chapters.map((_, i) => `${picture(i) ? `    <itemref idref="map${i}"/>\n` : ''}    <itemref idref="ch${i + 1}"/>`).join('\n')
+    picturesBefore.forEach((i) => w(`OEBPS/map${i}.svg`, PICTURE))
     w(
       'OEBPS/content.opf',
       `<?xml version="1.0" encoding="utf-8"?>
@@ -253,15 +271,12 @@ function undeclaredFb2(): string {
 /** A remote image every evil section asks for: a tracking pixel. */
 export const TRACKER = 'https://tracker.example/pixel.png'
 
-/** The test book with a link on its first page to a place a few pages into the next chapter. */
-export function linkedEpub(cover: string): Buffer {
-  const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-linked-'))
-  const out = path.join(work, 'linked.epub')
+/** The test book as a test wants it, as the bytes of the EPUB. */
+export function variantEpub(cover: string, variant: Variant): Buffer {
+  const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-variant-'))
+  const out = path.join(work, 'variant.epub')
   try {
-    writeEpub(out, cover, {
-      0: { 0: '<p><a href="ch2.xhtml#far">Дальше</a></p>\n' },
-      1: { 15: '<p id="far">Здесь.</p>\n' },
-    })
+    writeEpub(out, cover, variant)
     return readFileSync(out)
   } finally {
     rmSync(work, { recursive: true, force: true })

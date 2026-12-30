@@ -5,7 +5,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { BOOKS, linkedEpub } from './books-media'
+import { BOOKS, variantEpub, type Variant } from './books-media'
 import { expect, scanLibrary, setupAdmin, test } from './vault'
 
 test.use({ library: 'books', viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, hasTouch: true, isMobile: true })
@@ -29,9 +29,10 @@ async function settledPage(page: Page): Promise<number> {
   return n
 }
 
-async function openBook(page: Page) {
+/** `lateFrame`: the next frame comes after a tap's click, not before it. */
+async function openBook(page: Page, { lateFrame = true } = {}) {
   // foliate keeps its parts in closed shadow roots; the test reads the scroll position inside
-  await page.addInitScript(() => {
+  await page.addInitScript((late) => {
     const attach = Element.prototype.attachShadow
     Element.prototype.attachShadow = function (init) {
       return attach.call(this, { ...init, mode: 'open' })
@@ -39,8 +40,8 @@ async function openBook(page: Page) {
     // a phone may run a tap's click, and the page turn it starts, before the next frame: every time here,
     // where headless Chromium on its own happens to draw the frame first
     const frame = window.requestAnimationFrame.bind(window)
-    window.requestAnimationFrame = (run) => window.setTimeout(() => frame(run), 30)
-  })
+    if (late) window.requestAnimationFrame = (run) => window.setTimeout(() => frame(run), 30)
+  }, lateFrame)
   await setupAdmin(page.request)
   await scanLibrary(page.request, (s) => s.books >= 3)
   await page.goto('/books')
@@ -76,23 +77,132 @@ test('a tap on the side of a page turns it and it stays turned', async ({ page }
   expect(await settledPage(page)).toBe(first + 2)
 })
 
-test('a tap on a link to a later page of another chapter lands there', async ({ page }) => {
-  const images = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'images')
-  const book = linkedEpub(path.join(images, 'garlic-poster.jpg'))
+const IMAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'images')
+
+/** Serves the reader this variant of the test book. */
+async function serve(page: Page, variant: Variant) {
+  const book = variantEpub(path.join(IMAGES, 'garlic-poster.jpg'), variant)
   await page.route('**/api/stream/**', (r) => r.fulfill({ status: 200, contentType: 'application/epub+zip', body: book }))
-  await openBook(page)
-  await settledPage(page)
-  const frame = page.frames().find((f) => f !== page.mainFrame())!
-  const at = await frame.evaluate(() => {
-    const a = document.querySelector('a[href]')!.getBoundingClientRect()
-    const f = window.frameElement!.getBoundingClientRect()
-    return { x: f.left + a.left + a.width / 2, y: f.top + a.top + a.height / 2 }
+}
+
+const locator = (page: Page) => page.getByTestId('reader').getAttribute('data-locator')
+
+/** Taps the element of the section on screen that `selector` names (the middle of it). */
+async function tapInBook(page: Page, selector: string) {
+  for (const f of page.frames()) {
+    if (f === page.mainFrame()) continue
+    const at = await f
+      .evaluate((sel) => {
+        const el = document.querySelector(sel)
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        const frame = window.frameElement!.getBoundingClientRect()
+        return { x: frame.left + r.left + r.width / 2, y: frame.top + r.top + r.height / 2 }
+      }, selector)
+      .catch(() => null)
+    if (at) return page.touchscreen.tap(at.x, at.y)
+  }
+  throw new Error(`no ${selector} in the book`)
+}
+
+/** Turns on until the reader is at `where`: a tap on the right side, or `turn`. */
+async function turnTo(page: Page, where: RegExp, turn = () => page.touchscreen.tap(380, 450)) {
+  for (let i = 0; i < 30 && !where.test((await locator(page)) ?? ''); i++) {
+    await turn()
+    await page.waitForTimeout(600)
+  }
+  expect(await locator(page)).toMatch(where)
+}
+
+const chapter2 = /^epubcfi\(\/6\/4!/
+/** A place a few pages into the second chapter, for the links to point at. */
+const FAR = '<p id="far">Здесь.</p>\n'
+const linked = (link: string): Variant => ({ marks: { 0: { 0: link }, 1: { 15: FAR } } })
+
+for (const [kind, link, selector] of [
+  ['a link', '<p><a href="ch2.xhtml#far">Дальше</a></p>\n', 'a'],
+  ['an SVG link', '<p><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="40"><a xlink:href="ch2.xhtml#far"><text x="0" y="30">Дальше</text></a></svg></p>\n', 'svg text'],
+  ['an image map', '<p><img src="cover.jpg" alt="" usemap="#m" width="120" height="120"/><map name="m"><area shape="rect" coords="0,0,120,120" href="ch2.xhtml#far" alt="Дальше"/></map></p>\n', 'img'],
+] as const) {
+  test(`a tap on ${kind} to a later page of another chapter lands there`, async ({ page }) => {
+    await serve(page, linked(link))
+    // the click may come first or the frame may: here the section loads while the frame is drawn
+    await openBook(page, { lateFrame: false })
+    await settledPage(page)
+    await tapInBook(page, selector)
+    await expect.poll(() => locator(page)).toMatch(chapter2)
+    // not the chapter's first page, where the old offset would put it
+    const there = await settledPage(page)
+    expect(there).toBeGreaterThan(1)
+    // and the reader still answers a finger
+    await page.touchscreen.tap(380, 450)
+    expect(await settledPage(page)).toBe(there + 1)
   })
-  await page.touchscreen.tap(at.x, at.y)
-  await expect.poll(() => page.getByTestId('reader').getAttribute('data-locator')).toMatch(/^epubcfi\(\/6\/4!/)
-  // not the chapter's first page, where the old offset would put it
-  expect(await settledPage(page)).toBeGreaterThan(1)
+}
+
+test('a tap on an SVG link to the web opens it and leaves the page as it was', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.open = (url) => {
+      ;((window.top as unknown as { opened?: string[] }).opened ??= []).push(String(url))
+      return null
+    }
+  })
+  await serve(page, linked('<p><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="40"><a xlink:href="https://example.org/x"><text x="0" y="30">Сайт</text></a></svg></p>\n'))
+  await openBook(page)
+  const first = await settledPage(page)
+  await tapInBook(page, 'svg text')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: string[] }).opened)).toEqual(['https://example.org/x'])
+  expect(await settledPage(page)).toBe(first)
+  await page.touchscreen.tap(380, 450)
+  expect(await settledPage(page)).toBe(first + 1)
 })
+
+test('a book that begins with an SVG page is read past it and past the next one', async ({ page }) => {
+  await serve(page, { picturesBefore: [0, 1] })
+  await openBook(page)
+  // the drawing is on the screen, whole: it is three times the size of the phone
+  const drawn = () =>
+    Promise.all(
+      page.frames().map((f) =>
+        f
+          .evaluate(() => {
+            if (document.documentElement.localName !== 'svg') return false
+            const r = document.querySelector('text')!.getBoundingClientRect()
+            const frame = window.frameElement!.getBoundingClientRect()
+            return r.width > 0 && frame.left + r.left >= 0 && frame.left + r.right <= window.top!.innerWidth
+          })
+          .catch(() => false),
+      ),
+    ).then((all) => all.includes(true))
+  await expect.poll(drawn).toBe(true)
+  await turnTo(page, /^epubcfi\(\/6\/4!/) // the first chapter
+  await turnTo(page, /^epubcfi\(\/6\/6!/) // the drawing between
+  await turnTo(page, /^epubcfi\(\/6\/8!/) // the second chapter
+  await page.touchscreen.tap(206, 450) // the panels
+  await page.getByRole('button', { name: 'Поиск' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Поиск по книге' })
+  await sheet.getByRole('searchbox').fill('колокольня')
+  await sheet.getByRole('button', { name: 'Найти' }).click()
+  await expect(sheet.getByText(/^Найдено \d+ совпадени/)).toBeVisible({ timeout: 15_000 })
+})
+
+for (const [by, key] of [
+  ['taps', undefined],
+  ['the keys', 'ArrowRight'],
+] as const) {
+  test(`a section that cannot be shown is turned past by ${by}`, async ({ page }) => {
+    // the second chapter fails while it is being laid out
+    await page.addInitScript((title) => {
+      const select = Range.prototype.selectNodeContents
+      Range.prototype.selectNodeContents = function (node) {
+        if ((node as Element).localName === 'body' && node.textContent?.includes(title)) throw new Error('cannot lay out')
+        select.call(this, node)
+      }
+    }, BOOKS.chapters[1]!)
+    await openBook(page)
+    await turnTo(page, /^epubcfi\(\/6\/6/, key ? () => page.keyboard.press(key) : undefined)
+  })
+}
 
 test('a swipe turns the page and a short slow drag slides back', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'raw touch events need Chromium')

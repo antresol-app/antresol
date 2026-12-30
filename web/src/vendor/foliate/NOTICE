@@ -1,10 +1,17 @@
 foliate-js — https://github.com/johnfactotum/foliate-js
 Commit 78914aef4466eb960965702401634c2cb348e9b1 (2026-05-01), see VERSION.
 MIT License, see LICENSE. Files are copied unmodified, except pdf.js and
-two changes in paginator.js (both marked «Lumen:»): a paged turn slides the
-page by a transform on the compositor instead of scrolling every frame, and
-the end of a touch does not snap once its own tap has started a page turn or
-a jump (on a screen with fractional pixels that slid the page straight back).
+these changes, each marked «Lumen:»:
+- paginator.js: a paged turn slides the page by a transform on the compositor
+  instead of scrolling every frame;
+- paginator.js: the end of a touch does not snap once its own tap has started a
+  page turn or a jump (on a screen with fractional pixels that slid the page
+  straight back);
+- paginator.js, search.js: an SVG page in the spine (no <body>) is shown as one
+  page fitted to the screen, and a section that fails to load does not leave the
+  paginator locked;
+- view.js, epub.js: SVG links (xlink:href) and image map areas are links of the
+  book like any other.
 
 vendor/zip.js — zip.js (@zip.js/zip.js) 2.8.22 by Gildas Lormeau, BSD-3-Clause,
   see vendor/zip.js.LICENSE.

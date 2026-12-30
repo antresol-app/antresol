@@ -843,7 +843,8 @@ class Loader {
             for (const el of doc.querySelectorAll('[src]')) await replace(el, 'src')
             for (const el of doc.querySelectorAll('[poster]')) await replace(el, 'poster')
             for (const el of doc.querySelectorAll('object[data]')) await replace(el, 'data')
-            for (const el of doc.querySelectorAll('[*|href]:not([href])'))
+            // Lumen: but not an SVG link's, which is a place in the book, not a file
+            for (const el of doc.querySelectorAll('[*|href]:not([href], a)'))
                 el.setAttributeNS(NS.XLINK, 'href', await this.loadHref(
                     el.getAttributeNS(NS.XLINK, 'href'), href, parents))
             for (const el of doc.querySelectorAll('[srcset]'))

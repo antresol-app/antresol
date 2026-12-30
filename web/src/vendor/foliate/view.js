@@ -351,10 +351,12 @@ export class View extends HTMLElement {
         const { book } = this
         const section = book.sections[index]
         doc.addEventListener('click', e => {
-            const a = e.target.closest('a[href]')
+            // Lumen: an SVG link says xlink:href, an image map's is an <area>: left
+            // alone, either takes the section's frame to a page it cannot show
+            const a = e.target.closest('a[*|href], area[href]')
             if (!a) return
             e.preventDefault()
-            const href_ = a.getAttribute('href')
+            const href_ = a.getAttribute('href') ?? a.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
             const href = section?.resolveHref?.(href_) ?? href_
             if (book?.isExternal?.(href))
                 Promise.resolve(this.#emit('external-link', { a, href_ }, true))
