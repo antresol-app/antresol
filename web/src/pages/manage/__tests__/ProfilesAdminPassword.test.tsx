@@ -1,7 +1,7 @@
 // «Профили → Изменить»: an administrator's password is 10 characters or more,
 // and a profile that becomes one sets a new password (its old one may be as
 // short as a non-admin's). The form also says what a change of the password
-// does to the profile's API keys.
+// does to the profile's API keys and IPTV links.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -58,32 +58,55 @@ describe('Profiles: an administrator’s password', () => {
   })
 })
 
-describe('Profiles: a change of the password ends the API keys', () => {
-  const ENDS = 'С новым паролем прежние ключи API этого профиля перестанут работать.'
+describe('Profiles: a change of the password ends the API keys and IPTV links', () => {
+  const KEYS = 'С новым паролем прежние ключи API этого профиля перестанут работать.'
+  const LINKS = 'С новым паролем IPTV-ссылки этого профиля перестанут работать.'
+  const BOTH = 'С новым паролем ключи API и IPTV-ссылки этого профиля перестанут работать.'
   const HOME = 'Без пароля профиль открывается только из домашней сети.'
+  const DROP_KEYS = 'Без пароля профиль открывается только из домашней сети, а его ключи API перестанут работать.'
+  const DROP_LINKS = 'Без пароля профиль открывается только из домашней сети, а его IPTV-ссылки перестанут работать.'
+  const DROP_BOTH = 'Без пароля профиль открывается только из домашней сети, а его ключи API и IPTV-ссылки перестанут работать.'
+  const speaks = () => screen.queryByText(/перестанут работать/)
 
-  it('says so once a new password is typed, the first one of a profile included', async () => {
-    show(user({ hasPassword: false }))
+  it.each([
+    ['keys', { apiKeys: true }, KEYS, DROP_KEYS],
+    ['links', { iptvLinks: true }, LINKS, DROP_LINKS],
+    ['keys and links', { apiKeys: true, iptvLinks: true }, BOTH, DROP_BOTH],
+  ])('names the %s the profile has, before the save', async (_, has, typed, dropped) => {
+    show(user(has))
     await openForm()
-    expect(screen.queryByText(ENDS)).toBeNull()
-    await userEvent.type(screen.getByLabelText('Пароль'), '12345')
-    expect(screen.getByText(ENDS)).toBeInTheDocument()
+    expect(speaks()).toBeNull()
+    await userEvent.type(screen.getByLabelText('Новый пароль'), '12345')
+    expect(screen.getByText(typed)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
+    expect(screen.getByText(dropped)).toBeInTheDocument()
   })
 
-  it('says so when the password is removed', async () => {
+  it('says so for the first password of a profile too', async () => {
+    show(user({ hasPassword: false, iptvLinks: true }))
+    await openForm()
+    expect(speaks()).toBeNull()
+    await userEvent.type(screen.getByLabelText('Пароль'), '12345')
+    expect(screen.getByText(LINKS)).toBeInTheDocument()
+  })
+
+  it('says nothing of keys or links a profile does not have', async () => {
     show(user())
     await openForm()
-    await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
-    expect(screen.getByText(/а его ключи API перестанут работать/)).toBeInTheDocument()
-  })
-
-  it('does not speak of keys for a kid, who has none', async () => {
-    show(user({ isKid: true }))
-    await openForm()
     await userEvent.type(screen.getByLabelText('Новый пароль'), '12345')
-    expect(screen.queryByText(/ключи API/)).toBeNull()
+    expect(speaks()).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
     expect(screen.getByText(HOME)).toBeInTheDocument()
-    expect(screen.queryByText(/ключи API/)).toBeNull()
+    expect(speaks()).toBeNull()
+  })
+
+  it('does not speak of them for a kid', async () => {
+    show(user({ isKid: true, apiKeys: true, iptvLinks: true }))
+    await openForm()
+    await userEvent.type(screen.getByLabelText('Новый пароль'), '12345')
+    expect(speaks()).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Убрать пароль' }))
+    expect(screen.getByText(HOME)).toBeInTheDocument()
+    expect(speaks()).toBeNull()
   })
 })

@@ -331,12 +331,22 @@ function ProfileSheet({
   const needsPassword = admin && !password && (!hasPassword || !user?.isAdmin)
   const minPassword = admin ? 10 : 4
   const tooShort = password !== '' && [...password].length < minPassword
-  // the server ends the profile's API keys with any change of its password, the first one included; a kid has none
-  const endsKeys = !!user && !kid
+  // the server ends the profile's API keys and IPTV links with any change of its password, the first one
+  // included; the form says so of what the profile has (a kid has no keys, and is told of neither)
+  // [with a new password, with none]
+  const ends = kid
+    ? undefined
+    : user?.apiKeys && user.iptvLinks
+      ? (['profiles.passwordEndsBoth', 'profiles.passwordDroppedBoth'] as const)
+      : user?.apiKeys
+        ? (['profiles.passwordEndsKeys', 'profiles.passwordDroppedKeys'] as const)
+        : user?.iptvLinks
+          ? (['profiles.passwordEndsLinks', 'profiles.passwordDroppedLinks'] as const)
+          : undefined
   const passwordHint = () => {
-    if (password && endsKeys) return t('profiles.passwordEndsKeys')
+    if (password && ends) return t(ends[0])
     if (admin) return t('profiles.adminPassword')
-    if (dropPassword) return t(endsKeys ? 'profiles.passwordDroppedKeys' : 'profiles.passwordDropped')
+    if (dropPassword) return t(ends ? ends[1] : 'profiles.passwordDropped')
     return hasPassword ? undefined : lanOnlyHint()
   }
   const canJoin = !!user && canBeMember(user) && families.length > 0

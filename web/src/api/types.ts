@@ -30,6 +30,9 @@ export interface User extends Profile {
   service?: boolean
   /** The Families (their ids) this profile is a member of; /api/users only, absent or empty: none. */
   families?: number[]
+  /** The profile has API keys, IPTV links: a change of its password ends them. /api/users only. */
+  apiKeys?: boolean
+  iptvLinks?: boolean
   /** A managed account (a history of its own under a profile): the person it belongs to. Absent: a person's own profile. */
   ownerId?: number
   /** Set by /api/me, login and setup: this device is outside the home network. */

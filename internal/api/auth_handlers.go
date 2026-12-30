@@ -514,6 +514,9 @@ func mountAuth(r chi.Router, users *auth.Store, guard *auth.Guard, throttle *aut
 				if err == nil {
 					err = users.FillFamilies(r.Context(), list)
 				}
+				if err == nil {
+					err = users.FillAccess(r.Context(), list, iptvProto)
+				}
 				if err != nil {
 					storeErr(w, r, err)
 					return

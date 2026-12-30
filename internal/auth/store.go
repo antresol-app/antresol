@@ -81,6 +81,10 @@ type User struct {
 	// created and never changed): its members are set by an admin
 	// (SetFamilyMember). Neither an administrator nor a kid's profile.
 	IsFamily bool `json:"isFamily"`
+	// APIKeys and IPTVLinks: the profile has some, and a change of its password
+	// ends them. Filled by FillAccess only (the admin's /api/users).
+	APIKeys   bool `json:"apiKeys,omitempty"`
+	IPTVLinks bool `json:"iptvLinks,omitempty"`
 	// Families: the Family profiles the profile is a member of. Filled by
 	// FillFamilies (GET /api/users for an admin) and by /api/me for the
 	// profile itself, never by Get or List.
@@ -510,6 +514,36 @@ func (s *Store) Update(ctx context.Context, id int64, p UserPatch) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// FillAccess sets APIKeys and IPTVLinks of every profile in list: what Update
+// ends with a new password. linkProto: the app tokens that are IPTV links.
+func (s *Store) FillAccess(ctx context.Context, list []User, linkProto string) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT user_id, 0 FROM api_keys UNION SELECT user_id, 1 FROM app_tokens WHERE proto=?`, linkProto)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	keys, links := map[int64]bool{}, map[int64]bool{}
+	for rows.Next() {
+		var user int64
+		var link bool
+		if err := rows.Scan(&user, &link); err != nil {
+			return err
+		}
+		if link {
+			links[user] = true
+		} else {
+			keys[user] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range list {
+		list[i].APIKeys, list[i].IPTVLinks = keys[list[i].ID], links[list[i].ID]
+	}
+	return nil
 }
 
 // lastAdminCheck fails if id is currently the only admin.
