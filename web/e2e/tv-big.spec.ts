@@ -10,6 +10,7 @@ import { createServer, type Server } from 'node:http'
 import { gzipSync } from 'node:zlib'
 import type { AddressInfo } from 'node:net'
 import { devices, type APIRequestContext, type Page } from '@playwright/test'
+import { closeServer } from './fakes'
 import { expect, setupAdmin, test } from './vault'
 
 test.use({ library: 'empty' })
@@ -72,7 +73,7 @@ test.beforeAll(async () => {
   m3u = playlist(base)
   xml = guide(base)
 })
-test.afterAll(() => new Promise<void>((r) => provider.close(() => r())))
+test.afterAll(() => closeServer(provider))
 
 async function addSource(request: APIRequestContext) {
   const r = await request.post('/api/tv/sources', { data: { name: 'Большой', url: `${base}/get.m3u`, defaultShown: true, epg: [{ url: `${base}/epg.xml` }] } })

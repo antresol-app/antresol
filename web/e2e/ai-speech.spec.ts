@@ -6,6 +6,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { APIRequestContext, Page } from '@playwright/test'
+import { closeServer } from './fakes'
 import { expect, setupAdmin, test } from './vault'
 
 test.use({ library: 'empty' })
@@ -32,7 +33,7 @@ async function fakeSpeech(good: string): Promise<{ url: string; lastModel: () =>
     })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, lastModel: () => last, asked: () => asked, close: () => new Promise((r) => s.close(() => r())) }
+  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, lastModel: () => last, asked: () => asked, close: () => closeServer(s) }
 }
 
 const settings = async (request: APIRequestContext) => (await (await request.get('/api/settings')).json()) as { ai: { list: { id: string; kind?: string; model: string; env?: boolean; off?: boolean }[]; features?: Record<string, boolean> } }

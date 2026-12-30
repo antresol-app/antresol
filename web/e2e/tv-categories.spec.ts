@@ -10,6 +10,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { devices, type APIRequestContext } from '@playwright/test'
+import { closeServer } from './fakes'
 import { expect, setupAdmin, test } from './vault'
 
 test.use({ library: 'empty' })
@@ -69,7 +70,7 @@ test.beforeAll(async () => {
   await new Promise<void>((r) => provider.listen(0, '127.0.0.1', r))
   base = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`
 })
-test.afterAll(() => new Promise<void>((r) => provider.close(() => r())))
+test.afterAll(() => closeServer(provider))
 
 async function addSource(request: APIRequestContext) {
   const r = await request.post('/api/tv/sources', { data: { name: 'Провайдер', url: `${base}/get.m3u`, defaultShown: true, presets: { timeshift: true, adult: false }, epg: [{ url: `${base}/epg.xml` }] } })

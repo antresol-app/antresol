@@ -6,6 +6,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { APIRequestContext, Page } from '@playwright/test'
+import { closeServer } from './fakes'
 import { expect, setupAdmin, test } from './vault'
 
 test.use({ library: 'empty' })
@@ -27,7 +28,7 @@ async function fakeModel(good: string): Promise<{ url: string; close: () => Prom
     })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, close: () => new Promise((r) => s.close(() => r())) }
+  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, close: () => closeServer(s) }
 }
 
 async function putAI(request: APIRequestContext, ai: unknown) {
@@ -134,7 +135,7 @@ async function serverModel(key: string): Promise<{ url: string; lastModel: () =>
     })
   })
   await new Promise<void>((r) => s.listen(0, '127.0.0.1', r))
-  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, lastModel: () => last, close: () => new Promise((r) => s.close(() => r())) }
+  return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}/v1`, lastModel: () => last, close: () => closeServer(s) }
 }
 
 const server = await serverModel('env-key')

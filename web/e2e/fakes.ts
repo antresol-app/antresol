@@ -9,6 +9,14 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/** Closes a fake server with every connection to it: one the other side opened and sent nothing on keeps a plain
+ *  close() waiting on Node 22 and 24, for longer than a test may run. */
+export const closeServer = (server: Server) =>
+  new Promise<void>((done) => {
+    server.close(() => done())
+    server.closeAllConnections()
+  })
+
 const IMAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'images')
 
 export const FAKE_MOVIE = {
@@ -358,7 +366,7 @@ export async function startFakes(routes?: FakeRoutes): Promise<Fakes> {
   const { port } = server.address() as AddressInfo
   return {
     url: `http://127.0.0.1:${port}`,
-    close: () => new Promise((r) => server.close(() => r())),
+    close: () => closeServer(server),
   }
 }
 
