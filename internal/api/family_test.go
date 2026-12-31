@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/antresol-app/antresol/internal/auth"
 	"github.com/antresol-app/antresol/internal/library"
@@ -566,8 +567,12 @@ func TestFamilyShelfSkipsFannedRows(t *testing.T) {
 	famID, fam := e.profile(`{"name":"Family","family":true}`)
 	e.put("/api/users/"+itoa(famID)+"/members/"+itoa(boris), "", e.admin)
 
-	e.put("/api/progress/"+itoa(film), `{"positionMs":65000,"durationMs":100000,"updatedAt":"2026-12-01T10:00:00.000Z"}`, fam)
-	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":30000,"durationMs":100000,"updatedAt":"2026-12-01T09:00:00.000Z"}`, fam)
+	// the shelf holds the last familyShelfDays, so the times count from now
+	at := func(hours int) string {
+		return time.Now().UTC().Add(-time.Duration(hours) * time.Hour).Format("2006-01-02T15:04:05.000Z")
+	}
+	e.put("/api/progress/"+itoa(film), `{"positionMs":65000,"durationMs":100000,"updatedAt":"`+at(1)+`"}`, fam)
+	e.put("/api/progress/"+itoa(eps[1]), `{"positionMs":30000,"durationMs":100000,"updatedAt":"`+at(2)+`"}`, fam)
 
 	s := e.homeShelf(anna, "?family=1", "family")
 	if s == nil || len(s.Cards) != 2 {
