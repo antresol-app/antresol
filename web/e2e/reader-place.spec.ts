@@ -1,10 +1,14 @@
 // The reader and a second device, against a real bin/vault: a reader left open
 // goes to the place saved elsewhere when it comes back to the front, and a
-// stale one does not write over it.
+// stale one does not write over it. And an SVG page of a book in «Ночь».
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { BOOKS } from './books-media'
+import { BOOKS, variantEpub } from './books-media'
 import { COMICS_AUDIO } from './comics-audio-media'
 import { expect, scanLibrary, setupAdmin, test } from './vault'
+
+const IMAGES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'images')
 
 interface Place {
   locator: string
@@ -112,6 +116,29 @@ test.describe('books', () => {
     await page.keyboard.press('ArrowRight')
     await expect(reader).toHaveAttribute('data-locator', 'page:6')
     await expect.poll(async () => (await place(page, id)).locator).toBe('page:6')
+  })
+
+  test('an SVG page is read on light paper in «Ночь»', async ({ page }, info) => {
+    const book = variantEpub(path.join(IMAGES, 'garlic-poster.jpg'), { picturesBefore: [0], bare: true })
+    await page.route('**/api/stream/**', (r) => r.fulfill({ status: 200, contentType: 'application/epub+zip', body: book }))
+    await openEpub(page)
+    const paper = async () => {
+      for (const f of page.frames()) {
+        if (f === page.mainFrame()) continue
+        const bg = await f
+          .evaluate(() => (document.documentElement.localName === 'svg' ? getComputedStyle(document.documentElement).backgroundColor : null))
+          .catch(() => null)
+        if (bg !== null) return bg
+      }
+      return null
+    }
+    await expect.poll(paper).toBe('rgba(0, 0, 0, 0)') // «Оригинал»: the page's own white shows through
+    await page.getByRole('button', { name: 'Оформление' }).click()
+    await page.getByRole('menuitemradio', { name: 'Ночь' }).click()
+    await expect.poll(paper).toBe('rgb(209, 209, 214)')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(600)
+    await page.screenshot({ path: info.outputPath('svg-night.png') })
   })
 })
 

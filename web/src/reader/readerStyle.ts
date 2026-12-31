@@ -11,7 +11,11 @@
 import type { Paginator } from '../vendor/foliate/view.js'
 import { FONTS, LINE_SPACINGS, MARGINS, THEMES, type ReaderPrefs } from './prefs'
 
-/** The stylesheet foliate puts into every section of the book. */
+/**
+ * The stylesheet foliate puts into every section of the book. A section that
+ * is an SVG drawing (`svg:root`) was drawn for white paper: in a dark theme it
+ * gets paper in the theme's ink colour, or its black lines cannot be seen.
+ */
 /** `narrow`: a phone-width column, set ragged to avoid wide word gaps. */
 export function bookCss(p: ReaderPrefs, narrow = false): string {
   const t = THEMES[p.theme]
@@ -54,7 +58,8 @@ export function bookCss(p: ReaderPrefs, narrow = false): string {
     [align="center"] { text-align: center; }
     a:link, a:visited { color: ${t.link} !important; }
     pre { white-space: pre-wrap !important; }
-    img, svg { max-width: 100%; height: auto; }
+    img, html svg { max-width: 100%; height: auto; }
+    ${t.dark ? `svg:root { background: ${t.fg} !important; }` : ''}
     ::selection { background: ${t.dark ? 'rgba(10, 132, 255, 0.45)' : 'rgba(0, 122, 255, 0.25)'}; }
   `
 }

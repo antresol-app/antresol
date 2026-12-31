@@ -19,6 +19,15 @@ describe('bookCss', () => {
     expect(bookCss({ ...DEFAULT_PREFS, justify: true }, true)).toContain('text-align: justify')
   })
 
+  // an SVG page of the spine is its own document: its root is the drawing
+  it('gives an SVG page light paper in a dark theme only, and leaves its size alone', () => {
+    expect(bookCss({ ...DEFAULT_PREFS, theme: 'night' })).toContain('svg:root { background: #d1d1d6 !important; }')
+    expect(bookCss({ ...DEFAULT_PREFS, theme: 'quiet' })).toContain('svg:root { background: #d4d4d6 !important; }')
+    for (const theme of ['original', 'paper'] as const) expect(bookCss({ ...DEFAULT_PREFS, theme })).not.toContain('svg:root')
+    // pictures inside a chapter shrink to it; the page that is one is fitted by the paginator
+    expect(bookCss(DEFAULT_PREFS)).toContain('img, html svg { max-width: 100%; height: auto; }')
+  })
+
   it('the Books themes: quiet is dark, bold is bold, focus is serif', () => {
     const quiet = bookCss({ ...DEFAULT_PREFS, theme: 'quiet' })
     expect(quiet).toContain('color-scheme: dark')

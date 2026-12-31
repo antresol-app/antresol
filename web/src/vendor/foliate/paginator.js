@@ -1046,6 +1046,14 @@ export class Paginator extends HTMLElement {
                     const $style = doc.createElement('style')
                     doc.head.append($style)
                     this.#styleMap.set(doc, [$styleBefore, $style])
+                } else if (!doc.body && doc.documentElement.localName === 'svg') {
+                    // Lumen: an SVG page takes the styles too, last in its root
+                    // (the places in it count from the start); the first one is
+                    // left out of the document
+                    const style = () => doc.createElementNS('http://www.w3.org/2000/svg', 'style')
+                    const $style = style()
+                    doc.documentElement.append($style)
+                    this.#styleMap.set(doc, [style(), $style])
                 }
                 onLoad?.({ doc, index })
             }

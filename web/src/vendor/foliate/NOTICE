@@ -8,8 +8,8 @@ these changes, each marked «Lumen:»:
   page turn or a jump (on a screen with fractional pixels that slid the page
   straight back);
 - paginator.js, search.js: an SVG page in the spine (no <body>) is shown as one
-  page fitted to the screen, and a section that fails to load does not leave the
-  paginator locked;
+  page fitted to the screen and takes the reader's styles, and a section that
+  fails to load does not leave the paginator locked;
 - view.js, epub.js: SVG links (xlink:href) and image map areas are links of the
   book like any other.
 

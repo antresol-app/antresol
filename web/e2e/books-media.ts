@@ -58,6 +58,8 @@ type Marks = Record<number, Record<number, string>>
 export interface Variant {
   marks?: Marks
   picturesBefore?: number[]
+  /** The drawing has no paper of its own: black lines on nothing, as a map or a score often is. */
+  bare?: boolean
 }
 
 /** A page that is an SVG drawing itself: a document with no <body>, of a fixed size bigger than a phone. */
@@ -83,7 +85,7 @@ ${body}
 `
 }
 
-function writeEpub(out: string, cover: string, { marks = {}, picturesBefore = [] }: Variant = {}) {
+function writeEpub(out: string, cover: string, { marks = {}, picturesBefore = [], bare = false }: Variant = {}) {
   const work = mkdtempSync(path.join(tmpdir(), 'vault-e2e-epub-'))
   try {
     const w = (rel: string, data: string) => {
@@ -107,7 +109,7 @@ function writeEpub(out: string, cover: string, { marks = {}, picturesBefore = []
       })
       .join('\n')
     const spine = BOOKS.chapters.map((_, i) => `${picture(i) ? `    <itemref idref="map${i}"/>\n` : ''}    <itemref idref="ch${i + 1}"/>`).join('\n')
-    picturesBefore.forEach((i) => w(`OEBPS/map${i}.svg`, PICTURE))
+    picturesBefore.forEach((i) => w(`OEBPS/map${i}.svg`, bare ? PICTURE.replace('<rect width="1200" height="1600" fill="#fff"/>', '') : PICTURE))
     w(
       'OEBPS/content.opf',
       `<?xml version="1.0" encoding="utf-8"?>
