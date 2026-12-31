@@ -5,8 +5,9 @@
 // five songs (or «Ещё совпадения»), then a rail per
 // kind, kinds with a few results sharing a row. A kid gets «Найти и
 // попросить» (RequestSearch, core) while requests are open; anyone else gets
-// the addons' search blocks (searchBlocks) under the results, for a query of
-// two letters or more. The query and the filter live in the URL (?q=, ?scope=).
+// the addons' search blocks (searchBlocks; an `adds: false` one only while
+// none adds, useSearchBlocks) under the results, for a query of two letters
+// or more. The query and the filter live in the URL (?q=, ?scope=).
 import { Artwork } from '../ui/Artwork'
 import { TextField } from '../ui/TextField'
 import { APP_NAME } from '../brand'
@@ -26,7 +27,7 @@ import { songItems } from '../player/audio/queue'
 import { useSession } from '../state/session'
 import { answerSlot, lastAnswer, rememberAnswer } from '../state/lastAnswer'
 import { useLibraryScope } from '../state/libraryScope'
-import { AddonBoundary, useAddonSlot, useCanAddState } from '../addons/slots'
+import { AddonBoundary, useCanAddState, useSearchBlocks } from '../addons/slots'
 import { RequestSearch } from './RequestSearch'
 import { TrackList } from './music/TrackList'
 import { t as tr, useT, type Key } from '../i18n'
@@ -190,7 +191,7 @@ export function Search() {
   // (canRequest), gets the core's «Найти и попросить» (RequestSearch)
   const kid = Boolean(user?.isKid)
   const asks = kid && Boolean(user?.canRequest)
-  const blocks = useAddonSlot('searchBlocks')
+  const blocks = useSearchBlocks()
   // undefined while the addons load: the hint waits rather than flip
   const addKnown = useCanAddState()
   const canAdd = addKnown === true
@@ -262,6 +263,8 @@ export function Search() {
     comics: t('common.kind.manga'),
   }[scope]
   const commit = () => text.trim().length >= 2 && remember(text.trim())
+  // something comes under an empty library's answer: «Найти и добавить», «попросить», or a block that only finds
+  const followed = canAdd || asks || (q.length >= 2 && blocks.length > 0)
 
   return (
     <div className={styles.page}>
@@ -353,12 +356,12 @@ export function Search() {
       {scoped && q && !nothing && <LibraryResults result={scoped} q={q} scope={scope} />}
       {library.status === 'error' && <p className={styles.problem}>{library.message}</p>}
 
-      {/* nothing in the library: the same empty state, shorter when «Найти и добавить» (or «попросить») follows */}
+      {/* nothing in the library: the same empty state, shorter when an addon's block (or «попросить») follows */}
       {nothing && (
         <EmptyState
           role="status"
-          className={canAdd || asks ? styles.emptyCompact : undefined}
-          icon={<Icon name="search" size={canAdd || asks ? 32 : 44} strokeWidth={1.4} />}
+          className={followed ? styles.emptyCompact : undefined}
+          icon={<Icon name="search" size={followed ? 32 : 44} strokeWidth={1.4} />}
           title={t('search.nothing')}
           // a pasted link has no spelling to check and no other language (a kid's «Попросить» or an addon's block takes it)
           hint={/^https?:\/\//i.test(q) ? undefined : t('search.nothingHint')}

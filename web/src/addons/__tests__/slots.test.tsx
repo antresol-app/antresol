@@ -7,8 +7,8 @@ import { useCallback, useMemo, useState } from 'react'
 import type { EpisodeCtx, EpisodePlay } from '../../components/episodes/episodeTypes'
 import { session } from '../../state/session'
 import { bestSource } from '../../state/pickSource'
-import { registerAddon, resetAddonsForTests, setAddonUser } from '../registry'
-import { addonRest, matchAddonRoute, resolveAddonPath, useCanAdd, useEpisodeActions, useProfileMenu, useSourceKinds } from '../slots'
+import { registerAddon, resetAddonsForTests, setAddonsSettled, setAddonUser } from '../registry'
+import { addonRest, matchAddonRoute, resolveAddonPath, useCanAdd, useEpisodeActions, useProfileMenu, useSearchBlocks, useSourceKinds } from '../slots'
 
 const adult = { id: 2, name: 'Мама', avatar: 'grad-3', hasPassword: false, isAdmin: false, isKid: false, maxRating: null }
 const admin = { ...adult, id: 1, name: 'Папа', isAdmin: true }
@@ -60,6 +60,65 @@ describe('useCanAdd follows searchBlocks', () => {
     registerAddon('dl', { searchBlocks: [{ ...block, admin: true }] })
     render(<CanAdd />)
     expect(screen.getByRole('paragraph').textContent).toBe('no')
+  })
+})
+
+/** A block that only finds titles to watch. */
+const finder = { element: () => <p>finder</p>, adds: false as const }
+
+function Drawn() {
+  return <p>{useSearchBlocks().map((b) => b.addonId).join(' ')}</p>
+}
+
+describe('an adds: false search block', () => {
+  beforeEach(() => session.reset())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    session.reset()
+    resetAddonsForTests()
+  })
+
+  it('alone does not make the profile able to add, and is drawn', async () => {
+    await signIn(adult)
+    registerAddon('watch', { searchBlocks: [finder] })
+    render(
+      <>
+        <CanAdd />
+        <Drawn />
+      </>,
+    )
+    expect(screen.getAllByRole('paragraph').map((p) => p.textContent)).toEqual(['no', 'watch'])
+  })
+
+  it('beside a block that adds, only the adding one is drawn, whichever registered first', async () => {
+    await signIn(adult)
+    render(
+      <>
+        <CanAdd />
+        <Drawn />
+      </>,
+    )
+    act(() => registerAddon('watch', { searchBlocks: [finder] }))
+    act(() => registerAddon('dl', { searchBlocks: [block] }))
+    expect(screen.getAllByRole('paragraph').map((p) => p.textContent)).toEqual(['yes', 'dl'])
+  })
+
+  it('beside an admin-only adding block an adult still gets it', async () => {
+    await signIn(adult)
+    act(() => setAddonUser({ isAdmin: false }))
+    registerAddon('dl', { searchBlocks: [{ ...block, admin: true }] })
+    registerAddon('watch', { searchBlocks: [finder] })
+    render(<Drawn />)
+    expect(screen.getByRole('paragraph').textContent).toBe('watch')
+  })
+
+  it('waits while the addons load: an adding one may still come', async () => {
+    await signIn({ ...adult, addons: true } as typeof adult)
+    registerAddon('watch', { searchBlocks: [finder] })
+    render(<Drawn />)
+    expect(screen.getByRole('paragraph').textContent).toBe('')
+    act(() => setAddonsSettled(adult.id))
+    expect(screen.getByRole('paragraph').textContent).toBe('watch')
   })
 })
 

@@ -236,6 +236,41 @@ describe('search blocks from addons', () => {
     expect(await screen.findByText('блок: Дюна', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 
+  const finder = { element: ({ q }: Seen) => <p>онлайн: {q}</p>, adds: false as const }
+  const emptyState = () => screen.getByText('Ничего не найдено в медиатеке').closest('[role="status"]')
+
+  it('a block that only finds is drawn after the short empty state; the profile still cannot add', async () => {
+    setup(user({}))
+    await session.login(2)
+    registerAddon('watch', { searchBlocks: [finder] })
+    renderSearch()
+    expect(screen.getByText('Ищите фильмы, музыку и книги в медиатеке.')).toBeInTheDocument()
+    expect(screen.queryByText(/можно добавить/)).not.toBeInTheDocument()
+    await userEvent.type(screen.getByRole('searchbox'), 'Дюна')
+    expect(await screen.findByText('онлайн: Дюна', {}, { timeout: 3000 })).toBeInTheDocument()
+    await screen.findByText('Ничего не найдено в медиатеке')
+    expect(emptyState()).toHaveClass('emptyCompact')
+  })
+
+  it('one letter draws no block, so the empty state stays full', async () => {
+    setup(user({}))
+    await session.login(2)
+    registerAddon('watch', { searchBlocks: [finder] })
+    renderSearch('/search?q=Д')
+    await screen.findByText('Ничего не найдено в медиатеке', {}, { timeout: 3000 })
+    expect(emptyState()).not.toHaveClass('emptyCompact')
+  })
+
+  it('a block that only finds is not drawn beside one that adds', async () => {
+    setup(user({}))
+    await session.login(2)
+    registerAddon('watch', { searchBlocks: [finder] })
+    registerAddon('dl', { searchBlocks: [block] })
+    renderSearch('/search?q=Дюна')
+    expect(await screen.findByText('блок: Дюна', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByText(/^онлайн:/)).not.toBeInTheDocument()
+  })
+
   it('a throwing block leaves the results', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})

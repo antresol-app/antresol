@@ -183,8 +183,14 @@ export type PlayerNote = AdminOnly & {
  * drawn inside a progress ring. Absent or null: the plain glyph.
  */
 export type NavBadge = AdminOnly & { to: string; icon: IconName; label: string; useCount: () => number; useProgress?: () => number | null }
-/** What «Поиск» shows under the library's results for the query (`nothing`: the library has none). */
+/**
+ * What «Поиск» shows under the library's results for the query (`nothing`:
+ * the library has none). A block adds titles to the server unless it says
+ * **`adds: false`**: it only finds titles to watch, so it does not make the
+ * profile able to add, and it is not drawn while a block that adds is there.
+ */
 export type SearchBlock = AdminOnly & {
+  adds?: false
   element: (props: { q: string; scope: SearchScope; text: string; nothing: boolean }) => ReactElement | null
 }
 /** A button on an empty library page of `scope`; `to` as NavBadge's. */

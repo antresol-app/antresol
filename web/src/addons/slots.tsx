@@ -43,13 +43,15 @@ export function useAddonSlot<K extends Slot>(k: K): Contribution<K>[] {
   return user && !user.isKid ? all : NONE
 }
 
+const adds = (b: Contribution<'searchBlocks'>) => b.adds !== false
+
 /**
  * Whether the profile can add titles from outside the library: an addon's
- * search block is there for it (never for a kid; an `admin: true` block
- * for admins only).
+ * search block that adds is there for it (not an `adds: false` one; never
+ * for a kid; an `admin: true` block for admins only).
  */
 export function useCanAdd(): boolean {
-  return useAddonSlot('searchBlocks').length > 0
+  return useAddonSlot('searchBlocks').some(adds)
 }
 
 /**
@@ -65,6 +67,17 @@ export function useCanAddState(): boolean | undefined {
   if (yes) return true
   if (!user || user.isKid || user.addons !== true) return false
   return settled === user.id ? false : undefined
+}
+
+/**
+ * The search blocks «Поиск» draws: those that add, and the `adds: false`
+ * ones only once it is known that none adds (a block that adds finds the
+ * same titles; while the addons load one may still come).
+ */
+export function useSearchBlocks(): Contribution<'searchBlocks'>[] {
+  const blocks = useAddonSlot('searchBlocks')
+  const canAdd = useCanAddState()
+  return useMemo(() => (canAdd === false ? blocks : blocks.filter(adds)), [blocks, canAdd])
 }
 
 const trimSlashes = (p: string) => p.replace(/^\/+|\/+$/g, '')
