@@ -453,7 +453,7 @@ func TestWorkerStalledEncodeFails(t *testing.T) {
 	t.Parallel()
 	x := newWfx(t)
 	x.settings(nil)
-	x.w.stall = 500 * time.Millisecond
+	x.w.stall = 3 * time.Second // the probes before the encode have to fit in it, on a busy machine too
 	_, q := x.scheduler(at(12, 0))
 	x.stick()
 	id, src, j := x.film("manual")
