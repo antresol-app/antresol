@@ -132,11 +132,14 @@ export class ApiError extends Error {
   readonly status: number
   /** The server's error code, e.g. 'no_format' (no release in «Формат загрузки»). */
   readonly code?: string
-  constructor(status: number, message: string, code?: string) {
+  /** The body of the refusal, when it was JSON. */
+  readonly data?: unknown
+  constructor(status: number, message: string, code?: string, data?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.data = data
   }
 }
 
@@ -206,7 +209,7 @@ export async function readResponse<T>(res: Response, path: string): Promise<T> {
         ? (data as { error: string }).error
         : generic()
     const code = data && typeof data === 'object' && 'code' in data && typeof (data as { code: unknown }).code === 'string' ? (data as { code: string }).code : undefined
-    throw new ApiError(res.status, msg, code)
+    throw new ApiError(res.status, msg, code, data)
   }
   return data as T
 }
@@ -800,9 +803,20 @@ export function uploadBook(file: File): Promise<{ name: string; duplicate: boole
 /** «Отправить на Kindle». Resolves when the book is sent or still on its way. */
 export const sendToKindle = (id: number) => request<void>('POST', `/api/books/${id}/kindle`)
 export const getBook = (id: number, signal?: AbortSignal) => request<BookDetail>('GET', `/api/books/${id}`, undefined, signal)
-/** Saves a reading position: an EPUB CFI or `page:N`, and the read fraction 0..1. */
-export const saveReading = (itemId: number, locator: string, fraction: number, keepalive = false, updatedAt?: string) =>
-  request<void>('PUT', `/api/progress/${itemId}`, updatedAt ? { locator, fraction, updatedAt } : { locator, fraction }, undefined, keepalive)
+/**
+ * Saves a reading position: an EPUB CFI or `page:N`, and the read fraction 0..1.
+ * With `ifUpdatedAt` (the `updatedAt` last seen, '' for no place) only while
+ * the stored place is still that one: the answer is the place as saved, or a
+ * 409 whose `data` is the place that is there. Without it: nothing (204).
+ */
+export const saveReading = (itemId: number, locator: string, fraction: number, keepalive = false, updatedAt?: string, ifUpdatedAt?: string) =>
+  request<ItemProgress | undefined>(
+    'PUT',
+    `/api/progress/${itemId}`,
+    { locator, fraction, ...(updatedAt ? { updatedAt } : {}), ...(ifUpdatedAt === undefined ? {} : { ifUpdatedAt }) },
+    undefined,
+    keepalive,
+  )
 /** The profile's bookmarks, highlights and notes in an item, tombstones included. */
 export const getAnnotations = (itemId: number, signal?: AbortSignal) =>
   request<{ annotations: Annotation[] }>('GET', `/api/annotations/${itemId}`, undefined, signal).then((r) => r.annotations)

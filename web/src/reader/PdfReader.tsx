@@ -81,7 +81,7 @@ export function PdfReader({ book, onExit }: PdfReaderProps) {
   // the fraction counts pages passed; the whole document only at its end
   const pos: ReadingPosition | null =
     page > 0 && total > 0 ? { locator: `page:${page}`, fraction: atEnd ? 1 : (page - 1) / total } : null
-  const initial = book.progress?.locator ? { locator: book.progress.locator, fraction: book.progress.fraction } : null
+  const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
   const { flush, error: saveError, hold } = useReadingProgress(book.card.id, moved ? pos : null, initial)
   holdRef.current = hold
   const notes = useAnnotations(book.card.id)

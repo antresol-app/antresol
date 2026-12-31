@@ -1744,6 +1744,8 @@ export interface ReadingProgress {
   positionMs: number
   durationMs: number
   finished: boolean
+  /** RFC 3339, the time of this place (absent in a copy saved by an older app). */
+  updatedAt?: string
 }
 
 export interface BookChapter {

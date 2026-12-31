@@ -769,8 +769,13 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	h.writeProgress(w, r, it.ID, http.StatusOK)
+}
+
+// writeProgress answers code with the caller's position in an item.
+func (h *lib) writeProgress(w http.ResponseWriter, r *http.Request, itemID int64, code int) {
 	ctx, uid := r.Context(), auth.HistoryID(r.Context())
-	e, err := h.Progress.Get(ctx, uid, it.ID)
+	e, err := h.Progress.Get(ctx, uid, itemID)
 	if err != nil && !errors.Is(err, progress.ErrNotFound) {
 		internalErr(w, r, "progress get", err)
 		return
@@ -788,7 +793,7 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 	} else {
 		// marked unwatched: no position, as of that time (a client compares
 		// its queued writes with it)
-		at, ok, cerr := h.Progress.ClearedAt(ctx, uid, it.ID)
+		at, ok, cerr := h.Progress.ClearedAt(ctx, uid, itemID)
 		if cerr != nil {
 			internalErr(w, r, "progress get", cerr)
 			return
@@ -798,12 +803,12 @@ func (h *lib) getProgress(w http.ResponseWriter, r *http.Request) {
 			out.UpdatedAt = &t
 		}
 	}
-	if out.ViaFamily, out.Own, err = h.familyPlace(ctx, uid, it.ID); err != nil {
+	if out.ViaFamily, out.Own, err = h.familyPlace(ctx, uid, itemID); err != nil {
 		internalErr(w, r, "progress get", err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, code, out)
 }
 
 // familyPlace is the Family the user's place in an item comes from and its
@@ -871,6 +876,10 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 		// Played: the time the player measured as played (see
 		// progress.Span); absent: inferred from the positions.
 		Played *[]playedSpanIn `json:"played"`
+		// IfUpdatedAt (books and comic volumes): save only while the place
+		// is still as of this updatedAt ("": none stored); else 409 with
+		// the current place. Absent: save as ever, 204.
+		IfUpdatedAt *string `json:"ifUpdatedAt"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -882,6 +891,7 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 	spans := parsePlayed(in.Played)
 	ctx, uid := r.Context(), auth.HistoryID(r.Context())
 	var err error
+	conditional := false // the answer is the place as saved
 	switch it.Kind {
 	case library.KindMovie, library.KindEpisode:
 		if spans != nil {
@@ -913,7 +923,19 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 		if in.Fraction != nil {
 			f = *in.Fraction
 		}
-		err = h.Progress.SaveLocator(ctx, uid, it.ID, *in.Locator, f, at)
+		if in.IfUpdatedAt == nil {
+			err = h.Progress.SaveLocator(ctx, uid, it.ID, *in.Locator, f, at)
+			break
+		}
+		seen, ok := parseWireTime(w, r, *in.IfUpdatedAt)
+		if !ok {
+			return
+		}
+		if err = h.Progress.SaveLocatorIf(ctx, uid, it.ID, *in.Locator, f, at, seen); errors.Is(err, progress.ErrMoved) {
+			h.writeProgress(w, r, it.ID, http.StatusConflict)
+			return
+		}
+		conditional = true
 	default:
 		writeErr(w, r, http.StatusBadRequest, "Прогресс для этого элемента не сохраняется")
 		return
@@ -926,6 +948,10 @@ func (h *lib) saveProgress(w http.ResponseWriter, r *http.Request) {
 	// offline queue replayed later is not: screentime decides, by the
 	// server's own clock)
 	h.screenSignal(r, it, true)
+	if conditional {
+		h.writeProgress(w, r, it.ID, http.StatusOK)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

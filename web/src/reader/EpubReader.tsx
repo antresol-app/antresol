@@ -101,7 +101,7 @@ export function EpubReader({ book, file, onExit }: BookReaderProps) {
   const chrome = useAutoHide(locked || status.status !== 'ready')
   const chromeRef = useRef(chrome)
   chromeRef.current = chrome
-  const initial = book.progress?.locator ? { locator: book.progress.locator, fraction: book.progress.fraction } : null
+  const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
   const { flush, error: saveError, hold } = useReadingProgress(book.card.id, savePos, initial)
   const family = useReaderFamily<ReadingPosition>(book.card.id)
   const notes = useAnnotations(book.card.id)

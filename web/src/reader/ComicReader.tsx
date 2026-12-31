@@ -138,7 +138,7 @@ export function ComicReader({ book, onExit }: ComicReaderProps) {
     if (opened !== null && page !== opened) setMoved(true)
   }, [page, opened])
   const pos: ReadingPosition | null = count > 0 && moved ? { locator: `page:${page + 1}`, fraction: (lastShown + 1) / count } : null
-  const initial = book.progress?.locator ? { locator: book.progress.locator, fraction: book.progress.fraction } : null
+  const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
   const progress = useReadingProgress(book.card.id, pos, initial)
   const flush = progress.flush
   const hold = progress.hold

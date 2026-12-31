@@ -6,9 +6,14 @@
 // server has it, so one reached without the server goes out when it is back.
 // While a jump to another profile's place is held (`hold(true)`, «Семья»),
 // nothing is saved: the reader only looks there until it reads on.
+// Each save says which stored place the reader saw last (its updatedAt), so
+// a reader left open does not write over one saved meanwhile on another
+// device: the server refuses (409) and that place stands until the next move
+// here. Saves go out one at a time, each under the answer to the one before.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, saveReading } from '../api/client'
-import { rememberProgress, settleProgress, settlesProgress } from '../offline/store'
+import type { ItemProgress } from '../api/types'
+import { rememberProgress, settleProgress, settlesProgress, unconditionProgress } from '../offline/store'
 import { t } from '../i18n'
 
 export interface ReadingPosition {
@@ -20,6 +25,22 @@ export interface ReadingPosition {
 
 export const SAVE_DEBOUNCE_MS = 2000
 const REPORT_AFTER = 2
+
+/** The stored position a book opened at, with its time (GET /api/books/{id}). */
+export type StoredPosition = ReadingPosition & { updatedAt?: string }
+
+/** The stored place as last seen; updatedAt '' and locator '': none. */
+interface Seen {
+  updatedAt: string
+  locator: string
+}
+
+/** undefined: not known (a copy saved by an older app), so saves carry no condition. */
+function seenOf(initial: StoredPosition | null | undefined): Seen | undefined {
+  if (initial === null) return { updatedAt: '', locator: '' }
+  if (initial?.updatedAt === undefined) return undefined
+  return { updatedAt: initial.updatedAt, locator: initial.locator }
+}
 
 const keyOf = (p: ReadingPosition) => `${p.locator}|${p.fraction}`
 
@@ -37,16 +58,69 @@ export type ReadingProgressApi = Flush & {
 
 /**
  * `pos` is the position to save (set it only after the reader moved);
- * `initial` is the stored position the book opened at.
+ * `initial` is the stored position the book opened at, null when there was
+ * none (left out: not known).
  */
-export function useReadingProgress(itemId: number, pos: ReadingPosition | null, initial?: ReadingPosition | null): ReadingProgressApi {
+export function useReadingProgress(itemId: number, pos: ReadingPosition | null, initial?: StoredPosition | null): ReadingProgressApi {
   const latest = useRef<ReadingPosition | null>(null)
   const saved = useRef<string | null>(initial?.locator ? keyOf(initial) : null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const failures = useRef(0)
   const held = useRef(false)
+  const seen = useRef(seenOf(initial))
+  /** Places sent that had no answer: found stored later, they are this reader's own. */
+  const unsure = useRef(new Set<string>())
+  const sending = useRef<Promise<void> | null>(null)
   const [error, setError] = useState<string | null>(null)
   latest.current = pos
+
+  /** Sends one position, queued at `at`; `before` is what was saved before it. */
+  const send = useCallback(
+    (p: ReadingPosition, at: number, before: string | null, keepalive: boolean, again = false): Promise<void> => {
+      const cond = seen.current
+      const f = Math.min(1, Math.max(0, p.fraction || 0))
+      const request = cond
+        ? saveReading(itemId, p.locator, f, keepalive, undefined, cond.updatedAt)
+        : saveReading(itemId, p.locator, f, keepalive)
+      const answered = () => {
+        settleProgress(itemId, at)
+        unsure.current.clear()
+        failures.current = 0
+        setError(null)
+      }
+      return request.then(
+        (place) => {
+          if (cond && place) seen.current = { updatedAt: place.updatedAt ?? '', locator: place.locator }
+          answered()
+        },
+        (e: unknown) => {
+          const there = cond && e instanceof ApiError && e.status === 409 ? (e.data as ItemProgress | undefined) : undefined
+          if (cond && there) {
+            seen.current = { updatedAt: there.updatedAt ?? '', locator: there.locator }
+            // the place this reader knew (only its time changed) or one it sent itself: send again
+            const ours = there.locator === cond.locator || unsure.current.has(there.locator)
+            if (there.locator !== p.locator && ours && !again) return send(p, at, before, keepalive, true)
+            // there already, or another device's: that stands, and this one is not sent again
+            answered()
+            return
+          }
+          if (settlesProgress(e)) settleProgress(itemId, at) // the book is gone; anything else stays queued
+          else {
+            unsure.current.add(p.locator)
+            unconditionProgress(itemId, at)
+          }
+          // not sent: try again with the next move
+          if (saved.current === keyOf(p)) saved.current = before
+          console.warn('reading position not saved', e)
+          failures.current++
+          if (failures.current >= REPORT_AFTER) {
+            setError(e instanceof ApiError && e.status === 0 ? t('reader.positionNotSavedOffline') : t('reader.positionNotSaved'))
+          }
+        },
+      )
+    },
+    [itemId],
+  )
 
   const flush = useCallback(
     (keepalive = false): Promise<void> => {
@@ -62,26 +136,17 @@ export function useReadingProgress(itemId: number, pos: ReadingPosition | null, 
       saved.current = key
       const f = Math.min(1, Math.max(0, p.fraction || 0))
       // queued until the server has it: read without the server, it goes out later
-      const at = rememberProgress({ itemId, locator: p.locator, fraction: f })
-      return saveReading(itemId, p.locator, f, keepalive).then(
-        () => {
-          settleProgress(itemId, at)
-          failures.current = 0
-          setError(null)
-        },
-        (e: unknown) => {
-          if (settlesProgress(e)) settleProgress(itemId, at) // the book is gone; anything else stays queued
-          // not sent: try again with the next move
-          if (saved.current === key) saved.current = before
-          console.warn('reading position not saved', e)
-          failures.current++
-          if (failures.current >= REPORT_AFTER) {
-            setError(e instanceof ApiError && e.status === 0 ? t('reader.positionNotSavedOffline') : t('reader.positionNotSaved'))
-          }
-        },
-      )
+      const cond = seen.current
+      const at = rememberProgress({ itemId, locator: p.locator, fraction: f, ...(cond ? { ifUpdatedAt: cond.updatedAt } : {}) })
+      const run = () => send(p, at, before, keepalive)
+      const sent = cond && sending.current ? sending.current.then(run) : run()
+      sending.current = sent
+      void sent.finally(() => {
+        if (sending.current === sent) sending.current = null
+      })
+      return sent
     },
-    [itemId],
+    [itemId, send],
   )
 
   const locator = pos?.locator

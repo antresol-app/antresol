@@ -100,6 +100,10 @@ func playedMs(prev *report, cur report, rate float64) int64 {
 // ErrNotFound is returned by Get when the user has no progress for the item.
 var ErrNotFound = errors.New("progress: not found")
 
+// ErrMoved is returned by SaveLocatorIf when the stored place is no longer
+// the one the writer saw.
+var ErrMoved = errors.New("progress: moved since seen")
+
 // Entry is one progress row, enriched for rendering a card. SeriesID is set
 // for episodes (0 for movies). Synthetic entries (the next unwatched episode)
 // have PositionMs 0 unless that episode was partially watched before.
@@ -233,7 +237,7 @@ func (s *Store) saveVideo(ctx context.Context, userID, itemID, posMs, durMs int6
 	if Watched(posMs, durMs) {
 		fin = 1
 	}
-	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true, nil)
 }
 
 // Watched is the video rule of Save: a position counts as watched from
@@ -267,13 +271,25 @@ func (s *Store) saveListen(ctx context.Context, userID, itemID, posMs, durMs int
 	if durMs > 0 && (posMs*100 >= durMs*listenFinishedPercent || durMs-posMs <= listenFinishedTailMs) {
 		fin = 1
 	}
-	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, rate, spans, true, nil)
 }
 
 // SaveLocator records a reading position (locator) with its read fraction
 // (0..1) as of at (zero: now), with the stale-write rule of SaveAt; the
 // book counts as read from a fraction of 0.98.
 func (s *Store) SaveLocator(ctx context.Context, userID, itemID int64, locator string, fraction float64, at time.Time) error {
+	return s.saveLocator(ctx, userID, itemID, locator, fraction, at, nil)
+}
+
+// SaveLocatorIf is SaveLocator for a writer that saw the place as of seen
+// (to the millisecond; zero: saw nothing stored): when the stored place is
+// of another time, nothing is written and the answer is ErrMoved. The time of
+// a place is its row's, else that of its «unwatched» mark.
+func (s *Store) SaveLocatorIf(ctx context.Context, userID, itemID int64, locator string, fraction float64, at, seen time.Time) error {
+	return s.saveLocator(ctx, userID, itemID, locator, fraction, at, &seen)
+}
+
+func (s *Store) saveLocator(ctx context.Context, userID, itemID int64, locator string, fraction float64, at time.Time, seen *time.Time) error {
 	if !(fraction > 0) { // NaN too
 		fraction = 0
 	}
@@ -282,7 +298,20 @@ func (s *Store) SaveLocator(ctx context.Context, userID, itemID int64, locator s
 	if fraction >= readFinished {
 		fin = 1
 	}
-	return s.write(ctx, userID, itemID, int64(math.Round(fraction*FractionScale)), FractionScale, fin, locator, at, 0, nil, true)
+	return s.write(ctx, userID, itemID, int64(math.Round(fraction*FractionScale)), FractionScale, fin, locator, at, 0, nil, true, seen)
+}
+
+// placedAt is when the place in an item was last set: the row's time, else
+// that of the «unwatched» mark, else zero.
+func placedAt(ctx context.Context, q querier, userID, itemID int64) (time.Time, error) {
+	var ts string
+	err := q.QueryRowContext(ctx, `SELECT COALESCE(
+	  (SELECT updated_at FROM progress WHERE user_id=?1 AND item_id=?2),
+	  (SELECT cleared_at FROM progress_cleared WHERE user_id=?1 AND item_id=?2), '')`, userID, itemID).Scan(&ts)
+	if err != nil || ts == "" {
+		return time.Time{}, err
+	}
+	return parseTS(ts)
 }
 
 // upsertSQL is the stale-write rule: a write older than the stored row, or
@@ -306,15 +335,16 @@ func (s *Store) WriteAt(ctx context.Context, userID, itemID, posMs, durMs int64,
 	if Watched(posMs, durMs) {
 		fin = 1
 	}
-	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, 0, nil, false)
+	return s.write(ctx, userID, itemID, posMs, durMs, fin, "", at, 0, nil, false, nil)
 }
 
 // write writes the row with the stale-write rule; rate > 0 also credits the
 // time played: spans when the player measured it (non-nil), else the time
 // since the stored report (at most rate × real time). touch: call OnTouched
-// after it. Within a Family (the writer is a Family profile or a member of
+// after it. seen (non-nil): write only while the place is as of then (see
+// SaveLocatorIf), checked in the write's own transaction. Within a Family (the writer is a Family profile or a member of
 // one) the write and what follows from it (fanWrite) are one transaction.
-func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64, spans *[]Span, touch bool) (err error) {
+func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, fin int, locator string, at time.Time, rate float64, spans *[]Span, touch bool, seen *time.Time) (err error) {
 	now := s.Now()
 	if at.IsZero() || at.After(now) {
 		at = now
@@ -349,7 +379,7 @@ func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, f
 	if err != nil {
 		return err
 	}
-	if rate <= 0 && !role.family && !role.member {
+	if rate <= 0 && !role.family && !role.member && seen == nil {
 		n, err := apply(s.db, userID, 0)
 		if err == nil && notify && n > 0 {
 			s.OnWatchedChange(ctx, userID, itemID)
@@ -361,6 +391,16 @@ func (s *Store) write(ctx context.Context, userID, itemID, posMs, durMs int64, f
 		return err
 	}
 	defer tx.Rollback()
+	if seen != nil {
+		// _txlock=immediate: no other write between this and the commit
+		cur, err := placedAt(ctx, tx, userID, itemID)
+		if err != nil {
+			return err
+		}
+		if !cur.Truncate(time.Millisecond).Equal(seen.Truncate(time.Millisecond)) {
+			return ErrMoved
+		}
+	}
 	var prev *report
 	if rate > 0 && spans == nil {
 		var prevPos int64

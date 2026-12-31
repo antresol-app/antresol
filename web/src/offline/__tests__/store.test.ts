@@ -283,6 +283,17 @@ describe('offline store', () => {
     expect(localStorage.getItem('vault.pending-progress.v1')).toBeNull()
   })
 
+  it('a reading place queued under a condition goes out with it; 409 drops it', async () => {
+    await session.login(1)
+    rememberProgress({ itemId: 5, locator: 'page:3', fraction: 0.5, ifUpdatedAt: '2026-10-20T07:00:00.000Z' })
+    progressReply = () => new Response('{"locator":"page:80","updatedAt":"2026-10-20T07:30:00.000Z"}', { status: 409 })
+    await sendPendingProgress()
+    const body = JSON.parse(String(calls.find((c) => c.url === '/api/progress/5')!.init!.body)) as Record<string, unknown>
+    expect(body).toMatchObject({ locator: 'page:3', ifUpdatedAt: '2026-10-20T07:00:00.000Z' })
+    expect(body.updatedAt).toBeDefined()
+    expect(localStorage.getItem('vault.pending-progress.v1')).toBeNull()
+  })
+
   it('the capture time follows the server clock', async () => {
     await session.login(1)
     vi.useFakeTimers({ toFake: ['Date'] })

@@ -501,6 +501,8 @@ export interface PendingProgress {
   durationMs?: number
   locator?: string
   fraction?: number
+  /** A reading position sent under a condition (saveReading) that had no answer yet: replayed under it too. */
+  ifUpdatedAt?: string
 }
 
 function readPending(): PendingProgress[] {
@@ -543,9 +545,18 @@ let patching: Promise<void> = Promise.resolve()
 /** Positions queued this long ago are dropped (the server will not take them anyway). */
 const PENDING_MAX_AGE_MS = 30 * 24 * 3600 * 1000
 
-/** Only a definite answer settles a queued position: done, or the item is gone. */
+/** Only a definite answer settles a queued position: done, the item is gone, or another device's place stands (409). */
 export function settlesProgress(e: unknown): boolean {
-  return e instanceof ApiError && (e.status === 404 || e.status === 410)
+  return e instanceof ApiError && (e.status === 404 || e.status === 410 || e.status === 409)
+}
+
+/**
+ * The save of `itemId` made at `at` was not accepted and not refused (no
+ * server): from now on it goes out by its time alone, as what was read
+ * without the server does.
+ */
+export function unconditionProgress(itemId: number, at: number) {
+  writePending(readPending().map((x) => (x.itemId === itemId && x.at === at ? { ...x, ifUpdatedAt: undefined } : x)))
 }
 
 /** Still no server (or not signed in there): keep it and stop sending for now. */
@@ -652,12 +663,12 @@ export function sendPendingProgress(): Promise<void> {
     for (const p of mine) {
       const updatedAt = new Date(p.at + offset).toISOString()
       try {
-        if (p.locator !== undefined) await saveReading(p.itemId, p.locator, p.fraction ?? 0, false, updatedAt)
+        if (p.locator !== undefined) await saveReading(p.itemId, p.locator, p.fraction ?? 0, false, updatedAt, p.ifUpdatedAt)
         else await saveProgress(p.itemId, p.positionMs ?? 0, p.durationMs ?? 0, false, updatedAt)
         settleProgress(p.itemId, p.at)
       } catch (e) {
         if (settlesProgress(e)) {
-          settleProgress(p.itemId, p.at) // the item is gone: drop it
+          settleProgress(p.itemId, p.at) // the item is gone, or read further elsewhere: drop it
           continue
         }
         console.warn('vault: offline position of', p.itemId, 'not sent', e)

@@ -50,6 +50,8 @@ type BookProgress struct {
 	PositionMs int64   `json:"positionMs"`
 	DurationMs int64   `json:"durationMs"`
 	Finished   bool    `json:"finished"`
+	// UpdatedAt is the time of this place, as in GET /api/progress/{id}.
+	UpdatedAt string `json:"updatedAt"`
 }
 
 // BookChapter is an audiobook chapter; StartMs/EndMs are from the start of
@@ -408,7 +410,8 @@ func (h *lib) bookDetail(w http.ResponseWriter, r *http.Request) {
 	e, err := h.Progress.Get(ctx, auth.HistoryID(ctx), it.ID)
 	switch {
 	case err == nil:
-		d.Progress = &BookProgress{Fraction: ratio(e), Locator: e.Locator, PositionMs: e.PositionMs, DurationMs: e.DurationMs, Finished: e.Finished}
+		d.Progress = &BookProgress{Fraction: ratio(e), Locator: e.Locator, PositionMs: e.PositionMs, DurationMs: e.DurationMs, Finished: e.Finished,
+			UpdatedAt: e.UpdatedAt.UTC().Format(wireTime)}
 	case !errors.Is(err, progress.ErrNotFound):
 		internalErr(w, r, "book progress", err)
 		return

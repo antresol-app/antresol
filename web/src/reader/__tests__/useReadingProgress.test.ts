@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 
-const saveReading = vi.fn((..._a: unknown[]) => Promise.resolve())
+const saveReading = vi.fn((..._a: unknown[]): Promise<unknown> => Promise.resolve())
 vi.mock('../../api/client', async (orig) => ({
   ...(await orig<typeof import('../../api/client')>()),
   saveReading: (...a: unknown[]) => saveReading(...a),
 }))
 
+import type { ItemProgress } from '../../api/types'
 import { useReadingProgress, type ReadingPosition } from '../useReadingProgress'
 
 beforeEach(() => {
@@ -123,5 +124,114 @@ describe('useReadingProgress, round 1', () => {
     rerender({ pos: { locator: 'page:2', fraction: 0.05 } })
     unmount()
     expect(saveReading).toHaveBeenCalledTimes(1)
+  })
+})
+
+const ROOT = '2026-12-31T10:00:00.000Z'
+const LATER = '2026-12-31T11:00:00.000Z'
+const LAST = '2026-12-31T12:00:00.000Z'
+const stored = (locator: string, updatedAt: string | null) => ({ locator, updatedAt, fraction: 0.5 }) as ItemProgress
+const at = (page: number): ReadingPosition => ({ locator: `page:${page}`, fraction: page / 100 })
+const queued = () => JSON.parse(localStorage.getItem('vault.pending-progress.v1') ?? '[]') as { locator: string; ifUpdatedAt?: string }[]
+/** The (locator, condition) of every save so far. */
+const sent = () => saveReading.mock.calls.map((c) => [c[1], c[5]])
+
+describe('useReadingProgress: a place saved meanwhile elsewhere', () => {
+  const opened = { ...at(10), updatedAt: ROOT }
+  const open = (initial: (ReadingPosition & { updatedAt?: string }) | null = opened) =>
+    renderHook(({ pos }: { pos: ReadingPosition | null }) => useReadingProgress(5, pos, initial), {
+      initialProps: { pos: null as ReadingPosition | null },
+    })
+  const step = () => act(() => vi.advanceTimersByTimeAsync(2000))
+  const conflict = async (locator: string, updatedAt: string) => {
+    const { ApiError } = await import('../../api/client')
+    return new ApiError(409, 'x', undefined, stored(locator, updatedAt))
+  }
+
+  beforeEach(async () => {
+    const { session } = await import('../../state/session')
+    // the queue keeps positions for a signed-in profile
+    vi.spyOn(session, 'get').mockReturnValue({ ...session.get(), user: { id: 1 } as never })
+    localStorage.clear()
+    saveReading.mockReset()
+    saveReading.mockImplementation((_id, locator) => Promise.resolve(stored(locator as string, LATER)))
+  })
+
+  it('saves under the time of the place it saw: first the opened one, then the answer’s', async () => {
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    rerender({ pos: at(12) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT], ['page:12', LATER]])
+  })
+
+  it('says “nothing stored” for a book opened with no place', async () => {
+    const { rerender } = open(null)
+    rerender({ pos: at(2) })
+    await step()
+    expect(sent()).toEqual([['page:2', '']])
+  })
+
+  it('leaves another device’s newer place alone, and saves again only from the next move', async () => {
+    saveReading.mockImplementationOnce(async () => Promise.reject(await conflict('page:80', LATER)))
+    const { result, rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    window.dispatchEvent(new Event('pagehide'))
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT]])
+    expect(queued()).toEqual([]) // or the queue would send it over that place later
+    expect(result.current.error).toBeNull()
+    rerender({ pos: at(12) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT], ['page:12', LATER]])
+  })
+
+  it('sends again when the place is the same and only its time changed', async () => {
+    saveReading.mockImplementationOnce(async () => Promise.reject(await conflict('page:10', LAST)))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT], ['page:11', LAST]])
+    expect(queued()).toEqual([])
+  })
+
+  it('takes a place it sent and heard nothing about for its own', async () => {
+    const { ApiError } = await import('../../api/client')
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    saveReading.mockImplementationOnce(() => Promise.reject(new ApiError(0, 'offline')))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    // not answered: queued as before, to go out by its time
+    expect(queued()).toEqual([expect.objectContaining({ locator: 'page:11' })])
+    expect(queued()[0]).not.toHaveProperty('ifUpdatedAt')
+    // …the queue sent it; the next move finds it there
+    saveReading.mockImplementationOnce(async () => Promise.reject(await conflict('page:11', LAST)))
+    rerender({ pos: at(12) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT], ['page:12', ROOT], ['page:12', LAST]])
+  })
+
+  it('queues an unanswered save with its condition: the page may close before the answer', async () => {
+    saveReading.mockImplementation(() => new Promise(() => {}))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    window.dispatchEvent(new Event('pagehide'))
+    expect(queued()).toEqual([expect.objectContaining({ locator: 'page:11', ifUpdatedAt: ROOT })])
+  })
+
+  it('sends one save at a time, the next under the answer to the one before', async () => {
+    let answer: (p: ItemProgress) => void = () => {}
+    saveReading.mockImplementationOnce(() => new Promise<ItemProgress>((r) => (answer = r)))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    rerender({ pos: at(12) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT]])
+    await act(async () => answer(stored('page:11', LATER)))
+    expect(sent()).toEqual([['page:11', ROOT], ['page:12', LATER]])
   })
 })

@@ -117,6 +117,23 @@ later, after the server has looked at the file). The apps keep them with an
 offline copy for the skip buttons. A file the profile may not see is 404; a
 profile out of screen time gets the same 403 as a play.
 
+### The place in a book
+
+A reader saves a book's or a comic volume's place with
+`PUT /api/progress/{itemId}` (`{"locator", "fraction"}`: an EPUB CFI or
+`page:N`, and the read share 0..1) and gets 204. A reader that stays open may
+add `ifUpdatedAt`, the `updatedAt` it last saw (from `GET /api/progress/{itemId}`
+or the `progress` of `GET /api/books/{id}`; `""` when there was none), so as not
+to write over a place saved meanwhile on another device:
+
+- the stored place is still of that time: saved, the answer is 200 with the
+  place as `GET /api/progress/{itemId}` gives it (the new `updatedAt` is the
+  next `ifUpdatedAt`);
+- it is not: nothing is saved, the answer is 409 with the current place, in the
+  same shape.
+
+Video and audiobook positions take no condition (`ifUpdatedAt` is ignored).
+
 ### Watch time played offline
 
 A player saves its place with `PUT /api/progress/{itemId}`
