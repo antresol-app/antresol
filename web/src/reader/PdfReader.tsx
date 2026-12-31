@@ -82,7 +82,14 @@ export function PdfReader({ book, onExit }: PdfReaderProps) {
   const pos: ReadingPosition | null =
     page > 0 && total > 0 ? { locator: `page:${page}`, fraction: atEnd ? 1 : (page - 1) / total } : null
   const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
-  const { flush, error: saveError, hold } = useReadingProgress(book.card.id, moved ? pos : null, initial)
+  // a place saved meanwhile on another device (opened, not read: nothing to save)
+  const { flush, error: saveError, hold } = useReadingProgress(book.card.id, moved ? pos : null, initial, (p) => {
+    const n = Math.min(total, pageOf(p.locator))
+    if (!restored.current || n < 1) return false
+    setMoved(false)
+    goToPage(n)
+    return true
+  })
   holdRef.current = hold
   const notes = useAnnotations(book.card.id)
   const family = useReaderFamily<number>(book.card.id)

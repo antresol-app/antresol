@@ -139,7 +139,23 @@ export function ComicReader({ book, onExit }: ComicReaderProps) {
   }, [page, opened])
   const pos: ReadingPosition | null = count > 0 && moved ? { locator: `page:${page + 1}`, fraction: (lastShown + 1) / count } : null
   const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
-  const progress = useReadingProgress(book.card.id, pos, initial)
+  // a place saved meanwhile on another device (opened, not read: nothing to save)
+  const progress = useReadingProgress(book.card.id, pos, initial, (p) => {
+    if (count === 0 || !/^page:\d+$/.test(p.locator)) return false
+    const i = pageIndex(p.locator, count)
+    const at = view === 'ribbon' ? i : (screens.find((s) => s.includes(i))?.[0] ?? i)
+    // the ribbon's own scroll there is not the reader's
+    arriving.current = view === 'ribbon'
+    if (arriving.current) {
+      pageEls.current[at]?.scrollIntoView({ block: 'start' })
+      setTimeout(() => (arriving.current = false), 150)
+    }
+    setMoved(false)
+    setOpened(at)
+    setPage(at)
+    setZoom(NO_ZOOM)
+    return true
+  })
   const flush = progress.flush
   const hold = progress.hold
   const family = useReaderFamily<number>(book.card.id)
@@ -432,6 +448,7 @@ export function ComicReader({ book, onExit }: ComicReaderProps) {
   const sizes = status.status === 'ready' ? status.sizes : []
   const ratio = ratios[0] ?? sizeRatio(sizes[0]) ?? 2 / 3
   const restoring = useRef(false)
+  const arriving = useRef(false)
 
   useLayoutEffect(() => {
     if (view !== 'ribbon' || !count) return
@@ -448,7 +465,7 @@ export function ComicReader({ book, onExit }: ComicReaderProps) {
 
   const onRibbonScroll = useCallback(() => {
     const root = ribbonRef.current
-    if (!root) return
+    if (!root || arriving.current) return
     const top = root.getBoundingClientRect().top + root.clientHeight * 0.3
     let current = 0
     pageEls.current.forEach((el, i) => {

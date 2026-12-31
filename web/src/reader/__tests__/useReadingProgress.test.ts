@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 
 const saveReading = vi.fn((..._a: unknown[]): Promise<unknown> => Promise.resolve())
+const getProgress = vi.fn((..._a: unknown[]): Promise<unknown> => Promise.resolve())
 vi.mock('../../api/client', async (orig) => ({
   ...(await orig<typeof import('../../api/client')>()),
   saveReading: (...a: unknown[]) => saveReading(...a),
+  getProgress: (...a: unknown[]) => getProgress(...a),
 }))
 
 import type { ItemProgress } from '../../api/types'
@@ -233,5 +235,121 @@ describe('useReadingProgress: a place saved meanwhile elsewhere', () => {
     expect(sent()).toEqual([['page:11', ROOT]])
     await act(async () => answer(stored('page:11', LATER)))
     expect(sent()).toEqual([['page:11', ROOT], ['page:12', LATER]])
+  })
+})
+
+describe('useReadingProgress: coming back to a reader left open', () => {
+  const opened = { ...at(10), updatedAt: ROOT }
+  const onRemote = vi.fn((_p: ReadingPosition) => true)
+  const open = () =>
+    renderHook(({ pos }: { pos: ReadingPosition | null }) => useReadingProgress(5, pos, opened, onRemote), {
+      initialProps: { pos: null as ReadingPosition | null },
+    })
+  const back = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  const focus = () => act(async () => void window.dispatchEvent(new Event('focus')))
+  const step = () => act(() => vi.advanceTimersByTimeAsync(2000))
+
+  beforeEach(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+    localStorage.clear()
+    onRemote.mockClear()
+    saveReading.mockReset()
+    saveReading.mockImplementation((_id, locator) => Promise.resolve(stored(locator as string, LAST)))
+    getProgress.mockReset()
+    getProgress.mockResolvedValue(stored('page:80', LATER))
+  })
+
+  it('goes to the newer place of another device, without saving it back', async () => {
+    const { rerender, unmount } = open()
+    await back()
+    expect(getProgress).toHaveBeenCalledWith(5)
+    expect(onRemote).toHaveBeenCalledWith({ locator: 'page:80', fraction: 0.5 })
+    window.dispatchEvent(new Event('pagehide'))
+    await step()
+    expect(saveReading).not.toHaveBeenCalled()
+    // read on from there: under that place's time
+    rerender({ pos: at(81) })
+    await step()
+    expect(sent()).toEqual([['page:81', LATER]])
+    unmount()
+  })
+
+  it('does not save what was read before the jump again', async () => {
+    const { rerender, unmount } = open()
+    rerender({ pos: at(11) })
+    await step()
+    getProgress.mockResolvedValue(stored('page:80', '2026-12-31T13:00:00.000Z'))
+    await focus()
+    expect(onRemote).toHaveBeenCalledTimes(1)
+    window.dispatchEvent(new Event('pagehide'))
+    unmount()
+    expect(saveReading).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays where it is when the reader has moved here', async () => {
+    const { rerender } = open()
+    rerender({ pos: at(11) }) // not sent yet
+    await focus()
+    expect(onRemote).not.toHaveBeenCalled()
+    await step()
+    // the condition is still the place seen before: the server refuses
+    expect(sent()).toEqual([['page:11', ROOT]])
+  })
+
+  it('stays when the reader moved while the answer was on its way', async () => {
+    let answer: (p: ItemProgress) => void = () => {}
+    getProgress.mockImplementation(() => new Promise<ItemProgress>((r) => (answer = r)))
+    const { rerender } = open()
+    await focus()
+    rerender({ pos: at(11) })
+    await step()
+    await act(async () => answer(stored('page:80', LATER)))
+    expect(onRemote).not.toHaveBeenCalled()
+  })
+
+  it('goes there although the reader drew itself again meanwhile', async () => {
+    let answer: (p: ItemProgress) => void = () => {}
+    getProgress.mockImplementation(() => new Promise<ItemProgress>((r) => (answer = r)))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    await focus()
+    rerender({ pos: at(11) }) // the same page, a new object
+    await act(async () => answer(stored('page:80', '2026-12-31T13:00:00.000Z')))
+    expect(onRemote).toHaveBeenCalledTimes(1)
+  })
+
+  it('stays while its own save is still on the way', async () => {
+    saveReading.mockImplementation(() => new Promise(() => {}))
+    const { rerender } = open()
+    rerender({ pos: at(11) })
+    await step()
+    await focus()
+    expect(onRemote).not.toHaveBeenCalled()
+  })
+
+  it('stays when nothing newer is stored, or the book was marked unread', async () => {
+    getProgress.mockResolvedValue(stored('page:10', ROOT))
+    open()
+    await focus()
+    getProgress.mockResolvedValue(stored('', LATER))
+    await focus()
+    expect(onRemote).not.toHaveBeenCalled()
+  })
+
+  it('does not ask while looking at another profile’s page', async () => {
+    const { result } = open()
+    act(() => result.current.hold(true))
+    await focus()
+    expect(getProgress).not.toHaveBeenCalled()
+  })
+
+  it('keeps the old condition when the book is not ready to go there', async () => {
+    onRemote.mockReturnValueOnce(false)
+    const { rerender } = open()
+    await focus()
+    rerender({ pos: at(11) })
+    await step()
+    expect(sent()).toEqual([['page:11', ROOT]])
   })
 })

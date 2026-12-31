@@ -102,7 +102,15 @@ export function EpubReader({ book, file, onExit }: BookReaderProps) {
   const chromeRef = useRef(chrome)
   chromeRef.current = chrome
   const initial = book.progress ? { locator: book.progress.locator, fraction: book.progress.fraction, updatedAt: book.progress.updatedAt } : null
-  const { flush, error: saveError, hold } = useReadingProgress(book.card.id, savePos, initial)
+  // a place saved meanwhile on another device (opened, not read: nothing to save)
+  const { flush, error: saveError, hold } = useReadingProgress(book.card.id, savePos, initial, (p) => {
+    const v = viewRef.current
+    if (!v) return false
+    moved.current = false
+    setSavePos(null)
+    void (p.locator.startsWith('epubcfi(') ? v.goTo(p.locator) : v.goToFraction(p.fraction))
+    return true
+  })
   const family = useReaderFamily<ReadingPosition>(book.card.id)
   const notes = useAnnotations(book.card.id)
   const notesRef = useRef(notes)

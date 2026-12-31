@@ -10,8 +10,10 @@
 // a reader left open does not write over one saved meanwhile on another
 // device: the server refuses (409) and that place stands until the next move
 // here. Saves go out one at a time, each under the answer to the one before.
+// A reader coming back to the front asks where the book is now and goes
+// there (`onRemote`) unless it has moved on since.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, saveReading } from '../api/client'
+import { ApiError, getProgress, saveReading } from '../api/client'
 import type { ItemProgress } from '../api/types'
 import { rememberProgress, settleProgress, settlesProgress, unconditionProgress } from '../offline/store'
 import { t } from '../i18n'
@@ -59,9 +61,16 @@ export type ReadingProgressApi = Flush & {
 /**
  * `pos` is the position to save (set it only after the reader moved);
  * `initial` is the stored position the book opened at, null when there was
- * none (left out: not known).
+ * none (left out: not known). `onRemote` goes to a place saved meanwhile
+ * elsewhere (false: it cannot now) and sets `pos` back to null: going there
+ * is not reading it.
  */
-export function useReadingProgress(itemId: number, pos: ReadingPosition | null, initial?: StoredPosition | null): ReadingProgressApi {
+export function useReadingProgress(
+  itemId: number,
+  pos: ReadingPosition | null,
+  initial?: StoredPosition | null,
+  onRemote?: (p: ReadingPosition) => boolean,
+): ReadingProgressApi {
   const latest = useRef<ReadingPosition | null>(null)
   const saved = useRef<string | null>(initial?.locator ? keyOf(initial) : null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -71,6 +80,9 @@ export function useReadingProgress(itemId: number, pos: ReadingPosition | null, 
   /** Places sent that had no answer: found stored later, they are this reader's own. */
   const unsure = useRef(new Set<string>())
   const sending = useRef<Promise<void> | null>(null)
+  const asking = useRef(false)
+  const remote = useRef(onRemote)
+  remote.current = onRemote
   const [error, setError] = useState<string | null>(null)
   latest.current = pos
 
@@ -157,19 +169,57 @@ export function useReadingProgress(itemId: number, pos: ReadingPosition | null, 
     timer.current = setTimeout(() => void flush(false), SAVE_DEBOUNCE_MS)
   }, [locator, fraction, flush])
 
+  /** Asks where the book is now (the server says nothing of places by itself). */
+  const catchUp = useCallback(() => {
+    const cond = seen.current
+    if (!cond || itemId <= 0 || held.current || asking.current || !remote.current) return
+    const here = latest.current && keyOf(latest.current)
+    asking.current = true
+    void getProgress(itemId)
+      .then(
+        (there) => {
+          // a save of this reader's answered meanwhile: that is newer
+          if (!there || seen.current !== cond || held.current) return
+          const now: Seen = { updatedAt: there.updatedAt ?? '', locator: there.locator }
+          if (now.updatedAt === cond.updatedAt) return
+          const mine = latest.current
+          if (mine && mine.locator === now.locator) {
+            // sent without an answer, and it did arrive
+            saved.current = keyOf(mine)
+          } else if (now.locator !== cond.locator && now.locator) {
+            // moved here since (or a save is on its way): stay, the next save is refused and learns of that place
+            const key = mine && keyOf(mine)
+            if (sending.current || key !== here || (key && key !== saved.current)) return
+            const to = { locator: now.locator, fraction: there.fraction }
+            if (!remote.current?.(to)) return
+            latest.current = null
+            saved.current = keyOf(to)
+          }
+          seen.current = now
+        },
+        () => {}, // no server: ask again next time
+      )
+      .finally(() => {
+        asking.current = false
+      })
+  }, [itemId])
+
   useEffect(() => {
     const onHide = () => void flush(true)
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') void flush(true)
+      else catchUp()
     }
     window.addEventListener('pagehide', onHide)
+    window.addEventListener('focus', catchUp)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('pagehide', onHide)
+      window.removeEventListener('focus', catchUp)
       document.removeEventListener('visibilitychange', onVisibility)
       void flush(true)
     }
-  }, [flush])
+  }, [flush, catchUp])
 
   const hold = useCallback(
     (on: boolean) => {
