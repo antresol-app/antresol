@@ -9,19 +9,28 @@
    third of a tablet */
 .list {
   container-type: inline-size;
+  /* one table for every row: box, cover, words, size, «Сжать…», «Удалить».
+     A row without one of them leaves its column empty and the rest in line;
+     a column no row uses takes no room (the space is each cell's own margin) */
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) repeat(3, auto);
 }
 .item {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: var(--s-3h);
-  min-height: 64px;
+  /* a film's tall cover and a record's square one: rows of one height */
+  min-height: 68px;
   padding: var(--s-2) var(--s-3) var(--s-2) var(--s-3h);
 }
 .item + .item {
   border-top: 1px solid var(--separator);
 }
+.item > * + * {
+  margin-inline-start: var(--s-3h);
+}
 .poster {
-  flex: none;
   display: grid;
   place-items: center;
   width: 34px;
@@ -31,13 +40,16 @@
   background: var(--fill-3);
   color: var(--label-3);
 }
+/* a record's or an audiobook's cover is a square */
+.square {
+  aspect-ratio: 1;
+}
 .poster img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 .text {
-  flex: 1;
   min-width: 0;
 }
 .name {
@@ -58,9 +70,15 @@
   color: var(--label-2);
 }
 .size {
-  flex: none;
+  text-align: end;
   font: var(--t-control-sm);
   font-variant-numeric: tabular-nums;
+}
+.compress {
+  grid-column: 5;
+}
+.last {
+  grid-column: 6;
 }
 .delete {
   color: var(--destructive);
@@ -71,8 +89,10 @@
 }
 @container (max-width: 640px) {
   .item {
-    gap: var(--s-2h);
     padding: var(--s-2) var(--s-1h) var(--s-2) var(--s-3);
+  }
+  .item > * + * {
+    margin-inline-start: var(--s-2h);
   }
   .size {
     display: none;
@@ -129,6 +149,5 @@
   margin-bottom: var(--s-2);
 }
 .noBox {
-  flex: none;
   width: 20px;
 }

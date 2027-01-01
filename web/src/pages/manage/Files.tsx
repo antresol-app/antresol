@@ -40,6 +40,9 @@ type Compress = { items: StorageItem[] } | null
 /** The kind of file the optimizer would re-encode in a title; none: books, comics, audiobooks. */
 const compressKind = (kind: StorageItem['kind']): OptimizeKind | undefined => (kind === 'movie' || kind === 'series' ? 'video' : kind === 'album' ? 'audio' : undefined)
 
+/** Covers that are square: a record's, an audiobook's. */
+const isSquare = (kind: StorageItem['kind']) => kind === 'album' || kind === 'audiobook'
+
 /** How many rows show before «Показать ещё» (a library is thousands of albums at most). */
 const PAGE = 60
 
@@ -70,7 +73,7 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
   return (
     <li className={styles.item} data-testid="storage-item">
       {compressible ? <Checkbox aria-label={t('optimize.selected', { title: it.title })} checked={selected} onChange={onSelect} /> : <span className={styles.noBox} aria-hidden />}
-      <Link to={href} className={styles.poster} aria-label={it.title}>
+      <Link to={href} className={`${styles.poster} ${isSquare(it.kind) ? styles.square : ''}`} aria-label={it.title}>
         {poster ? <img src={poster} alt="" loading="lazy" /> : <Icon name={mediaKindIcon(it.kind)} size={20} />}
       </Link>
       <div className={styles.text}>
@@ -89,7 +92,7 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
         <Menu
           label={t('comp.card.actions', { title: it.title })}
           placement="bottom-end"
-          trigger={(p) => <IconButton {...p} size="sm" variant="plain" icon="ellipsis" label={t('comp.card.actions', { title: it.title })} />}
+          trigger={(p) => <IconButton {...p} size="sm" variant="plain" icon="ellipsis" className={styles.last} label={t('comp.card.actions', { title: it.title })} />}
         >
           {(close) => (
             <>
@@ -102,11 +105,11 @@ function ItemRow({ it, selected, onSelect, onCompress, onDelete }: { it: Storage
       ) : (
         <>
           {compressible && (
-            <Button size="small" variant="plain" icon="collapse" className={styles.action} aria-label={t('optimize.rowTitle', { title: it.title })} onClick={onCompress}>
+            <Button size="small" variant="plain" icon="collapse" className={`${styles.action} ${styles.compress}`} aria-label={t('optimize.rowTitle', { title: it.title })} onClick={onCompress}>
               <span className={styles.actionLabel}>{t('optimize.row')}</span>
             </Button>
           )}
-          <Button size="small" variant="plain" icon="trash" className={`${styles.action} ${styles.delete}`} disabled={it.trash.length === 0} onClick={onDelete} aria-label={t('mfiles.deleteTitle', { title: it.title })}>
+          <Button size="small" variant="plain" icon="trash" className={`${styles.action} ${styles.last} ${styles.delete}`} disabled={it.trash.length === 0} onClick={onDelete} aria-label={t('mfiles.deleteTitle', { title: it.title })}>
             <span className={styles.actionLabel}>{t('common.delete')}</span>
           </Button>
         </>
