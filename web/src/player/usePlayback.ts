@@ -675,7 +675,10 @@ export function usePlayback({
         return
       }
       const end = v && v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0
-      const plan = planSeek({ part: s.part, mode: s.mode, offset: s.offset, seekableEnd: end }, loc.part, loc.offset)
+      const list = hlsRef.current?.latestLevelDetails
+      // (a millisecond in: the element rounds what it is given)
+      const firstFrame = list?.live ? list.fragmentStart + 0.001 : 0
+      const plan = planSeek({ part: s.part, mode: s.mode, offset: s.offset, seekableEnd: end, firstFrame }, loc.part, loc.offset)
       if (plan.kind === 'reload') return seekReload(plan.part, plan.at, t)
       queuedSeek.current = null // this session holds the place after all
       if (v) v.currentTime = plan.time

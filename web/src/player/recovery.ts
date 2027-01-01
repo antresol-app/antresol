@@ -146,6 +146,11 @@ export interface SeekContext {
   offset: number
   /** End of what the HLS stream can seek to now, in stream time. */
   seekableEnd: number
+  /**
+   * hls.js on a growing playlist: where its first segment starts (a few hundredths after 0). A place before it is one
+   * that has left a live window to hls.js: it waits at the live edge and never loads the start again.
+   */
+  firstFrame?: number
 }
 
 export type SeekPlan =
@@ -161,6 +166,6 @@ export function planSeek(c: SeekContext, part: number, offset: number): SeekPlan
   if (c.mode === 'direct' || c.mode === 'stream') return { kind: 'local', time: offset }
   const rel = offset - c.offset
   // Inside what is already transcoded (one second of slack for the live edge).
-  if (rel >= 0 && rel <= c.seekableEnd + 1) return { kind: 'local', time: rel }
+  if (rel >= 0 && rel <= c.seekableEnd + 1) return { kind: 'local', time: Math.max(rel, c.firstFrame ?? 0) }
   return { kind: 'reload', part, at: offset }
 }

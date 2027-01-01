@@ -37,6 +37,9 @@ import (
 type HLS interface {
 	Start(ctx context.Context, o media.StartOptions) (string, error)
 	Playlist(id string) (string, error)
+	// PlaylistAhead is Playlist for a player of the growing playlist: its
+	// first answer waits (shortly) until it lists enough to play on.
+	PlaylistAhead(ctx context.Context, id string) (string, error)
 	// CompletePlaylist is a transcoded session's VOD playlist of the whole
 	// film (false: the session keeps ffmpeg's growing EVENT playlist).
 	CompletePlaylist(id string) (string, bool)
@@ -541,7 +544,11 @@ func (h *lib) serveHLS(w http.ResponseWriter, r *http.Request, id, name string, 
 	var p string
 	var err error
 	if name == "index.m3u8" {
-		p, err = h.HLS.Playlist(id)
+		if _, complete := h.HLS.CompletePlaylist(id); whole && complete {
+			p, err = h.HLS.Playlist(id)
+		} else {
+			p, err = h.HLS.PlaylistAhead(r.Context(), id)
+		}
 	} else {
 		p, err = h.HLS.Segment(r.Context(), id, name, whole)
 	}

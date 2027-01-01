@@ -48,6 +48,12 @@ describe('recover', () => {
 describe('planSeek', () => {
   const hls = { part: 0, mode: 'transcode', offset: 600, seekableEnd: 120 }
 
+  it('goes back to the first frame of a growing playlist, never before it (hls.js would wait at the live edge)', () => {
+    const grown = { part: 0, mode: 'remux' as const, offset: 0, seekableEnd: 120, firstFrame: 0.084 }
+    expect(planSeek(grown, 0, 0)).toEqual({ kind: 'local', time: 0.084 })
+    expect(planSeek(grown, 0, 30)).toEqual({ kind: 'local', time: 30 })
+  })
+
   it('seeks inside the transcoded range', () => {
     expect(planSeek(hls, 0, 650)).toEqual({ kind: 'local', time: 50 })
     expect(planSeek(hls, 0, 720.5)).toEqual({ kind: 'local', time: 120.5 })

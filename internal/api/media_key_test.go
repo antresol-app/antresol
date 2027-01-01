@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/url"
@@ -212,6 +213,9 @@ type playlistHLS struct {
 	body string
 }
 
+func (p *playlistHLS) PlaylistAhead(_ context.Context, id string) (string, error) {
+	return p.Playlist(id)
+}
 func (p *playlistHLS) Playlist(id string) (string, error) {
 	if _, err := p.fakeHLS.Playlist(id); err != nil {
 		return "", err

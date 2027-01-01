@@ -52,6 +52,7 @@ func (f *fakeHLS) Playlist(id string) (string, error) {
 	p := filepath.Join(f.dir, "index.m3u8")
 	return p, os.WriteFile(p, []byte("#EXTM3U\n"), 0o644)
 }
+func (f *fakeHLS) PlaylistAhead(_ context.Context, id string) (string, error) { return f.Playlist(id) }
 func (f *fakeHLS) CompletePlaylist(id string) (string, bool) {
 	if id != "sess1" || f.complete == "" {
 		return "", false

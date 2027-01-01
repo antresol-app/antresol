@@ -176,6 +176,8 @@ type session struct {
 	remux *remuxState
 	// webMu: one web.m3u8 rewrite at a time (an older copy never replaces a newer one)
 	webMu sync.Mutex
+	// listedAt: when a growing playlist was first answered (PlaylistAhead)
+	listedAt time.Time
 }
 
 func (m *HLSManager) init() {
@@ -608,6 +610,67 @@ func (m *HLSManager) Playlist(id string) (string, error) {
 			}
 		}
 	}
+}
+
+// listAhead: how long the first answer of a growing playlist may wait for
+// more segments once the first one is listed.
+const listAhead = 1500 * time.Millisecond
+
+// PlaylistAhead is Playlist for a player that reads ffmpeg's growing
+// playlist: its first answer lists enough to play on until the player asks
+// again. hls.js comes back a whole target duration later, so a list of one
+// segment (10 s in a film with a keyframe every 10 s) ran dry by then, and
+// at once when the viewer started in the middle of it, with the segments
+// after it long on disk. A source too slow to fill the list in listAhead
+// gets what there is.
+func (m *HLSManager) PlaylistAhead(ctx context.Context, id string) (string, error) {
+	p, err := m.Playlist(id)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	s := m.sessions[id]
+	var until time.Time
+	if s != nil {
+		if s.listedAt.IsZero() {
+			s.listedAt = time.Now()
+		}
+		until = s.listedAt.Add(listAhead)
+	}
+	m.mu.Unlock()
+	for time.Now().Before(until) {
+		if b, err := os.ReadFile(p); err != nil || listsEnough(string(b)) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return p, nil
+		case <-time.After(50 * time.Millisecond):
+		}
+		if p, err = m.Playlist(id); err != nil {
+			return "", err
+		}
+	}
+	return p, nil
+}
+
+// listsEnough: the playlist is whole, or reaches past the player's next
+// request for it wherever in the first segment it starts (two target
+// durations and a little to load in).
+func listsEnough(playlist string) bool {
+	if strings.Contains(playlist, "#EXT-X-ENDLIST") {
+		return true
+	}
+	var target, listed float64
+	for line := range strings.Lines(playlist) {
+		if v, ok := strings.CutPrefix(line, "#EXT-X-TARGETDURATION:"); ok {
+			target, _ = strconv.ParseFloat(strings.TrimSpace(v), 64)
+		} else if v, ok := strings.CutPrefix(line, "#EXTINF:"); ok {
+			d, _ := strconv.ParseFloat(strings.SplitN(strings.TrimSpace(v), ",", 2)[0], 64)
+			listed += d
+		}
+	}
+	return listed >= 2*target+2
 }
 
 // webPlaylist is the EVENT playlist without a remux's lead GOP (Playlist).
