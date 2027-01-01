@@ -99,6 +99,7 @@ describe('qualityRank', () => {
     expect(qualityRank('1080p')).toBeGreaterThan(qualityRank('720p'))
     expect(qualityRank('720p')).toBeGreaterThan(qualityRank('480p'))
     expect(qualityRank('480p')).toBeGreaterThan(qualityRank(undefined))
+    expect(qualityRank('576p')).toBe(qualityRank('480p'))
     expect(qualityRank('weird')).toBe(qualityRank(undefined))
   })
 })

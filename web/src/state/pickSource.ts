@@ -17,13 +17,13 @@ const rankOf = (kind: string, order: KindOrder) => {
   return typeof o === 'number' && o > 0 ? o : UNKNOWN
 }
 
-/** "2160p"/"4K" > "1080p" > "720p" > "480p" > unknown. */
+/** "2160p"/"4K" > "1080p" > "720p" > "576p"/"480p" > unknown. */
 export function qualityRank(q?: string): number {
   const s = (q ?? '').toLowerCase()
   if (/2160|4k|uhd/.test(s)) return 4
   if (/1080/.test(s)) return 3
   if (/720/.test(s)) return 2
-  if (/480/.test(s)) return 1
+  if (/576|480/.test(s)) return 1
   return 0
 }
 

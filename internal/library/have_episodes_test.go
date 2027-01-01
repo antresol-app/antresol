@@ -109,7 +109,7 @@ func TestResolutionOf(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		w, h, want int
-	}{{3840, 2160, 2160}, {1920, 1080, 1080}, {1920, 800, 1080}, {1280, 720, 720}, {720, 480, 480}, {0, 0, 0}} {
+	}{{3840, 2160, 2160}, {1920, 1080, 1080}, {1920, 800, 1080}, {1280, 720, 720}, {1024, 576, 576}, {720, 576, 576}, {720, 480, 480}, {0, 0, 0}} {
 		if got := ResolutionOf(File{ProbeJSON: fmt.Sprintf(`{"Video":{"Width":%d,"Height":%d}}`, c.w, c.h)}); got != c.want {
 			t.Errorf("%dx%d: %d want %d", c.w, c.h, got, c.want)
 		}

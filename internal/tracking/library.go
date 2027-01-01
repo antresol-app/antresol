@@ -30,7 +30,7 @@ func (libraryScanner) Kind() string { return "library" }
 // libraryQuality is the label of a resolution class ("" unknown).
 func libraryQuality(res int) string {
 	switch res {
-	case 2160, 1080, 720, 480:
+	case 2160, 1080, 720, 576, 480:
 		return strconv.Itoa(res) + "p"
 	}
 	return ""

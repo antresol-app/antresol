@@ -118,7 +118,7 @@ type EpisodeFile struct {
 }
 
 // ResolutionOf is the file's video resolution class from its cached probe:
-// 2160, 1080, 720 or 480 by the longer edge (a wide 1920x800 film is
+// 2160, 1080, 720, 576 or 480 by the longer edge (a wide 1920x800 film is
 // 1080), 0 when the file has no probed video.
 func ResolutionOf(f File) int {
 	if f.ProbeJSON == "" {
@@ -138,6 +138,8 @@ func ResolutionOf(f File) int {
 		return 1080
 	case long >= 1200 || short >= 700:
 		return 720
+	case short >= 560:
+		return 576 // as the title's own badge says it
 	}
 	return 480
 }
