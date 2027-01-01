@@ -20,13 +20,15 @@ type fakeFrames struct {
 	mu   sync.Mutex
 	args [][]string
 	fail bool
+	// failAt: a seek to this place finds nothing (past the end)
+	failAt string
 }
 
 func (f *fakeFrames) run(cmd *exec.Cmd) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.args = append(f.args, cmd.Args)
-	if f.fail {
+	if f.fail || f.failAt != "" && slices.Contains(cmd.Args, f.failAt) {
 		return exec.ErrNotFound
 	}
 	cmd.Stdout.Write([]byte{0xff, 0xd8, 0xff, 0xe0, 'j', 'p', 'g', 0xff, 0xd9})
@@ -122,7 +124,33 @@ func TestFrameImageFailureRemembered(t *testing.T) {
 			t.Fatalf("%d", w.Code)
 		}
 	}
-	if ff.calls() != 1 {
+	// both places of the first request; none for the second
+	if ff.calls() != 2 {
 		t.Fatalf("%d runs", ff.calls())
+	}
+}
+
+// A file not probed yet (its duration unknown) is not read at its first,
+// black frame; one shorter than that is read from its start.
+func TestFrameImageOfAnUnprobedFile(t *testing.T) {
+	t.Parallel()
+	for _, short := range []bool{false, true} {
+		ff := &fakeFrames{}
+		want := []string{"300.000"}
+		if short {
+			ff.failAt, want = "300.000", []string{"300.000", "0.000"}
+		}
+		e := newLibEnvWith(t, func(d *Deps, _ *sql.DB) { d.FrameRunner = ff.run })
+		_, eps := e.series("Новая", "", 1)
+		if w := e.do("GET", "/api/images/frame/"+itoa(eps[0]), "", e.admin); w.Code != 200 {
+			t.Fatalf("short %v: %d", short, w.Code)
+		}
+		var at []string
+		for _, a := range ff.args {
+			at = append(at, a[slices.Index(a, "-ss")+1])
+		}
+		if !slices.Equal(at, want) {
+			t.Fatalf("short %v: read at %v, want %v", short, at, want)
+		}
 	}
 }

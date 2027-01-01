@@ -46,14 +46,14 @@ func TestAnnotationsAPI(t *testing.T) {
 	book := e.item("book", "Мастер и Маргарита")
 	base := "/api/annotations/" + itoa(book)
 
-	// create with the client's id; the device's time (a year ahead) is a hint, the server's is stored
-	body := `{"id":"h-1","kind":"highlight","locator":"epubcfi(/6/4!/4/2,/1:0,/1:5)","fraction":0.3,"label":"Глава 1","excerpt":"- Никогда не разговаривайте","color":"green","updatedAt":"2027-10-25T19:30:00.123Z"}`
+	// create with the client's id; the device's time (far ahead) is a hint, the server's is stored
+	body := `{"id":"h-1","kind":"highlight","locator":"epubcfi(/6/4!/4/2,/1:0,/1:5)","fraction":0.3,"label":"Глава 1","excerpt":"- Никогда не разговаривайте","color":"green","updatedAt":"2099-10-25T19:30:00.123Z"}`
 	w := e.do("PUT", base+"/h-1", body, e.admin)
 	if w.Code != 200 {
 		t.Fatalf("put %d %s", w.Code, w.Body)
 	}
 	h1 := decodeAnnotation(t, w.Body.Bytes())
-	if h1.ID != "h-1" || h1.Color != "green" || h1.Rev != 1 || strings.HasPrefix(h1.UpdatedAt, "2027") || h1.CreatedAt != h1.UpdatedAt {
+	if h1.ID != "h-1" || h1.Color != "green" || h1.Rev != 1 || strings.HasPrefix(h1.UpdatedAt, "2099") || h1.CreatedAt != h1.UpdatedAt {
 		t.Fatalf("put %+v", h1)
 	}
 	// an offline queue sends it again: one row, unchanged

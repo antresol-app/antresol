@@ -127,6 +127,10 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	bare, err := e.Repo.NewestBareEpisodes(ctx)
+	if err != nil {
+		return err
+	}
 	fails := 0
 	for _, it := range items {
 		if ctx.Err() != nil {
@@ -142,7 +146,7 @@ func (e *Enricher) EnrichPending(ctx context.Context) error {
 		}
 		meta := parseMeta(it.MetaJSON)
 		var err error
-		if pending(meta, it) {
+		if pending(meta, it) || episodesCame(meta, bare[it.ID]) {
 			err = e.enrichItem(ctx, it, meta)
 			// only a title TMDB was asked about ends a row of failures
 			if !errors.Is(err, errItem) {
@@ -229,6 +233,18 @@ func pending(meta map[string]any, it library.Item) bool {
 	}
 	// Enriched series: new episodes may still lack titles.
 	return it.Kind == library.KindSeries && time.Since(metaTime(meta, "eps_at")) > epsRetry
+}
+
+// episodesCame: an episode without its text or picture was added after the
+// series' episodes were last asked about. A season comes file by file, so
+// those after the first do not wait epsRetry; one TMDB knows nothing of is
+// asked about once, then waits it.
+func episodesCame(meta map[string]any, newest time.Time) bool {
+	if t := metaTime(meta, "tmdb_err"); !t.IsZero() && time.Since(t) < errRetry {
+		return false
+	}
+	at := metaTime(meta, "eps_at")
+	return !at.IsZero() && !newest.Before(at)
 }
 
 func metaStr(m map[string]any, k string) string {

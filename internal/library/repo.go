@@ -545,6 +545,32 @@ func (r *Repo) Children(ctx context.Context, id int64) ([]Item, error) {
 	return r.queryItems(ctx, `SELECT `+itemCols+` FROM items i WHERE i.parent_id=? AND i.missing_since IS NULL ORDER BY COALESCE(i.season_no,0), COALESCE(i.episode_no,0), i.sort_title, i.id`, id)
 }
 
+// NewestBareEpisodes is, for each series with an episode that lacks its
+// overview or its picture, when the newest of them was added.
+func (r *Repo) NewestBareEpisodes(ctx context.Context) (map[int64]time.Time, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT s.parent_id, MAX(e.added_at) FROM items e JOIN items s ON s.id=e.parent_id
+WHERE e.kind='episode' AND s.kind='season' AND e.missing_since IS NULL AND (COALESCE(e.overview,'')='' OR COALESCE(e.poster,'')='')
+GROUP BY s.parent_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]time.Time{}
+	for rows.Next() {
+		var id int64
+		var added string
+		if err := rows.Scan(&id, &added); err != nil {
+			return nil, err
+		}
+		t, err := time.Parse(time.RFC3339, added)
+		if err != nil {
+			return nil, fmt.Errorf("library: episode of series %d added_at: %w", id, err)
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}
+
 // allowedRatings returns the SQL condition (on items aliased "i") for a
 // maximum rating: a rating within the limit; music and books without a
 // rating (they carry none: IsUnratedKind); a comic volume only by its

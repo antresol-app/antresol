@@ -2,6 +2,7 @@ package tmdb
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -508,5 +509,60 @@ func TestEnrichFetchesNoPhotosOfMovieLockedDuringPass(t *testing.T) {
 	}
 	if !it.Locked() || it.Overview != "" || strings.Contains(it.MetaJSON, "cast") {
 		t.Fatalf("%+v", it)
+	}
+}
+
+// A season comes file by file: an episode added after the series was enriched
+// gets its name and still on the next run, not a day later. One TMDB knows
+// nothing of is asked about once.
+func TestEpisodeAddedLaterIsFilledAtOnce(t *testing.T) {
+	f := newFake(t)
+	e, repo := setup(t, f.srv.URL)
+	ctx := context.Background()
+	add := func(n int) {
+		t.Helper()
+		if _, err := repo.UpsertEpisode(ctx, library.EpisodeInput{SeriesTitle: "Planet Earth II", SeriesTmdbID: 1001, Season: 1, Episode: n,
+			File: library.FileInput{Path: "/s/later." + string(rune('0'+n)) + ".mkv"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func() int {
+		t.Helper()
+		before := f.count("/3/tv/1001/season/1")
+		if err := e.EnrichPending(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return f.count("/3/tv/1001/season/1") - before
+	}
+	add(1)
+	if n := run(); n != 1 {
+		t.Fatalf("first episode: season asked %d times", n)
+	}
+	add(2)
+	if n := run(); n != 1 {
+		t.Fatalf("second episode: season asked %d times", n)
+	}
+	items, _, _ := repo.List(ctx, library.ListQuery{Kind: "series"})
+	seasons, _ := repo.Children(ctx, items[0].ID)
+	eps, _ := repo.Children(ctx, seasons[0].ID)
+	if len(eps) != 2 || eps[1].Title != "Горы" || eps[1].Poster == "" || eps[1].Overview == "" {
+		t.Fatalf("second episode not filled: %+v", eps)
+	}
+	// all filled: nothing to ask
+	if n := run(); n != 0 {
+		t.Fatalf("filled series asked %d times", n)
+	}
+	// one TMDB lacks, asked about after it came: not on every scan
+	add(3)
+	run()
+	items, _, _ = repo.List(ctx, library.ListQuery{Kind: "series"})
+	m := parseMeta(items[0].MetaJSON)
+	m["eps_at"] = time.Now().Add(2 * time.Second).UTC().Format(time.RFC3339)
+	b, _ := json.Marshal(m)
+	if err := repo.SetMetadata(ctx, items[0].ID, library.Metadata{MetaJSON: string(b)}); err != nil {
+		t.Fatal(err)
+	}
+	if n := run(); n != 0 {
+		t.Fatalf("an episode TMDB lacks: asked %d times more", n)
 	}
 }

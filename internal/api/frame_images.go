@@ -50,12 +50,17 @@ var frameFailed sync.Map
 
 const frameRetry = time.Hour
 
+// frameUnknownAt: a file not probed yet (just added, just replaced) is read
+// this far in, in seconds: its first frame is black as a rule. A video shorter
+// than that is read from its start.
+const frameUnknownAt = 300
+
 // frameAt is where an item's frame is read: between 20 % and 60 % of the
-// duration, the same place for the same item (seeded by its id); 0 when
-// the duration is unknown.
+// duration, the same place for the same item (seeded by its id);
+// frameUnknownAt when the duration is unknown.
 func frameAt(itemID, durationMs int64) float64 {
 	if durationMs <= 0 {
-		return 0
+		return frameUnknownAt
 	}
 	h := fnv.New32a()
 	fmt.Fprintf(h, "frame/%d", itemID)
@@ -118,6 +123,9 @@ func (h *lib) frameImage(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(context.Background(), frameLimit)
 		defer cancel()
 		err := h.makeFrame(ctx, f, frameAt(it.ID, f.DurationMs), out)
+		if err != nil && f.DurationMs <= 0 && ctx.Err() == nil {
+			err = h.makeFrame(ctx, f, 0, out)
+		}
 		if err != nil {
 			frameFailed.Store(out, time.Now())
 		}
