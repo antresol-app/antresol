@@ -49,8 +49,15 @@ async function player(segments: PlaySegment[], opts: { next?: UpNext; onClose?: 
       fireEvent.timeUpdate(video)
     })
   }
-  return { video, to, now: () => at }
+  // playing on from where it is to t: small steps, as «timeupdate» comes
+  const playTo = async (t: number) => {
+    while (at < t) await to(Math.min(t, at + 0.25))
+  }
+  return { video, to, playTo, now: () => at }
 }
+
+/** The pill's fill, as drawn. */
+const fillOf = (name: string) => screen.getByRole('button', { name }).style.getPropertyValue('--fill')
 
 /** The profile's «Пропускать сам», as GET /api/me/playback-prefs answers it. */
 function profileSkips(autoSkip: { recap?: boolean; intro?: boolean; credits?: boolean }) {
@@ -98,19 +105,95 @@ describe('VideoPlayer: skip segments', () => {
     expect(screen.queryByRole('button', { name: 'Пропустить вступление' })).toBeNull()
   })
 
-  it('«Пропускать сам» skips the intro with a note that takes it back', async () => {
+  it('«Пропускать сам»: the pill shows and fills over 2 s of playing, then the jump and its note', async () => {
     profileSkips({ intro: true })
     const p = await player([{ kind: 'intro', startSec: 60, endSec: 100 }])
-    await p.to(60.5)
+    await p.to(60)
+    // at once: the pill, nothing skipped yet
+    expect(screen.getByRole('button', { name: 'Пропустить вступление' })).toHaveAttribute('data-countdown')
+    expect(p.now()).toBe(60)
+    expect(screen.queryByRole('status')).toBeNull()
+    await p.playTo(61)
+    expect(fillOf('Пропустить вступление')).toBe('50%')
+    expect(p.now()).toBe(61)
+    await p.playTo(61.75)
+    expect(p.now()).toBe(61.75)
+    await p.to(62)
     expect(p.now()).toBe(100)
     await p.to(100)
     expect(screen.getByRole('status')).toHaveTextContent('Вступление пропущено')
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }))
     expect(p.now()).toBe(60)
-    // taken back: it plays (the pill is there, no second skip)
-    await p.to(61)
-    expect(p.now()).toBe(61)
-    expect(screen.getByRole('button', { name: 'Пропустить вступление' })).toBeInTheDocument()
+    // taken back: it plays (the pill is there, no fill, no second skip)
+    await p.playTo(65)
+    expect(p.now()).toBe(65)
+    expect(screen.getByRole('button', { name: 'Пропустить вступление' })).not.toHaveAttribute('data-countdown')
+  })
+
+  it('«Пропускать сам»: the pill jumps at once, and that segment is not skipped again', async () => {
+    profileSkips({ intro: true })
+    const p = await player([{ kind: 'intro', startSec: 60, endSec: 100 }])
+    await p.to(60)
+    fireEvent.click(screen.getByRole('button', { name: 'Пропустить вступление' }))
+    expect(p.now()).toBe(100)
+    await p.to(100)
+    // no note: the viewer skipped it
+    expect(screen.queryByRole('status')).toBeNull()
+    await p.to(70)
+    await p.playTo(75)
+    expect(p.now()).toBe(75)
+  })
+
+  it('«Пропускать сам»: a pause stops the fill', async () => {
+    profileSkips({ intro: true })
+    const p = await player([{ kind: 'intro', startSec: 60, endSec: 100 }])
+    await p.to(60)
+    await p.playTo(61)
+    await act(async () => {
+      fireEvent.pause(p.video)
+    })
+    // a seek while paused is not playing
+    await p.to(62)
+    await p.to(63.5)
+    expect(p.now()).toBe(63.5)
+    expect(fillOf('Пропустить вступление')).toBe('50%')
+    await act(async () => {
+      fireEvent.play(p.video)
+      fireEvent.playing(p.video)
+    })
+    await p.playTo(64.5)
+    expect(p.now()).toBe(100)
+  })
+
+  it('«Пропускать сам»: a seek out of the segment cancels it; coming back starts over', async () => {
+    profileSkips({ intro: true })
+    const p = await player([{ kind: 'intro', startSec: 60, endSec: 100 }])
+    await p.to(60)
+    await p.playTo(61.5)
+    await p.to(30)
+    expect(screen.queryByRole('button', { name: 'Пропустить вступление' })).toBeNull()
+    await p.playTo(31)
+    expect(p.now()).toBe(31)
+    await p.to(60)
+    expect(fillOf('Пропустить вступление')).toBe('0%')
+    await p.playTo(61.75)
+    expect(p.now()).toBe(61.75)
+    await p.to(62)
+    expect(p.now()).toBe(100)
+  })
+
+  it('«Пропускать сам»: a seek inside the segment is not playing time', async () => {
+    profileSkips({ intro: true })
+    const p = await player([{ kind: 'intro', startSec: 60, endSec: 100 }])
+    await p.to(60)
+    await p.playTo(60.5)
+    await p.to(80)
+    expect(p.now()).toBe(80)
+    expect(fillOf('Пропустить вступление')).toBe('25%')
+    await p.playTo(81.25)
+    expect(p.now()).toBe(81.25)
+    await p.to(81.5)
+    expect(p.now()).toBe(100)
   })
 
   it('«Следующая серия» fills over 10 s at the credits, then plays the next episode', async () => {
@@ -169,12 +252,41 @@ describe('VideoPlayer: skip segments', () => {
     expect(screen.getByRole('complementary', { name: 'Следующая серия' })).toBeInTheDocument()
   })
 
-  it('«Пропускать сам · Титры» goes on to the next episode as the credits start', async () => {
+  it('«Пропускать сам · Титры»: «Следующая серия» fills over 2 s, then plays it', async () => {
     profileSkips({ credits: true })
     const play = vi.fn()
     const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
-    await p.to(1251)
+    await p.to(1250)
+    expect(screen.getByRole('button', { name: 'Следующая серия' })).toHaveAttribute('data-countdown')
+    await p.playTo(1251)
+    expect(fillOf('Следующая серия')).toBe('50%')
+    expect(play).not.toHaveBeenCalled()
+    await p.playTo(1252)
     await waitFor(() => expect(play).toHaveBeenCalledTimes(1))
+    await p.playTo(1261)
+    expect(play).toHaveBeenCalledTimes(1)
+  })
+
+  it('«Пропускать сам · Титры»: «Смотреть титры» still cancels', async () => {
+    profileSkips({ credits: true })
+    const play = vi.fn()
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { next: { code: 'С1, Э2', title: 'Вторая', play } })
+    await p.to(1250)
+    fireEvent.click(screen.getByRole('button', { name: 'Смотреть титры' }))
+    await p.playTo(1265)
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('«Пропускать сам · Титры»: the last episode\'s «Пропустить титры» fills over 2 s, then ends it', async () => {
+    profileSkips({ credits: true })
+    const onClose = vi.fn()
+    const p = await player([{ kind: 'credits', startSec: 1250, endSec: DUR }], { onClose })
+    await p.to(1250)
+    expect(screen.getByRole('button', { name: 'Пропустить титры' })).toHaveAttribute('data-countdown')
+    await p.playTo(1251.75)
+    expect(onClose).not.toHaveBeenCalled()
+    await p.playTo(1252)
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
   it('a note after an automatic skip leaves the next pill on screen', async () => {
@@ -183,7 +295,7 @@ describe('VideoPlayer: skip segments', () => {
       { kind: 'recap', startSec: 0, endSec: 40 },
       { kind: 'intro', startSec: 40, endSec: 80 },
     ])
-    // skipped as playback starts at 0:00
+    await p.playTo(2)
     expect(p.now()).toBe(40)
     await p.to(40.5)
     expect(screen.getByRole('status')).toHaveTextContent('Пересказ пропущен')

@@ -134,7 +134,7 @@ func TestTranslationSeasons(t *testing.T) {
 	if e, _ := tr.Episode(1, 1); !ok || tr.Title != "Shogun" || e.Name != "Anjin 1" || e.Overview != "Ship" {
 		t.Fatalf("%+v", tr)
 	}
-	if f.requests()[0] != "/3/tv/1?credits,images,season/1" {
+	if f.requests()[0] != "/3/tv/1?aggregate_credits,images,season/1" {
 		t.Fatalf("hits %v", f.requests())
 	}
 	if _, ok := s.Get(ctx, "tv", 1, "en-US", []int{1}); !ok || f.count() != 1 {
@@ -341,11 +341,11 @@ func TestTranslationsHas(t *testing.T) {
 	if s.Has(ctx, "tv", 1, "ru-RU", nil) {
 		t.Fatal("empty cache has it")
 	}
-	s.remember(translationKey("tv", 1, "ru-RU"), cachedTranslation{t: Translation{Title: "x", Covers: []int{1}, Art: true}, at: time.Now()})
+	s.remember(translationKey("tv", 1, "ru-RU"), cachedTranslation{t: Translation{Title: "x", Covers: []int{1}, Art: true, FullCast: true}, at: time.Now()})
 	if !s.Has(ctx, "tv", 1, "ru-RU", []int{1}) || s.Has(ctx, "tv", 1, "ru-RU", []int{1, 2}) || s.Has(ctx, "tv", 1, "en-US", nil) {
 		t.Fatal("seasons or language ignored")
 	}
-	s.remember(translationKey("movie", 2, "ru-RU"), cachedTranslation{t: Translation{Title: "x", Art: true}, at: time.Now().Add(-2 * translationTTL)})
+	s.remember(translationKey("movie", 2, "ru-RU"), cachedTranslation{t: Translation{Title: "x", Art: true, FullCast: true}, at: time.Now().Add(-2 * translationTTL)})
 	if s.Has(ctx, "movie", 2, "ru-RU", nil) {
 		t.Fatal("stale entry counts")
 	}

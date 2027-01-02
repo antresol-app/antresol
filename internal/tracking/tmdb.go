@@ -50,7 +50,7 @@ func (s *tmdbSkeleton) EpisodesInfo(ctx context.Context, t Title) ([]Episode, st
 			return nil, "", TitleInfo{}, err
 		}
 		info := infoOf(d)
-		eps := []Episode{{TitleID: t.ID, AirDate: d.ReleaseDate}}
+		eps := []Episode{{TitleID: t.ID, AirDate: d.ReleaseDate, Overview: d.Overview, Runtime: d.Runtime}}
 		status := "unknown"
 		if d.ReleaseDate != "" {
 			status = "ended"
@@ -87,7 +87,8 @@ func (s *tmdbSkeleton) EpisodesInfo(ctx context.Context, t Title) ([]Episode, st
 	var eps []Episode
 	for i, sd := range seasons {
 		for _, e := range sd.Episodes {
-			eps = append(eps, Episode{TitleID: t.ID, Season: nums[i], Number: e.Number, Name: e.Name, AirDate: e.AirDate, Still: e.Still})
+			eps = append(eps, Episode{TitleID: t.ID, Season: nums[i], Number: e.Number, Name: e.Name, AirDate: e.AirDate, Still: e.Still,
+				Overview: e.Overview, Runtime: e.Runtime})
 		}
 	}
 	return eps, seriesStatus(eps, now), infoOf(d), nil

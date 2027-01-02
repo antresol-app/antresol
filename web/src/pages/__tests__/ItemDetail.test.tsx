@@ -269,3 +269,40 @@ describe('an opened title leaves the app badge', () => {
     expect(seenCalls(f)).toHaveLength(0)
   })
 })
+
+describe('the cast', () => {
+  beforeEach(() => {
+    session.reset()
+    resetKidRequests()
+    resetAddonsForTests()
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  // 32 people; the second is one the server knows no person of
+  const cast = Array.from({ length: 32 }, (_, i) => ({ id: i === 1 ? undefined : 500 + i, name: `Актёр ${i + 1}`, character: 'Роль' }))
+
+  async function open(user: User) {
+    stub(user, () => json({ ...title, cast }))
+    await session.login(user.id)
+    renderTitle()
+    await screen.findByRole('heading', { name: 'В ролях' })
+  }
+
+  it('shows up to 30; a person with an id is a link to their page in a new tab', async () => {
+    await open(adult)
+    expect(screen.getByText('Актёр 30')).toBeInTheDocument()
+    expect(screen.queryByText('Актёр 31')).toBeNull()
+    // (jsdom joins the two lines without a space)
+    const link = screen.getByRole('link', { name: /^Актёр 1 ?Роль$/ })
+    expect(link).toHaveAttribute('href', '/api/people/500?go=1')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText('Актёр 2').closest('a')).toBeNull()
+  })
+
+  it('a kid’s profile has no links', async () => {
+    await open(kid)
+    expect(screen.getByText('Актёр 30')).toBeInTheDocument()
+    expect(screen.getByText('Актёр 1').closest('a')).toBeNull()
+  })
+})

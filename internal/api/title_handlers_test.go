@@ -46,7 +46,7 @@ func newTitleTMDB(t *testing.T, rating string, adult bool) *titleTMDB {
 				"overview":"Пустыня.","runtime":166,"poster_path":"/p.jpg","backdrop_path":"/b.jpg",
 				"images":{"logos":[{"file_path":"/en.png","iso_639_1":"en"},{"file_path":"/ru.png","iso_639_1":"ru"}]},
 				"genres":[{"id":878,"name":"фантастика"}],"external_ids":{"imdb_id":"tt15239678"},
-				"credits":{"cast":[{"name":"Тимоти Шаламе","character":"Пол","profile_path":"/t.jpg"}]},
+				"credits":{"cast":[{"id":1190668,"name":"Тимоти Шаламе","character":"Пол","profile_path":"/t.jpg"}]},
 				"release_dates":{"results":[{"iso_3166_1":"RU","release_dates":[{"certification":"` + rating + `"}]}]}}`))
 		case "/3/tv/42":
 			w.Write([]byte(`{"id":42,"name":"Сёгун","original_name":"Сёгун","first_air_date":"2024-02-27",
@@ -100,6 +100,7 @@ type titleAnswer struct {
 	InLibrary     bool     `json:"inLibrary"`
 	LibraryItemID *int64   `json:"libraryItemId"`
 	Cast          []struct {
+		ID                     int
 		Name, Character, Photo string
 	} `json:"cast"`
 	Seasons []struct {
@@ -133,7 +134,7 @@ func TestTitle_Movie(t *testing.T) {
 		got.Overview != "Пустыня." || got.Runtime != 166 || got.Rating != "12+" || got.IMDbID != "tt15239678" ||
 		!strings.HasSuffix(got.Poster, "/w342/p.jpg") || !strings.HasSuffix(got.Backdrop, "/w1280/b.jpg") ||
 		!strings.HasSuffix(got.Logo, "/w500/ru.png") || !slices.Equal(got.Genres, []string{"фантастика"}) || len(got.Cast) != 1 || got.Cast[0].Name != "Тимоти Шаламе" ||
-		got.Cast[0].Character != "Пол" || !strings.HasSuffix(got.Cast[0].Photo, "/w185/t.jpg") ||
+		got.Cast[0].Character != "Пол" || got.Cast[0].ID != 1190668 || !strings.HasSuffix(got.Cast[0].Photo, "/w185/t.jpg") ||
 		got.Seasons == nil || len(got.Seasons) != 0 || got.InLibrary || got.LibraryItemID != nil || got.KidRequest != nil {
 		t.Fatalf("%+v", got)
 	}

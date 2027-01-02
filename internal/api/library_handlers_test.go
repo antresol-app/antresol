@@ -475,7 +475,7 @@ func TestItemDetailCastPhoto(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := e.db.Exec(`UPDATE items SET meta_json=? WHERE id=?`,
-		`{"cast":[{"name":"Тимоти Шаламе","character":"Пол","profile":"/abc.jpg"},{"name":"Без фото"}]}`, id); err != nil {
+		`{"cast":[{"id":1190668,"name":"Тимоти Шаламе","character":"Пол","profile":"/abc.jpg"},{"name":"Без фото"}]}`, id); err != nil {
 		t.Fatal(err)
 	}
 	var out struct {
@@ -485,7 +485,7 @@ func TestItemDetailCastPhoto(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	want := []CastMember{{"Тимоти Шаламе", "Пол", "/api/images/cast/abc.jpg"}, {"Без фото", "", ""}}
+	want := []CastMember{{ID: 1190668, Name: "Тимоти Шаламе", Character: "Пол", Photo: "/api/images/cast/abc.jpg"}, {Name: "Без фото"}}
 	if len(out.Cast) != 2 || out.Cast[0] != want[0] || out.Cast[1] != want[1] {
 		t.Fatalf("cast %+v", out.Cast)
 	}

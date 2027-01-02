@@ -641,10 +641,11 @@ func PosterURL(p string) string {
 	return p
 }
 
-// StillURL is the full URL of an episode's TMDB still_path ("" stays "").
+// StillURL is the full URL of an episode's TMDB still_path ("" stays ""),
+// wide enough for an episode tile on a large or a dense screen.
 func StillURL(p string) string {
 	if strings.HasPrefix(p, "/") {
-		return tmdb.DefaultImageBase + "/w300" + p
+		return tmdb.DefaultImageBase + "/w780" + p
 	}
 	return p
 }

@@ -18,7 +18,8 @@
 //   206 from the whole file; the API JSON of a saved item goes to the network
 //   first and falls back to the cache (also on 502/503/504).
 // - nothing else is touched: other origins, non-GET, /api/events (SSE),
-//   /rest/ (Subsonic) and /opds (readers) — and API calls of unsaved items.
+//   /rest/ (Subsonic), /opds (readers), /api/people (a redirect elsewhere)
+//   — and API calls of unsaved items.
 import { CHANGED_MESSAGE, KEEP_PDF_MESSAGE, LOCK_PATH, MEDIA_PATH, OFFLINE_CACHE, WIPED_MESSAGE } from './saved'
 import { rangeResponse } from './range'
 
@@ -31,7 +32,8 @@ export function routeOf(method: string, url: URL, mode: RequestMode, origin: str
   if (method !== 'GET' || url.origin !== origin) return 'skip'
   const p = url.pathname
   if (p === '/api/events' || p.startsWith('/rest/') || p === '/rest' || p === '/opds' || p.startsWith('/opds/') || p === '/sw.js') return 'skip'
-  if (mode === 'navigate') return 'navigate'
+  // a cast member's link is the server's redirect: no saved app in its place while TMDB is slow to answer
+  if (mode === 'navigate') return p.startsWith('/api/people/') ? 'skip' : 'navigate'
   if (p.startsWith('/api/')) return MEDIA_PATH.test(p) ? 'media' : 'api'
   return 'shell'
 }

@@ -117,6 +117,18 @@ later, after the server has looked at the file). The apps keep them with an
 offline copy for the skip buttons. A file the profile may not see is 404; a
 profile out of screen time gets the same 403 as a play.
 
+### Cast and episodes
+
+`GET /api/items/{id}` and `GET /api/title/{kind}/{tmdbId}` list the `cast`
+(`name`, `character`, `photo`, and the person's TMDB `id` when known).
+`GET /api/people/{id}` answers `{"url": "https://www.imdb.com/name/nm…/"}`,
+or the person's TMDB page when there is no IMDb id; with `?go=1` it redirects
+there. A kid's profile gets 403.
+
+Each episode of `GET /api/tracking/{kind}/{tmdbId}/episodes` may carry
+`still` (a picture), `overview` and `durationSec`: the library's for an
+episode the server has, else TMDB's. Unknown ones are left out.
+
 ### The place in a book
 
 A reader saves a book's or a comic volume's place with

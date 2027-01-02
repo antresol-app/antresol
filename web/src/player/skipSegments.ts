@@ -2,7 +2,8 @@
 // intro and the credits, in seconds on the file timeline (the clock of the
 // subtitles, usePlayback's localTime). The player offers «Пропустить
 // пересказ / вступление» while playback is inside one, and «Следующая
-// серия» (filling over 10 s, then playing it) at the credits.
+// серия» (filling over 10 s, then playing it) at the credits. An automatic
+// skip waits AUTO_SKIP_DELAY_SEC with its pill filling.
 import type { PlaySegment } from '../api/types'
 
 /** Shorter segments are not offered (a stray chapter mark). */
@@ -11,6 +12,10 @@ export const MIN_SEGMENT_SEC = 3
 export const PILL_ALONE_MS = 8000
 /** «Следующая серия» fills over this long, then plays it. */
 export const NEXT_COUNTDOWN_SEC = 10
+/** «Пропускать сам»: the pill fills over this long of playing, then the jump: time to see what ends. */
+export const AUTO_SKIP_DELAY_SEC = 2
+/** Two positions further apart than this are a seek, not playing. */
+const MAX_PLAYED_STEP_SEC = 2
 /** Credits ending this long before the file does leave a scene after them: no autoplay. */
 export const POST_CREDITS_SEC = 20
 /** The note after an automatic skip («Вступление пропущено · Вернуть») stays this long. */
@@ -43,6 +48,12 @@ export function creditsToEnd(credits: PlaySegment, durationSec: number): boolean
 /** How far «Следующая серия» has filled (0…1), from where playback entered the credits. */
 export function countdown(enteredAt: number, t: number): number {
   return Math.min(1, Math.max(0, (t - enteredAt) / NEXT_COUNTDOWN_SEC))
+}
+
+/** How much of the move from one position to the next was playing (0: a seek). */
+export function playedStep(from: number, to: number): number {
+  const d = to - from
+  return d > 0 && d < MAX_PLAYED_STEP_SEC ? d : 0
 }
 
 /** A skip pill shows for PILL_ALONE_MS after the segment starts, then only with the controls. */

@@ -4,8 +4,8 @@
 // server brings its own «Смотреть ▾» and download button (`primary`,
 // `download`). Less frequent actions (start over, another version, mark as
 // watched) live in the «Ещё» menu. The addons' actions follow the core
-// round buttons (AddonItemActions).
-import { useEffect, useState, type ReactNode } from 'react'
+// round buttons, or are rows of «Ещё» (useAddonItemActions).
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { addToWatchlist, downloadUrl, getProgress, removeFromWatchlist, restoreOwnMark, setWatched, errorText } from '../api/client'
 import type { Episode, ItemDetail, ItemProgress, MediaFile, OwnMark, Trailer } from '../api/types'
 import { clock, durationSec, FINISHED, humanMinutes, isMultiPart, langBadge, partNumber, playbackParts, resumeSec } from '../player/timeline'
@@ -15,7 +15,7 @@ import { IconButton } from '../ui/IconButton'
 import { ProgressBar } from '../ui/ProgressBar'
 import { DeleteItem, DeleteItemSheet, type Deleted } from './DeleteItem'
 import { DownloadButton } from './DownloadButton'
-import { AddonItemActions } from './AddonItemActions'
+import { useAddonItemActions } from './AddonItemActions'
 import { Notice } from '../ui/Notice'
 import { episodeCode } from './episodes/episodeText'
 import { Icon } from './Icon'
@@ -151,7 +151,11 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
     )
     return () => ac.abort()
   }, [item.id, offersOwn, progressKey])
-  const hasMore = item.actions.play || item.files.length > 0
+  const addonBrokenNow = useCallback(() => setAddonBroken(true), [])
+  const addons = useAddonItemActions(item, { onProblem: setAddonProblem, onNotice: setAddonNotice, onBroken: addonBrokenNow })
+  // «Ещё»: the core's rows are a library title's; an addon's may be all there is
+  const ownMore = item.actions.play || item.files.length > 0
+  const hasMore = ownMore || addons.hasMenu
   const deleteInMenu = !!deletion && compact && hasMore
 
   const isShow = item.kind === 'series' || item.kind === 'season'
@@ -313,7 +317,7 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
           )}
           {/* «Смотреть вместе»: the movie, the episode, or the one «Смотреть» would start in a series */}
           {item.id > 0 && item.actions.play && (item.kind === 'movie' || item.kind === 'episode' || ep) && <TogetherButton itemId={isShow ? ep!.id : item.id} line={togetherLine(item, ep)} position={resume} />}
-          <AddonItemActions item={item} onProblem={setAddonProblem} onNotice={setAddonNotice} onBroken={() => setAddonBroken(true)} />
+          {addons.buttons}
           {hasMore && (
             <Menu
               label={t('comp.action.more')}
@@ -348,15 +352,17 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
                       />
                     ))}
                   {(resume > 0 || versions.length > 1) && <MenuSeparator />}
-                  <MenuItem
-                    icon={<Icon name="checkCircle" size={18} />}
-                    label={watched ? t('comp.action.markUnwatched') : t('comp.action.markWatched')}
-                    disabled={busy}
-                    onSelect={() => {
-                      close()
-                      void toggleWatched()
-                    }}
-                  />
+                  {ownMore && (
+                    <MenuItem
+                      icon={<Icon name="checkCircle" size={18} />}
+                      label={watched ? t('comp.action.markUnwatched') : t('comp.action.markWatched')}
+                      disabled={busy}
+                      onSelect={() => {
+                        close()
+                        void toggleWatched()
+                      }}
+                    />
+                  )}
                   {trailers.slice(0, MAX_TRAILERS).map((tr) => (
                     <MenuItem
                       key={tr.key}
@@ -400,6 +406,7 @@ export function ActionBar({ item, onPlay, onChanged, moreWays = [], waysMenu, pr
                       }}
                     />
                   )}
+                  {addons.menu(close)}
                   {deleteInMenu && (
                     <>
                       <MenuSeparator />

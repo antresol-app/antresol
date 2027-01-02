@@ -19,6 +19,10 @@ import (
 const (
 	missRetry = 7 * 24 * time.Hour // re-search titles TMDB did not know
 	epsRetry  = 24 * time.Hour     // re-check series episodes still lacking titles
+	// castRev marks the items' stored cast (meta cast_rev): one kept by an
+	// older revision is asked for once more. 1: a series' cast of all its
+	// seasons, people's ids.
+	castRev = float64(1)
 
 	imageRetry    = 24 * time.Hour // retry failed images after this long
 	maxImageTries = 5
@@ -212,6 +216,10 @@ func pending(meta map[string]any, it library.Item) bool {
 	if at.IsZero() {
 		return true
 	}
+	// the cast kept before castRev: once more, for the full one
+	if meta["tmdb_miss"] != true && castOld(meta) {
+		return true
+	}
 	if meta["images_incomplete"] == true {
 		tries, _ := meta["images_tries"].(float64)
 		return tries < maxImageTries && time.Since(at) > imageRetry
@@ -233,6 +241,11 @@ func pending(meta map[string]any, it library.Item) bool {
 	}
 	// Enriched series: new episodes may still lack titles.
 	return it.Kind == library.KindSeries && time.Since(metaTime(meta, "eps_at")) > epsRetry
+}
+
+func castOld(meta map[string]any) bool {
+	rev, _ := meta["cast_rev"].(float64)
+	return rev < castRev
 }
 
 // episodesCame: an episode without its text or picture was added after the
@@ -341,11 +354,16 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 	if err != nil {
 		return err
 	}
+	// a cast asked for again is in the language of the text already kept
+	dctx := ctx
+	if l := metaStr(meta, "tmdb_lang"); l != "" && castOld(meta) {
+		dctx = WithLanguage(ctx, l)
+	}
 	var d Details
 	if it.Kind == library.KindMovie {
-		d, err = e.Client.Movie(ctx, id)
+		d, err = e.Client.Movie(dctx, id)
 	} else {
-		d, err = e.Client.TV(ctx, id)
+		d, err = e.Client.TV(dctx, id)
 	}
 	if errors.Is(err, ErrNotFound) {
 		return e.markMiss(ctx, it, meta)
@@ -430,9 +448,15 @@ func (e *Enricher) enrichItem(ctx context.Context, it library.Item, meta map[str
 	if d.OriginalLanguage != "" {
 		meta["orig_lang"] = d.OriginalLanguage
 	}
-	if _, ok := meta["cast"]; !ok && len(d.Cast) > 0 {
+	// kept once, then replaced when castRev asks (TMDB listing nobody keeps
+	// what there was); the new actors' photos are fetched anew
+	if _, ok := meta["cast"]; (!ok || castOld(meta)) && len(d.Cast) > 0 {
 		meta["cast"] = d.Cast
+		delete(meta, "cast_photos_at")
+		delete(meta, "cast_photos_incomplete")
+		delete(meta, "cast_photos_tries")
 	}
+	meta["cast_rev"] = castRev
 	// the IMDb id (IMDb and Rotten Tomatoes ratings); one from a .nfo is
 	// kept; "" when TMDB knows none (so the item is not asked again)
 	if metaStr(meta, "imdb_id") == "" {

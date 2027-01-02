@@ -18,6 +18,8 @@ describe('service worker routes', () => {
     expect(route('/api/music/plays', 'POST')).toBe('skip')
     expect(route('/', 'POST', 'navigate')).toBe('skip')
     expect(route('/sw.js')).toBe('skip')
+    // a cast member's link: the server's redirect, never the saved app while TMDB is slow to answer
+    expect(route('/api/people/500?go=1', 'GET', 'navigate')).toBe('skip')
     expect(routeOf('GET', new URL('https://image.tmdb.org/x.jpg'), 'no-cors', ORIGIN)).toBe('skip')
   })
 

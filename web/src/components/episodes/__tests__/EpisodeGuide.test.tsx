@@ -8,7 +8,6 @@ import { choiceOf } from '../../../state/pickSource'
 import { session } from '../../../state/session'
 import { EpisodeGuide } from '../EpisodeGuide'
 import type { EpisodePlay } from '../episodeTypes'
-import { rule } from '../../../ui/__tests__/cssRule'
 import { ep, guide, lib, online } from './fixtures'
 
 const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -60,38 +59,81 @@ describe('EpisodeGuide', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('lists episodes with source tags', async () => {
-    serve(guide([ep(1, { watched: true, sources: [lib()] }), ep(2, { new: true, sources: [lib(), online('alpha', 'Voice A'), online('alpha', 'Voice B')] })]))
+  it('draws a tile each: watched dimmed with the eye, «новое», no source or quality chips', async () => {
+    serve(guide([ep(1, { watched: true, sources: [lib()] }), ep(2, { new: true, sources: [lib(), online('alpha', 'Voice A')] })]))
     mount()
-    const rows = await screen.findAllByRole('listitem')
-    expect(rows).toHaveLength(2)
-    expect(within(rows[0]!).getByText('Диск 1080p')).toBeInTheDocument()
-    expect(within(rows[0]!).getByText('просмотрено')).toBeInTheDocument()
-    expect(within(rows[1]!).getByText('новое')).toBeInTheDocument()
-    // two online sources of one provider and quality are one tag
-    expect(within(rows[1]!).getAllByText('alpha 720p')).toHaveLength(1)
+    const tiles = await screen.findAllByRole('listitem')
+    expect(tiles).toHaveLength(2)
+    expect(within(tiles[0]!).getByRole('img', { name: 'Просмотрено' })).toBeInTheDocument()
+    expect(within(tiles[0]!).queryByText('новое')).toBeNull()
+    expect(within(tiles[1]!).getByText('новое')).toBeInTheDocument()
+    expect(within(tiles[1]!).queryByRole('img', { name: 'Просмотрено' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Серии' }).textContent).not.toMatch(/Диск|alpha|1080p|720p/)
   })
 
-  it('says which episodes are downloading', async () => {
+  it('a tile has the still, the number, the name, the overview and the length', async () => {
+    serve(guide([ep(3, { still: 'https://example.test/still.jpg', overview: 'What happens.', durationSec: 47 * 60, sources: [lib()] }), ep(4, { sources: [lib()] })]))
+    mount()
+    const [three, four] = await screen.findAllByRole('listitem')
+    expect(three!.querySelector('img')).toHaveAttribute('src', 'https://example.test/still.jpg')
+    expect(within(three!).getByText('Серия 3')).toBeInTheDocument()
+    expect(within(three!).getByText('Name 3')).toBeInTheDocument()
+    expect(within(three!).getByText('What happens.')).toBeInTheDocument()
+    expect(within(three!).getByText('47 мин')).toBeInTheDocument()
+    // no still: the neutral tile with the number; an older server says no length
+    expect(four!.querySelector('img')).toBeNull()
+    expect(four!.querySelector('.fallbackNo')).toHaveTextContent('4')
+    expect(four!.textContent).not.toMatch(/мин/)
+  })
+
+  it('a started episode has the bar and what is left; a watched one neither', async () => {
+    serve(guide([ep(1, { watched: true, positionSec: 600, durationSec: 3600, sources: [lib()] }), ep(2, { positionSec: 2880, durationSec: 3600, sources: [lib()] }), ep(3, { positionSec: 754, sources: [lib()] })]))
+    mount()
+    const [done, started, unmeasured] = await screen.findAllByRole('listitem')
+    expect(done!.querySelector('.progress')).toBeNull()
+    expect(within(done!).getByText('1 ч')).toBeInTheDocument()
+    expect(started!.querySelector<HTMLElement>('.progress > div')!.style.width).toBe('80%')
+    expect(within(started!).getByText('Осталось 12 мин')).toBeInTheDocument()
+    // a position with no length to measure by: said, no bar
+    expect(unmeasured!.querySelector('.progress')).toBeNull()
+    expect(within(unmeasured!).getByText('Продолжить с 12:34')).toBeInTheDocument()
+  })
+
+  it('marks the page\'s next episode and opens its season; without one, the first not seen', async () => {
+    const data = guide([ep(1, { season: 0, name: 'Extra', sources: [lib()] }), ep(1, { watched: true, sources: [lib()] }), ep(2, { sources: [lib()] }), ep(3, { sources: [lib()] })])
+    serve(data)
+    const first = mount()
+    const next = () => screen.getAllByRole('listitem').filter((t) => t.dataset.next).map((t) => within(t).getByText(/^Name/).textContent)
+    await screen.findAllByRole('listitem')
+    // a special is not what comes next
+    expect(next()).toEqual(['Name 2'])
+    expect(within(screen.getAllByRole('listitem')[1]!).getByText('Далее')).toBeInTheDocument()
+    first.unmount()
+    serve(data)
+    mount({ upNext: { season: 1, number: 3 } })
+    await screen.findAllByRole('listitem')
+    expect(next()).toEqual(['Name 3'])
+  })
+
+  it('shows who of the family is on an episode', async () => {
+    serve(guide([ep(1, { sources: [lib()] }), ep(2, { sources: [lib()] })]))
+    const member = { userId: 5, name: 'Вася', avatar: 'grad-1' as const, isKid: false, itemId: 0, positionMs: 1000, durationMs: 2000, fraction: 0.5, finished: false, updatedAt: '2026-01-01T00:00:00Z', season: 1, episode: 2 }
+    mount({ family: [member] })
+    const [one, two] = await screen.findAllByRole('listitem')
+    expect(within(one!).queryByTitle('Вася')).toBeNull()
+    expect(within(two!).getByTitle('Вася')).toBeInTheDocument()
+    expect(within(two!).getByRole('button', { name: /Вася/ })).toBeInTheDocument()
+  })
+
+  it('an episode on its way to the library shows its percentage', async () => {
     serve(guide([ep(1, { new: true, sources: [online('alpha', 'Voice A')] }), ep(2, { new: true }), ep(3, { new: true, sources: [online('alpha', 'Voice A')] })]))
     registerAddon('t', { episodeActions: [{ kinds: ['pinned'], use: () => downloading }] })
     mount()
-    const rows = await screen.findAllByRole('listitem')
-    expect(await within(rows[0]!).findByText('загрузка 43%')).toBeInTheDocument()
-    expect(within(rows[0]!).queryByText('новое')).toBeNull()
-    expect(within(rows[0]!).getByText('alpha 720p')).toBeInTheDocument()
-    expect(within(rows[1]!).getByText('пауза 0%')).toBeInTheDocument()
-    expect(within(rows[1]!).queryByText('нет источников')).toBeNull()
-    expect(within(rows[2]!).getByText('новое')).toBeInTheDocument()
-  })
-
-  it('keeps to the page gutter like the sections around it', async () => {
-    serve(guide([ep(1, { sources: [lib()] })]))
-    mount()
-    await screen.findAllByRole('listitem')
-    const section = screen.getByRole('region', { name: 'Серии' })
-    expect(section).toHaveClass('guide')
-    expect(rule('components/episodes/episodes.module.css', '.guide')).toContain('padding: 0 var(--gutter)')
+    const tiles = await screen.findAllByRole('listitem')
+    expect(await within(tiles[0]!).findByText('Загрузка 43%')).toBeInTheDocument()
+    expect(within(tiles[0]!).queryByText('новое')).toBeNull()
+    expect(within(tiles[1]!).getByText('Пауза 0%')).toBeInTheDocument()
+    expect(within(tiles[2]!).getByText('новое')).toBeInTheDocument()
   })
 
   it('asks again when the page read the title again, and keeps the season on screen', async () => {
@@ -104,14 +146,14 @@ describe('EpisodeGuide', () => {
     )
     const r = render(view(1))
     expect(await screen.findByText('Name 1')).toBeInTheDocument()
-    expect(screen.queryByText('просмотрено')).toBeNull()
+    expect(screen.queryByRole('img', { name: 'Просмотрено' })).toBeNull()
 
     serve(two(true))
     r.rerender(view(2))
     // the old rows stay while it asks
     expect(screen.getByText('Name 1')).toBeInTheDocument()
     // season 1 is watched now: the reader is not moved on to season 2
-    expect(await screen.findByText('просмотрено')).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Просмотрено' })).toBeInTheDocument()
     expect(screen.getByText('Name 1')).toBeInTheDocument()
 
     // a refresh that fails keeps the guide
@@ -121,16 +163,10 @@ describe('EpisodeGuide', () => {
     expect(screen.getByText('Name 1')).toBeInTheDocument()
   })
 
-  it('shows at most four tags then +N', async () => {
-    serve(guide([ep(1, { sources: [lib(), online('a', 'x'), online('b', 'x'), online('c', 'x'), online('d', 'x'), online('e', 'x')] })]))
-    mount()
-    expect(await screen.findByText('+2')).toBeInTheDocument()
-  })
-
   it('upcoming episode shows its date and is not playable', async () => {
     serve(guide([ep(1, { sources: [lib()] }), ep(2, { airDate: '2099-11-15' })]))
     mount()
-    expect(await screen.findByText('выйдет 15 ноября')).toBeInTheDocument()
+    expect(await screen.findByText('Выйдет 15 ноября')).toBeInTheDocument()
     const rows = screen.getAllByRole('listitem')
     expect(within(rows[1]!).queryByRole('button')).toBeNull()
   })
@@ -139,7 +175,8 @@ describe('EpisodeGuide', () => {
     // no addon player: a kid, who plays the library alone
     serve(guide([ep(1, { sources: [lib()] }), ep(2)]))
     mount()
-    expect(await screen.findByText('нет источников')).toBeInTheDocument()
+    // it only steps back; the words are for a screen reader
+    expect(await screen.findByText('нет источников')).toHaveClass('visually-hidden')
     const rows = screen.getAllByRole('listitem')
     expect(within(rows[1]!).queryByRole('button')).toBeNull()
     fireEvent.contextMenu(rows[1]!)
@@ -149,7 +186,7 @@ describe('EpisodeGuide', () => {
     onlineAddon(fakePlay())
     serve(guide([ep(1, { sources: [lib()] }), ep(2)]))
     mount()
-    await screen.findByText('нет источников')
+    await screen.findByRole('button', { name: /Name 2.*нет источников/ })
     expect(within(screen.getAllByRole('listitem')[1]!).getByRole('button', { name: 'Выбрать источник' })).toBeInTheDocument()
   })
 
@@ -218,7 +255,15 @@ describe('EpisodeGuide', () => {
     expect(within(sheet).getByText('Voice B')).toBeInTheDocument()
   })
 
-  it('▾ opens the sheet', async () => {
+  it('the tile\'s button and a right click open the sheet', async () => {
+    serve(guide([ep(1, { sources: [lib()] })]))
+    mount()
+    fireEvent.contextMenu(await screen.findByRole('button', { name: /Name 1/ }))
+    expect(await screen.findByRole('dialog', { name: 'Серия 1 · Name 1' })).toBeInTheDocument()
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/$/)
+  })
+
+  it('the corner button opens the sheet', async () => {
     serve(guide([ep(1, { sources: [lib()] })]))
     mount()
     await userEvent.click(await screen.findByRole('button', { name: 'Выбрать источник' }))

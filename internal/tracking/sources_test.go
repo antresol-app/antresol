@@ -58,7 +58,8 @@ func TestTMDBSkeletonSeries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Episode{{5, 1, 1, "A", "2026-01-01", "/a.jpg"}, {5, 1, 2, "B", "2026-01-08", ""}, {5, 2, 1, "C", "2026-04-01", ""}}
+	want := []Episode{{TitleID: 5, Season: 1, Number: 1, Name: "A", AirDate: "2026-01-01", Still: "/a.jpg"},
+		{TitleID: 5, Season: 1, Number: 2, Name: "B", AirDate: "2026-01-08"}, {TitleID: 5, Season: 2, Number: 1, Name: "C", AirDate: "2026-04-01"}}
 	slices.Sort(f.asked)
 	if !reflect.DeepEqual(eps, want) || status != "airing" || !reflect.DeepEqual(f.asked, []int{1, 2}) {
 		t.Fatalf("eps %+v status %q asked %v", eps, status, f.asked)

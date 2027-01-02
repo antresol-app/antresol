@@ -1,19 +1,21 @@
-// Episode-first guide of a series: seasons, every episode with the sources it
-// can be watched from (disk, an addon's kinds). A tap plays the profile's
-// remembered source, else the best one (of the kinds the players prefer, when
-// they say). A library source plays here, any other kind through the addon
-// whose episodeActions declare it (useEpisodeActions); a long press, a
-// right-click or ▾ opens the source sheet. Renders nothing when the server has
-// no guide for the title: the caller keeps its own UI then. An anime series
-// that TMDB lists as one long season comes with the anime's own seasons: a
-// «Вид» switch above the season selector groups the same episodes «Как в
-// релизах» (the default, remembered per title) or «Как в TMDB».
+// Episode-first guide of a series: the season selector over a rail of episode
+// tiles (the rail and the tile of components/EpisodeList), each with what the
+// profile watched of it and the sources it can be watched from (disk, an
+// addon's kinds). A tap plays the profile's remembered source, else the best
+// one (of the kinds the players prefer, when they say). A library source plays
+// here, any other kind through the addon whose episodeActions declare it
+// (useEpisodeActions); a long press, a right-click or the tile's button opens
+// the source sheet. Renders nothing when the server has no guide for the
+// title: the caller keeps its own UI then. An anime series that TMDB lists as
+// one long season comes with the anime's own seasons: a «Вид» switch above the
+// season selector groups the same episodes «Как в релизах» (the default,
+// remembered per title) or «Как в TMDB».
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { getSourceChoice, getTitleEpisodes, putSourceChoice } from '../../api/client'
-import type { EpisodeSource, SourceChoice, TitleEpisode, TitleEpisodes } from '../../api/types'
+import type { EpisodeSource, FamilyMember, SourceChoice, TitleEpisode, TitleEpisodes } from '../../api/types'
 import type { EpisodeCtx, EpisodeDownload } from './episodeTypes'
-import { clock } from '../../player/timeline'
+import { clock, humanMinutes } from '../../player/timeline'
 import { locale, useLang, useT } from '../../i18n'
 import { useSourceKinds } from '../../addons/slots'
 import { readEpisodeView, writeEpisodeView } from '../../state/episodeView'
@@ -21,23 +23,24 @@ import { useSession } from '../../state/session'
 import { writeTitleChoice } from '../../state/titleChoice'
 import { useSourceStart } from './useSourceStart'
 import { bestSource, choiceOf, groupSources, pickSource } from '../../state/pickSource'
-import { Badge } from '../../ui/Badge'
-import { IconButton } from '../../ui/IconButton'
-import { GroupedSection } from '../../ui/List'
 import { SegmentedControl } from '../../ui/SegmentedControl'
 import { useLongPress } from '../../ui/useLongPress'
+import { EpisodeRail, EpisodeTile } from '../EpisodeList'
+import { tileFacesLabel } from '../FamilyProgress'
 import { episodeTitle, seasonLabel } from './episodeText'
 import { useEpisodePlayers } from './useEpisodePlayers'
 import { SourceSheet } from './SourceSheet'
 import { hasReleasedView, releasedSeasons, tmdbSeasons, type GuideSeason, type GuideView } from './animeSeasons'
-import styles from './episodes.module.css'
 
 export interface EpisodeGuideProps {
   kind: 'series' | 'movie'
   tmdbId: number
   title: string
   poster?: string
-  initialSeason?: number
+  /** The episode the page's «Смотреть» starts: «Далее», and its season opens. */
+  upNext?: { season: number; number: number }
+  /** «Семья»: who of the other profiles is on which episode (their faces on its tile). */
+  family?: FamilyMember[]
   /** Changes when the page read the title again: the guide asks again, what it shows staying meanwhile. */
   stamp?: unknown
   /**
@@ -47,7 +50,7 @@ export interface EpisodeGuideProps {
    * and, with `past`, when the chosen one did not start: any other does.
    */
   onStart?: (ep: TitleEpisode, byGuide: () => void, past?: boolean) => void
-  /** That episode is on its way: its row says so. */
+  /** That episode is on its way: its tile says so. */
   starting?: TitleEpisode
   onPlayLibrary?: (itemId: number, fileId: number) => void
   /** «На устройство» of a library source (fileId 0: the item's file); no row without it. */
@@ -60,7 +63,6 @@ export interface EpisodeGuideProps {
   onLoaded?: (guide: { episodes: TitleEpisode[]; choice: SourceChoice | null } | null) => void
 }
 
-const MAX_TAGS = 4
 const NO_EPISODES: TitleEpisode[] = []
 
 const today = () => {
@@ -69,90 +71,94 @@ const today = () => {
 }
 const isUpcoming = (e: TitleEpisode) => e.sources.length === 0 && e.airDate > today()
 
-const providerOf = (s: EpisodeSource) => s.provider || s.meta.providerId || ''
-
-/** One badge per distinct kind, provider and quality. */
-function tagsOf(sources: EpisodeSource[], kindLabel: (k: string) => string): string[] {
-  const seen = new Map<string, string>()
-  for (const s of sources) {
-    const key = `${s.kind}|${providerOf(s)}|${s.quality ?? ''}`
-    if (seen.has(key)) continue
-    const label = s.kind === 'library' || s.kind === 'pinned' ? `${kindLabel(s.kind)} ${s.quality ?? ''}` : s.kind === 'online' ? `${providerOf(s) || kindLabel(s.kind)} ${s.quality ?? ''}` : providerOf(s) || kindLabel(s.kind)
-    seen.set(key, label.trim())
-  }
-  return [...seen.values()]
+/**
+ * The episode to watch next: the page's own while it is unwatched, else the
+ * one under way, else the first not seen — a special only when nothing else is.
+ */
+function nextOf(episodes: TitleEpisode[], upNext?: { season: number; number: number }): TitleEpisode | undefined {
+  const open = (e: TitleEpisode) => !e.watched && !isUpcoming(e)
+  const hinted = upNext && episodes.find((e) => e.season === upNext.season && e.number === upNext.number)
+  if (hinted && open(hinted)) return hinted
+  const regular = episodes.filter((e) => e.season > 0 && open(e))
+  return regular.find((e) => e.positionSec) ?? regular[0] ?? episodes.find(open)
 }
 
-interface EpisodeRowProps {
+interface GuideTileProps {
   ep: TitleEpisode
   /** The episode is on its way to the library. */
   download?: EpisodeDownload
   /** The number shown first (the guide's view: TMDB's, or the one in the anime's season). */
   no: number
-  /** TMDB's own number, shown small beside `no` (the released view of an anime). */
+  /** TMDB's own number, shown beside `no` (the released view of an anime). */
   tmdbNo?: number
-  /** The released view: every row keeps room for the second number, so the first ones line up. */
-  paired: boolean
+  next: boolean
   canOther: boolean
   starting: boolean
-  kindLabel: (kind: string) => string
+  family?: FamilyMember[]
   onTap: () => void
   onSheet: () => void
 }
 
-function EpisodeRow({ ep, download, no, tmdbNo, paired, canOther, starting, kindLabel, onTap, onSheet }: EpisodeRowProps) {
+function GuideTile({ ep, download, no, tmdbNo, next, canOther, starting, family, onTap, onSheet }: GuideTileProps) {
   const t = useT()
   const press = useLongPress(onSheet)
   const name = episodeTitle({ title: ep.name, episodeNo: no })
   const upcoming = isUpcoming(ep)
-  // nothing to play and nowhere to look (a kid's row with no disk file): no sheet to open
-  const inert = upcoming || (ep.sources.length === 0 && !canOther)
-  const state = ep.watched ? t('episodes.watched') : ep.new && !download ? t('episodes.new') : ep.positionSec ? t('episodes.progress', { time: clock(ep.positionSec) }) : ''
+  const none = ep.sources.length === 0
+  // nothing to play and nowhere to look (a kid's episode with no disk file): no sheet to open
+  const inert = upcoming || (none && !canOther)
+  const dur = ep.durationSec ?? 0
+  const at = ep.watched ? 0 : (ep.positionSec ?? 0)
   // whole only once it is there: 99% until then
   const pct = download && download.size > 0 ? Math.min(99, Math.floor((download.done / download.size) * 100)) : 0
-  const tags = tagsOf(ep.sources, kindLabel)
-  const shown = tags.slice(0, MAX_TAGS)
-  const date = upcoming ? new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(new Date(`${ep.airDate}T00:00:00`)) : ''
-  const body = (
-    <>
-      {paired ? (
-        <span className={styles.numberPair}>
-          <span className={styles.numberMain}>{no}</span>
-          {tmdbNo !== undefined && <span className={styles.numberTmdb}>· {tmdbNo}</span>}
-        </span>
-      ) : (
-        <span className={styles.number}>{no}</span>
-      )}
-      <span className={styles.text}>
-        <span className={styles.label}>{name}</span>
-        <span className={styles.hint}>
-          {upcoming && t('episodes.upcoming', { date })}
-          {!upcoming && state && <Badge tone={ep.new && !ep.watched ? 'accent' : 'default'}>{state}</Badge>}
-          {download && <Badge tone={download.paused ? 'default' : 'accent'}>{t(download.paused ? 'episodes.paused' : 'episodes.downloading', { n: pct })}</Badge>}
-          {shown.map((tag) => (
-            <Badge key={tag}>{tag}</Badge>
-          ))}
-          {tags.length > MAX_TAGS && <Badge>{t('episodes.moreTags', { n: tags.length - MAX_TAGS })}</Badge>}
-          {!upcoming && !download && tags.length === 0 && t('episodes.noSources')}
-        </span>
-      </span>
-    </>
-  )
+  let meta = dur > 0 ? humanMinutes(dur / 60) : ''
+  let progress = 0
+  if (upcoming) {
+    const date = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long' }).format(new Date(`${ep.airDate}T00:00:00`))
+    meta = t('episodes.upcoming', { date })
+  } else if (download) {
+    meta = t(download.paused ? 'episodes.paused' : 'episodes.downloading', { n: pct })
+  } else if (at > 0 && dur > 0) {
+    // unwatched yet: never a full bar, never «0 left» of a file longer than TMDB says
+    progress = Math.min(at / dur, 0.99)
+    meta = t('comp.action.remaining', { time: humanMinutes(Math.max(1, (dur - at) / 60)) })
+  } else if (at > 0) {
+    meta = t('episodes.progress', { time: clock(at) }) // an older server: no length to measure by
+  }
+  const fresh = ep.new && !ep.watched && !download
+  // said of one that has aired and is nowhere: the tile only steps back
+  const nowhere = none && !upcoming && !download ? t('episodes.noSources') : ''
+  const faces = family?.filter((m) => !m.finished && (m.season ?? 0) === ep.season && m.episode === ep.number) ?? []
+  const label = [t('comp.episode.aria', { n: no }), name !== t('comp.episode.number', { n: no }) && name, ep.watched && t('comp.card.watched'), fresh && t('episodes.new'), meta, nowhere]
+    .filter(Boolean)
+    .join(', ')
   return (
-    <li className={styles.row}>
-      {inert ? (
-        <div className={`${styles.main} ${styles.static} ${styles.muted}`}>{body}</div>
-      ) : (
-        <button type="button" className={`${styles.main} ${ep.sources.length === 0 ? styles.muted : ''}`} aria-busy={starting || undefined} onClick={onTap} {...press}>
-          {body}
-        </button>
-      )}
-      {!inert && <IconButton icon="chevronDown" size="xs" variant="plain" label={t('episodes.choose')} loading={starting} onClick={onSheet} />}
-    </li>
+    <EpisodeTile
+      number={no}
+      eyebrow={t(ep.season === 0 ? 'comp.episode.special' : 'comp.episode.number', { n: no })}
+      aside={tmdbNo === undefined ? undefined : `· ${tmdbNo}`}
+      next={next}
+      fresh={fresh}
+      title={name}
+      overview={ep.overview}
+      meta={meta}
+      still={ep.still}
+      watched={ep.watched}
+      progress={progress}
+      muted={none && !download}
+      note={nowhere}
+      pending={download && { key: '', status: download.paused ? 'paused' : 'active', done: download.done, size: download.size }}
+      busy={starting}
+      family={faces}
+      label={label + tileFacesLabel(faces)}
+      onPlay={inert ? undefined : onTap}
+      press={press}
+      action={inert ? undefined : { icon: 'ellipsis', label: t('episodes.choose'), onClick: onSheet }}
+    />
   )
 }
 
-export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp, onStart, starting, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
+export function EpisodeGuide({ kind, tmdbId, title, poster, upNext, family, stamp, onStart, starting, onPlayLibrary, onDownloadLibrary, onLoaded }: EpisodeGuideProps) {
   const { user } = useSession()
   const t = useT()
   const lang = useLang()
@@ -220,10 +226,10 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   // the Hosts stay first in the same fragment, so a guide that loads keeps their hook state
   if (!data || episodes.length === 0) return <>{addonHosts}</>
 
-  const firstOpen = episodes.find((e) => !e.watched && !isUpcoming(e))
+  const nextEp = nextOf(episodes, upNext)
   const seasonOf = (e: TitleEpisode | undefined) => seasons.find((g) => g.rows.some((r) => r.ep === e))?.id
-  // the first season with something left to watch; the page's next episode (its TMDB season) leads only in TMDB's own view
-  const firstOpenSeason = asReleased ? seasons.find((g) => g.rows.some((r) => !r.ep.watched && !isUpcoming(r.ep)))?.id : initialSeason === undefined ? seasonOf(firstOpen) : `t${initialSeason}`
+  // the season of the next one; with all watched, the page's (TMDB's view) or the first
+  const firstOpenSeason = seasonOf(nextEp) ?? (upNext && !asReleased ? `t${upNext.season}` : undefined)
   const wanted = season ?? firstOpenSeason ?? seasons[0]!.id
   const current = seasons.find((g) => g.id === wanted) ?? seasons[0]!
   shown.current = current.id
@@ -237,10 +243,6 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   }
   // an anime's own seasons are «Сезон N»; what lies outside them, in TMDB's season N, says so
   const seasonName = (g: GuideSeason) => (asReleased && g.kind === 'tmdb' && g.number > 0 ? t('episodes.tmdbSeason', { n: g.number }) : seasonLabel({ number: g.number }))
-  const seasonControl = seasons.length > 1 && (
-    <SegmentedControl label={t('common.kind.season')} segments={seasons.map((g) => ({ value: g.id, label: seasonName(g) }))} value={current.id} onChange={setSeason} row align="start" />
-  )
-
   const playLibrary = (s: EpisodeSource): boolean => {
     const itemId = s.meta.itemId ?? data.title.itemId
     if (!itemId) return false
@@ -293,9 +295,9 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
   return (
     <>
       {addonHosts}
-      <section className={styles.guide} aria-label={t('episodes.guide')}>
-        {released ? (
-          <div className={styles.controls}>
+      <EpisodeRail
+        lead={
+          released && (
             <SegmentedControl
               label={t('episodes.view')}
               segments={[
@@ -307,39 +309,39 @@ export function EpisodeGuide({ kind, tmdbId, title, poster, initialSeason, stamp
               row
               align="start"
             />
-            {seasonControl}
-          </div>
-        ) : (
-          seasonControl
-        )}
-        <GroupedSection title={seasons.length > 1 ? undefined : seasonName(current)}>
-          {current.rows.map(({ ep: e, no, tmdbNo }) => (
-            <EpisodeRow key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} paired={asReleased && current.kind === 'anime'} canOther={Boolean(anyPlay)} starting={[starting, own].some((x) => x?.season === e.season && x.number === e.number)} kindLabel={kinds.label} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
-          ))}
-        </GroupedSection>
-        {open && (
-          <SourceSheet
-            episode={{ number: openNo, name: open.name }}
-            groups={groupSources(open.sources, lang, kinds.order)}
-            // what the page would start is not known here: nothing is checked rather than the wrong row
-            current={byPage(open) ? null : pickSource(open.sources, choice, prefer, kinds.order)}
-            onPick={(s) => choose(open, s)}
-            onOther={anyPlay ? () => (setSheet(null), anyPlay.other(open)) : undefined}
-            onDownload={canDownload ? (s) => (setSheet(null), playerFor(s.kind)?.download?.(open, s)) : undefined}
-            onDownloadLibrary={
-              onDownloadLibrary
-                ? (s) => {
-                    const itemId = s.meta.itemId ?? data.title.itemId
-                    if (!itemId) return
-                    setSheet(null)
-                    onDownloadLibrary(itemId, s.meta.fileId ?? 0)
-                  }
-                : undefined
-            }
-            onClose={() => setSheet(null)}
-          />
-        )}
-      </section>
+          )
+        }
+        seasons={seasons.map((g) => ({ value: g.id, label: seasonName(g) }))}
+        season={current.id}
+        onSeason={setSeason}
+        count={current.rows.length}
+      >
+        {current.rows.map(({ ep: e, no, tmdbNo }) => (
+          <GuideTile key={`${e.season}:${e.number}`} ep={e} download={downloadOf(e)} no={no} tmdbNo={tmdbNo} next={e === nextEp} canOther={Boolean(anyPlay)} starting={[starting, own].some((x) => x?.season === e.season && x.number === e.number)} family={family} onTap={() => tap(e)} onSheet={() => setSheet(e)} />
+        ))}
+      </EpisodeRail>
+      {open && (
+        <SourceSheet
+          episode={{ number: openNo, name: open.name }}
+          groups={groupSources(open.sources, lang, kinds.order)}
+          // what the page would start is not known here: nothing is checked rather than the wrong row
+          current={byPage(open) ? null : pickSource(open.sources, choice, prefer, kinds.order)}
+          onPick={(s) => choose(open, s)}
+          onOther={anyPlay ? () => (setSheet(null), anyPlay.other(open)) : undefined}
+          onDownload={canDownload ? (s) => (setSheet(null), playerFor(s.kind)?.download?.(open, s)) : undefined}
+          onDownloadLibrary={
+            onDownloadLibrary
+              ? (s) => {
+                  const itemId = s.meta.itemId ?? data.title.itemId
+                  if (!itemId) return
+                  setSheet(null)
+                  onDownloadLibrary(itemId, s.meta.fileId ?? 0)
+                }
+              : undefined
+          }
+          onClose={() => setSheet(null)}
+        />
+      )}
     </>
   )
 }

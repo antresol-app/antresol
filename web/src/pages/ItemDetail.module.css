@@ -196,6 +196,38 @@
   text-align: center;
   scroll-snap-align: start;
 }
+/* a person with a page: the same look, lifted like any tile under the pointer */
+.personLink {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.personLink .photo,
+.personLink .initials {
+  transition: transform var(--d-base) var(--ease-out), box-shadow var(--d-base) var(--ease-out);
+}
+@media (hover: hover) {
+  .personLink:hover .photo,
+  .personLink:hover .initials {
+    transform: scale(var(--lift-scale));
+    box-shadow: var(--shadow-lift);
+  }
+}
+.personLink:focus-visible {
+  outline: none;
+}
+.personLink:focus-visible .photo,
+.personLink:focus-visible .initials {
+  transform: scale(var(--lift-scale));
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.personLink:active .photo,
+.personLink:active .initials {
+  transform: scale(0.98);
+}
 .photo,
 .initials {
   width: 96px;

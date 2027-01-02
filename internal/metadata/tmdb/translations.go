@@ -36,6 +36,9 @@ type Translation struct {
 	// Art: Poster and Logo were asked for. An entry cached before is
 	// fetched again once (served meanwhile), as a stale one.
 	Art bool `json:"art,omitempty"`
+	// FullCast: Cast is the whole one (a series' of all its seasons) with the
+	// people's ids. An entry cached before is fetched again once, as Art.
+	FullCast bool `json:"fullCast,omitempty"`
 }
 
 // EpisodeText is an episode's name and overview in one language.
@@ -261,9 +264,9 @@ func (s *Translations) Get(ctx context.Context, kind string, id int, tag string,
 	return t, true
 }
 
-// fresh: c is younger than the TTL and has the art fields.
+// fresh: c is younger than the TTL and has the art and the full cast.
 func (s *Translations) fresh(c cachedTranslation) bool {
-	return time.Since(c.at) < s.ttl() && c.t.Art
+	return time.Since(c.at) < s.ttl() && c.t.Art && c.t.FullCast
 }
 
 func (s *Translations) backingOff(key string) bool {
@@ -317,7 +320,7 @@ func (s *Translations) fetch(ctx context.Context, kind string, id int, tag strin
 	key := translationKey(kind, id, tag)
 	t, err := s.Client.translation(ctx, kind, id, tag, seasons)
 	if errors.Is(err, ErrNotFound) {
-		t, err = Translation{Covers: seasons, Art: true}, nil
+		t, err = Translation{Covers: seasons, Art: true, FullCast: true}, nil
 	}
 	s.mu.Lock()
 	if err != nil {
@@ -497,7 +500,7 @@ func (c *Client) translation(ctx context.Context, kind string, id int, tag strin
 	for head := true; head || len(rest) > 0; head = false {
 		parts := []string{}
 		if head {
-			parts = append(parts, "credits", "images")
+			parts = append(parts, creditsPart(kind), "images")
 		}
 		n := min(len(rest), maxAppend-len(parts))
 		for _, s := range rest[:n] {
@@ -526,15 +529,10 @@ func (c *Client) translation(ctx context.Context, kind string, id int, tag strin
 				return Translation{}, err
 			}
 			t.Title, t.Overview = first(r.Title, r.Name), r.Overview
-			for i, p := range r.Credits.Cast {
-				if i >= maxCast {
-					break
-				}
-				t.Cast = append(t.Cast, Person{Name: p.Name, Character: p.Character, Profile: p.Profile})
-			}
+			t.Cast = castOf(kind, r)
 			t.Poster = pickIn(r.Images.Posters, isoLang(tag))
 			t.Logo = pickIn(r.Images.Logos, isoLang(tag))
-			t.Art = true
+			t.Art, t.FullCast = true, true
 		}
 		for _, p := range parts {
 			n, ok := strings.CutPrefix(p, "season/")

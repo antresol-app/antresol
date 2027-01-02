@@ -457,6 +457,8 @@ export const getTitleEpisodes = (kind: string, tmdbId: number, signal?: AbortSig
     if (e instanceof ApiError && e.status === 404) return null
     throw e
   })
+/** A cast member's page elsewhere (IMDb, else TMDB): the server redirects, so a plain link does. */
+export const personUrl = (id: number) => `/api/people/${id}?go=1`
 /** The profile's source choice for the title; null when none was made. */
 export const getSourceChoice = (kind: string, tmdbId: number, signal?: AbortSignal) =>
   request<{ choice: SourceChoice | null }>('GET', trackingPath(kind, tmdbId, 'choice'), undefined, signal).then((r) => r.choice)

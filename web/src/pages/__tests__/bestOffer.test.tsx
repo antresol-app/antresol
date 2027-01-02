@@ -746,7 +746,7 @@ describe('a series’ next episode', () => {
       await tick(50)
       await tick(50)
     }
-    const row = (n: number) => screen.getByRole('button', { name: new RegExp(`^${n}\\D`) })
+    const row = (n: number) => screen.getByRole('button', { name: new RegExp(`^Смотреть: серия ${n}\\D`) })
     const three = [ep(1, { watched: true, sources: [source('online')] }), ep(2, { sources: [source('online')] }), ep(3, { sources: [source('online')] })]
 
     it('starts in the habitual voice, asked for that very episode', async () => {

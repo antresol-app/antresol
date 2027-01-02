@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -693,11 +694,14 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	type epOut struct {
-		Season      int    `json:"season"`
-		Number      int    `json:"number"`
-		Name        string `json:"name"`
-		AirDate     string `json:"airDate"`
-		Still       string `json:"still,omitempty"` // the episode's TMDB picture
+		Season  int    `json:"season"`
+		Number  int    `json:"number"`
+		Name    string `json:"name"`
+		AirDate string `json:"airDate"`
+		// Still: the episode's TMDB picture, else the library episode's own
+		Still       string `json:"still,omitempty"`
+		Overview    string `json:"overview,omitempty"`
+		DurationSec int    `json:"durationSec,omitempty"` // the library file's, else TMDB's
 		Watched     bool   `json:"watched"`
 		PositionSec int    `json:"positionSec,omitempty"`
 		// PositionFrom is the addon that holds the position; not said of the library
@@ -717,7 +721,14 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 	}
 	tr := h.trackingTranslation(ctx, t, res, eps)
 	for _, e := range eps {
-		add(e.Season, e.Number, translatedTrackedEpisode(tr, e), e.AirDate).Still = tracking.StillURL(e.Still)
+		o := add(e.Season, e.Number, translatedTrackedEpisode(tr, e), e.AirDate)
+		o.Still = tracking.StillURL(e.Still)
+		o.Overview, o.DurationSec = translatedTrackedOverview(tr, e), e.Runtime*60
+	}
+	own, err := h.libraryEpisodes(ctx, srcs)
+	if err != nil {
+		internalErr(w, r, "tracking library episodes", err)
+		return
 	}
 	extra := false
 	for _, s := range srcs {
@@ -731,7 +742,7 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 			}
 			// a file the episode list lacks (a special, absolute
 			// numbering, a list not refreshed yet): still an episode
-			e = add(s.Season, s.Episode, h.libraryEpisodeName(ctx, s.Meta.ItemID), "")
+			e = add(s.Season, s.Episode, own[s.Meta.ItemID].item.Title, "")
 			extra = true
 		}
 		labels := s.Labels
@@ -742,6 +753,29 @@ func (h *lib) trackingEpisodes(w http.ResponseWriter, r *http.Request) {
 			Labels: labels, FirstSeen: s.FirstSeen, Meta: s.Meta})
 		if s.Kind != "library" && !e.Watched && tracking.IsNews(kind, e.AirDate, first[[2]int{s.Season, s.Episode}], since) {
 			e.New = true
+		}
+	}
+	// what the library has of an episode goes over what TMDB says of it
+	for _, s := range srcs {
+		if s.Kind != "library" {
+			continue
+		}
+		e, o := byKey[[2]int{s.Season, s.Episode}], own[s.Meta.ItemID]
+		if e == nil || o.item.ID == 0 {
+			continue
+		}
+		var x tmdb.EpisodeText
+		if tr != nil {
+			x, _ = tr.Episode(s.Season, s.Episode)
+		}
+		if v := cmp.Or(x.Overview, o.item.Overview); v != "" {
+			e.Overview = v
+		}
+		if o.durationMs > 0 {
+			e.DurationSec = int(o.durationMs / 1000)
+		}
+		if e.Still == "" && o.item.Kind == library.KindEpisode {
+			e.Still = episodeThumb(o.item)
 		}
 	}
 	if extra {
@@ -843,16 +877,58 @@ func translatedTrackedEpisode(tr *tmdb.Translation, e tracking.Episode) string {
 	return e.Name
 }
 
-// libraryEpisodeName is the name of a library episode item ("" when unknown).
-func (h *lib) libraryEpisodeName(ctx context.Context, itemID int64) string {
-	if itemID <= 0 || h.Library == nil {
-		return ""
+// translatedTrackedOverview is the overview of episode e in tr (a movie's:
+// the title's), else the stored one.
+func translatedTrackedOverview(tr *tmdb.Translation, e tracking.Episode) string {
+	if tr != nil {
+		if e.Season == 0 && e.Number == 0 {
+			return cmp.Or(tr.Overview, e.Overview)
+		}
+		if x, ok := tr.Episode(e.Season, e.Number); ok && x.Overview != "" {
+			return x.Overview
+		}
 	}
-	it, err := h.Library.Item(ctx, itemID)
+	return e.Overview
+}
+
+// libraryEpisode is the library's item of an episode (or movie) source and
+// the length of its file (0: not probed).
+type libraryEpisode struct {
+	item       library.Item
+	durationMs int64
+}
+
+// libraryEpisodes are the items of the library sources by id, read at once.
+func (h *lib) libraryEpisodes(ctx context.Context, srcs []tracking.Source) (map[int64]libraryEpisode, error) {
+	var ids []int64
+	for _, s := range srcs {
+		if s.Kind == "library" && s.Meta.ItemID > 0 {
+			ids = append(ids, s.Meta.ItemID)
+		}
+	}
+	out := map[int64]libraryEpisode{}
+	if len(ids) == 0 || h.Library == nil {
+		return out, nil
+	}
+	items, err := h.Library.ItemsByID(ctx, ids)
 	if err != nil {
-		return ""
+		return nil, err
 	}
-	return it.Title
+	files, err := h.Library.FilesOfItems(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, it := range items {
+		e := libraryEpisode{item: it}
+		if fs := files[id]; len(fs) > 0 {
+			e.durationMs = fs[0].DurationMs
+			if p, ok := cachedProbe(fs[0]); ok && e.durationMs == 0 {
+				e.durationMs = p.DurationMs
+			}
+		}
+		out[id] = e
+	}
+	return out, nil
 }
 
 // trackedShelf is «Вышло новое»: one card per title of the profile's feed

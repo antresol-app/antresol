@@ -86,6 +86,12 @@ export type ItemAction = AdminOnly & {
    */
   watchWay?: true
   /**
+   * A row of the page's «Ещё» (…) menu instead of a round button; the menu is
+   * there for such rows alone too (a title outside the library). For what is
+   * used now and then. A watch way ignores it.
+   */
+  inMenu?: true
+  /**
    * A hook (a watch way's): whether the way is offered for the title,
    * `true` offered, `false` not, `null` still asking (not offered yet; the
    * «Смотреть ▾» menu gains the way when it answers `true`, nothing else

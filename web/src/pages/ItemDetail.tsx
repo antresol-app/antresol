@@ -4,8 +4,8 @@
 import { APP_NAME } from '../brand'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
-import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, markItemSeen, errorText } from '../api/client'
-import type { Episode, ItemDetail as Detail, MediaFile, SourceChoice, TitleEpisode, TitleInfo, Trailer } from '../api/types'
+import { ApiError, downloadUrl, getItem, getTitle, getTrailers, imageSrcSet, imageUrl, markItemSeen, personUrl, errorText } from '../api/client'
+import type { CastMember, Episode, ItemDetail as Detail, MediaFile, SourceChoice, TitleEpisode, TitleInfo, Trailer } from '../api/types'
 import { MarkButton } from '../components/MarkButton'
 import { ItemPanels } from '../components/ItemPanels'
 import { ActionBar, episodeToPlay, type PlayOptions } from '../components/ActionBar'
@@ -113,6 +113,25 @@ function initials(name: string) {
     .slice(0, 2)
     .map((w) => w.charAt(0).toLocaleUpperCase(locale()))
     .join('')
+}
+
+/** How many of the cast the page shows. */
+const MAX_CAST = 30
+
+function Person({ member }: { member: CastMember }) {
+  return (
+    <>
+      {member.photo ? (
+        <img className={styles.photo} src={imageUrl(member.photo, 240)} alt="" loading="lazy" />
+      ) : (
+        <span className={styles.initials} aria-hidden>
+          {initials(member.name)}
+        </span>
+      )}
+      <span className={styles.personName}>{member.name}</span>
+      {member.character && <span className={styles.character}>{member.character}</span>}
+    </>
+  )
 }
 
 function uniqueLangs(langs: string[]): string[] {
@@ -481,7 +500,7 @@ export function ItemDetail() {
           <InlineError className={styles.acquireError}>{problem}</InlineError>
         )}
         {guideTmdb > 0 && (
-          <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} initialSeason={next?.seasonNo} stamp={it} onLoaded={setGuide}
+          <EpisodeGuide key={`${it.kind}-${guideTmdb}`} kind="series" tmdbId={guideTmdb} title={it.title} poster={it.poster} upNext={next && { season: next.seasonNo, number: next.episodeNo }} family={isTitle ? titleFamily : family} stamp={it} onLoaded={setGuide}
             onStart={isTitle && !user?.isKid ? (episode, byGuide, past) => setTapped((was) => ({ episode, byGuide, past, n: (was?.n ?? 0) + 1 })) : undefined}
             starting={starting ? tapped?.episode : undefined}
             // a kid whose video is limited does not download («Экранное время»)
@@ -522,17 +541,16 @@ export function ItemDetail() {
               {t('item.cast')}
             </h2>
             <Rail labelledBy="cast-title" listClassName={styles.castRow}>
-              {it.cast.slice(0, 20).map((c) => (
-                <li key={`${c.name}-${c.character ?? ''}`} className={styles.person}>
-                  {c.photo ? (
-                    <img className={styles.photo} src={imageUrl(c.photo, 240)} alt="" loading="lazy" />
+              {it.cast.slice(0, MAX_CAST).map((c) => (
+                <li key={`${c.id ?? ''}-${c.name}-${c.character ?? ''}`} className={styles.person}>
+                  {/* the person's own page (IMDb, else TMDB) in a new tab; the server refuses a kid */}
+                  {c.id && !user?.isKid ? (
+                    <a className={styles.personLink} href={personUrl(c.id)} target="_blank" rel="noopener noreferrer">
+                      <Person member={c} />
+                    </a>
                   ) : (
-                    <span className={styles.initials} aria-hidden>
-                      {initials(c.name)}
-                    </span>
+                    <Person member={c} />
                   )}
-                  <span className={styles.personName}>{c.name}</span>
-                  {c.character && <span className={styles.character}>{c.character}</span>}
                 </li>
               ))}
             </Rail>

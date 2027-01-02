@@ -112,6 +112,7 @@ type itemMeta struct {
 }
 
 type castEntry struct {
+	ID        int    `json:"id,omitempty"` // TMDB person id
 	Name      string `json:"name"`
 	Character string `json:"character,omitempty"`
 	Profile   string `json:"profile,omitempty"` // TMDB path of the photo

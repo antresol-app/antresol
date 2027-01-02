@@ -3,16 +3,13 @@ import type { EnOf } from '../types'
 import type ru from '../ru/episodes'
 
 export default {
-  'episodes.guide': 'Episodes',
   'episodes.new': 'new',
-  'episodes.downloading': 'downloading {n}%',
-  'episodes.paused': 'paused {n}%',
-  'episodes.watched': 'watched',
-  'episodes.progress': 'resume at {time}',
-  'episodes.upcoming': 'airs {date}',
+  'episodes.downloading': 'Downloading {n}%',
+  'episodes.paused': 'Paused {n}%',
+  'episodes.progress': 'Resume at {time}',
+  'episodes.upcoming': 'Airs {date}',
   'episodes.noSources': 'no sources',
   'episodes.choose': 'Choose a source',
-  'episodes.moreTags': '+{n}',
   'episodes.view': 'View',
   'episodes.view.released': 'As released',
   'episodes.view.tmdb': 'As on TMDB',

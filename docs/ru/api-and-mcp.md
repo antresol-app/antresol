@@ -108,6 +108,19 @@ Claude Desktop (`claude_desktop_config.json`, нужен Node.js):
 файл — 404; профиль, у которого кончилось экранное время, получает тот же
 403, что и при воспроизведении.
 
+### Актёры и серии
+
+`GET /api/items/{id}` и `GET /api/title/{kind}/{tmdbId}` отдают актёров в
+`cast` (`name`, `character`, `photo` и `id` человека в TMDB, если он
+известен). `GET /api/people/{id}` отвечает
+`{"url": "https://www.imdb.com/name/nm…/"}` или адресом страницы человека в
+TMDB, когда номера IMDb нет; с `?go=1` перенаправляет туда. Детскому профилю —
+403.
+
+У каждой серии в `GET /api/tracking/{kind}/{tmdbId}/episodes` могут быть
+`still` (кадр), `overview` и `durationSec`: у серии, что есть на сервере, —
+из медиатеки, у остальных — из TMDB. Неизвестные поля не присылаются.
+
 ### Время просмотра без сети
 
 Плеер сохраняет место через `PUT /api/progress/{itemId}`

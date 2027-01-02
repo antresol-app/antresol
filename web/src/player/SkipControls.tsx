@@ -3,16 +3,18 @@
 // «Следующая серия» at the credits (it fills over 10 s and plays the next
 // episode, unless a scene follows the credits; «Смотреть титры» dismisses
 // it), «Пропустить титры» at the credits of a last episode or a film. With
-// «Пропускать сам» a recap or intro is skipped at once, with a short note
-// that can take it back. With «Пропускать сам · Титры» the credits go on to
-// the next episode by themselves (the end of a last episode or a film).
+// «Пропускать сам» the pill of a recap or intro shows at once and fills over
+// 2 s of playing, then the jump happens, with a short note that can take it
+// back; pressing it jumps at once, and leaving the segment cancels it. With
+// «Пропускать сам · Титры» the credits go on to the next episode the same way,
+// in 2 s instead of 10 (the end of a last episode or a film).
 import { useEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react'
 import type { PlaySegment } from '../api/types'
 import { IconButton } from '../ui/IconButton'
 import { MenuHeading, MenuItem, Menu } from '../ui/Menu'
 import { Icon } from '../components/Icon'
 import { useT } from '../i18n'
-import { countdown, creditsToEnd, pillVisible, postCreditsScene, segmentAt, SKIPPED_NOTE_MS, PILL_ALONE_MS } from './skipSegments'
+import { countdown, creditsToEnd, pillVisible, playedStep, postCreditsScene, segmentAt, AUTO_SKIP_DELAY_SEC, SKIPPED_NOTE_MS, PILL_ALONE_MS } from './skipSegments'
 import styles from './SkipControls.module.css'
 
 export interface AutoSkip {
@@ -71,7 +73,7 @@ export function SkipControls({
   const [entered, setEntered] = useState<{ key: string; ms: number; at: number } | null>(null)
   const [, rerender] = useState(0)
   const [note, setNote] = useState<{ kind: string; back: number } | null>(null)
-  /** Segments skipped by themselves once (or taken back): never again in this file. */
+  /** Segments skipped by themselves once (by the delay or its pill): never again in this file. */
   const autoDone = useRef(new Set<string>())
   const nexted = useRef(false)
 
@@ -93,19 +95,36 @@ export function SkipControls({
     return () => window.clearTimeout(id)
   }, [entered])
 
-  // «Пропускать сам»: once per segment, while it plays
+  // «Пропускать сам»: this segment is to be skipped, once
+  const wanted =
+    active &&
+    (active.kind === 'recap'
+      ? autoSkip.recap
+      : active.kind === 'intro'
+        ? autoSkip.intro
+        : autoSkip.credits && !creditsDismissed && !postCreditsScene(active, durationSec))
+  const auto = Boolean(wanted && !autoDone.current.has(key))
+  // how much of it has played under its pill, and the last position seen
+  const [played, setPlayed] = useState<{ key: string; sec: number; at: number } | null>(null)
   useEffect(() => {
-    if (!active || !playing || autoDone.current.has(key)) return
-    if ((active.kind === 'recap' && autoSkip.recap) || (active.kind === 'intro' && autoSkip.intro)) {
-      autoDone.current.add(key)
+    setPlayed((was) => {
+      if (!auto) return null
+      if (was?.key !== key) return { key, sec: 0, at: time }
+      return { key, sec: was.sec + (playing ? playedStep(was.at, time) : 0), at: time }
+    })
+    // a pause or a play alone moves nothing
+  }, [auto, key, time])
+  const waited = auto && played?.key === key ? played.sec : 0
+  const due = waited >= AUTO_SKIP_DELAY_SEC
+  useEffect(() => {
+    if (!due || !active) return
+    autoDone.current.add(key)
+    if (active.kind !== 'credits') {
       setNote({ kind: active.kind, back: active.startSec })
       onSeek(active.endSec)
-    } else if (active.kind === 'credits' && autoSkip.credits && !creditsDismissed && !postCreditsScene(active, durationSec)) {
-      autoDone.current.add(key)
-      if (hasNext) goNext()
-      else onEnd()
-    }
-  }, [key, playing, autoSkip.recap, autoSkip.intro, autoSkip.credits])
+    } else if (hasNext) goNext()
+    else onEnd()
+  }, [due])
   useEffect(() => {
     if (!note) return
     const id = window.setTimeout(() => setNote(null), SKIPPED_NOTE_MS)
@@ -115,7 +134,9 @@ export function SkipControls({
   const credits = active?.kind === 'credits' ? active : undefined
   const offerNext = Boolean(credits && hasNext && !creditsDismissed)
   const autoplay = offerNext && credits !== undefined && !postCreditsScene(credits, durationSec)
-  const fill = autoplay && entered?.key === key ? countdown(entered.at, time) : 0
+  // asked for, the pill stays full; «Пропускать сам» takes the countdown's place
+  const fill = nexted.current ? 1 : auto ? Math.min(1, waited / AUTO_SKIP_DELAY_SEC) : autoplay && entered?.key === key ? countdown(entered.at, time) : 0
+  const fillStyle = { ['--fill' as string]: `${Math.round(fill * 1000) / 10}%` }
   const goNext = () => {
     if (nexted.current) return
     nexted.current = true
@@ -127,22 +148,31 @@ export function SkipControls({
     if (autoplay && fill >= 1) goNext()
   }, [autoplay, fill >= 1])
 
-  const alone = entered?.key === key && pillVisible(entered.ms, Date.now(), controlsShown)
+  const alone = auto || (entered?.key === key && pillVisible(entered.ms, Date.now(), controlsShown))
+  // pressed while it fills: at once, and that was this segment's skip
+  const byHand = (jump: () => void) => () => {
+    if (auto) autoDone.current.add(key)
+    jump()
+  }
+  /** «Пропустить …», filling while it waits to jump by itself. */
+  const skipPill = (label: string, press: () => void) => (
+    <button type="button" className={`${styles.pill} glass`} onClick={press} title={t('player.skip.keyHint', { label })} style={auto ? fillStyle : undefined} data-countdown={auto || undefined}>
+      {auto && <span className={styles.fill} aria-hidden />}
+      <span className={styles.label}>
+        {label}
+        <Icon name="next" size={16} />
+      </span>
+    </button>
+  )
   let action: (() => void) | null = null
   let pill: ReactNode = null
   if (active && (active.kind === 'recap' || active.kind === 'intro') && alone) {
-    const label = active.kind === 'recap' ? t('player.skip.recap') : t('player.skip.intro')
     const end = active.endSec
-    action = () => onSeek(end)
-    pill = (
-      <button type="button" className={`${styles.pill} glass`} onClick={action} title={t('player.skip.keyHint', { label })}>
-        {label}
-        <Icon name="next" size={16} />
-      </button>
-    )
+    action = byHand(() => onSeek(end))
+    pill = skipPill(active.kind === 'recap' ? t('player.skip.recap') : t('player.skip.intro'), action)
   } else if (credits && offerNext) {
     const label = t('player.skip.next')
-    action = goNext
+    action = byHand(goNext)
     pill = (
       <div className={styles.row}>
         <button type="button" className={`${styles.pill} glass`} onClick={onDismissCredits}>
@@ -151,9 +181,9 @@ export function SkipControls({
         <button
           type="button"
           className={`${styles.pill} ${styles.primary} glass-strong`}
-          onClick={goNext}
+          onClick={action}
           title={t('player.skip.keyHint', { label })}
-          style={{ ['--fill' as string]: `${Math.round(fill * 1000) / 10}%` }}
+          style={fillStyle}
           data-countdown={autoplay || undefined}
         >
           <span className={styles.fill} aria-hidden />
@@ -165,15 +195,9 @@ export function SkipControls({
       </div>
     )
   } else if (credits && !hasNext && alone) {
-    const label = t('player.skip.credits')
     const end = credits.endSec
-    action = () => (creditsToEnd(credits, durationSec) ? onEnd() : onSeek(end))
-    pill = (
-      <button type="button" className={`${styles.pill} glass`} onClick={action} title={t('player.skip.keyHint', { label })}>
-        {label}
-        <Icon name="next" size={16} />
-      </button>
-    )
+    action = byHand(() => (creditsToEnd(credits, durationSec) ? onEnd() : onSeek(end)))
+    pill = skipPill(t('player.skip.credits'), action)
   }
   // the note of an automatic skip stays beside the next pill (the pill takes the keys)
   let noteBox: ReactNode = null

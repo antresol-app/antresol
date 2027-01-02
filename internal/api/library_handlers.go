@@ -56,6 +56,8 @@ type SeasonInfo struct {
 }
 
 type CastMember struct {
+	// ID: the TMDB person id (GET /api/people/{id}); left out when unknown.
+	ID        int    `json:"id,omitempty"`
 	Name      string `json:"name"`
 	Character string `json:"character,omitempty"`
 	// Photo: the actor's TMDB picture, served by this server from its image
@@ -563,7 +565,7 @@ func (h *lib) detail(w http.ResponseWriter, r *http.Request) {
 			if len(tr.Cast) > 0 {
 				cast = cast[:0:0]
 				for _, p := range tr.Cast {
-					cast = append(cast, castEntry{p.Name, p.Character, p.Profile})
+					cast = append(cast, castEntry{p.ID, p.Name, p.Character, p.Profile})
 				}
 			}
 		case library.KindEpisode:
@@ -571,7 +573,7 @@ func (h *lib) detail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range cast {
-		d.Cast = append(d.Cast, CastMember{c.Name, roleIn(c.Character, i18n.FromContext(ctx)), castPhoto(c.Profile)})
+		d.Cast = append(d.Cast, CastMember{ID: c.ID, Name: c.Name, Character: roleIn(c.Character, i18n.FromContext(ctx)), Photo: castPhoto(c.Profile)})
 	}
 
 	switch it.Kind {

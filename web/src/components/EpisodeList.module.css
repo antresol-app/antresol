@@ -4,6 +4,12 @@
   --rail-pager-top: calc(14px + var(--card-w) * 9 / 16 / 2);
   --card-w: calc((100vw - 2 * var(--gutter) - (var(--cols) - 1) * var(--shelf-gap)) / var(--cols));
 }
+/* a wide desktop: one tile more rather than stills the size of a poster wall */
+@media (min-width: 1800px) {
+  .section {
+    --cols: 5;
+  }
+}
 @media (max-width: 1279px) {
   .section {
     --cols: 3;
@@ -20,7 +26,14 @@
   }
 }
 
+.lead {
+  --segmented-bleed: var(--gutter);
+  padding: 0 var(--gutter);
+  margin-bottom: var(--s-3);
+}
 .header {
+  /* the seasons' row (phones: capsules) scrolls out to the window's edges */
+  --segmented-bleed: var(--gutter);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -44,18 +57,20 @@
   scroll-snap-align: start;
   min-width: 0;
 }
-.download {
+/* the tile's own button: «на это устройство», or the episode's sources */
+.corner {
   position: absolute;
   top: var(--s-2);
   left: var(--s-2);
   opacity: 0;
 }
-.cell:hover .download,
-.download:focus-visible {
+.cell:hover .corner,
+.tile:focus-visible + .corner,
+.corner:focus-visible {
   opacity: 1;
 }
 @media (hover: none) {
-  .download {
+  .corner {
     opacity: 1;
   }
 }
@@ -100,12 +115,12 @@
   object-fit: cover;
 }
 @media (hover: hover) {
-  .tile:hover .media {
+  button.tile:hover .media {
     transform: scale(var(--lift-scale));
     box-shadow: var(--shadow-lift);
     --art-dim: var(--watched-dim-lift);
   }
-  .tile:hover .playGlyph {
+  button.tile:hover .playGlyph {
     opacity: 1;
   }
 }
@@ -116,10 +131,11 @@
   outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
 }
-.tile:focus-visible .playGlyph {
+.tile:focus-visible .playGlyph,
+.tile[aria-busy] .playGlyph {
   opacity: 1;
 }
-.tile:active .media {
+button.tile:active .media {
   transform: scale(0.98);
 }
 .fallback {
@@ -152,12 +168,25 @@
 /* WatchedMark sits where the play glyph does: the glyph wins while the
    pointer or focus is on the tile, and the eye is back when it leaves */
 @media (hover: hover) {
-  .tile:hover .watched {
+  button.tile:hover .watched,
+  button.tile:hover .fallbackNo {
     opacity: 0;
   }
 }
-.tile:focus-visible .watched {
+.tile:focus-visible .watched,
+.tile:focus-visible .fallbackNo,
+.tile[aria-busy] .watched,
+.tile[aria-busy] .fallbackNo {
   opacity: 0;
+}
+/* nothing to play it from, or not here yet: the picture and the name step back */
+/* (the neutral tile is quiet already: dimmed, its number would be lost) */
+/* (the still alone: not the family's faces on it) */
+.muted .media > img {
+  filter: saturate(0.35) brightness(var(--art-dim, var(--watched-dim)));
+}
+.muted .title {
+  color: var(--label-2);
 }
 /* «Семья»: who is on this episode */
 .faces {
@@ -199,7 +228,14 @@
 }
 .runtime {
   font: var(--t-footnote);
+  font-variant-numeric: tabular-nums;
   color: var(--label-2);
+}
+.aside {
+  color: var(--label-3);
+}
+.fresh {
+  margin-left: var(--s-1h);
 }
 .next {
   margin-left: var(--s-1h);

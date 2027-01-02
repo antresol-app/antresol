@@ -494,6 +494,8 @@ export interface Season {
 }
 
 export interface CastMember {
+  /** TMDB person id, the key of GET /api/people/{id}; absent: unknown, or an older server. */
+  id?: number
   name: string
   character?: string
   photo?: string
@@ -2340,6 +2342,12 @@ export interface TitleEpisode {
   number: number
   name: string
   airDate: string
+  /** The episode's own 16:9 picture (TMDB still); absent: none. */
+  still?: string
+  /** Absent: unknown, or an older server. */
+  overview?: string
+  /** The episode's length, seconds; absent: unknown, or an older server. */
+  durationSec?: number
   watched: boolean
   positionSec?: number
   /** The addon that holds the position (none: the library). */

@@ -91,7 +91,7 @@ func TestFeed_OnlyKindsTheProfileMayOpen(t *testing.T) {
 		case "Для всех":
 			seen++
 			// the episode's own picture (TMDB still), not the poster
-			if it.FirstSeen == nil || !slices.Equal(it.Kinds, []string{"alpha"}) || it.Still != tmdb.DefaultImageBase+"/w300/s1e1.jpg" {
+			if it.FirstSeen == nil || !slices.Equal(it.Kinds, []string{"alpha"}) || it.Still != tmdb.DefaultImageBase+"/w780/s1e1.jpg" {
 				t.Fatalf("adult calendar: %+v", it)
 			}
 		}

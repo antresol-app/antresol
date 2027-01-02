@@ -192,7 +192,7 @@ func (h *lib) title(ctx context.Context, kind string, id int) (TitleInfo, error)
 		t.OriginalTitle = d.OriginalTitle
 	}
 	for _, p := range d.Cast {
-		c := CastMember{Name: p.Name, Character: p.Character}
+		c := CastMember{ID: p.ID, Name: p.Name, Character: p.Character}
 		if p.Profile != "" {
 			c.Photo = h.Titles.ImageURL("w185", p.Profile)
 		}

@@ -603,6 +603,7 @@ func mountLibraryRoutes(r chi.Router, deps Deps, guard *auth.Guard, requests *ki
 			mountRequestLists(r, &kidRequests{db: deps.DB})
 		}
 		mountTitle(r, h)
+		mountPeople(r, h)
 		if deps.DB != nil && deps.Users != nil {
 			mountSendto(r, h) // «Продолжить на TV»: sessions only (API keys: keyForbidden)
 			mountTogether(r, h)

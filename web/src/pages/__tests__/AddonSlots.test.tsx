@@ -292,6 +292,89 @@ describe('addon slots', () => {
     expect(screen.getByRole('button', { name: 'Сломанный лист' })).toBeEnabled()
   })
 
+  /** A title outside the library: nothing of the core's for «Ещё». */
+  const offLibrary = { ...movie, id: 0, files: [], actions: { play: false, toServer: false, toDevice: false, watchNow: false } } as unknown as Detail
+
+  it('an inMenu action is a row of «Ещё», not a round button; its text shows under the row', async () => {
+    await signIn(admin)
+    const run = vi.fn(async (it: Detail) => `Привет: ${it.title}`)
+    registerAddon('hello', { itemActions: [{ label: 'Сказать привет', icon: 'star', inMenu: true, run }] })
+    setActiveAddons(['hello'])
+    render(<ActionBar item={movie} onPlay={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Сказать привет' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Ещё' }))
+    const rows = screen.getAllByRole('menuitem').map((r) => r.textContent)
+    expect(rows).toEqual(['Отметить как просмотренное', 'Сказать привет'])
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Сказать привет' }))
+    expect(run).toHaveBeenCalledWith(movie, expect.any(Function))
+    expect(await screen.findByRole('status')).toHaveTextContent('Привет: Дюна')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('«Ещё» shows for inMenu actions alone (a title off the library), and not without a visible one', async () => {
+    await signIn(admin)
+    registerAddon('hello', { itemActions: [{ label: 'Только сериалы', icon: 'star', inMenu: true, visible: (it) => it.kind === 'series', run: () => {} }] })
+    setActiveAddons(['hello'])
+    render(<ActionBar item={offLibrary} onPlay={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Ещё' })).toBeNull()
+    act(() => registerAddon('hello', { itemActions: [{ label: 'Сказать привет', icon: 'star', inMenu: true, run: () => {} }] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ещё' }))
+    expect(screen.getAllByRole('menuitem').map((r) => r.textContent)).toEqual(['Сказать привет'])
+  })
+
+  it('an inMenu action that throws in visible() or run() is handled as a button\'s', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await signIn(admin)
+    registerAddon('bad', {
+      itemActions: [
+        {
+          label: 'Сломано',
+          icon: 'star',
+          inMenu: true,
+          visible: () => {
+            throw new Error('boom')
+          },
+          run: () => {},
+        },
+        { label: 'Сломаться', icon: 'star', inMenu: true, run: async () => { throw new Error('сломалось') } },
+      ],
+    })
+    setActiveAddons(['bad'])
+    render(<ActionBar item={offLibrary} onPlay={() => {}} />)
+    expect(await screen.findByText('Расширение не смогло показать этот раздел')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Ещё' }))
+    expect(screen.queryByRole('menuitem', { name: 'Сломано' })).toBeNull()
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Сломаться' }))
+    // the failed action's own words, as under a round button
+    expect(await screen.findByText('Расширение не смогло выполнить действие')).toHaveAttribute('role', 'alert')
+    vi.restoreAllMocks()
+  })
+
+  it('the sheet an inMenu action returns is drawn until close()', async () => {
+    await signIn(admin)
+    registerAddon('hello', {
+      itemActions: [
+        {
+          label: 'Открыть лист',
+          icon: 'star',
+          inMenu: true,
+          run: (_it, close) => (
+            <div role="dialog" aria-label="Лист расширения">
+              <button onClick={close}>Закрыть лист</button>
+            </div>
+          ),
+        },
+      ],
+    })
+    setActiveAddons(['hello'])
+    render(<ActionBar item={movie} onPlay={() => {}} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ещё' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Открыть лист' }))
+    expect(screen.getByRole('dialog', { name: 'Лист расширения' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Закрыть лист' }))
+    expect(screen.queryByRole('dialog', { name: 'Лист расширения' })).toBeNull()
+  })
+
   it('a watchWay entry is no round button (it is a way of «Смотреть»)', async () => {
     await signIn(admin)
     registerAddon('hello', {

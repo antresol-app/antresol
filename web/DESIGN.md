@@ -298,9 +298,19 @@ Text a person needs with a screen reader stays in the control's `label`.
   on a dark disc in the corner (web only: none of the apps draws it); *on its way into the library* — the
   picture dimmed and desaturated under the download ring (`PendingOverlay`;
   sources build, web only); *new* (an aired episode the profile has not
-  watched, the server's `new`) — the accent «новое» badge beside the state's
-  badge on the episode in the guide, on the web and on the episode tiles of
-  iOS, Apple TV and Android (phone and TV).
+  watched, the server's `new`) — the accent «новое» badge beside the
+  episode's number on its tile, on the web and on the episode tiles of iOS,
+  Apple TV and Android (phone and TV).
+- **Episodes** (`components/EpisodeList`: `EpisodeRail` and `EpisodeTile`, the
+  server's files and the episode guide alike), as the Apple TV app has them:
+  the season selector over a rail of 16:9 tiles — the still (else the number),
+  «Серия 3», the name, three lines of overview, then one line: the length,
+  what is left of one under way (with its bar on the still), the date of one
+  not out yet, the percentage of one on its way (with the download ring).
+  «Далее» marks the next one, which is scrolled into view; one with nothing to
+  play it from steps back (its picture desaturated, its name secondary).
+  No source or quality chips: the sources are one click away, by the round
+  button in the picture's corner, a long press or a right click.
 - **A settings screen**: `GroupedSection` per topic, a `ListRow` per
   setting, the control on the label's line at the trailing edge — `Toggle`,
   `Select`, `NumberField`; a `SegmentedControl` on a line of its own under the
